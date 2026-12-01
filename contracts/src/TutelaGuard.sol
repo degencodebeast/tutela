@@ -87,7 +87,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     uint256 public constant MIN_TARGET_ABOVE_TRIGGER = 0.05e18;
     uint256 public constant MAX_TARGET = 1.6e18;
 
-    /// Tutela's fee: 0.1% of the repay (spec 4.4). Protect counts it in the need.
+    /// Tutela's fee at deploy: 0.1% of the repay (spec 4.4). The fee in force is `feeBps`, which the owner can
+    /// only lower, so this is also its highest value.
     uint256 public constant FEE_BPS = 10;
     /// The tip is never above this share of the repay (X; start 2%). The allowance and balance limits size the
     /// tip at this share, so the full withdrawal always fits inside them.
@@ -128,6 +129,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     uint256[9] private _sliceCaps;
     /// Per stock reserve, its one stock/USDC pool. Fixed at deploy; 0 for the USDC reserve.
     address[9] private _pools;
+    /// The fee in force, in bps of the repay. Starts at FEE_BPS; the owner can only lower it.
+    uint256 public feeBps = FEE_BPS;
     mapping(address borrower => Rule) private _rules;
     /// Aave signatures this guard already processed. An Aave nonce is unique per borrower and per signing
     /// contract (the spoke or the Taker), so the three keys name one signature.
@@ -177,6 +180,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     error NotMorpho();
     error WrongPool(uint256 reserveId);
     error NoFeeRecipient();
+    /// The owner asked for a fee above the one in force.
+    error FeeNotLowered(uint256 feeBps, uint256 requested);
     error NotThePool();
     /// The pool asked for more stock than the floor allows.
     error Oversell(uint256 stockIn, uint256 maxStockIn);
@@ -243,6 +248,13 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         _approveWithdraw(permit, permitSignature);
         _rules[msg.sender] = Rule(trigger, target, stock, true);
         emit RuleSet(msg.sender, stock, trigger, target);
+    }
+
+    /// The owner lowers the fee. A raise reverts; the same value is accepted and changes nothing. At fee 0
+    /// protect skips the fee transfer, so a fee recipient that USDC blocks cannot stop protect.
+    function lowerFee(uint256 newFeeBps) external onlyOwner {
+        if (newFeeBps > feeBps) revert FeeNotLowered(feeBps, newFeeBps);
+        feeBps = newFeeBps;
     }
 
     /// Changes the trigger and target of the caller's rule.
@@ -517,16 +529,16 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// repay brings: repay + fee + the tip of `_tip`. The tip is linear in the repay on four stretches (X% under
     /// MIN_TIP / X%, then MIN_TIP, then the share, then the ceiling) and continuous, so the first stretch whose
     /// solution lies inside it holds the answer. type(uint256).max when no repay can reach the target.
-    function _repayToTarget(LoanReads memory reads, uint256 target, bool zeroTip) private pure returns (uint256) {
-        uint256 feeBps = BPS + _feeBps();
-        if (zeroTip) return _repayToTargetWith(reads, target, feeBps, 0);
-        uint256 repay = _repayToTargetWith(reads, target, feeBps + TIP_MAX_BPS, 0);
+    function _repayToTarget(LoanReads memory reads, uint256 target, bool zeroTip) private view returns (uint256) {
+        uint256 repayAndFeeBps = BPS + _feeBps();
+        if (zeroTip) return _repayToTargetWith(reads, target, repayAndFeeBps, 0);
+        uint256 repay = _repayToTargetWith(reads, target, repayAndFeeBps + TIP_MAX_BPS, 0);
         if (repay <= MIN_TIP * BPS / TIP_MAX_BPS) return repay;
-        repay = _repayToTargetWith(reads, target, feeBps, MIN_TIP);
+        repay = _repayToTargetWith(reads, target, repayAndFeeBps, MIN_TIP);
         if (repay <= MIN_TIP * BPS / TIP_SHARE_BPS) return repay;
-        repay = _repayToTargetWith(reads, target, feeBps + TIP_SHARE_BPS, 0);
+        repay = _repayToTargetWith(reads, target, repayAndFeeBps + TIP_SHARE_BPS, 0);
         if (repay <= TIP_CEILING * BPS / TIP_SHARE_BPS) return repay;
-        return _repayToTargetWith(reads, target, feeBps, TIP_CEILING);
+        return _repayToTargetWith(reads, target, repayAndFeeBps, TIP_CEILING);
     }
 
     /// The repay that brings the health factor to `target` when the need is repay x needPerRepayBps / BPS +
@@ -569,8 +581,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     }
 
     /// The fee rate in bps. Every fee read goes through here.
-    function _feeBps() private pure returns (uint256) {
-        return FEE_BPS;
+    function _feeBps() private view returns (uint256) {
+        return feeBps;
     }
 
     /// Each stock pool must pair USDC (token0) with that reserve's stock (token1).
