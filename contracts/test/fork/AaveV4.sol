@@ -14,6 +14,14 @@ interface IAaveSpoke {
         uint32 dynamicConfigKey;
     }
 
+    struct ReserveConfig {
+        uint24 collateralRisk;
+        bool paused;
+        bool frozen;
+        bool borrowable;
+        bool receiveSharesEnabled;
+    }
+
     struct DynamicReserveConfig {
         uint16 collateralFactor;
         uint32 maxLiquidationBonus;
@@ -46,6 +54,7 @@ interface IAaveSpoke {
     function getLiquidationLogic() external view returns (address);
     function getReserveCount() external view returns (uint256);
     function getReserve(uint256 reserveId) external view returns (Reserve memory);
+    function getReserveConfig(uint256 reserveId) external view returns (ReserveConfig memory);
     function getDynamicReserveConfig(uint256 reserveId, uint32 key) external view returns (DynamicReserveConfig memory);
     function addDynamicReserveConfig(uint256 reserveId, DynamicReserveConfig calldata config) external returns (uint32);
     function getUserPosition(uint256 reserveId, address user) external view returns (UserPosition memory);

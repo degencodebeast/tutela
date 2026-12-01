@@ -76,6 +76,17 @@ contract AaveFactsForkTest is Test {
         probe.repayWithdrawResupply(borrower, USDC, repay, NVDAC, slice, slice);
     }
 
+    function test_loanUnderOne_sizedTo0995_isRefused() public {
+        address borrower = _underOneLoan();
+        uint256 repay = SPOKE.getUserTotalDebt(USDC, borrower) * 3 / 10;
+        uint256 slice = _stockForHealthAfterWithdraw(borrower, repay, NVDAC, 0.995e18);
+
+        _grantProbe(borrower, NVDAC, slice);
+        _fundProbe(repay);
+        vm.expectRevert(IAaveSpoke.HealthFactorBelowThreshold.selector);
+        probe.repayWithdrawResupply(borrower, USDC, repay, NVDAC, slice, slice / 2);
+    }
+
     function test_loanUnderOne_withdrawWithNoRepayFirst_isRefused() public {
         address borrower = _underOneLoan();
         _grantProbe(borrower, NVDAC, 1e6);
@@ -148,6 +159,23 @@ contract AaveFactsForkTest is Test {
         assertEq(usdc.balanceOf(address(probe)), 100e6, "only the live debt was taken");
         (, bool borrowing) = SPOKE.getUserReserveStatus(USDC, borrower);
         assertFalse(borrowing, "not borrowing");
+
+        // The same with premium debt: SPCXc collateral, 30 days.
+        address withPremium = _openLoan("fullPremium", SPCXC, 10e8, 1.5e18);
+        vm.warp(block.timestamp + 30 days);
+        _grantProbe(withPremium, SPCXC, 0);
+        (uint256 drawn, uint256 premium) = SPOKE.getUserDebt(USDC, withPremium);
+        assertGt(premium, 0, "premium debt");
+        uint256 live = SPOKE.getUserTotalDebt(USDC, withPremium);
+        assertEq(live, drawn + premium, "live debt = drawn + premium");
+        _fundProbe(live + 100e6);
+
+        probe.repayWithdrawResupply(withPremium, USDC, live + 100e6, SPCXC, 0, 0);
+
+        assertEq(SPOKE.getUserTotalDebt(USDC, withPremium), 0, "no debt left, premium included");
+        assertEq(usdc.balanceOf(address(probe)), 200e6, "only the live debt was taken, premium included");
+        (, borrowing) = SPOKE.getUserReserveStatus(USDC, withPremium);
+        assertFalse(borrowing, "not borrowing, premium case");
     }
 
     function test_liquidationDustThreshold_isThousandUsd_andHealthThresholdIsOne() public view {
@@ -232,17 +260,50 @@ contract AaveFactsForkTest is Test {
         assertLt(SPOKE.getUserAccountData(borrower).healthFactor, hfBefore * 9 / 10, "lower factor now applies");
     }
 
+    function test_withdraw_healthCheckUsesReserveLatestCollateralFactor() public {
+        address borrower = _openLoan("refreshCheck", NVDAC, 10e8, 1.05e18);
+        uint32 userKey = SPOKE.getUserPosition(NVDAC, borrower).dynamicConfigKey;
+        IAaveSpoke.DynamicReserveConfig memory cfg = SPOKE.getDynamicReserveConfig(NVDAC, userKey);
+        vm.mockCall(
+            SPOKE.authority(), abi.encodeWithSelector(IAccessManagerCanCall.canCall.selector), abi.encode(true, 0)
+        );
+        cfg.collateralFactor -= 1000;
+        SPOKE.addDynamicReserveConfig(NVDAC, cfg);
+        // With the user's own (old) factor the loan is still at 1.05.
+        assertGt(SPOKE.getUserAccountData(borrower).healthFactor, 1.04e18, "old factor: about 1.05");
+
+        // A tiny withdraw is refused: the check runs with the new, lower factor.
+        _grantProbe(borrower, NVDAC, 1e6);
+        vm.expectRevert(IAaveSpoke.HealthFactorBelowThreshold.selector);
+        probe.repayWithdrawResupply(borrower, USDC, 0, NVDAC, 1e6, 0);
+    }
+
+    function test_collateralFactorsAtKeyZero_andNoStockReservePausedOrFrozen() public view {
+        uint16[9] memory factors = [7800, 7300, 7600, 6500, 7900, 7000, 6500, 0, 5500];
+        for (uint256 r = 0; r < SPOKE.getReserveCount(); r++) {
+            string memory label = vm.toString(r);
+            assertEq(SPOKE.getReserve(r).dynamicConfigKey, 0, string.concat("latest key 0, reserve ", label));
+            IAaveSpoke.DynamicReserveConfig memory cfg = SPOKE.getDynamicReserveConfig(r, 0);
+            assertEq(cfg.collateralFactor, factors[r], string.concat("collateral factor, reserve ", label));
+            IAaveSpoke.ReserveConfig memory config = SPOKE.getReserveConfig(r);
+            assertFalse(config.paused, string.concat("not paused, reserve ", label));
+            assertFalse(config.frozen, string.concat("not frozen, reserve ", label));
+        }
+    }
+
     // ---------------------------------------------------------------- the other 7 stock tokens
 
     function test_everyStockReserve_isANativeTokenLikeNvdac_andRunsTheMoneyPathWithAStandIn() public {
         bytes memory nativeCode = SPOKE.getReserve(NVDAC).underlying.code;
         assertEq(nativeCode, hex"ef", "NVDAc runs natively");
+        address hub = SPOKE.getReserve(NVDAC).hub;
         for (uint256 r = 0; r < SPOKE.getReserveCount(); r++) {
             if (r == USDC) continue;
             IAaveSpoke.Reserve memory reserve = SPOKE.getReserve(r);
             string memory label = vm.toString(r);
             assertEq(reserve.underlying.code, nativeCode, string.concat("same token kind, reserve ", label));
             assertEq(reserve.decimals, 8, string.concat("8 decimals, reserve ", label));
+            assertEq(reserve.hub, hub, string.concat("same hub, reserve ", label));
 
             address borrower = _openLoan(string.concat("stock", label), r, 1e8, 1.5e18);
             _grantProbe(borrower, r, 1e7);
