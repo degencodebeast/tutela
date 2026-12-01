@@ -401,16 +401,24 @@ contract TutelaGuardSetupForkTest is Test {
         assertTrue(guard.ruleOf(borrower).active, "rule still on");
     }
 
-    function test_topUp_reusedPermit_reverts() public {
+    /// A used permit is refused once the cap it set has changed. (Sent again while its cap still holds, it
+    /// changes nothing, so the guard accepts it: see the front-run tests.)
+    function test_topUp_reusedPermitAfterTheCapChanged_reverts() public {
         _stageLoan(borrower, 1.5e18);
         _setupBorrower(NVDAC_RESERVE, 3e8);
-        WithdrawPermit memory p = _permit(borrower, NVDAC_RESERVE, 8e8);
-        bytes memory sig = _signPermit(borrowerKey, p);
-        vm.startPrank(borrower);
-        guard.topUp(p, sig);
+        WithdrawPermit memory first = _permit(borrower, NVDAC_RESERVE, 8e8);
+        bytes memory firstSig = _signPermit(borrowerKey, first);
+        vm.prank(borrower);
+        guard.topUp(first, firstSig);
+        WithdrawPermit memory second = _permit(borrower, NVDAC_RESERVE, 5e8);
+        bytes memory secondSig = _signPermit(borrowerKey, second);
+        vm.prank(borrower);
+        guard.topUp(second, secondSig);
+
         vm.expectRevert();
-        guard.topUp(p, sig);
-        vm.stopPrank();
+        vm.prank(borrower);
+        guard.topUp(first, firstSig);
+        assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 5e8, "cap stays at the newest permit");
     }
 
     function test_topUp_permitForAnotherStock_reverts() public {
@@ -502,6 +510,89 @@ contract TutelaGuardSetupForkTest is Test {
         guard.revoke(zero, _signPermit(ownerKey, zero));
         assertEq(_allowanceCap(wallet, NVDAC_RESERVE), 0, "allowance cap 0");
         assertFalse(guard.ruleOf(wallet).active, "rule off");
+    }
+
+    // ---------------------------------------------------------------- front-run of a signature
+
+    // Aave's signed calls are public: anyone who sees a borrower's signature can send it to Aave first. The
+    // borrower's own call through the guard must still complete.
+
+    function test_frontRun_revokePermitSentToAaveFirst_revokeStillTurnsRuleOff() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        WithdrawPermit memory zero = _permit(borrower, NVDAC_RESERVE, 0);
+        bytes memory zeroSig = _signPermit(borrowerKey, zero);
+        vm.prank(stranger);
+        ITakerPermits(TAKER).approveWithdrawWithSig(zero, zeroSig);
+
+        vm.prank(borrower);
+        guard.revoke(zero, zeroSig);
+
+        assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 0, "allowance cap 0");
+        assertFalse(guard.ruleOf(borrower).active, "rule off");
+        _setupBorrower(0, 1e8);
+        assertTrue(guard.ruleOf(borrower).active, "setup again works");
+    }
+
+    function test_frontRun_managersSignatureSentToAaveFirst_setupStillCompletes() public {
+        _stageLoan(borrower, 1.5e18);
+        (SetUserPositionManagers memory m, bytes memory ms, WithdrawPermit memory p, bytes memory ps) =
+            _setupSignatures(borrowerKey, borrower, NVDAC_RESERVE, 3e8);
+        vm.prank(stranger);
+        ISpokePermits(SPOKE).setUserPositionManagersWithSig(m, ms);
+
+        vm.prank(borrower);
+        guard.setup(m, ms, p, ps, 1.15e18, 1.25e18);
+
+        assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 3e8, "allowance cap");
+        assertTrue(guard.ruleOf(borrower).active, "rule on");
+    }
+
+    function test_frontRun_withdrawPermitSentToAaveFirst_setupStillCompletes() public {
+        _stageLoan(borrower, 1.5e18);
+        (SetUserPositionManagers memory m, bytes memory ms, WithdrawPermit memory p, bytes memory ps) =
+            _setupSignatures(borrowerKey, borrower, NVDAC_RESERVE, 3e8);
+        vm.prank(stranger);
+        ITakerPermits(TAKER).approveWithdrawWithSig(p, ps);
+
+        vm.prank(borrower);
+        guard.setup(m, ms, p, ps, 1.15e18, 1.25e18);
+
+        assertTrue(ISpokePermits(SPOKE).isPositionManager(borrower, TAKER), "Taker approved");
+        assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 3e8, "allowance cap");
+        assertTrue(guard.ruleOf(borrower).active, "rule on");
+    }
+
+    function test_frontRun_topUpPermitSentToAaveFirst_topUpStillCompletes() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        WithdrawPermit memory p = _permit(borrower, NVDAC_RESERVE, 8e8);
+        bytes memory sig = _signPermit(borrowerKey, p);
+        vm.prank(stranger);
+        ITakerPermits(TAKER).approveWithdrawWithSig(p, sig);
+
+        vm.prank(borrower);
+        guard.topUp(p, sig);
+
+        assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 8e8, "allowance cap raised");
+    }
+
+    /// A failed signature with the wrong state left behind still reverts with Aave's own error.
+    function test_frontRun_otherPermitUsedTheNonce_revokeReverts() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        WithdrawPermit memory zero = _permit(borrower, NVDAC_RESERVE, 0);
+        bytes memory zeroSig = _signPermit(borrowerKey, zero);
+        WithdrawPermit memory raise = _permit(borrower, NVDAC_RESERVE, 8e8); // same nonce as `zero`
+        bytes memory raiseSig = _signPermit(borrowerKey, raise);
+        vm.prank(borrower);
+        guard.topUp(raise, raiseSig);
+
+        vm.expectRevert();
+        vm.prank(borrower);
+        guard.revoke(zero, zeroSig);
+        assertTrue(guard.ruleOf(borrower).active, "rule stays on: the cap is not 0");
+        assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 8e8, "cap unchanged");
     }
 
     // ---------------------------------------------------------------- events
