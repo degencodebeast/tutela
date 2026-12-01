@@ -97,16 +97,73 @@ contract TutelaGuardSetupForkTest is Test {
         assertFalse(ISpokePermits(SPOKE).isPositionManager(borrower, address(guard)), "guard is no manager");
     }
 
-    function test_setup_signatureApprovingAnotherManager_reverts() public {
+    function test_setup_managersSignatureMustApproveExactlyGiverAndTaker() public {
         _stageLoan(borrower, 1.5e18);
-        SetUserPositionManagers memory m = _managers(borrower);
-        m.updates[1] = PositionManagerUpdate(address(guard), true);
-        bytes memory ms = _sign(borrowerKey, _managersDigest(m));
+        PositionManagerUpdate[][] memory wrong = new PositionManagerUpdate[][](6);
+        wrong[0] = _updates2(GIVER, true, address(guard), true); // the guard instead of the Taker
+        wrong[1] = _updates2(GIVER, true, GIVER, true); // Giver twice, no Taker
+        wrong[2] = _updates2(GIVER, true, TAKER, false); // Taker not approved
+        wrong[3] = new PositionManagerUpdate[](1); // Giver only
+        wrong[3][0] = PositionManagerUpdate(GIVER, true);
+        wrong[4] = new PositionManagerUpdate[](3); // a third manager
+        wrong[4][0] = PositionManagerUpdate(GIVER, true);
+        wrong[4][1] = PositionManagerUpdate(TAKER, true);
+        wrong[4][2] = PositionManagerUpdate(stranger, true);
+        wrong[5] = _updates2(TAKER, true, stranger, true); // a stranger instead of the Giver
         WithdrawPermit memory p = _permit(borrower, NVDAC_RESERVE, 3e8);
+        bytes memory ps = _signPermit(borrowerKey, p);
 
-        vm.expectRevert(TutelaGuard.WrongPositionManagers.selector);
+        for (uint256 i; i < wrong.length; i++) {
+            SetUserPositionManagers memory m = _managers(borrower);
+            m.updates = wrong[i];
+            bytes memory ms = _sign(borrowerKey, _managersDigest(m));
+            vm.expectRevert(TutelaGuard.WrongPositionManagers.selector);
+            vm.prank(borrower);
+            guard.setup(m, ms, p, ps, 1.15e18, 1.25e18);
+        }
+
+        // Either order of exactly the Giver and the Taker is accepted, and nothing else becomes a manager.
+        SetUserPositionManagers memory ok = _managers(borrower);
+        ok.updates = _updates2(TAKER, true, GIVER, true);
+        bytes memory okSig = _sign(borrowerKey, _managersDigest(ok));
         vm.prank(borrower);
-        guard.setup(m, ms, p, _signPermit(borrowerKey, p), 1.15e18, 1.25e18);
+        guard.setup(ok, okSig, p, ps, 1.15e18, 1.25e18);
+        assertTrue(ISpokePermits(SPOKE).isPositionManager(borrower, GIVER), "Giver approved");
+        assertTrue(ISpokePermits(SPOKE).isPositionManager(borrower, TAKER), "Taker approved");
+        assertFalse(ISpokePermits(SPOKE).isPositionManager(borrower, address(guard)), "guard is no manager");
+        assertFalse(ISpokePermits(SPOKE).isPositionManager(borrower, stranger), "stranger is no manager");
+    }
+
+    function test_caller_mustBeTheBorrower_forSetupSetRuleTopUpAndRevoke() public {
+        _stageLoan(borrower, 1.5e18);
+        (SetUserPositionManagers memory m, bytes memory ms, WithdrawPermit memory p, bytes memory ps) =
+            _setupSignatures(borrowerKey, borrower, NVDAC_RESERVE, 3e8);
+
+        vm.expectRevert(TutelaGuard.NotYourSignature.selector);
+        vm.prank(stranger);
+        guard.setup(m, ms, p, ps, 1.15e18, 1.25e18);
+
+        vm.prank(borrower);
+        guard.setup(m, ms, p, ps, 1.15e18, 1.25e18);
+        WithdrawPermit memory raise = _permit(borrower, NVDAC_RESERVE, 8e8);
+        bytes memory raiseSig = _signPermit(borrowerKey, raise);
+        WithdrawPermit memory zero = _permit(borrower, NVDAC_RESERVE, 0);
+        bytes memory zeroSig = _signPermit(borrowerKey, zero);
+
+        vm.startPrank(stranger);
+        // setRule acts only on the caller's own rule; the stranger has none.
+        vm.expectRevert(TutelaGuard.RuleOff.selector);
+        guard.setRule(1.3e18, 1.4e18);
+        vm.expectRevert(TutelaGuard.NotYourSignature.selector);
+        guard.topUp(raise, raiseSig);
+        vm.expectRevert(TutelaGuard.NotYourSignature.selector);
+        guard.revoke(zero, zeroSig);
+        vm.stopPrank();
+
+        TutelaGuard.Rule memory rule = guard.ruleOf(borrower);
+        assertEq(rule.trigger, 1.15e18, "trigger unchanged");
+        assertTrue(rule.active, "rule still on");
+        assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 3e8, "allowance cap unchanged");
     }
 
     function test_setup_permitForAnotherSpender_reverts() public {
@@ -467,10 +524,19 @@ contract TutelaGuardSetupForkTest is Test {
 
     // ---------------------------------------------------------------- owner
 
-    function test_owner_transfer_movesOwnership() public {
+    function test_owner_transfer_needsTheNewOwnerToAccept() public {
         address newOwner = makeAddr("newOwner");
         vm.prank(deployer);
         guard.transferOwnership(newOwner);
+        assertEq(guard.owner(), deployer, "owner unchanged until accept");
+        assertEq(guard.pendingOwner(), newOwner, "pending owner");
+
+        vm.expectRevert();
+        vm.prank(stranger);
+        guard.acceptOwnership();
+
+        vm.prank(newOwner);
+        guard.acceptOwnership();
         assertEq(guard.owner(), newOwner, "new owner");
     }
 
@@ -492,6 +558,16 @@ contract TutelaGuardSetupForkTest is Test {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    function _updates2(address a, bool approveA, address b, bool approveB)
+        internal
+        pure
+        returns (PositionManagerUpdate[] memory u)
+    {
+        u = new PositionManagerUpdate[](2);
+        u[0] = PositionManagerUpdate(a, approveA);
+        u[1] = PositionManagerUpdate(b, approveB);
+    }
 
     function _setupBorrower(uint256 reserveId, uint256 cap) internal {
         (SetUserPositionManagers memory m, bytes memory ms, WithdrawPermit memory p, bytes memory ps) =

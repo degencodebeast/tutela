@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ISpokePermits, ITakerPermits, SetUserPositionManagers, WithdrawPermit} from "./AavePermits.sol";
 
 /// @notice The Tutela guard: holds each borrower's rule. Not upgradable. It never holds borrow rights and
@@ -9,8 +10,12 @@ import {ISpokePermits, ITakerPermits, SetUserPositionManagers, WithdrawPermit} f
 ///
 /// Setup, top-up and revoke submit the borrower's own Aave signatures. The guard checks only that the
 /// caller is the borrower and what each signature grants; Aave checks the signature (EIP-1271 for a
-/// contract wallet), its nonce and its deadline.
-contract TutelaGuard is Ownable {
+/// contract wallet), its nonce and its deadline. The guard sets no maximum deadline; the page asks for a
+/// short one.
+///
+/// Ownership is two-step: a transfer takes effect when the new owner accepts. Renounce leaves no owner, so
+/// every owner-only power stops for good.
+contract TutelaGuard is Ownable2Step {
     /// The trigger and target are health factors with 18 decimals.
     struct Rule {
         uint256 trigger;
