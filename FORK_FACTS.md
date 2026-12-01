@@ -31,4 +31,121 @@ the command in the row. "Stand-in" marks a fact that depends on the plain stand-
 
 ## Pools
 
-Owner: the pool measurements. Not measured yet.
+Owner: the pool measurements.
+
+How to rerun: `./scripts/start-fork.sh`, then `forge test --match-path 'contracts/test/pools/<file>' -vv`
+(the values are in the test logs), then `./scripts/stop-fork.sh`. Block is 62,300,000 unless a line says
+otherwise. **[stand-in]** marks a value from a test that moves stock: the stock token at its address is the
+fork stand-in (`contracts/src/fork/StandInStockToken.sol`), not the native token. The pool's price, liquidity,
+ticks, fee and history are the real pool state; only the stock token's code differs.
+
+### Pools and the exact-output sale (R49, sale leg)
+
+Test: `ExactOutputSale.t.sol`. Each stock has one stock/USDC pool at tick spacing 10 on the CL factory
+0x9CB220581b91b0C83223012FE69688b92aD07a76, read with `getPool(stock, USDC, 10)`. USDC is token0 and the stock
+is token1 in all 8, so a sale is a one-for-zero swap. A sale for exactly 1,000 USDC, with the maximum stock input
+set from the 60 s TWAP less 2%, pays exactly 1,000 USDC on all 8; with the maximum one unit under the cost, it
+reverts on all 8. **[stand-in]**
+
+| Stock | Pool | Stock in for 1,000 USDC (1e-8) | Swap gas |
+| --- | --- | --- | --- |
+| AAPLc | 0xF5FCB9CDAFcE67d50AfEf298F88E709d2B946BA6 | 281,589,071 | 288,253 |
+| AMZNc | 0x532e0F46d1e528507FC9454d5847C231f23bDDf6 | 406,717,918 | 384,148 |
+| GOOGLc | 0x16c70F04C3080a127486Cdf5a4C33c066bBF47C3 | 364,547,851 | 224,933 |
+| METAc | 0xd072410fa13D242e1d53721Bcf7AF02e3455DC96 | 164,099,342 | 289,236 |
+| MSFTc | 0x2740C0faAb738F6e346e545fDE02aEF9B1A01ee7 | 203,478,819 | 235,035 |
+| NVDAc | 0xF668e21993f0ACd7ab00BB1cFbAeD0df28A3C8EC | 665,485,371 | 226,234 |
+| TSLAc | 0x7A33000372f3F028f074182CCb9d16cBEEfBF920 | 262,757,190 | 234,746 |
+| SPCXc | 0x880dB7Dda4407D99508574E680d067D1164B3cFE | 782,779,959 | 239,350 |
+
+Swap gas is the seller call with cold pool state, stand-in transfers included. **[stand-in]**
+
+### Charged fee and maximum fee
+
+Test: `ChargedFee.t.sol`.
+
+- The call that returns the charged fee is `pool.fee()`. It is not a view: the pool asks the factory's dynamic
+  swap fee module 0xC0ed888AfE87ed1AcF01D9f19bB850159e3ce434. On all 8 pools the fee a 100 USDC sale pays equals
+  `fee()` read in the same block before the sale, to 1 stock unit. **[stand-in]**
+- The module's rule, matched exactly on all 8 pools: fee = min(baseFee + |tick - mean tick over 120 s| x
+  scalingFactor / 1,000,000, feeCap), from `dynamicFeeConfig(pool)` and `secondsAgo()` = 120.
+- A 20,000 USDC sale leaves the fee unchanged for a later sale in the same block; from the next block on, the
+  moved tick raises it. So a push inside the protect transaction cannot raise its fee; a push one block earlier
+  can. **[stand-in]**
+- Maximum fee: 50,000 ppm (5%), both the module's `MAX_FEE_CAP()` and every pool's `feeCap`. This is above the
+  2% band ceiling. The factory's swap fee manager (0x42255e3C2d0b71a0b006243148fdF1a71d054cE0) controls the fee
+  settings.
+
+| Stock | fee() ppm | baseFee ppm | Tick distance from 120 s mean | scalingFactor (ppm per tick x 1e6) | Next-block fee after a 20,000 USDC sale |
+| --- | --- | --- | --- | --- | --- |
+| AAPLc | 216 | 158 | 1 | 58,800,000 | 334 |
+| AMZNc | 326 | 158 | 3 | 56,100,000 | 831 |
+| GOOGLc | 336 | 158 | 4 | 44,600,000 | 514 |
+| METAc | 295 | 158 | 5 | 27,500,000 | 543 |
+| MSFTc | 413 | 158 | 5 | 51,000,000 | 1,025 |
+| NVDAc | 278 | 158 | 2 | 60,300,000 | 700 |
+| TSLAc | 281 | 158 | 4 | 30,800,000 | 527 |
+| SPCXc | 427 | 158 | 10 | 26,900,000 | 1,368 |
+
+TSLAc has no separate fee setting: the same base fee and cap as the others, and one of the lower scaling factors.
+
+### TWAP window replay (R48)
+
+Test: `TwapReplay.t.sol`. For each stock, the worst 5-minute fall of its Aave oracle (rounds from 2026-09-01 to
+2026-12-01) gives a start time. The test reads the pool's own price history, one point per second, at the first
+block 1,200 s after the start, and scans from 600 s before the start to that block. Lag = TWAP over pool price,
+minus 1. Blocked = seconds in which pool price x (1 - fee) < TWAP x (1 - 2%): a small sale at the 2% band
+ceiling cannot fill. The fee uses each pool's fee settings at the pinned block. Not counted: the oracle term of
+the floor and the sale's own price impact. No stock moves (no stand-in).
+
+| Stock (fork block, fall start UTC) | Oracle fall in 5 min | Pool fall in 5 min | Max lag at 15 / 30 / 60 / 90 / 120 s | Blocked s at 15 / 30 / 60 / 90 / 120 s | Highest fee on the path |
+| --- | --- | --- | --- | --- | --- |
+| GOOGLc (53,214,759; 2026-10-28 20:01:05) | 8.09% | 6.38% | 2.73 / 3.13 / 3.81 / 4.06 / 4.28% | 32 / 40 / 57 / 77 / 93 | 1.89% |
+| AMZNc (53,257,970; 2026-10-29 20:01:27) | 6.00% | 11.52% | 5.17 / 5.42 / 5.82 / 6.28 / 7.36% | 108 / 110 / 116 / 124 / 138 | 4.00% |
+| AAPLc (53,435,129; 2026-11-02 22:26:45) | 4.70% | 4.56% | 1.65 / 1.71 / 1.78 / 1.62 / 1.58% | 1 / 2 / 14 / 38 / 46 | 1.14% |
+| NVDAc (61,274,802; 2026-11-23 14:28:56) | 4.46% | 4.54% | 0.91 / 1.19 / 1.48 / 1.87 / 2.05% | 0 / 6 / 27 / 46 / 58 | 1.24% |
+| MSFTc (53,214,841; 2026-10-28 20:03:49) | 2.44% | 1.45% | 0.47 / 0.57 / 0.59 / 0.73 / 0.77% | 0 / 0 / 0 / 0 / 0 | 1.30% |
+| METAc (52,943,729; 2026-10-22 13:26:45) | 2.21% | 2.81% | 0.45 / 0.77 / 1.05 / 1.22 / 1.33% | 0 / 0 / 0 / 0 / 0 | 0.38% |
+
+- SPCXc, TSLAc, METAc: their worst oracle falls (2026-10-20, 2026-09-25, 2026-09-28) come before their pools
+  start (2026-10-21 05:26 UTC): no pool history. The METAc row above is its worst fall from one hour after the
+  pool start. For SPCXc (2026-10-21 06:31:45, oracle -3.03%) the pool price did not move in the replay; for
+  TSLAc (2026-10-21 21:35:17, oracle -2.82%) the pool history at that block is shorter than the replay. No pool
+  lag is measured for SPCXc or TSLAc, and no oracle-round replay was run for them.
+- On the two worst falls, the largest lag at every window from 15 s to 120 s is above the 2% ceiling, because
+  the pool moved in jumps (GOOGLc: about 3.6% in 8 s). So no window keeps the worst-case lag inside the band;
+  protect waits instead (the blocked seconds).
+- The fee spikes with the same jumps (up to 4.00% on AMZNc), because it grows with the tick's distance from its
+  120 s mean.
+- Proposed TWAP window: 60 s (builder choice open, see below). Worst blocked time 116 s (AMZNc), 57 s (GOOGLc).
+
+### baseBand and slice caps (R15, R58)
+
+Test: `SliceImpact.t.sol`. For each stock, the largest sale (USDC out) whose price impact stays within each
+impact budget. Impact = the sale's average price before the fee against the pool price before the sale. The
+search stops within 100 USDC or 1%. **[stand-in]**
+
+| Stock | fee() ppm | Pool USDC | Largest sale at impact 0.25% / 0.50% / 0.75% / 1.00% / 1.50% (USDC) |
+| --- | --- | --- | --- |
+| AAPLc | 216 | 311,142 | 128,832 / 165,294 / 196,894 / 224,848 / 269,818 |
+| AMZNc | 326 | 355,733 | 99,355 / 150,075 / 182,035 / 204,269 / 236,229 |
+| GOOGLc | 336 | 411,062 | 89,919 / 130,865 / 166,994 / 202,319 / 268,154 |
+| METAc | 295 | 240,610 | 62,502 / 81,300 / 94,928 / 107,147 / 128,764 |
+| MSFTc | 413 | 162,031 | 100,004 / 149,373 / 158,234 / 160,765 / 160,765 |
+| NVDAc | 278 | 652,474 | 80,922 / 127,436 / 164,392 / 197,526 / 257,421 |
+| TSLAc | 281 | 244,770 | 72,188 / 139,595 / 172,104 / 186,446 / 206,525 |
+| SPCXc | 427 | 381,351 | 29,793 / 78,206 / 132,579 / 177,268 / 226,427 |
+
+- MSFTc at 1.00% and 1.50% is limited by the pool's USDC side, not by impact.
+- TSLAc separately: at this block its in-range liquidity (2.36e13) is not the lowest, and its caps are mid-range.
+  The smallest caps at 0.25% to 0.50% are SPCXc and METAc.
+- baseBand per stock = 0.5% + TWAP lag + impact budget, with baseBand + fee <= 2%. The TWAP lag term is open
+  (builder choice): the measured worst-case lags above leave no impact budget for GOOGLc and AMZNc. Slice caps
+  follow from this table once the lag term is set. Caps come from one block; pool liquidity moves.
+
+### Gas of one protect-shaped call
+
+Test: `ProtectShapeGas.t.sol`. On NVDAc, a holder contract runs on its own loan: Morpho flash loan of 1,000 USDC,
+spoke repay, spoke withdraw of the slice (60 s TWAP less 2%), exact-output sale, supply of the unsold stock,
+Morpho repay. Execution gas: 525,371 (add 21,000 and calldata for a transaction). Not included: the guard's
+position-manager calls, rule and price checks, fee and tip transfers, receipt event. **[stand-in]**
