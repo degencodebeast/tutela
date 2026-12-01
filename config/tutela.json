@@ -6,6 +6,7 @@
     "blockNumber": 62300000,
     "label": "Replay on a copy of Base"
   },
+  "countryHeader": "x-vercel-ip-country",
   "builderCode": {
     "value": "bc_tutela_test",
     "isTestValue": true,

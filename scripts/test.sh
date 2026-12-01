@@ -7,5 +7,5 @@ echo "== contract tests (seam 1, fork)"
 forge test
 echo "== server and keeper tests (seam 2, fork)"
 (cd backend && go vet ./... && go test -count=1 -p 1 ./...)
-echo "== page type check"
-(cd web && npm run --silent typecheck)
+echo "== page type check and unit tests"
+(cd web && npm run --silent typecheck && npm run --silent test)

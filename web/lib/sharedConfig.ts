@@ -6,6 +6,8 @@ export type Mode = "fork" | "mainnet";
 export type SharedConfig = {
   mode: Mode;
   forkLabel: string;
+  /** The request header in which the page host (Vercel) sets the visitor's country. Read only by the page server. */
+  countryHeader: string;
   builderCode: { value: string; isTestValue: boolean };
 };
 
@@ -26,9 +28,13 @@ export async function readSharedConfig(): Promise<SharedConfig> {
   const { mode } = raw;
   if (mode !== "fork" && mode !== "mainnet") throw new Error(`unknown mode ${String(mode)}`);
   const { label } = raw.fork;
+  const { countryHeader } = raw;
+  if (typeof countryHeader !== "string" || countryHeader === "") {
+    throw new Error("config/tutela.json needs countryHeader");
+  }
   const { value, isTestValue } = raw.builderCode;
   if (typeof label !== "string" || typeof value !== "string" || typeof isTestValue !== "boolean") {
     throw new Error("config/tutela.json has the wrong shape");
   }
-  return { mode, forkLabel: label, builderCode: { value, isTestValue } };
+  return { mode, forkLabel: label, countryHeader, builderCode: { value, isTestValue } };
 }
