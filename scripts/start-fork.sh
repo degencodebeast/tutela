@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Start a local Anvil copy of Base mainnet at the pinned block, on http://127.0.0.1:8545 (FORK_PORT overrides the port for tests).
+# Start a local Anvil copy of Base mainnet at the pinned block, on http://127.0.0.1:$FORK_PORT (8545 when FORK_PORT is unset;
+# otherwise 8600 to 8699, see scripts/fork-port.sh). A busy port is refused and nothing is started.
 #
 # The fork source is read from $BASE_RPC_URL. This script never prints it: Anvil runs with
 # --quiet and all of its output goes to /dev/null, because its banner and errors can name the URL.
@@ -8,8 +9,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-FORK_PORT="${FORK_PORT:-8545}"   # tests use another local port
-FORK_RPC="http://127.0.0.1:$FORK_PORT"
+. scripts/fork-port.sh
+fork_port_check || exit 1
+FORK_RPC="http://127.0.0.1:${FORK_PORT}"
 FORK_BLOCK="$(jq -r '.fork.blockNumber' config/tutela.json)"
 PID_FILE="logs/anvil.pid"
 mkdir -p logs

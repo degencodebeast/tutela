@@ -19,7 +19,7 @@ Tools: Foundry (forge, anvil, cast) with solc 0.8.30, Go 1.26, Node 24.
 | Walking path through the page | `./scripts/page-path.sh` |
 | Stop the fork | `./scripts/stop-fork.sh` |
 
-`./scripts/deploy-fork.sh` has `http://127.0.0.1:8545` written in it and reads no RPC variable, so it cannot reach mainnet.
+`./scripts/deploy-fork.sh` has the host `127.0.0.1` written in it, takes only a port from `FORK_PORT` (8545 when unset, otherwise 8600 to 8699) and reads no RPC variable, so it cannot reach mainnet. `./scripts/with-fork.sh <command>` starts a fork, runs the command and always stops the fork.
 
 The shared config in `config/` (guard address, guard ABI, fork or mainnet mode, Builder Code) is read by the server, the page and the keeper. The Builder Code there is a marked test value.
 

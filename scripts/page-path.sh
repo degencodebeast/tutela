@@ -6,7 +6,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 export TUTELA_ROOT="$ROOT"
-export TUTELA_RPC_URL="http://127.0.0.1:8545"
+. scripts/fork-port.sh
+fork_port_check || exit 1
+export TUTELA_RPC_URL="http://127.0.0.1:${FORK_PORT}"
 export TUTELA_SERVER_RPC_URL="$TUTELA_RPC_URL"
 export TUTELA_KEEPER_RPC_URL="$TUTELA_RPC_URL"
 # Local-only throwaway secret for the shared secret header; the real value is set on the hosts.

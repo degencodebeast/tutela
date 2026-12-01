@@ -2,7 +2,9 @@
 # Test for verify.sh in a throwaway repository with fake fork scripts. No fork, no network.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-real_stop="$(cd "$here/../../../.." && pwd)/scripts/stop-fork.sh"
+repo="$(cd "$here/../../../.." && pwd)"
+real_stop="$repo/scripts/stop-fork.sh"
+export HEAVY_MEM_FLOOR_MB=0   # the memory floor has its own test below
 tmp="$(mktemp -d)"
 fail=0
 trap 'rm -rf "$tmp"' EXIT
@@ -11,10 +13,11 @@ ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
 
 new_repo() { # name, start-fork body
-  r="$tmp/$1"; mkdir -p "$r/scripts" "$r/.worktrees" "$r/.claude/skills/verify/scripts"
+  r="$tmp/$1"; mkdir -p "$r/scripts" "$r/.claude/skills/verify/scripts"
   git -C "$r" init -q
   cp "$here/verify.sh" "$r/.claude/skills/verify/scripts/verify.sh"
   cp "$real_stop" "$r/scripts/stop-fork.sh"
+  cp "$repo/scripts/fork-port.sh" "$repo/scripts/mem-floor.sh" "$r/scripts/"
   printf '#!/usr/bin/env bash\ncd "$(dirname "$0")/.."; mkdir -p logs\n%s\n' "$2" > "$r/scripts/start-fork.sh"
   for s in deploy-fork page-path; do printf '#!/usr/bin/env bash\nexit 0\n' > "$r/scripts/$s.sh"; done
   chmod +x "$r"/scripts/*.sh
@@ -24,56 +27,35 @@ alive() { kill -0 "$1" 2>/dev/null; }
 
 # 1. A start that fails after it wrote its pid file leaves no process behind.
 r="$(new_repo failstart 'sleep 400 >/dev/null 2>&1 & echo $! > logs/anvil.pid; exit 1')"
-(cd "$r" && BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1)
+(cd "$r" && BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1)
 pid="$(cat "$r/logs/anvil.pid" 2>/dev/null || true)"
 if [ -n "$pid" ] && alive "$pid"; then bad "failed start leaves the fork process"; kill "$pid"; else ok "failed start leaves no process"; fi
 
 # 2. An interrupted start leaves no process behind.
 r="$(new_repo termstart 'sleep 401 >/dev/null 2>&1 & echo $! > logs/anvil.pid; sleep 30')"
-(cd "$r" && exec env BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1) &
+(cd "$r" && exec env BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1) &
 vpid=$!
 sleep 3; kill -TERM "$vpid" 2>/dev/null; wait "$vpid" 2>/dev/null
 sleep 1
 pid="$(cat "$r/logs/anvil.pid" 2>/dev/null || true)"
 if [ -n "$pid" ] && alive "$pid"; then bad "interrupted start leaves the fork process"; kill "$pid"; else ok "interrupted start leaves no process"; fi
-[ -d "$r/.worktrees/HEAVY.lock" ] && bad "lock left after interrupt" || ok "lock removed after interrupt"
-
-# 3. A fresh clone (no .worktrees folder) still gets the lock, fast.
-r="$(new_repo fresh 'exit 1')"; rmdir "$r/.worktrees"
-s=$SECONDS
-out="$(cd "$r" && BASE_RPC_URL=x VERIFY_LOCK_TRIES=3 VERIFY_LOCK_SLEEP=1 ./.claude/skills/verify/scripts/verify.sh 2>&1)"
-if echo "$out" | grep -q "heavy-job lock *green" && [ $((SECONDS - s)) -lt 20 ]; then ok "lock taken without a .worktrees folder"; else bad "lock not taken on a fresh clone"; fi
-
-# 4. A busy lock fails after the last try with no extra sleep.
-r="$(new_repo busy 'exit 1')"; mkdir "$r/.worktrees/HEAVY.lock"
-s=$SECONDS
-out="$(cd "$r" && BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 VERIFY_LOCK_SLEEP=30 ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
-if [ "$rc" -ne 0 ] && echo "$out" | grep -q "lock busy" && [ $((SECONDS - s)) -lt 20 ]; then ok "busy lock fails at once"; else bad "busy lock wait too long or wrong result"; fi
-[ -d "$r/.worktrees/HEAVY.lock" ] && ok "foreign lock kept" || bad "foreign lock removed"
-
-# 5. Lock that cannot be created and does not exist fails at once.
-r="$(new_repo nolock 'exit 1')"; rmdir "$r/.worktrees"; touch "$r/.worktrees"
-s=$SECONDS
-out="$(cd "$r" && BASE_RPC_URL=x VERIFY_LOCK_TRIES=5 VERIFY_LOCK_SLEEP=1 ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
-if [ "$rc" -ne 0 ] && [ $((SECONDS - s)) -lt 20 ]; then ok "uncreatable lock fails at once"; else bad "uncreatable lock waits"; fi
 
 # 6. Evidence from an earlier run does not survive an early failure.
 r="$(new_repo stale 'exit 1')"; mkdir -p "$r/logs/verify"; echo old > "$r/logs/verify/page-path.png"
-(cd "$r" && env -u BASE_RPC_URL VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1)
+(cd "$r" && env -u BASE_RPC_URL ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1)
 [ -e "$r/logs/verify/page-path.png" ] && bad "stale screenshot kept" || ok "stale screenshot removed"
 
 # 7. A fork this run did not start is refused and left alone.
 r="$(new_repo foreign 'echo "Something already answers" >&2; exit 1')"
 sleep 400 >/dev/null 2>&1 &
 fpid=$!; echo "$fpid" > "$r/logs-pid.tmp"; mkdir -p "$r/logs"; mv "$r/logs-pid.tmp" "$r/logs/anvil.pid"
-fakebin="$tmp/fakebin"; mkdir -p "$fakebin"; printf '#!/bin/sh\necho 1\n' > "$fakebin/cast"; chmod +x "$fakebin/cast"
-out="$(cd "$r" && PATH="$fakebin:$PATH" BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
+out="$(cd "$r" && BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
 if [ "$rc" -ne 0 ] && alive "$fpid"; then ok "foreign fork refused and left running"; else bad "foreign fork killed or run passed"; fi
 kill "$fpid" 2>/dev/null
 
 # 8. A signal before the start writes its pid file leaves no later fork.
 r="$(new_repo earlysig 'sleep 2; touch logs/spawned')"
-(cd "$r" && exec env BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1) &
+(cd "$r" && exec env BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1) &
 vpid=$!
 sleep 1; kill -TERM "$vpid" 2>/dev/null; wait "$vpid" 2>/dev/null
 sleep 4
@@ -83,11 +65,11 @@ sleep 4
 r="$(new_repo twosig 'echo $$ > logs/anvil.pid; exit 0')"
 printf '#!/usr/bin/env bash\nsleep 30\n' > "$r/scripts/deploy-fork.sh"
 printf '#!/usr/bin/env bash\nsleep 3\nrm -f "$(dirname "$0")/../logs/anvil.pid"\n' > "$r/scripts/stop-fork.sh"
-(cd "$r" && exec env BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1) &
+(cd "$r" && exec env BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1) &
 vpid=$!
 sleep 2; kill -TERM "$vpid" 2>/dev/null; sleep 1; kill -TERM "$vpid" 2>/dev/null; wait "$vpid" 2>/dev/null
 sleep 3
-[ -d "$r/.worktrees/HEAVY.lock" ] && bad "lock left after two signals" || ok "lock removed after two signals"
+[ -e "$r/logs/anvil.pid" ] && bad "teardown cut short by the second signal" || ok "teardown finished after two signals"
 
 # 10. A signal during the page step stops the whole step: its server, its foreground child, nothing left.
 page_stub='#!/usr/bin/env bash
@@ -99,7 +81,7 @@ for sig in TERM INT; do
   r="$(new_repo "sig$sig" 'echo $$ > logs/anvil.pid; exit 0')"
   printf '%s' "$page_stub" > "$r/scripts/page-path.sh"
   # A background job starts with INT ignored; restore the default so the test can send INT.
-  (cd "$r" && exec env BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 python3 -c 'import signal,os; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv("./.claude/skills/verify/scripts/verify.sh", ["verify.sh"])' >/dev/null 2>&1) &
+  (cd "$r" && exec env BASE_RPC_URL=x python3 -c 'import signal,os; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv("./.claude/skills/verify/scripts/verify.sh", ["verify.sh"])' >/dev/null 2>&1) &
   vpid=$!
   sleep 3; kill -"$sig" "$vpid" 2>/dev/null; wait "$vpid" 2>/dev/null; rc=$?
   sleep 1
@@ -108,14 +90,41 @@ for sig in TERM INT; do
   want=143; [ "$sig" = INT ] && want=130
   [ "$left" = 0 ] && ok "$sig leaves no page-step process" || bad "$sig left $left page-step process(es)"
   [ "$rc" = "$want" ] && ok "$sig exit code $want" || bad "$sig exit code $rc, wanted $want"
-  [ -d "$r/.worktrees/HEAVY.lock" ] && bad "lock left after $sig" || ok "lock removed after $sig"
-done
+  done
 
 # 11. A normal run goes through every step to PASS.
 r="$(new_repo full 'echo $$ > logs/anvil.pid; exit 0')"
 printf '#!/usr/bin/env bash\ncd "$(dirname "$0")/.."\necho "Staged loan: x"; echo "  2 passed"; echo png > logs/walking-path.png\n' > "$r/scripts/page-path.sh"
 cp "$here/scan.sh" "$r/.claude/skills/verify/scripts/"
 printf "PATTERN='zzmadeupname'\n" > "$r/pattern.sh"
-out="$(cd "$r" && SCAN_PATTERN_FILE="$r/pattern.sh" BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
+out="$(cd "$r" && SCAN_PATTERN_FILE="$r/pattern.sh" BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
 if [ "$rc" = 0 ] && echo "$out" | grep -q "verify: PASS" && [ -s "$r/logs/verify/page-path.png" ]; then ok "full run passes with evidence"; else bad "full run did not pass (rc $rc)"; fi
+
+# 12. A busy fork port is refused and the listener is left alone.
+anvil --quiet --port 8687 >/dev/null 2>&1 &
+bpid=$!
+for _ in $(seq 1 20); do [ -n "$(lsof -nP -iTCP:8687 -sTCP:LISTEN -t 2>/dev/null)" ] && break; sleep 0.5; done
+r="$(new_repo busyport 'touch logs/started; exit 0')"
+out="$(cd "$r" && FORK_PORT=8687 BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ] && echo "$out" | grep -q "port 8687 is busy" && [ ! -e "$r/logs/started" ] && alive "$bpid"; then ok "busy port refused, nothing started, listener alive"; else bad "busy port not refused (rc $rc)"; fi
+kill "$bpid" 2>/dev/null
+
+# 13. A port outside the rule is refused before anything runs.
+for p in 8546 8700 08600; do
+  r="$(new_repo "badport$p" 'touch logs/started; exit 0')"
+  out="$(cd "$r" && FORK_PORT=$p BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
+  if [ "$rc" -ne 0 ] && echo "$out" | grep -q "FORK_PORT is not allowed" && [ ! -e "$r/logs/started" ]; then ok "port $p refused"; else bad "port $p not refused"; fi
+done
+
+# 14. Below the memory floor the run waits (and says so), and a signal during the wait leaves nothing behind.
+mkdir -p "$tmp/lowmem"
+printf '#!/bin/sh\necho "Mach Virtual Memory Statistics: (page size of 16384 bytes)"\necho "Pages free: 100."\necho "Pages inactive: 100."\n' > "$tmp/lowmem/vm_stat"; chmod +x "$tmp/lowmem/vm_stat"
+r="$(new_repo lowmem 'touch logs/started; exit 0')"
+(cd "$r" && exec env PATH="$tmp/lowmem:$PATH" HEAVY_MEM_FLOOR_MB=2048 HEAVY_MEM_POLL_SECS=1 BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh >"$tmp/low.out" 2>&1) &
+vpid=$!
+sleep 3; kill -TERM "$vpid" 2>/dev/null; wait "$vpid" 2>/dev/null; rc=$?
+if grep -q "floor 2048 MB" "$tmp/low.out" && [ ! -e "$r/logs/started" ] && [ "$rc" = 143 ]; then ok "low memory: waits, starts nothing, stops on TERM"; else bad "low memory run wrong (rc $rc)"; fi
+
+# 15. No script in the repository takes HEAVY.lock any more.
+if grep -rIl 'HEAVY\.lock\|VERIFY_LOCK' "$repo/scripts" "$here" 2>/dev/null | grep -v 'verify.test.sh' | grep -q .; then bad "HEAVY.lock still named in a script"; else ok "HEAVY.lock gone from the scripts"; fi
 exit $fail

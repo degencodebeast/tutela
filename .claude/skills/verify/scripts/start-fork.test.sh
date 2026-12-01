@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Test: scripts/start-fork.sh forks through the foundry.toml alias fork_source, so the fork source never appears
-# in the process arguments. Upstream and fork are plain local anvil ports (8590, 8591). No network.
+# in the process arguments. Upstream and fork are plain local anvil ports (8685, 8686). No network.
 # Prints only a count for the argument check, never the argument list.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../../.." && pwd)"
 tmp="$(mktemp -d)"
-UP=8590 FK=8591
+UP=8685 FK=8686
 up_url="http://127.0.0.1:$UP"
 up_pid=""
 fail=0
@@ -23,7 +23,7 @@ for p in $UP $FK; do
 done
 
 mkdir -p "$tmp/scripts" "$tmp/config" "$tmp/logs"
-cp "$repo/scripts/start-fork.sh" "$tmp/scripts/"
+cp "$repo/scripts/start-fork.sh" "$repo/scripts/fork-port.sh" "$tmp/scripts/"
 cp "$repo/foundry.toml" "$tmp/"
 echo '{"fork":{"blockNumber":2}}' > "$tmp/config/tutela.json"
 

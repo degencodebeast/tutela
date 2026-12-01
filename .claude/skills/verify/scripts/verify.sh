@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Verify the page path end to end on a local Anvil fork of Base mainnet at the pinned block.
-# Takes the heavy-job lock, starts the fork, deploys, drives the page, scans this skill, tears down.
+# Waits for the memory floor, starts the fork on FORK_PORT (8545 when unset, else 8600 to 8699), deploys, drives the page,
+# scans this skill, tears down. A busy fork port is refused and left alone.
 # Exit 0 = every step green. Evidence stays in logs/verify/ after teardown.
 # Needs BASE_RPC_URL in the environment (the fork source; never printed).
 set -uo pipefail
 set -m   # each background step gets its own process group, so cleanup can stop its children too
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 EVD="logs/verify"
-LOCK="${VERIFY_LOCK_DIR:-$(git rev-parse --git-common-dir)/../.worktrees/HEAVY.lock}"
-LOCKED=0 FORKED=0 FAILED=0 CHILD=""
+. scripts/fork-port.sh
+. scripts/mem-floor.sh
+FORKED=0 FAILED=0 CHILD=""
 
 step() { printf '%-34s' "$1"; }
 green() { echo "green"; }
@@ -29,25 +31,20 @@ cleanup() {
   trap '' INT TERM   # a second signal must not interrupt the teardown
   if [ -n "$CHILD" ]; then kill -TERM -- "-$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; fi
   if [ "$FORKED" = 1 ]; then ./scripts/stop-fork.sh >/dev/null 2>&1; fi
-  if [ "$LOCKED" = 1 ]; then rm -rf "$LOCK"; fi
 }
 trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 finish() { echo "---"; [ "$FAILED" = 0 ] && echo "verify: PASS" || echo "verify: FAIL (logs in $EVD/)"; exit "$FAILED"; }
 
-step "heavy-job lock"
-tries="${VERIFY_LOCK_TRIES:-10}"
-mkdir -p "$(dirname "$LOCK")" 2>/dev/null
-for i in $(seq 1 "$tries"); do
-  if mkdir "$LOCK" 2>/dev/null; then LOCKED=1; break; fi
-  # No lock folder and mkdir still failed: waiting cannot help.
-  [ -d "$LOCK" ] || { red "cannot create the lock folder"; finish; }
-  [ "$i" -lt "$tries" ] && sleep "${VERIFY_LOCK_SLEEP:-60}"
-done
-if [ "$LOCKED" = 1 ]; then echo "verify $(date -u +%FT%TZ)" > "$LOCK/owner"; green; else red "lock busy"; finish; fi
-rm -rf "$EVD"   # from here this run owns the evidence folder
+rm -rf "$EVD"   # this run owns the evidence folder from the start
 mkdir -p "$EVD"
+
+step "fork port"
+if fork_port_check; then green; echo "  port $FORK_PORT"; else red "FORK_PORT is not allowed"; finish; fi
+
+step "memory floor"
+if wait_for_memory; then green; else red "memory floor check failed"; finish; fi
 
 step "fork source set"
 if [ -n "${BASE_RPC_URL:-}" ]; then green; else red "BASE_RPC_URL not set"; finish; fi
@@ -55,8 +52,8 @@ if [ -n "${BASE_RPC_URL:-}" ]; then green; else red "BASE_RPC_URL not set"; fini
 step "fork start (pinned block)"
 # Refuse a fork this run did not start: a live pid in the pid file or an answer on the port is someone else's.
 if { [ -f logs/anvil.pid ] && kill -0 "$(cat logs/anvil.pid)" 2>/dev/null; } \
-   || cast block-number --rpc-url http://127.0.0.1:8545 >/dev/null 2>&1; then
-  red "a fork is already running that this run did not start"; finish
+   || [ -n "$(lsof -nP -iTCP:"$FORK_PORT" -sTCP:LISTEN -t 2>/dev/null | head -n 1)" ]; then
+  red "port $FORK_PORT is busy or a fork this run did not start is running"; finish
 fi
 FORKED=1   # start-fork.sh writes its pid file before it waits, so stop is needed even if the start fails
 if run "$EVD/fork.log" ./scripts/start-fork.sh; then green; sed 's/^/  /' "$EVD/fork.log"; else red "$(cat "$EVD/fork.log")"; finish; fi
