@@ -50,7 +50,7 @@ contract TutelaGuardSetupForkTest is Test {
         uint256 forkBlock = vm.parseJsonUint(vm.readFile("config/tutela.json"), ".fork.blockNumber");
         vm.createSelectFork("fork", forkBlock);
         vm.prank(deployer);
-        guard = new TutelaGuard(SPOKE, GIVER, TAKER, deployer);
+        guard = new TutelaGuard(SPOKE, GIVER, TAKER, MORPHO, _caps(), deployer);
         vm.etch(address(NVDAC), address(new StandInStockToken()).code);
         // The hub checks its token balance against its own books, which the stand-in starts without.
         NVDAC.mint(HUB, 1e18);
@@ -811,6 +811,13 @@ contract TutelaGuardSetupForkTest is Test {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// Slice caps for the guard: setup does not use them; every stock gets the same test value.
+    function _caps() internal pure returns (uint256[9] memory caps) {
+        for (uint256 r; r < 9; r++) {
+            if (r != USDC_RESERVE) caps[r] = 1_000_000e6;
+        }
+    }
 
     function _updates2(address a, bool approveA, address b, bool approveB)
         internal
