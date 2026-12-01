@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.30;
+
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {ISpokePermits, ITakerPermits, SetUserPositionManagers, WithdrawPermit} from "./AavePermits.sol";
+
+/// @notice The Tutela guard: holds each borrower's rule. Not upgradable. It never holds borrow rights and
+/// holds no tokens after any call.
+///
+/// Setup, top-up and revoke submit the borrower's own Aave signatures. The guard checks only that the
+/// caller is the borrower and what each signature grants; Aave checks the signature (EIP-1271 for a
+/// contract wallet), its nonce and its deadline.
+contract TutelaGuard is Ownable {
+    /// The trigger and target are health factors with 18 decimals.
+    struct Rule {
+        uint256 trigger;
+        uint256 target;
+        uint256 guardedStock;
+        bool active;
+    }
+
+    uint256 public constant MIN_TRIGGER = 1.12e18;
+    uint256 public constant MAX_TRIGGER = 1.35e18;
+    uint256 public constant MIN_TARGET_ABOVE_TRIGGER = 0.05e18;
+    uint256 public constant MAX_TARGET = 1.6e18;
+
+    /// Reserve ids on the Coinbase Stocks spoke: 0 to 6 and 8 are stocks, 7 is USDC.
+    uint256 private constant USDC_RESERVE = 7;
+    uint256 private constant LAST_STOCK_RESERVE = 8;
+
+    ISpokePermits public immutable spoke;
+    address public immutable giver;
+    ITakerPermits public immutable taker;
+
+    mapping(address borrower => Rule) private _rules;
+
+    event RuleSet(address indexed borrower, uint256 guardedStock, uint256 trigger, uint256 target);
+    event Revoked(address indexed borrower, uint256 guardedStock);
+
+    error NotYourSignature();
+    error WrongPositionManagers();
+    error WrongPermit();
+    error NotAStock(uint256 reserveId);
+    error BadTrigger(uint256 trigger);
+    error BadTarget(uint256 trigger, uint256 target);
+    error RuleOn();
+    error RuleOff();
+
+    constructor(address spoke_, address giver_, address taker_, address owner_) Ownable(owner_) {
+        spoke = ISpokePermits(spoke_);
+        giver = giver_;
+        taker = ITakerPermits(taker_);
+    }
+
+    function ruleOf(address borrower) external view returns (Rule memory) {
+        return _rules[borrower];
+    }
+
+    /// Turns the guard on for the caller's loan in one transaction. `managers` approves the Giver and the
+    /// Taker as the caller's position managers; `permit` grants the guard a Taker withdraw allowance (the
+    /// allowance cap) for the guarded stock. Change the guarded stock by revoke, then setup again.
+    function setup(
+        SetUserPositionManagers calldata managers,
+        bytes calldata managersSignature,
+        WithdrawPermit calldata permit,
+        bytes calldata permitSignature,
+        uint256 trigger,
+        uint256 target
+    ) external {
+        if (managers.onBehalfOf != msg.sender) revert NotYourSignature();
+        if (_rules[msg.sender].active) revert RuleOn();
+        _checkManagers(managers);
+        uint256 stock = permit.reserveId;
+        if (stock == USDC_RESERVE || stock > LAST_STOCK_RESERVE) revert NotAStock(stock);
+        _checkPermit(permit, stock);
+        if (permit.amount == 0) revert WrongPermit();
+        _checkRule(trigger, target);
+
+        spoke.setUserPositionManagersWithSig(managers, managersSignature);
+        taker.approveWithdrawWithSig(permit, permitSignature);
+        _rules[msg.sender] = Rule(trigger, target, stock, true);
+        emit RuleSet(msg.sender, stock, trigger, target);
+    }
+
+    /// Changes the trigger and target of the caller's rule.
+    function setRule(uint256 trigger, uint256 target) external {
+        Rule storage rule = _rules[msg.sender];
+        if (!rule.active) revert RuleOff();
+        _checkRule(trigger, target);
+        rule.trigger = trigger;
+        rule.target = target;
+        emit RuleSet(msg.sender, rule.guardedStock, trigger, target);
+    }
+
+    /// Sets a new allowance cap for the guarded stock from one Taker withdraw permit.
+    function topUp(WithdrawPermit calldata permit, bytes calldata permitSignature) external {
+        Rule storage rule = _rules[msg.sender];
+        _checkPermit(permit, rule.guardedStock);
+        if (!rule.active) revert RuleOff();
+        if (permit.amount == 0) revert WrongPermit();
+        taker.approveWithdrawWithSig(permit, permitSignature);
+    }
+
+    /// Sets the allowance cap to 0 from one Taker withdraw permit for 0, and turns the rule off. The
+    /// borrower's Giver and Taker approvals stay: other apps may use those shared Aave contracts.
+    function revoke(WithdrawPermit calldata permit, bytes calldata permitSignature) external {
+        Rule storage rule = _rules[msg.sender];
+        _checkPermit(permit, rule.guardedStock);
+        if (permit.amount != 0) revert WrongPermit();
+        taker.approveWithdrawWithSig(permit, permitSignature);
+        rule.active = false;
+        emit Revoked(msg.sender, rule.guardedStock);
+    }
+
+    /// The managers signature must approve exactly the Giver and the Taker, so it can never give the guard
+    /// or anyone else borrow rights.
+    function _checkManagers(SetUserPositionManagers calldata managers) private view {
+        if (managers.updates.length != 2) revert WrongPositionManagers();
+        address first = managers.updates[0].positionManager;
+        address second = managers.updates[1].positionManager;
+        bool giverAndTaker =
+            (first == giver && second == address(taker)) || (first == address(taker) && second == giver);
+        if (!giverAndTaker || !managers.updates[0].approve || !managers.updates[1].approve) {
+            revert WrongPositionManagers();
+        }
+    }
+
+    /// The permit must be the caller's own, on this spoke, for the given stock, and name the guard.
+    function _checkPermit(WithdrawPermit calldata permit, uint256 stock) private view {
+        if (permit.owner != msg.sender) revert NotYourSignature();
+        if (permit.spoke != address(spoke) || permit.spender != address(this) || permit.reserveId != stock) {
+            revert WrongPermit();
+        }
+    }
+
+    function _checkRule(uint256 trigger, uint256 target) private pure {
+        if (trigger < MIN_TRIGGER || trigger > MAX_TRIGGER) revert BadTrigger(trigger);
+        if (target < trigger + MIN_TARGET_ABOVE_TRIGGER || target > MAX_TARGET) revert BadTarget(trigger, target);
+    }
+}
