@@ -1,0 +1,143 @@
+package server_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/fork"
+	"tutela/backend/internal/forktest"
+	"tutela/backend/internal/keeper"
+	"tutela/backend/internal/loan"
+	"tutela/backend/internal/server"
+)
+
+type loanResponse struct {
+	Address      string `json:"address"`
+	Mode         string `json:"mode"`
+	Label        string `json:"label"`
+	HasLoan      bool   `json:"hasLoan"`
+	HealthFactor string `json:"healthFactor"`
+	Receipts     []struct {
+		TxHash       string `json:"txHash"`
+		Caller       string `json:"caller"`
+		HealthFactor string `json:"healthFactor"`
+	} `json:"receipts"`
+	ProtectCheck struct {
+		WouldSucceed bool   `json:"wouldSucceed"`
+		RevertReason string `json:"revertReason"`
+	} `json:"protectCheck"`
+}
+
+func get(t *testing.T, h http.Handler, path string) (int, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	body, _ := io.ReadAll(w.Result().Body)
+	return w.Code, string(body)
+}
+
+func decode(t *testing.T, body string) loanResponse {
+	t.Helper()
+	var r loanResponse
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatalf("decode %q: %v", body, err)
+	}
+	return r
+}
+
+func TestLoanRoute_stagedLoanUnderTrigger_showsHealthFactorAndProtectWouldSucceed(t *testing.T) {
+	client, cfg := forktest.Setup(t)
+	ctx := context.Background()
+	borrower, err := fork.StageLoan(ctx, client, forktest.RepoRoot(), cfg, forktest.FreshAddress(t), fork.StagedHealthFactor)
+	if err != nil {
+		t.Fatalf("stage loan: %v", err)
+	}
+	h := server.New(cfg, loan.NewReader(client, cfg))
+
+	code, body := get(t, h, "/api/loan/"+borrower.Hex())
+	if code != http.StatusOK {
+		t.Fatalf("status %d, body %s", code, body)
+	}
+	r := decode(t, body)
+	if !r.HasLoan || r.HealthFactor != "1.10" {
+		t.Errorf("hasLoan=%v healthFactor=%q, want true and 1.10 (the staged value)", r.HasLoan, r.HealthFactor)
+	}
+	if r.Mode != "fork" || r.Label != "Replay on a copy of Base" {
+		t.Errorf("mode=%q label=%q", r.Mode, r.Label)
+	}
+	if !r.ProtectCheck.WouldSucceed || len(r.Receipts) != 0 {
+		t.Errorf("before protect: protectCheck=%+v receipts=%d", r.ProtectCheck, len(r.Receipts))
+	}
+}
+
+func TestLoanRoute_afterKeeperProtect_listsStubReceipt(t *testing.T) {
+	client, cfg := forktest.Setup(t)
+	ctx := context.Background()
+	borrower, err := fork.StageLoan(ctx, client, forktest.RepoRoot(), cfg, forktest.FreshAddress(t), fork.StagedHealthFactor)
+	if err != nil {
+		t.Fatalf("stage loan: %v", err)
+	}
+	result, err := keeper.ProtectOnce(ctx, client, cfg, borrower)
+	if err != nil {
+		t.Fatalf("keeper: %v", err)
+	}
+	if result.RevertReason != "" || result.TxHash == (common.Hash{}) {
+		t.Fatalf("keeper result %+v, want a sent protect", result)
+	}
+
+	_, body := get(t, server.New(cfg, loan.NewReader(client, cfg)), "/api/loan/"+borrower.Hex())
+	r := decode(t, body)
+	if len(r.Receipts) != 1 {
+		t.Fatalf("receipts %d, want 1: %s", len(r.Receipts), body)
+	}
+	got := r.Receipts[0]
+	if got.TxHash != result.TxHash.Hex() || !strings.EqualFold(got.Caller, fork.KeeperAccount.Hex()) || got.HealthFactor != "1.10" {
+		t.Errorf("receipt %+v, want tx %s from the keeper at 1.10", got, result.TxHash.Hex())
+	}
+}
+
+func TestLoanRoute_addressWithNoLoan_showsRevertReason(t *testing.T) {
+	client, cfg := forktest.Setup(t)
+	nobody := common.HexToAddress("0x000000000000000000000000000000000000dEaD")
+
+	code, body := get(t, server.New(cfg, loan.NewReader(client, cfg)), "/api/loan/"+nobody.Hex())
+	if code != http.StatusOK {
+		t.Fatalf("status %d, body %s", code, body)
+	}
+	r := decode(t, body)
+	if r.HasLoan || r.ProtectCheck.WouldSucceed || !strings.HasPrefix(r.ProtectCheck.RevertReason, "NoLoan(") {
+		t.Errorf("hasLoan=%v protectCheck=%+v, want no loan and a NoLoan revert", r.HasLoan, r.ProtectCheck)
+	}
+}
+
+func TestLoanRoute_badAddress_is400(t *testing.T) {
+	_, cfg := forktest.Setup(t)
+	code, _ := get(t, server.New(cfg, nil), "/api/loan/not-an-address")
+	if code != http.StatusBadRequest {
+		t.Errorf("status %d, want 400", code)
+	}
+}
+
+// R34: the RPC address, which carries the provider key, never reaches a response, even when the read fails.
+func TestLoanRoute_rpcFailure_neverEchoesRpcURL(t *testing.T) {
+	_, cfg := forktest.Setup(t)
+	const secret = "SECRET-KEY-9f8e7d"
+	reader, err := loan.Dial(context.Background(), "http://127.0.0.1:1/"+secret, cfg)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	code, body := get(t, server.New(cfg, reader), "/api/loan/0x000000000000000000000000000000000000dEaD")
+	if code != http.StatusBadGateway {
+		t.Errorf("status %d, want 502", code)
+	}
+	if strings.Contains(body, secret) || strings.Contains(body, "127.0.0.1:1") {
+		t.Errorf("response leaks the RPC address: %s", body)
+	}
+}

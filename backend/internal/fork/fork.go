@@ -1,0 +1,203 @@
+// Package fork stages state on the local Anvil copy of Base. Every function here first checks that the
+// node is Anvil, and sends transactions only from Anvil's unlocked dev accounts or impersonated addresses:
+// no key is read or held.
+package fork
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/ethclient"
+	"github.com/ethereum/go-ethereum/rpc"
+
+	"tutela/backend/internal/config"
+	"tutela/backend/internal/loan"
+)
+
+var (
+	// KeeperAccount is Anvil dev account 1; the keeper stub sends from it.
+	KeeperAccount = common.HexToAddress("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
+	// BorrowerAccount is Anvil dev account 2; the stage command puts its loan there.
+	BorrowerAccount = common.HexToAddress("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC")
+
+	// StagedHealthFactor puts the staged loan under the default trigger 1.15.
+	StagedHealthFactor = big.NewInt(1.10e18)
+
+	hub        = common.HexToAddress("0xa4d5947Eb727A052bae69C593FfC84247EC9864E")
+	nvdac      = common.HexToAddress("0xb20000000000000000000078ee7ce2fE4908108C")
+	nvdacID    = big.NewInt(5)
+	usdcID     = big.NewInt(7)
+	collateral = big.NewInt(10e8) // 10 NVDAc
+	probe      = big.NewInt(10e6) // 10 USDC
+)
+
+const sendGas = 3_000_000
+
+var tokenABI = mustABI(`[
+ {"type":"function","name":"mint","inputs":[{"name":"to","type":"address"},{"name":"amount","type":"uint256"}],"outputs":[]},
+ {"type":"function","name":"approve","inputs":[{"name":"spender","type":"address"},{"name":"amount","type":"uint256"}],"outputs":[{"type":"bool"}]}]`)
+
+var spokeWriteABI = mustABI(`[
+ {"type":"function","name":"supply","inputs":[{"name":"reserveId","type":"uint256"},{"name":"amount","type":"uint256"},{"name":"onBehalfOf","type":"address"}],"outputs":[{"type":"uint256"},{"type":"uint256"}]},
+ {"type":"function","name":"borrow","inputs":[{"name":"reserveId","type":"uint256"},{"name":"amount","type":"uint256"},{"name":"onBehalfOf","type":"address"}],"outputs":[{"type":"uint256"},{"type":"uint256"}]},
+ {"type":"function","name":"setUsingAsCollateral","inputs":[{"name":"reserveId","type":"uint256"},{"name":"usingAsCollateral","type":"bool"},{"name":"onBehalfOf","type":"address"}],"outputs":[]}]`)
+
+// RequireAnvil fails unless the node is a local Anvil instance.
+func RequireAnvil(ctx context.Context, client *rpc.Client) error {
+	var version string
+	if err := client.CallContext(ctx, &version, "web3_clientVersion"); err != nil {
+		return errors.New("cannot read the node version")
+	}
+	if !strings.Contains(strings.ToLower(version), "anvil") {
+		return errors.New("the node is not a local Anvil fork; refusing to send")
+	}
+	return nil
+}
+
+// Send sends one transaction from an Anvil dev account or an impersonated address and waits for a successful receipt.
+func Send(ctx context.Context, client *rpc.Client, from, to common.Address, data []byte) (common.Hash, error) {
+	if err := RequireAnvil(ctx, client); err != nil {
+		return common.Hash{}, err
+	}
+	var hash common.Hash
+	// A fixed gas limit: Anvil's estimate on a fork can come out short for the spoke's calls.
+	tx := map[string]any{"from": from, "to": to, "data": hexutil.Bytes(data), "gas": hexutil.Uint64(sendGas)}
+	if err := client.CallContext(ctx, &hash, "eth_sendTransaction", tx); err != nil {
+		return common.Hash{}, err
+	}
+	eth := ethclient.NewClient(client)
+	for range 50 {
+		receipt, err := eth.TransactionReceipt(ctx, hash)
+		if errors.Is(err, ethereum.NotFound) {
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		if err != nil {
+			return hash, err
+		}
+		if receipt.Status != types.ReceiptStatusSuccessful {
+			return hash, fmt.Errorf("transaction %s reverted", hash.Hex())
+		}
+		return hash, nil
+	}
+	return hash, fmt.Errorf("no receipt for %s", hash.Hex())
+}
+
+// StageLoan gives the borrower a loan on the fork: 10 NVDAc as collateral (through the fork-only stand-in
+// token) and a USDC debt sized to the target health factor. If the borrower already has a loan, it is kept.
+// The borrower is impersonated on Anvil and given gas money, so any address works.
+func StageLoan(ctx context.Context, client *rpc.Client, root string, cfg config.Config, borrower common.Address, targetHF *big.Int) (common.Address, error) {
+	if cfg.Mode != config.ModeFork {
+		return common.Address{}, errors.New("staging runs only in fork mode")
+	}
+	if err := RequireAnvil(ctx, client); err != nil {
+		return common.Address{}, err
+	}
+	if err := client.CallContext(ctx, nil, "anvil_impersonateAccount", borrower); err != nil {
+		return common.Address{}, fmt.Errorf("impersonate borrower: %w", err)
+	}
+	if err := client.CallContext(ctx, nil, "anvil_setBalance", borrower, hexutil.EncodeBig(big.NewInt(1e18))); err != nil {
+		return common.Address{}, fmt.Errorf("fund borrower gas: %w", err)
+	}
+	hf, borrows, err := accountData(ctx, client, cfg, borrower)
+	if err != nil {
+		return common.Address{}, err
+	}
+	if borrows.Sign() > 0 {
+		return borrower, nil
+	}
+
+	code, err := standInCode(root)
+	if err != nil {
+		return common.Address{}, err
+	}
+	if err := client.CallContext(ctx, nil, "anvil_setCode", nvdac, hexutil.Bytes(code)); err != nil {
+		return common.Address{}, fmt.Errorf("set stand-in token code: %w", err)
+	}
+	maxUint := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
+	steps := []struct {
+		to   common.Address
+		abi  abi.ABI
+		name string
+		args []any
+	}{
+		// The hub checks its token balance against its own books, which the stand-in starts without.
+		{nvdac, tokenABI, "mint", []any{hub, big.NewInt(1e18)}},
+		{nvdac, tokenABI, "mint", []any{borrower, collateral}},
+		{nvdac, tokenABI, "approve", []any{cfg.Spoke, maxUint}},
+		{cfg.Spoke, spokeWriteABI, "supply", []any{nvdacID, collateral, borrower}},
+		{cfg.Spoke, spokeWriteABI, "setUsingAsCollateral", []any{nvdacID, true, borrower}},
+		{cfg.Spoke, spokeWriteABI, "borrow", []any{usdcID, probe, borrower}},
+	}
+	for _, s := range steps {
+		if err := send(ctx, client, borrower, s.to, s.abi, s.name, s.args...); err != nil {
+			return common.Address{}, err
+		}
+	}
+	// HF x debt is fixed for a given collateral, so the 10 USDC probe sizes the rest of the debt.
+	if hf, _, err = accountData(ctx, client, cfg, borrower); err != nil {
+		return common.Address{}, err
+	}
+	rest := new(big.Int).Mul(hf, probe)
+	rest.Div(rest, targetHF).Sub(rest, probe)
+	if err := send(ctx, client, borrower, cfg.Spoke, spokeWriteABI, "borrow", usdcID, rest, borrower); err != nil {
+		return common.Address{}, err
+	}
+	return borrower, nil
+}
+
+func send(ctx context.Context, client *rpc.Client, from, to common.Address, a abi.ABI, method string, args ...any) error {
+	data, err := a.Pack(method, args...)
+	if err != nil {
+		return err
+	}
+	if _, err := Send(ctx, client, from, to, data); err != nil {
+		return fmt.Errorf("%s: %w", method, err)
+	}
+	return nil
+}
+
+func accountData(ctx context.Context, client *rpc.Client, cfg config.Config, user common.Address) (hf, borrows *big.Int, err error) {
+	data, err := loan.ReadAccountData(ctx, ethclient.NewClient(client), cfg.Spoke, user)
+	if err != nil {
+		return nil, nil, err
+	}
+	return data.HealthFactor, data.BorrowCount, nil
+}
+
+func standInCode(root string) ([]byte, error) {
+	path := filepath.Join(root, "out", "StandInStockToken.sol", "StandInStockToken.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("stand-in token build output (run forge build): %w", err)
+	}
+	var artifact struct {
+		DeployedBytecode struct {
+			Object string `json:"object"`
+		} `json:"deployedBytecode"`
+	}
+	if err := json.Unmarshal(b, &artifact); err != nil {
+		return nil, err
+	}
+	return hexutil.Decode(artifact.DeployedBytecode.Object)
+}
+
+func mustABI(s string) abi.ABI {
+	a, err := abi.JSON(strings.NewReader(s))
+	if err != nil {
+		panic(err)
+	}
+	return a
+}

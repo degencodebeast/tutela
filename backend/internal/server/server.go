@@ -1,0 +1,96 @@
+// Package server is the HTTP API the page reads. It holds the RPC address; no response ever contains it.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/config"
+	"tutela/backend/internal/loan"
+)
+
+// LoanReader reads one loan's view.
+type LoanReader interface {
+	Read(ctx context.Context, borrower common.Address) (loan.View, error)
+}
+
+type loanResponse struct {
+	Address      string        `json:"address"`
+	Mode         config.Mode   `json:"mode"`
+	Label        string        `json:"label,omitempty"`
+	Guard        string        `json:"guard"`
+	HasLoan      bool          `json:"hasLoan"`
+	HealthFactor *string       `json:"healthFactor"`
+	Receipts     []receiptJSON `json:"receipts"`
+	ProtectCheck checkJSON     `json:"protectCheck"`
+}
+
+type receiptJSON struct {
+	TxHash       string `json:"txHash"`
+	BlockNumber  uint64 `json:"blockNumber"`
+	Caller       string `json:"caller"`
+	HealthFactor string `json:"healthFactor"`
+}
+
+type checkJSON struct {
+	WouldSucceed bool   `json:"wouldSucceed"`
+	RevertReason string `json:"revertReason,omitempty"`
+}
+
+// New returns the API handler.
+func New(cfg config.Config, reader LoanReader) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/loan/{address}", func(w http.ResponseWriter, r *http.Request) {
+		raw := r.PathValue("address")
+		if !common.IsHexAddress(raw) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "not an address"})
+			return
+		}
+		borrower := common.HexToAddress(raw)
+		view, err := reader.Read(r.Context(), borrower)
+		if err != nil {
+			log.Printf("loan read failed for %s: %v", borrower.Hex(), err)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, toResponse(cfg, borrower, view))
+	})
+	return mux
+}
+
+func toResponse(cfg config.Config, borrower common.Address, v loan.View) loanResponse {
+	resp := loanResponse{
+		Address:      borrower.Hex(),
+		Mode:         cfg.Mode,
+		Guard:        cfg.Guard.Hex(),
+		HasLoan:      v.HasLoan,
+		Receipts:     []receiptJSON{},
+		ProtectCheck: checkJSON{WouldSucceed: v.ProtectCheck.WouldSucceed, RevertReason: v.ProtectCheck.RevertReason},
+	}
+	if cfg.Mode == config.ModeFork {
+		resp.Label = cfg.ForkLabel
+	}
+	if v.HealthFactor != nil {
+		hf := loan.FormatHealthFactor(v.HealthFactor)
+		resp.HealthFactor = &hf
+	}
+	for _, rc := range v.Receipts {
+		resp.Receipts = append(resp.Receipts, receiptJSON{
+			TxHash:       rc.TxHash.Hex(),
+			BlockNumber:  rc.BlockNumber,
+			Caller:       rc.Caller.Hex(),
+			HealthFactor: loan.FormatHealthFactor(rc.HealthFactor),
+		})
+	}
+	return resp
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
