@@ -19,6 +19,9 @@ contract TutelaGuardProtectForkTest is GuardFork {
     /// The guard predicts the health factor after from today's reads; Aave converts the repay and the withdraw
     /// to shares with its own rounding, so the two differ in the last digits (relative, 1e18 = 100%).
     uint256 constant PREDICTION_TOLERANCE = 1e12;
+    /// For the lowered-fee test only: the largest measured miss of its 4 cases is 2.64e8 (fee 0, zero tip), so
+    /// 1e10 is that bound with a margin of about 38. Sizing with the deploy fee instead misses by 1.7e13 or more.
+    uint256 constant FEE_TARGET_TOLERANCE = 1e10;
 
     address buyer = makeAddr("buyer");
 
@@ -73,7 +76,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
             vm.prank(keeper);
             guard.protect(borrower, zeroTip);
             assertApproxEqAbs(
-                LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, TARGET_TOLERANCE, "lands at the target"
+                LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, FEE_TARGET_TOLERANCE, "lands at the target"
             );
             vm.revertToState(snapshot);
         }
