@@ -23,7 +23,7 @@ func main() {
 		log.Fatal(err)
 	}
 	// Second layer after rpcerr.Safe: nothing this process writes can carry the RPC address.
-	log.SetOutput(redact.Writer(os.Stderr, rpcURL))
+	log.SetOutput(redact.EnvWriter(os.Stderr))
 	cfg, err := config.Load(config.Root())
 	if err != nil {
 		log.Fatalf("config: %v", err)

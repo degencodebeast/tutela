@@ -34,3 +34,48 @@ func TestWriter_removesRpcURLHostPathAndKey(t *testing.T) {
 		t.Errorf("output has no [rpc] marker: %s", out.String())
 	}
 }
+
+// The server reads TUTELA_SERVER_RPC_URL and the keeper reads TUTELA_KEEPER_RPC_URL. The writer a binary
+// builds from its environment must hide whichever of the RPC variables is set.
+func TestEnvWriter_hidesEachRPCVariable(t *testing.T) {
+	cases := []struct{ name, env, secretHost, secretKey string }{
+		{"server", "TUTELA_SERVER_RPC_URL", "server-node.example", "SRVKEY1"},
+		{"keeper", "TUTELA_KEEPER_RPC_URL", "keeper-node.example", "KPRKEY2"},
+		{"shared", "TUTELA_RPC_URL", "shared-node.example", "SHRKEY3"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for _, n := range []string{"TUTELA_SERVER_RPC_URL", "TUTELA_KEEPER_RPC_URL", "TUTELA_RPC_URL"} {
+				t.Setenv(n, "")
+			}
+			t.Setenv(c.env, "https://"+c.secretHost+"/v2/"+c.secretKey)
+			leak := (&url.Error{Op: "Post", URL: "https://" + c.secretHost + "/v2/" + c.secretKey,
+				Err: errors.New("dial tcp: lookup " + c.secretHost + ": no such host")}).Error()
+
+			var out bytes.Buffer
+			if _, err := redact.EnvWriter(&out).Write([]byte(leak + "\n")); err != nil {
+				t.Fatal(err)
+			}
+			got := strings.ToLower(out.String())
+			for _, s := range []string{c.secretHost, c.secretKey} {
+				if strings.Contains(got, strings.ToLower(s)) {
+					t.Errorf("output keeps %q: %s", s, out.String())
+				}
+			}
+		})
+	}
+}
+
+// One process holds one URL, but if both are ever present neither may leak.
+func TestEnvWriter_hidesBothWhenBothSet(t *testing.T) {
+	t.Setenv("TUTELA_RPC_URL", "")
+	t.Setenv("TUTELA_SERVER_RPC_URL", "https://a-node.example/v2/AKEY")
+	t.Setenv("TUTELA_KEEPER_RPC_URL", "https://b-node.example/v2/BKEY")
+	var out bytes.Buffer
+	_, _ = redact.EnvWriter(&out).Write([]byte("get https://a-node.example/v2/AKEY and https://b-node.example/v2/BKEY\n"))
+	for _, s := range []string{"a-node", "akey", "b-node", "bkey"} {
+		if strings.Contains(strings.ToLower(out.String()), s) {
+			t.Errorf("output keeps %q: %s", s, out.String())
+		}
+	}
+}

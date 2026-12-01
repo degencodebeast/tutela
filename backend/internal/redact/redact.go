@@ -1,26 +1,42 @@
 // Package redact is the last layer before a log line or printed error leaves the process: it removes the
-// RPC address that the process reads from TUTELA_RPC_URL. The first layer is rpcerr.Safe.
+// RPC address that the process reads (TUTELA_SERVER_RPC_URL, TUTELA_KEEPER_RPC_URL or TUTELA_RPC_URL). The first layer is rpcerr.Safe.
 package redact
 
 import (
 	"io"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
 )
 
+// EnvWriter is Writer for every RPC address in this process's environment, so each binary hides the
+// variable it reads without naming it.
+func EnvWriter(w io.Writer) io.Writer {
+	var urls []string
+	for _, name := range []string{"TUTELA_SERVER_RPC_URL", "TUTELA_KEEPER_RPC_URL", "TUTELA_RPC_URL"} {
+		if v := os.Getenv(name); v != "" {
+			urls = append(urls, v)
+		}
+	}
+	return Writer(w, urls...)
+}
+
 // Writer returns a writer that replaces, case-insensitively, the RPC address, its host, and its path and
 // query (when they are more than "/") with "[rpc]" in each write, then passes the write on to w.
-func Writer(w io.Writer, rpcURL string) io.Writer {
-	parts := []string{rpcURL}
-	if u, err := url.Parse(rpcURL); err == nil {
-		parts = append(parts, u.Host, u.Hostname())
-		if u.Path != "" && u.Path != "/" {
-			parts = append(parts, u.Path)
-		}
-		if u.RawQuery != "" {
-			parts = append(parts, u.RawQuery)
+func Writer(w io.Writer, rpcURLs ...string) io.Writer {
+	var parts []string
+	for _, rpcURL := range rpcURLs {
+		parts = append(parts, rpcURL)
+		if u, err := url.Parse(rpcURL); err == nil {
+			parts = append(parts, u.Host, u.Hostname())
+			if u.Path != "" && u.Path != "/" {
+				parts = append(parts, u.Path)
+			}
+			if u.RawQuery != "" {
+				parts = append(parts, u.RawQuery)
+			}
 		}
 	}
 	// Longest first, so the full address is replaced before its pieces.
