@@ -690,8 +690,7 @@ contract TutelaGuardSetupForkTest is Test {
         _setupBorrower(NVDAC_RESERVE, 3e8);
         WithdrawPermit memory real = _permit(borrower, NVDAC_RESERVE, 8e8);
         bytes memory realSig = _signPermit(borrowerKey, real);
-        WithdrawPermit memory forged = real;
-        forged.amount = 3e8; // equals the cap
+        WithdrawPermit memory forged = _permit(borrower, NVDAC_RESERVE, 3e8); // the same nonce; amount equals the cap
 
         vm.expectRevert();
         vm.prank(borrower);
