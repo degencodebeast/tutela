@@ -1,4 +1,4 @@
-// Command server serves the API the page reads. RPC from TUTELA_RPC_URL (never printed).
+// Command server serves the API the page reads. RPC from TUTELA_SERVER_RPC_URL (never printed); every request needs the shared secret header.
 package main
 
 import (
@@ -18,7 +18,7 @@ import (
 )
 
 func main() {
-	rpcURL, err := config.RPCURL()
+	rpcURL, err := config.ServerRPCURL()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -42,6 +42,14 @@ func main() {
 		addr = "127.0.0.1:8080"
 	}
 	log.Printf("server on %s, mode %s, guard %s", addr, cfg.Mode, cfg.Guard.Hex())
-	srv := &http.Server{Addr: addr, Handler: server.New(cfg, reader), ReadHeaderTimeout: 10 * time.Second}
+	secretName, secretValue, err := config.Secret()
+	if err != nil {
+		log.Fatal(err)
+	}
+	handler, err := server.RequireSecret(secretName, secretValue, server.New(cfg, reader))
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }

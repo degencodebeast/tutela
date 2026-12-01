@@ -1,3 +1,5 @@
+import { secretHeaders } from "./serverSecret";
+
 export type Address = `0x${string}` & { readonly __brand: "Address" };
 
 export function isAddress(v: string): v is Address {
@@ -58,7 +60,7 @@ export function parseLoanView(raw: unknown): LoanView {
 export async function fetchLoan(address: Address): Promise<LoanResult> {
   const base = process.env.TUTELA_API_URL ?? "http://127.0.0.1:8080";
   try {
-    const res = await fetch(`${base}/api/loan/${address}`, { cache: "no-store" });
+    const res = await fetch(`${base}/api/loan/${address}`, { cache: "no-store", headers: secretHeaders(process.env) });
     if (!res.ok) return { kind: "error", message: `The server could not read this loan (status ${res.status}).` };
     return { kind: "ok", view: parseLoanView(await res.json()) };
   } catch {

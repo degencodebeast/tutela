@@ -7,6 +7,14 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 export TUTELA_ROOT="$ROOT"
 export TUTELA_RPC_URL="http://127.0.0.1:8545"
+export TUTELA_SERVER_RPC_URL="$TUTELA_RPC_URL"
+export TUTELA_KEEPER_RPC_URL="$TUTELA_RPC_URL"
+# Local-only throwaway secret for the shared secret header; the real value is set on the hosts.
+export TUTELA_SECRET_HEADER="x-tutela-secret"
+TUTELA_SECRET_VALUE="$(openssl rand -hex 16)"
+export TUTELA_SECRET_VALUE
+# Local run: no Vercel, so the page server takes its country from this server-only value.
+export TUTELA_DEV_COUNTRY="DE"
 export TUTELA_SERVER_ADDR="127.0.0.1:8080"
 export TUTELA_API_URL="http://127.0.0.1:8080"
 
@@ -20,7 +28,7 @@ backend/bin/server > logs/server.log 2>&1 &
 SERVER_PID=$!
 trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do
-  curl -sf -o /dev/null "$TUTELA_API_URL/api/loan/$STAGED_BORROWER" && break
+  curl -sf -o /dev/null -H "$TUTELA_SECRET_HEADER: $TUTELA_SECRET_VALUE" "$TUTELA_API_URL/api/loan/$STAGED_BORROWER" && break
   sleep 1
 done
 

@@ -1,5 +1,5 @@
 // Command keeper is the keeper stub: it calls protect once for one loan on the local fork.
-// RPC from TUTELA_RPC_URL (never printed).
+// RPC from TUTELA_KEEPER_RPC_URL (never printed).
 package main
 
 import (
@@ -25,7 +25,7 @@ func main() {
 	if !common.IsHexAddress(*borrowerFlag) {
 		log.Fatal("-borrower must be an address")
 	}
-	rpcURL, err := config.RPCURL()
+	rpcURL, err := config.KeeperRPCURL()
 	if err != nil {
 		log.Fatal(err)
 	}
