@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
@@ -13,16 +14,20 @@ import (
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/fork"
 	"tutela/backend/internal/loan"
+	"tutela/backend/internal/redact"
 )
 
 func main() {
-	cfg, err := config.Load(config.Root())
-	if err != nil {
-		log.Fatalf("config: %v", err)
-	}
 	rpcURL, err := config.RPCURL()
 	if err != nil {
 		log.Fatal(err)
+	}
+	// Second layer after rpcerr.Safe: nothing this process writes can carry the RPC address.
+	log.SetOutput(redact.Writer(os.Stderr, rpcURL))
+	stdout := redact.Writer(os.Stdout, rpcURL)
+	cfg, err := config.Load(config.Root())
+	if err != nil {
+		log.Fatalf("config: %v", err)
 	}
 	ctx := context.Background()
 	client, err := rpc.DialContext(ctx, rpcURL)
@@ -34,7 +39,7 @@ func main() {
 	}
 	borrower, err := fork.StageLoan(ctx, client, config.Root(), cfg, fork.BorrowerAccount, fork.StagedHealthFactor)
 	if err != nil {
-		log.Fatalf("stage: %v", err) // RPC errors are already made safe where each RPC call returns
+		log.Fatalf("stage: %v", err) // RPC errors went through rpcerr.Safe at each call
 	}
-	fmt.Println(borrower.Hex())
+	fmt.Fprintln(stdout, borrower.Hex())
 }

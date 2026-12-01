@@ -16,6 +16,7 @@ import (
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/keeper"
 	"tutela/backend/internal/loan"
+	"tutela/backend/internal/redact"
 )
 
 func main() {
@@ -24,13 +25,16 @@ func main() {
 	if !common.IsHexAddress(*borrowerFlag) {
 		log.Fatal("-borrower must be an address")
 	}
-	cfg, err := config.Load(config.Root())
-	if err != nil {
-		log.Fatalf("config: %v", err)
-	}
 	rpcURL, err := config.RPCURL()
 	if err != nil {
 		log.Fatal(err)
+	}
+	// Second layer after rpcerr.Safe: nothing this process writes can carry the RPC address.
+	log.SetOutput(redact.Writer(os.Stderr, rpcURL))
+	stdout := redact.Writer(os.Stdout, rpcURL)
+	cfg, err := config.Load(config.Root())
+	if err != nil {
+		log.Fatalf("config: %v", err)
 	}
 	ctx := context.Background()
 	client, err := rpc.DialContext(ctx, rpcURL)
@@ -42,11 +46,11 @@ func main() {
 	}
 	result, err := keeper.ProtectOnce(ctx, client, cfg, common.HexToAddress(*borrowerFlag))
 	if err != nil {
-		log.Fatalf("protect failed: %v", err) // RPC errors are already made safe where each RPC call returns
+		log.Fatalf("protect failed: %v", err) // RPC errors went through rpcerr.Safe at each call
 	}
 	if result.RevertReason != "" {
-		fmt.Printf("protect not sent: simulated call reverts with %s\n", result.RevertReason)
+		fmt.Fprintf(stdout, "protect not sent: simulated call reverts with %s\n", result.RevertReason)
 		os.Exit(2)
 	}
-	fmt.Printf("protect sent: %s\n", result.TxHash.Hex())
+	fmt.Fprintf(stdout, "protect sent: %s\n", result.TxHash.Hex())
 }

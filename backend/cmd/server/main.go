@@ -13,17 +13,20 @@ import (
 
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/loan"
+	"tutela/backend/internal/redact"
 	"tutela/backend/internal/server"
 )
 
 func main() {
-	cfg, err := config.Load(config.Root())
-	if err != nil {
-		log.Fatalf("config: %v", err)
-	}
 	rpcURL, err := config.RPCURL()
 	if err != nil {
 		log.Fatal(err)
+	}
+	// Second layer after rpcerr.Safe: nothing this process writes can carry the RPC address.
+	log.SetOutput(redact.Writer(os.Stderr, rpcURL))
+	cfg, err := config.Load(config.Root())
+	if err != nil {
+		log.Fatalf("config: %v", err)
 	}
 	ctx := context.Background()
 	client, err := rpc.DialContext(ctx, rpcURL)
