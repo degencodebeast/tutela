@@ -122,26 +122,36 @@ contract TutelaGuard is Ownable2Step {
     }
 
     /// Aave's signed calls are public, so anyone who sees a signature can send it to Aave first and use up its
-    /// nonce. When Aave refuses a signature this guard has not processed before, the call still succeeds if
-    /// the state it asks for already holds; otherwise Aave's error is passed on. The checks before this call keep the signature the caller's own.
+    /// nonce. When Aave refuses a signature this guard has not processed before, the call still succeeds only
+    /// if Aave already used that signature's nonce and the state it asks for holds. Otherwise (for example an
+    /// expired or forged signature) Aave's error is passed on, the whole call reverts and the nonce stays free.
+    /// The checks before this call keep the signature the caller's own.
     function _approveManagers(SetUserPositionManagers calldata managers, bytes calldata signature) private {
         _markUsed(address(spoke), managers.nonce);
         try spoke.setUserPositionManagersWithSig(managers, signature) {}
         catch (bytes memory reason) {
-            bool done =
-                spoke.isPositionManager(msg.sender, giver) && spoke.isPositionManager(msg.sender, address(taker));
+            bool done = _nonceUsed(spoke.nonces(msg.sender, uint192(managers.nonce >> 64)), managers.nonce)
+                && spoke.isPositionManager(msg.sender, giver) && spoke.isPositionManager(msg.sender, address(taker));
             if (!done) _revertWith(reason);
         }
     }
 
-    /// As `_approveManagers`, for a Taker withdraw permit: the allowance cap must equal the permit's amount.
+    /// As `_approveManagers`, for a Taker withdraw permit: Aave used its nonce and the allowance cap equals the
+    /// permit's amount.
     function _approveWithdraw(WithdrawPermit calldata permit, bytes calldata signature) private {
         _markUsed(address(taker), permit.nonce);
         try taker.approveWithdrawWithSig(permit, signature) {}
         catch (bytes memory reason) {
-            uint256 cap = taker.withdrawAllowance(address(spoke), permit.reserveId, msg.sender, address(this));
-            if (cap != permit.amount) _revertWith(reason);
+            bool done = _nonceUsed(taker.nonces(msg.sender, uint192(permit.nonce >> 64)), permit.nonce)
+                && taker.withdrawAllowance(address(spoke), permit.reserveId, msg.sender, address(this)) == permit.amount;
+            if (!done) _revertWith(reason);
         }
+    }
+
+    /// Aave's keyed nonce: `nonces(owner, key)` reads key << 64 plus the count used on that key, and a
+    /// signature's nonce carries its key in the top 192 bits. So Aave used `nonce` when the read is above it.
+    function _nonceUsed(uint256 nextNonce, uint256 nonce) private pure returns (bool) {
+        return nextNonce > nonce;
     }
 
     /// A signature is processed once: sent again through the guard, it reverts, even when the state it asks
