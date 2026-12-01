@@ -88,4 +88,34 @@ vpid=$!
 sleep 2; kill -TERM "$vpid" 2>/dev/null; sleep 1; kill -TERM "$vpid" 2>/dev/null; wait "$vpid" 2>/dev/null
 sleep 3
 [ -d "$r/.worktrees/HEAVY.lock" ] && bad "lock left after two signals" || ok "lock removed after two signals"
+
+# 10. A signal during the page step stops the whole step: its server, its foreground child, nothing left.
+page_stub='#!/usr/bin/env bash
+cd "$(dirname "$0")/.."
+bash -c '"'"'echo $$ > logs/srv.pid; exec sleep 501'"'"' &
+bash -c '"'"'echo $$ > logs/fg.pid; exec sleep 502'"'"'
+'
+for sig in TERM INT; do
+  r="$(new_repo "sig$sig" 'echo $$ > logs/anvil.pid; exit 0')"
+  printf '%s' "$page_stub" > "$r/scripts/page-path.sh"
+  # A background job starts with INT ignored; restore the default so the test can send INT.
+  (cd "$r" && exec env BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 python3 -c 'import signal,os; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv("./.claude/skills/verify/scripts/verify.sh", ["verify.sh"])' >/dev/null 2>&1) &
+  vpid=$!
+  sleep 3; kill -"$sig" "$vpid" 2>/dev/null; wait "$vpid" 2>/dev/null; rc=$?
+  sleep 1
+  left=0
+  for f in srv fg; do pid="$(cat "$r/logs/$f.pid" 2>/dev/null || true)"; if [ -n "$pid" ] && alive "$pid"; then left=$((left+1)); kill "$pid" 2>/dev/null; fi; done
+  want=143; [ "$sig" = INT ] && want=130
+  [ "$left" = 0 ] && ok "$sig leaves no page-step process" || bad "$sig left $left page-step process(es)"
+  [ "$rc" = "$want" ] && ok "$sig exit code $want" || bad "$sig exit code $rc, wanted $want"
+  [ -d "$r/.worktrees/HEAVY.lock" ] && bad "lock left after $sig" || ok "lock removed after $sig"
+done
+
+# 11. A normal run goes through every step to PASS.
+r="$(new_repo full 'echo $$ > logs/anvil.pid; exit 0')"
+printf '#!/usr/bin/env bash\ncd "$(dirname "$0")/.."\necho "Staged loan: x"; echo "  2 passed"; echo png > logs/walking-path.png\n' > "$r/scripts/page-path.sh"
+cp "$here/scan.sh" "$r/.claude/skills/verify/scripts/"
+printf "PATTERN='zzmadeupname'\n" > "$r/pattern.sh"
+out="$(cd "$r" && SCAN_PATTERN_FILE="$r/pattern.sh" BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
+if [ "$rc" = 0 ] && echo "$out" | grep -q "verify: PASS" && [ -s "$r/logs/verify/page-path.png" ]; then ok "full run passes with evidence"; else bad "full run did not pass (rc $rc)"; fi
 exit $fail

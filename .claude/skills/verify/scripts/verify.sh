@@ -4,6 +4,7 @@
 # Exit 0 = every step green. Evidence stays in logs/verify/ after teardown.
 # Needs BASE_RPC_URL in the environment (the fork source; never printed).
 set -uo pipefail
+set -m   # each background step gets its own process group, so cleanup can stop its children too
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 EVD="logs/verify"
 LOCK="${VERIFY_LOCK_DIR:-$(git rev-parse --git-common-dir)/../.worktrees/HEAVY.lock}"
@@ -26,7 +27,7 @@ run() { # logfile command...
 
 cleanup() {
   trap '' INT TERM   # a second signal must not interrupt the teardown
-  if [ -n "$CHILD" ]; then kill "$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; fi
+  if [ -n "$CHILD" ]; then kill -TERM -- "-$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; fi
   if [ "$FORKED" = 1 ]; then ./scripts/stop-fork.sh >/dev/null 2>&1; fi
   if [ "$LOCKED" = 1 ]; then rm -rf "$LOCK"; fi
 }
