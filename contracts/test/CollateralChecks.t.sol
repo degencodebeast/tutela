@@ -25,8 +25,9 @@ interface IFeedRound {
 }
 
 /// Seam 1 on the local copy of Base (scripts/start-fork.sh), at the pinned block in config/tutela.json
-/// (Wednesday 2026-11-25 18:46 ET). The freshness and pause checks protect runs before it sizes anything:
-/// every collateral reserve of the loan unpaused, every collateral stock's feed updated within 25 hours.
+/// (Wednesday 2026-11-25 18:46 ET). The freshness and pause checks that protect will run before it sizes
+/// anything (a later change adds the call from protect): every collateral reserve of the loan unpaused, every
+/// collateral stock's feed updated within 25 hours.
 /// Feeds are etched (EtchedFeed): same price, chosen update time. Pauses are real spoke config changes made
 /// through a governance stand-in (the access manager is mocked to allow the call).
 contract CollateralChecksForkTest is Test {
@@ -77,8 +78,8 @@ contract CollateralChecksForkTest is Test {
         checks.check(LOAN, borrower, NVDAC);
     }
 
-    /// R50: the feeds stop at the Friday close. On Saturday at 20:00 ET every feed is 24 h 05 min old and protect
-    /// may still run; at 21:00 ET every feed is 25 h 05 min old and protect is refused until the reopen.
+    /// R50: the feeds stop at the Friday close. On Saturday at 20:00 ET every feed is 24 h 05 min old and the check
+    /// passes; at 21:00 ET every feed is 25 h 05 min old and the check refuses until the reopen.
     function test_weekend_everyCollateralFeedFrozenSinceFriday_passesSaturday2000Et_refusesSaturday2100Et() public {
         _openLoan(NVDAC, 10e8);
         _supply(AAPLC, 10e8);
@@ -122,6 +123,39 @@ contract CollateralChecksForkTest is Test {
         ISpoke(SPOKE).setUsingAsCollateral(TSLAC, false, borrower);
         _etchFeed(TSLAC, block.timestamp - 30 days);
         checks.check(LOAN, borrower, NVDAC);
+    }
+
+    /// The collateral flag stays on after a full withdraw, and the borrower cannot turn it off while the reserve
+    /// is paused. A stock the borrower no longer holds is outside the loan and does not stop protect.
+    function test_reservePaused_onACollateralStockWithdrawnInFull_passes() public {
+        _openLoan(NVDAC, 10e8);
+        _supply(TSLAC, 1e8);
+        vm.prank(borrower);
+        ISpokeWithdraw(SPOKE).withdraw(TSLAC, type(uint256).max, borrower);
+        (bool collateral,) = LOAN.getUserReserveStatus(TSLAC, borrower);
+        assertTrue(collateral, "flag still on after a full withdraw");
+        assertEq(LOAN.getUserSuppliedAssets(TSLAC, borrower), 0, "nothing supplied");
+        _pause(TSLAC);
+        checks.check(LOAN, borrower, NVDAC);
+    }
+
+    /// The collateral flag on a reserve the borrower never supplied: outside the loan.
+    function test_feedTooOld_onACollateralFlagWithNoSupply_passes() public {
+        _openLoan(NVDAC, 10e8);
+        vm.prank(borrower);
+        ISpoke(SPOKE).setUsingAsCollateral(TSLAC, true, borrower);
+        (bool collateral,) = LOAN.getUserReserveStatus(TSLAC, borrower);
+        assertTrue(collateral, "flag on with no supply");
+        _etchFeed(TSLAC, block.timestamp - 30 days);
+        checks.check(LOAN, borrower, NVDAC);
+    }
+
+    /// A guarded stock id the spoke does not have refuses, rather than skipping the guarded stock's checks.
+    function test_guardedStockNotAReserveOnTheSpoke_refuses() public {
+        _openLoan(NVDAC, 10e8);
+        uint256 count = LOAN.getReserveCount();
+        vm.expectRevert(abi.encodeWithSelector(CollateralChecks.UnknownReserve.selector, count));
+        checks.check(LOAN, borrower, count);
     }
 
     // ---------------------------------------------------------------- pause (R7, R42)
@@ -215,6 +249,10 @@ contract CollateralChecksForkTest is Test {
         ISpokeReserveConfig(SPOKE).updateReserveConfig(reserveId, config);
         assertTrue(IAaveSpoke(SPOKE).getReserveConfig(reserveId).paused, "reserve paused on the spoke");
     }
+}
+
+interface ISpokeWithdraw {
+    function withdraw(uint256 reserveId, uint256 amount, address onBehalfOf) external returns (uint256, uint256);
 }
 
 interface ISpokeReserveConfig {
