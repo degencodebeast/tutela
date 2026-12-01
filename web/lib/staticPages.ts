@@ -29,12 +29,15 @@ function document(title: string, body: string): string {
 
 const REGION_TITLE = "Tutela is not available in your region";
 
-/** "unconfirmed" is shown when no country could be read; it never claims the visitor is in a closed place. */
+/** The "unconfirmed" texts never claim the visitor is in a closed place. */
 export function regionPageHtml(reason: BlockReason): string {
-  const lead =
-    reason === "unconfirmed"
-      ? "<h1>We could not confirm your location</h1>\n<p>Tutela is not available in your region unless we can confirm where you are. Reload the page, or turn off a VPN or proxy, and try again.</p>"
-      : `<h1>${REGION_TITLE}</h1>\n<p>This site is closed to visitors in the United States and in OFAC-sanctioned countries and regions.</p>`;
+  const lead = {
+    unconfirmed:
+      "<h1>We could not confirm your location</h1>\n<p>Tutela is not available in your region unless we can confirm where you are. Reload the page, or turn off a VPN or proxy, and try again.</p>",
+    "region-unconfirmed":
+      "<h1>We could not confirm your region</h1>\n<p>Tutela is not available in some regions of your country, and we could not read yours. Reload the page, or turn off a VPN or proxy, and try again.</p>",
+    closed: `<h1>${REGION_TITLE}</h1>\n<p>This site is closed to visitors in the United States and in OFAC-sanctioned countries and regions.</p>`,
+  }[reason];
   return document(
     REGION_TITLE,
     `${lead}

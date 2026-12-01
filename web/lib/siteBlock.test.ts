@@ -116,11 +116,31 @@ describe("sanctioned places", () => {
       expect(decide("/", { [HEADER]: "UA", [regionHeader]: r }, onVercel)).toBe("page");
     }
     expect(decide("/", { [HEADER]: "UA", [regionHeader]: "46" }, onVercel)).toBe("allow");
-    expect(decide("/", { [HEADER]: "UA" }, onVercel)).toBe("allow");
-    expect(decide("/", { [HEADER]: "UA", [regionHeader]: "junk" }, onVercel)).toBe("allow");
+    expect(decide("/", { [HEADER]: "UA", [regionHeader]: "30" }, onVercel)).toBe("allow");
+  });
+  it("blocks UA with a missing, empty or malformed region, with the region text", () => {
+    for (const r of [undefined, "", "<x>", "043", "43,40", "junk"]) {
+      const headers: Record<string, string> = { [HEADER]: "UA" };
+      if (r !== undefined) headers[regionHeader] = r;
+      expect(decide("/", headers, onVercel)).toBe("page");
+      expect(decide("/api/gate", headers, onVercel)).toBe("deny");
+      expect(reason(headers, onVercel)).toBe("region-unconfirmed");
+    }
+  });
+  it("gives the normal text for a closed Ukrainian region", () => {
+    expect(reason({ [HEADER]: "UA", [regionHeader]: "UA-43" }, onVercel)).toBe("closed");
+  });
+  it("allows other countries with a closed code, a missing or a junk region", () => {
+    for (const r of [undefined, "43", "<x>"]) {
+      const headers: Record<string, string> = { [HEADER]: "DE" };
+      if (r !== undefined) headers[regionHeader] = r;
+      expect(decide("/", headers, onVercel)).toBe("allow");
+    }
   });
   it("ignores a client-sent region header off the host", () => {
-    expect(decide("/", { [HEADER]: "UA", [regionHeader]: "43" }, { TUTELA_DEV_COUNTRY: "UA" })).toBe("allow");
+    const env = { TUTELA_DEV_COUNTRY: "UA", TUTELA_DEV_REGION: "46" };
+    expect(decide("/", { [HEADER]: "UA", [regionHeader]: "43" }, env)).toBe("allow");
+    expect(reason({ [regionHeader]: "30" }, { TUTELA_DEV_COUNTRY: "UA" })).toBe("region-unconfirmed");
     expect(decide("/", {}, { TUTELA_DEV_COUNTRY: "UA", TUTELA_DEV_REGION: "UA-43" })).toBe("page");
   });
 });

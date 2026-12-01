@@ -16,8 +16,14 @@ describe("the region page", () => {
     expect(html).toContain("We could not confirm your location");
     expect(html).not.toMatch(/United States|you are in/i);
   });
+  it("says the region could not be confirmed, and does not say the visitor is in a closed place", () => {
+    const html = regionPageHtml("region-unconfirmed");
+    expect(html).toContain("We could not confirm your region");
+    expect(html).not.toContain("We could not confirm your location");
+    expect(html).not.toMatch(/United States|you are in/i);
+  });
   it("has no script, no form and no outside request", () => {
-    for (const html of [regionPageHtml("closed"), regionPageHtml("unconfirmed"), termsPageHtml()]) {
+    for (const html of [regionPageHtml("closed"), regionPageHtml("unconfirmed"), regionPageHtml("region-unconfirmed"), termsPageHtml()]) {
       expect(html).not.toMatch(/<script|<form|<button|<img|<link|<iframe|src=|url\(/i);
     }
   });

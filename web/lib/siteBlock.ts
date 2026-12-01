@@ -1,4 +1,4 @@
-import { decideGate, resolveCountry, resolveRegion, UNKNOWN_COUNTRY, type GateEnv } from "./usGate";
+import { decideGate, resolveCountry, resolveRegion, UNKNOWN_COUNTRY, UNKNOWN_REGION, type GateEnv } from "./usGate";
 
 /**
  * Paths a blocked visitor can still load (Q43): exact matches only, no prefix. Both are plain HTML with inline
@@ -6,8 +6,17 @@ import { decideGate, resolveCountry, resolveRegion, UNKNOWN_COUNTRY, type GateEn
  */
 export const EXEMPT_PATHS: readonly string[] = ["/region", "/terms"];
 
-/** "unconfirmed": we could not read a country. "closed": a known closed country or region. */
-export type BlockReason = "unconfirmed" | "closed";
+/**
+ * "unconfirmed": we could not read a country. "region-unconfirmed": the country is UA and we could not read the
+ * region. "closed": a known closed country or region.
+ */
+export type BlockReason = "unconfirmed" | "region-unconfirmed" | "closed";
+
+function reasonFor(country: string, region: string): BlockReason {
+  if (country === UNKNOWN_COUNTRY) return "unconfirmed";
+  if (country === "UA" && region === UNKNOWN_REGION) return "region-unconfirmed";
+  return "closed";
+}
 
 export type SiteDecision = { kind: "allow" } | { kind: "page"; reason: BlockReason } | { kind: "deny" };
 
@@ -32,5 +41,5 @@ export function decideSite(input: {
   const region = resolveRegion(headers, env);
   if (decideGate("site", country, region).allowed) return { kind: "allow" };
   if (isNonPage(pathname)) return { kind: "deny" };
-  return { kind: "page", reason: country === UNKNOWN_COUNTRY ? "unconfirmed" : "closed" };
+  return { kind: "page", reason: reasonFor(country, region) };
 }

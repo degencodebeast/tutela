@@ -24,3 +24,13 @@ Tools: Foundry (forge, anvil, cast) with solc 0.8.30, Go 1.26, Node 24.
 The shared config in `config/` (guard address, guard ABI, fork or mainnet mode, Builder Code) is read by the server, the page and the keeper. The Builder Code there is a marked test value.
 
 Status: walking skeleton. The guard is a stub that only reads the health factor and emits a stub receipt; the keeper is a stub that calls protect once.
+
+## Who can use the site
+
+The site is closed to visitors in the United States and its territories, in OFAC-sanctioned countries and regions, and when the host cannot tell where the visitor is. Only the region page and the Terms page stay open. The block covers the site, not the chain: the contracts stay open to anyone. See [docs/adr/](docs/adr/).
+
+The IP block is best effort. Some traffic from occupied areas may appear as coming from RU, and a VPN gets around it. It is not a wallet sanctions screen.
+
+## Not in this release
+
+- Wallet address sanctions screening.

@@ -17,7 +17,7 @@ const CLOSED_COUNTRIES: ReadonlySet<string> = new Set([
 
 /**
  * Closed Ukrainian regions (Q43): Crimea 43, Sevastopol 40, Donetsk 14, Luhansk 09. They count only when the
- * country is UA. The rest of Ukraine stays open, and so does a UA visitor with a missing or junk region.
+ * country is UA. The rest of Ukraine stays open, but a UA visitor whose region cannot be read is closed too (Q43).
  */
 const CLOSED_UA_REGIONS: ReadonlySet<string> = new Set(["43", "40", "14", "09"]);
 
@@ -39,13 +39,14 @@ function normalise(raw: string | null | undefined): string {
 }
 
 /**
- * A region as the two digits of its code. The host sets only the region part of ISO 3166-2, with no country
- * prefix (confirmed from the host's docs: country UA, region 43). "UA-43" is also read, as a harmless extra,
- * in any case. Anything else is "unknown".
+ * A region code: 1 to 3 letters or digits after trim and upper-case (Q43). The host sets only the region part
+ * of ISO 3166-2, with no country prefix (confirmed: country UA, region 43). A leading "UA-" is stripped, so
+ * "UA-43" also reads as 43. Anything else is "unknown". A padded number such as "043" is also "unknown": it
+ * is not a code the host sends, and it would otherwise slip past the closed list.
  */
 export function normaliseRegion(raw: string | null | undefined): string {
-  const match = /^(?:UA-)?(\d{2})$/.exec(raw?.trim().toUpperCase() ?? "");
-  return match?.[1] ?? UNKNOWN_REGION;
+  const code = (raw?.trim().toUpperCase() ?? "").replace(/^UA-/, "");
+  return /^[A-Z0-9]{1,3}$/.test(code) && !/^0\d{2}$/.test(code) ? code : UNKNOWN_REGION;
 }
 
 /** The visitor's region, with the same trust rule as the country: the host header on Vercel only. */
@@ -71,7 +72,8 @@ export function decideGate(
 ): { allowed: boolean } {
   if (!BLOCKED_ACTIONS.has(action)) return { allowed: true };
   if (country === UNKNOWN_COUNTRY || CLOSED_COUNTRIES.has(country)) return { allowed: false };
-  return { allowed: !(country === "UA" && CLOSED_UA_REGIONS.has(region)) };
+  if (country === "UA") return { allowed: region !== UNKNOWN_REGION && !CLOSED_UA_REGIONS.has(region) };
+  return { allowed: true };
 }
 
 /** The gate decision for one request: `?action=borrow` gives `{action, allowed}`. */

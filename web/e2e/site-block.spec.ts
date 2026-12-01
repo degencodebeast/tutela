@@ -96,6 +96,20 @@ test("on the host a sanctioned place gets the normal region text", async ({ requ
     expect(res.status()).toBe(451);
     expect(await res.text()).toContain(blockedText);
   }
-  const open = await request.get("/", { headers: { [HEADER]: "UA", "x-vercel-ip-country-region": "46" } });
+  const open = await request.get("/", { headers: { [HEADER]: "UA", "x-vercel-ip-country-region": "30" } });
   expect(open.status()).toBe(200);
+  for (const region of [undefined, "", "<x>", "43,40"]) {
+    const headers: Record<string, string> = { [HEADER]: "UA" };
+    if (region !== undefined) headers["x-vercel-ip-country-region"] = region;
+    const res = await request.get("/", { headers });
+    expect(res.status()).toBe(451);
+    expect(await res.text()).toContain("We could not confirm your region");
+  }
+});
+
+test("a Ukrainian visitor with no readable region sees the region text", async ({ page }) => {
+  test.skip(devCountry !== "UA" || process.env.TUTELA_DEV_REGION !== undefined, "needs TUTELA_DEV_COUNTRY=UA and no TUTELA_DEV_REGION");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "We could not confirm your region" })).toBeVisible();
+  await page.screenshot({ path: "../logs/region-unconfirmed.png", fullPage: true });
 });

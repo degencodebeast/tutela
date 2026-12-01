@@ -114,11 +114,27 @@ describe("sanctioned countries and regions", () => {
       expect(decideGate("site", "UA", normaliseRegion(r)).allowed).toBe(false);
     }
   });
-  it("keeps other Ukrainian regions open, and a missing or junk region open", () => {
-    for (const r of ["46", "UA-46", "", "junk", "4", "430", "UA-"]) {
+  it("keeps other valid Ukrainian regions open", () => {
+    for (const r of ["30", "46", "UA-46", "ua-30"]) {
       expect(decideGate("site", "UA", normaliseRegion(r)).allowed).toBe(true);
     }
-    expect(decideGate("site", "UA").allowed).toBe(true);
+  });
+  it("closes UA with a missing, empty or malformed region", () => {
+    for (const r of ["", "   ", "<x>", "043", "43,40", "UA-", "ABCD", null, undefined]) {
+      expect(decideGate("site", "UA", normaliseRegion(r)).allowed).toBe(false);
+    }
+    expect(decideGate("site", "UA").allowed).toBe(false);
+  });
+  it("reads a region of 1 to 3 letters or digits, after trim, upper-case and a UA- prefix", () => {
+    expect(normaliseRegion(" ua-43 ")).toBe("43");
+    expect(normaliseRegion("kv")).toBe("KV");
+    expect(normaliseRegion("4")).toBe("4");
+  });
+  it("does not close non-UA visitors for a closed code, a missing or a junk region", () => {
+    expect(decideGate("site", "DE", "43").allowed).toBe(true);
+    expect(decideGate("site", "DE").allowed).toBe(true);
+    expect(decideGate("site", "DE", normaliseRegion("<x>")).allowed).toBe(true);
+    expect(decideGate("site", "PL", normaliseRegion("")).allowed).toBe(true);
   });
   it("does not close the same region code in another country", () => {
     expect(decideGate("site", "DE", "43").allowed).toBe(true);
@@ -128,6 +144,7 @@ describe("sanctioned countries and regions", () => {
     expect(resolveRegion(h, { VERCEL: "1" })).toBe("43");
     expect(resolveRegion(h, { VERCEL: "1", TUTELA_DEV_REGION: "14" })).toBe("43");
     expect(resolveRegion(h, {})).toBe("unknown");
+    expect(resolveRegion(new Headers(), { VERCEL: "1" })).toBe("unknown");
     expect(resolveRegion(h, { TUTELA_DEV_REGION: "UA-14" })).toBe("14");
   });
 });
