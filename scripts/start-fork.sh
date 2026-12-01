@@ -18,25 +18,37 @@ if [ -z "${BASE_RPC_URL:-}" ]; then
   echo "BASE_RPC_URL is not set (the fork source)." >&2
   exit 1
 fi
-if cast block-number --rpc-url "$FORK_RPC" >/dev/null 2>&1; then
-  echo "Something already answers on $FORK_RPC. Stop it first (scripts/stop-fork.sh)." >&2
+busy_pid="$(lsof -nP -iTCP:"$FORK_PORT" -sTCP:LISTEN -t 2>/dev/null | head -n 1 || true)"
+if [ -n "$busy_pid" ]; then
+  echo "port $FORK_PORT busy: pid $busy_pid" >&2
   exit 1
 fi
 
 nohup anvil --quiet --host 127.0.0.1 --port "$FORK_PORT" \
   --fork-url fork_source --fork-block-number "$FORK_BLOCK" >/dev/null 2>&1 &
-echo $! > "$PID_FILE"
+anvil_pid=$!
+echo "$anvil_pid" > "$PID_FILE"
 
-for _ in $(seq 1 60); do
+# A failed or interrupted start must not leave its own anvil behind. Success clears the trap: the fork outlives this script.
+abort_start() {
+  kill "$anvil_pid" 2>/dev/null || true
+  rm -f "$PID_FILE"
+}
+trap abort_start EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+for _ in $(seq 1 "${FORK_START_TIMEOUT:-60}"); do
   if head="$(cast block-number --rpc-url "$FORK_RPC" 2>/dev/null)"; then
+    trap - EXIT INT TERM
     echo "Fork ready on $FORK_RPC at block $head (pinned $FORK_BLOCK)."
     exit 0
   fi
-  if ! kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+  if ! kill -0 "$anvil_pid" 2>/dev/null; then
     echo "Anvil exited during startup." >&2
     exit 1
   fi
   sleep 1
 done
-echo "Fork did not answer within 60 s." >&2
+echo "Fork did not answer in time." >&2
 exit 1
