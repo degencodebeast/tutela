@@ -68,7 +68,7 @@
 .t-tag { flex: none; white-space: nowrap; font-size: 12px; color: var(--ink2); border: 1px solid var(--ink2); border-radius: 4px; padding: 2px 8px; }
 .t-hf-row { display: flex; align-items: flex-end; gap: 12px 28px; flex-wrap: wrap; }
 .t-hf { font-size: var(--hf); line-height: 0.86; font-weight: 900; letter-spacing: -0.03em; color: var(--blueText); }
-.t-sub { font-size: 13px; color: var(--ink2); }
+.t-sub { font-size: 13px; color: var(--ink2); overflow-wrap: anywhere; }
 .t-status { display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 8px 12px; margin-bottom: 6px; font-size: var(--stF); font-weight: 800; white-space: nowrap; box-shadow: 0 4px 0 var(--shadow); border: 2px solid #0A0B0D; }
 .t-status.under { background: var(--danger); color: var(--dangerInk); }
 .t-status.near { background: var(--near); color: var(--nearInk); }
@@ -94,7 +94,7 @@
 .t-rows { display: grid; gap: 12px; }
 .t-row { display: grid; grid-template-columns: var(--rowCols); gap: 10px 16px; align-items: center; background: var(--plate); border: 2px solid var(--edge); border-radius: 14px; padding: 14px; box-shadow: 0 4px 0 var(--shadow); }
 .t-sym { justify-self: start; background: var(--tagBg); color: var(--tagInk); border-radius: 6px; padding: 6px 10px; font-size: 17px; }
-.t-cell { display: grid; gap: 2px; font-family: "Overpass Mono", ui-monospace, monospace; font-size: 14px; }
+.t-cell { overflow-wrap: anywhere; display: grid; gap: 2px; font-family: "Overpass Mono", ui-monospace, monospace; font-size: 14px; }
 .t-cell small { font-family: Overpass, system-ui, sans-serif; font-size: 12px; color: var(--ink2); }
 .t-margin { margin: 8px 0 0; font-size: 18px; line-height: 1.45; text-wrap: pretty; }
 .t-side { display: grid; gap: 16px; }

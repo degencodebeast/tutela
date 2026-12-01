@@ -35,10 +35,14 @@ test("a link with the address loads that loan, and no page lists loans", async (
   await expect(page.getByTestId("health-factor")).toHaveText("1.10");
   await expect(page.getByTestId("stock-row")).toHaveCount(1);
   await expect(page.getByText("We never list or rank loans.")).toBeVisible();
-  for (const path of ["/api/health", "/api/loans", "/health/list"]) {
+  for (const path of ["/api/health", "/api/loans"]) {
     const res = await request.get(path);
     expect(res.status(), path).not.toBe(200);
   }
+  // A word where an address belongs is a plain message, never a list.
+  await page.goto("/health/list");
+  await expect(page.getByText("That is not a Base address.")).toBeVisible();
+  await expect(page.getByTestId("stock-row")).toHaveCount(0);
 });
 
 test("the Protect this loan link opens the loan page for the same address", async ({ page }) => {
