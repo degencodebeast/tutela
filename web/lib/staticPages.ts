@@ -1,3 +1,5 @@
+import type { BlockReason } from "./siteBlock";
+
 /** Self-contained HTML for the region page and the Terms page: inline CSS, no scripts, no build assets. */
 
 const CSS = `
@@ -25,11 +27,17 @@ function document(title: string, body: string): string {
 <body><main>${body}</main></body></html>`;
 }
 
-export function regionPageHtml(): string {
+const REGION_TITLE = "Tutela is not available in your region";
+
+/** "unconfirmed" is shown when no country could be read; it never claims the visitor is in a closed place. */
+export function regionPageHtml(reason: BlockReason): string {
+  const lead =
+    reason === "unconfirmed"
+      ? "<h1>We could not confirm your location</h1>\n<p>Tutela is not available in your region unless we can confirm where you are. Reload the page, or turn off a VPN or proxy, and try again.</p>"
+      : `<h1>${REGION_TITLE}</h1>\n<p>This site is closed to visitors in the United States and in OFAC-sanctioned countries and regions.</p>`;
   return document(
-    "Tutela is not available in your region",
-    `<h1>Tutela is not available in your region</h1>
-<p>This site is closed to visitors in the United States and its territories. It is also closed when we cannot tell your country.</p>
+    REGION_TITLE,
+    `${lead}
 <p>Read the <a href="/terms">Terms</a>.</p>
 <h2>Turn the guard off without this site</h2>
 <p>The block covers this site, not the chain. If you have a guard, you can turn it off with a direct wallet call.</p>
@@ -43,13 +51,14 @@ export function termsPageHtml(): string {
     `<h1>Terms</h1>
 <p class="tag">Draft for builder review before deploy</p>
 <ul>
-<li>People in the United States, and in regions under OFAC sanctions, may not use this site.</li>
+<li>People in the United States, and in OFAC-sanctioned countries and regions, may not use this site.</li>
 <li>Tutela is not insurance.</li>
 <li>Tutela gives no guarantee.</li>
 <li>The contracts are unaudited.</li>
 <li>You keep your own assets. Tutela never holds your keys.</li>
 <li>The block covers this site, not the chain.</li>
 </ul>
+<p><a href="https://basescan.org">Basescan</a> shows the contracts on the chain.</p>
 <p><a href="/region">Back</a></p>`,
   );
 }

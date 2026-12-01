@@ -39,6 +39,18 @@ test.describe("a US visitor", () => {
     expect(await (await request.get("/terms", { headers })).text()).toContain("not insurance");
   });
 
+  test("makes no request besides the page itself on the region and Terms pages", async ({ page }) => {
+    await page.setExtraHTTPHeaders(headers);
+    for (const p of ["/region", "/terms"]) {
+      const urls: string[] = [];
+      page.on("request", (r) => urls.push(r.url()));
+      await page.goto(p);
+      await page.waitForLoadState("networkidle");
+      page.removeAllListeners("request");
+      expect(urls).toEqual([`http://127.0.0.1:3000${p}`]);
+    }
+  });
+
   test("shows the region page in a browser", async ({ page }) => {
     await page.setExtraHTTPHeaders(headers);
     await page.goto("/");
@@ -61,8 +73,29 @@ test.describe("a non-US visitor", () => {
   });
 });
 
-test("on the host a missing header fails closed", async ({ request }) => {
+test("on the host a missing, empty or junk header fails closed with the unconfirmed text", async ({ request }) => {
   test.skip(!onHost, "needs VERCEL=1");
-  const res = await request.get("/");
-  expect(res.status()).toBe(451);
+  const cases: Record<string, string>[] = [{}, { [HEADER]: "" }, { [HEADER]: "junk" }];
+  for (const headers of cases) {
+    const res = await request.get("/", { headers });
+    expect(res.status()).toBe(451);
+    const html = await res.text();
+    expect(html).toContain("We could not confirm your location");
+  }
+});
+
+test("on the host a sanctioned place gets the normal region text", async ({ request }) => {
+  test.skip(!onHost, "needs VERCEL=1");
+  const cases: Record<string, string>[] = [
+    { [HEADER]: "IR" },
+    { [HEADER]: "UA", "x-vercel-ip-country-region": "43" },
+    { [HEADER]: "UA", "x-vercel-ip-country-region": "UA-14" },
+  ];
+  for (const headers of cases) {
+    const res = await request.get("/", { headers });
+    expect(res.status()).toBe(451);
+    expect(await res.text()).toContain(blockedText);
+  }
+  const open = await request.get("/", { headers: { [HEADER]: "UA", "x-vercel-ip-country-region": "46" } });
+  expect(open.status()).toBe(200);
 });

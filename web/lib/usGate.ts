@@ -6,10 +6,26 @@ const GATE_ACTIONS: ReadonlySet<string> = new Set([
   "site", "borrow", "setup", "topUp", "changeRule", "health", "repay", "withdraw", "guardOff",
 ]);
 
-/** The US and its territories. Anything not a clear country code is "unknown" and also closed. */
-const CLOSED_COUNTRIES: ReadonlySet<string> = new Set(["US", "PR", "GU", "VI", "AS", "MP", "UM"]);
+/**
+ * Closed countries (Q43): the US and its territories, and the sanctioned countries CU, IR, KP and SY (Syria is
+ * kept on purpose: sources disagree on whether its program ended in 2025, and blocking more is the safe side).
+ * Anything not a clear country code is "unknown" and also closed. Recheck the list against OFAC before mainnet.
+ */
+const CLOSED_COUNTRIES: ReadonlySet<string> = new Set([
+  "US", "PR", "GU", "VI", "AS", "MP", "UM", "CU", "IR", "KP", "SY",
+]);
+
+/**
+ * Closed Ukrainian regions (Q43): Crimea 43, Sevastopol 40, Donetsk 14, Luhansk 09. They count only when the
+ * country is UA. The rest of Ukraine stays open, and so does a UA visitor with a missing or junk region.
+ */
+const CLOSED_UA_REGIONS: ReadonlySet<string> = new Set(["43", "40", "14", "09"]);
+
+/** The header the host sets for the visitor's region. Not in the shared config: it is used only here. */
+export const REGION_HEADER = "x-vercel-ip-country-region";
 
 export const UNKNOWN_COUNTRY = "unknown";
+export const UNKNOWN_REGION = "unknown";
 
 export type GateEnv = Readonly<Record<string, string | undefined>>;
 
@@ -23,6 +39,21 @@ function normalise(raw: string | null | undefined): string {
 }
 
 /**
+ * A region as the two digits of its code. The host's format is not confirmed, so both "43" and "UA-43" are
+ * read, in any case. Anything else is "unknown".
+ */
+export function normaliseRegion(raw: string | null | undefined): string {
+  const match = /^(?:UA-)?(\d{2})$/.exec(raw?.trim().toUpperCase() ?? "");
+  return match?.[1] ?? UNKNOWN_REGION;
+}
+
+/** The visitor's region, with the same trust rule as the country: the host header on Vercel only. */
+export function resolveRegion(headers: Headers, env: GateEnv): string {
+  if (env.VERCEL === "1") return normaliseRegion(headers.get(REGION_HEADER));
+  return normaliseRegion(env.TUTELA_DEV_REGION);
+}
+
+/**
  * The visitor's country. On Vercel the edge sets the header and replaces any client value, so it is read
  * there only. Anywhere else a client could send it, so the request header is never read: the country is
  * the server-only TUTELA_DEV_COUNTRY value, or unknown.
@@ -32,9 +63,14 @@ export function resolveCountry(headers: Headers, env: GateEnv, headerName: strin
   return normalise(env.TUTELA_DEV_COUNTRY);
 }
 
-export function decideGate(action: GateAction, country: string): { allowed: boolean } {
+export function decideGate(
+  action: GateAction,
+  country: string,
+  region: string = UNKNOWN_REGION,
+): { allowed: boolean } {
   if (!BLOCKED_ACTIONS.has(action)) return { allowed: true };
-  return { allowed: !CLOSED_COUNTRIES.has(country) && country !== UNKNOWN_COUNTRY };
+  if (country === UNKNOWN_COUNTRY || CLOSED_COUNTRIES.has(country)) return { allowed: false };
+  return { allowed: !(country === "UA" && CLOSED_UA_REGIONS.has(region)) };
 }
 
 /** The gate decision for one request: `?action=borrow` gives `{action, allowed}`. */
@@ -42,5 +78,6 @@ export function gateResponse(request: Request, env: GateEnv, headerName: string)
   const action = new URL(request.url).searchParams.get("action") ?? "";
   if (!isGateAction(action)) return Response.json({ error: "unknown action" }, { status: 400 });
   const country = resolveCountry(request.headers, env, headerName);
-  return Response.json({ action, allowed: decideGate(action, country).allowed });
+  const region = resolveRegion(request.headers, env);
+  return Response.json({ action, allowed: decideGate(action, country, region).allowed });
 }

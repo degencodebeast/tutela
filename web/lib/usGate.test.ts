@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { decideGate, gateResponse, resolveCountry, type GateAction } from "./usGate";
+import {
+  decideGate,
+  gateResponse,
+  normaliseRegion,
+  REGION_HEADER,
+  resolveCountry,
+  resolveRegion,
+  type GateAction,
+} from "./usGate";
 
 const HEADER = "x-vercel-ip-country";
 const onVercel = { VERCEL: "1" };
@@ -91,5 +99,35 @@ describe("the site action", () => {
     expect(decideGate("site", "US").allowed).toBe(false);
     expect(decideGate("site", "unknown").allowed).toBe(false);
     expect(decideGate("site", "DE").allowed).toBe(true);
+  });
+});
+
+describe("sanctioned countries and regions", () => {
+  it("closes CU, IR, KP and SY for the site and for borrow", () => {
+    for (const c of ["CU", "IR", "KP", "SY"]) {
+      expect(decideGate("site", c).allowed).toBe(false);
+      expect(decideGate("borrow", c).allowed).toBe(false);
+    }
+  });
+  it("closes the four Ukrainian regions in both header forms, any case", () => {
+    for (const r of ["43", "40", "14", "09", "UA-43", "ua-40", " UA-14 ", "ua-09"]) {
+      expect(decideGate("site", "UA", normaliseRegion(r)).allowed).toBe(false);
+    }
+  });
+  it("keeps other Ukrainian regions open, and a missing or junk region open", () => {
+    for (const r of ["46", "UA-46", "", "junk", "4", "430", "UA-"]) {
+      expect(decideGate("site", "UA", normaliseRegion(r)).allowed).toBe(true);
+    }
+    expect(decideGate("site", "UA").allowed).toBe(true);
+  });
+  it("does not close the same region code in another country", () => {
+    expect(decideGate("site", "DE", "43").allowed).toBe(true);
+  });
+  it("reads the region only from the host, and the dev region only off the host", () => {
+    const h = new Headers({ [REGION_HEADER]: "43" });
+    expect(resolveRegion(h, { VERCEL: "1" })).toBe("43");
+    expect(resolveRegion(h, { VERCEL: "1", TUTELA_DEV_REGION: "14" })).toBe("43");
+    expect(resolveRegion(h, {})).toBe("unknown");
+    expect(resolveRegion(h, { TUTELA_DEV_REGION: "UA-14" })).toBe("14");
   });
 });

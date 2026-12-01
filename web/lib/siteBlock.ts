@@ -1,12 +1,15 @@
-import { decideGate, resolveCountry, type GateEnv } from "./usGate";
+import { decideGate, resolveCountry, resolveRegion, UNKNOWN_COUNTRY, type GateEnv } from "./usGate";
 
 /**
- * Paths a blocked visitor can still load. The region page needs none of the build assets: it is plain HTML
- * with inline CSS. The Terms page is exempt because the region page links to it (builder may change this).
+ * Paths a blocked visitor can still load (Q43): exact matches only, no prefix. Both are plain HTML with inline
+ * CSS, so they need no build assets, no wallet code and no network calls.
  */
 export const EXEMPT_PATHS: readonly string[] = ["/region", "/terms"];
 
-export type SiteDecision = { kind: "allow" } | { kind: "page" } | { kind: "deny" };
+/** "unconfirmed": we could not read a country. "closed": a known closed country or region. */
+export type BlockReason = "unconfirmed" | "closed";
+
+export type SiteDecision = { kind: "allow" } | { kind: "page"; reason: BlockReason } | { kind: "deny" };
 
 /** Routes that are not pages get a 403; pages get the region page. */
 function isNonPage(pathname: string): boolean {
@@ -26,6 +29,8 @@ export function decideSite(input: {
   const { pathname, headers, env, headerName } = input;
   if (EXEMPT_PATHS.includes(pathname)) return { kind: "allow" };
   const country = resolveCountry(headers, env, headerName);
-  if (decideGate("site", country).allowed) return { kind: "allow" };
-  return isNonPage(pathname) ? { kind: "deny" } : { kind: "page" };
+  const region = resolveRegion(headers, env);
+  if (decideGate("site", country, region).allowed) return { kind: "allow" };
+  if (isNonPage(pathname)) return { kind: "deny" };
+  return { kind: "page", reason: country === UNKNOWN_COUNTRY ? "unconfirmed" : "closed" };
 }

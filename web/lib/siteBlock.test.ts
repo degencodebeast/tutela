@@ -8,6 +8,11 @@ function decide(pathname: string, headers: Record<string, string>, env: Record<s
   return decideSite({ pathname, headers: new Headers(headers), env, headerName: HEADER }).kind;
 }
 
+function reason(headers: Record<string, string>, env: Record<string, string>) {
+  const d = decideSite({ pathname: "/", headers: new Headers(headers), env, headerName: HEADER });
+  return d.kind === "page" ? d.reason : d.kind;
+}
+
 const routes = {
   page: "/loan/0x000000000000000000000000000000000000dEaD",
   start: "/",
@@ -73,5 +78,49 @@ describe("off the host", () => {
   });
   it("gives the dev country no effect on the host", () => {
     expect(decide(routes.page, { [HEADER]: "US" }, { VERCEL: "1", TUTELA_DEV_COUNTRY: "DE" })).toBe("page");
+  });
+});
+
+describe("the exempt list matches exact paths only", () => {
+  it("blocks near-miss paths for a US visitor", () => {
+    const us = { [HEADER]: "US" };
+    for (const p of ["/terms-x", "/region/x", "/terms/x", "/regions", "/Terms", "/terms.html", "/region/"]) {
+      expect(decide(p, us, onVercel)).toBe("page");
+    }
+  });
+});
+
+describe("the reason on the region page", () => {
+  it("says the location is unconfirmed for a missing, empty or junk header", () => {
+    expect(reason({}, onVercel)).toBe("unconfirmed");
+    expect(reason({ [HEADER]: "" }, onVercel)).toBe("unconfirmed");
+    expect(reason({ [HEADER]: "junk" }, onVercel)).toBe("unconfirmed");
+    expect(reason({}, {})).toBe("unconfirmed");
+  });
+  it("gives the normal text for a known US or sanctioned country", () => {
+    expect(reason({ [HEADER]: "US" }, onVercel)).toBe("closed");
+    expect(reason({ [HEADER]: "IR" }, onVercel)).toBe("closed");
+  });
+});
+
+describe("sanctioned places", () => {
+  const regionHeader = "x-vercel-ip-country-region";
+  it("blocks CU, IR, KP and SY on every route type", () => {
+    for (const c of ["CU", "IR", "KP", "SY"]) {
+      expect(decide("/", { [HEADER]: c }, onVercel)).toBe("page");
+      expect(decide("/api/gate", { [HEADER]: c }, onVercel)).toBe("deny");
+    }
+  });
+  it("blocks the four Ukrainian regions, and allows the rest of Ukraine", () => {
+    for (const r of ["43", "UA-40", "ua-14", "09"]) {
+      expect(decide("/", { [HEADER]: "UA", [regionHeader]: r }, onVercel)).toBe("page");
+    }
+    expect(decide("/", { [HEADER]: "UA", [regionHeader]: "46" }, onVercel)).toBe("allow");
+    expect(decide("/", { [HEADER]: "UA" }, onVercel)).toBe("allow");
+    expect(decide("/", { [HEADER]: "UA", [regionHeader]: "junk" }, onVercel)).toBe("allow");
+  });
+  it("ignores a client-sent region header off the host", () => {
+    expect(decide("/", { [HEADER]: "UA", [regionHeader]: "43" }, { TUTELA_DEV_COUNTRY: "UA" })).toBe("allow");
+    expect(decide("/", {}, { TUTELA_DEV_COUNTRY: "UA", TUTELA_DEV_REGION: "UA-43" })).toBe("page");
   });
 });
