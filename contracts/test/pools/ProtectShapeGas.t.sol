@@ -96,7 +96,7 @@ contract ProtectShapeGasForkTest is PoolFork {
         nvdac.mint(address(shape), 100e8);
         shape.openLoan(100e8, 6_000e6);
         // Read here, not in the test, so the measured call is the first touch of pool, spoke and hub state.
-        slice = _maxStockIn(REPAY, _twapTick(_pool(NVDAC), 60), 20_000);
+        slice = _maxStockIn(REPAY, _twapTick(_pool(NVDAC), TWAP_WINDOW), BAND_CEILING_PPM);
         hfBefore = SPOKE.getUserAccountData(address(shape)).healthFactor;
     }
 

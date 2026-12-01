@@ -14,6 +14,14 @@ contract SliceImpactForkTest is PoolFork {
     uint256[5] internal budgetsPpm = [uint256(2_500), 5_000, 7_500, 10_000, 15_000];
     uint256 internal constant STEP = 100e6; // search stops within 100 USDC or 1%
 
+    /// baseBand inputs (builder decision: steady-fall lag, 60 s window).
+    uint256 internal constant ORACLE_LAG_PPM = 5_000; // 0.5%
+    /// Worst 5-minute oracle fall of the 8 Aave stock feeds, 2026-09-01 to 2026-12-01: GOOGLc -8.09%.
+    uint256 internal constant WORST_FALL_PPM = 80_900;
+    uint256 internal constant WORST_FALL_SECONDS = 300;
+    /// Steady-fall TWAP lag = fall speed x window / 2 = 8.09% / 300 s x 60 s / 2 = 0.809%.
+    uint256 internal constant TWAP_LAG_PPM = WORST_FALL_PPM * TWAP_WINDOW / (2 * WORST_FALL_SECONDS);
+
     ExactOutputSeller internal seller;
 
     function setUp() public override {
@@ -34,6 +42,26 @@ contract SliceImpactForkTest is PoolFork {
                 previous = largest;
                 console2.log("  impact budget ppm / largest sale USDC", budgetsPpm[b], largest / 1e6);
             }
+        }
+    }
+
+    /// Slice cap per stock: the largest sale whose impact fits the budget left under the band ceiling,
+    /// impact budget = ceiling - oracle lag - TWAP lag - charged fee, so baseBand + fee = the ceiling.
+    function test_sliceCap_allEightPools_largestSaleWithinBudgetLeftUnderCeiling() public {
+        assertEq(TWAP_LAG_PPM, 8_090);
+        for (uint256 i; i < STOCKS; ++i) {
+            (string memory name,) = _stock(i);
+            ICLPool pool = _pool(i);
+            uint256 fee = pool.fee();
+            uint256 budget = BAND_CEILING_PPM - ORACLE_LAG_PPM - TWAP_LAG_PPM - fee;
+            uint256 baseBand = ORACLE_LAG_PPM + TWAP_LAG_PPM + budget;
+            uint256 cap = _largestSaleWithin(pool, budget);
+
+            assertEq(baseBand + fee, BAND_CEILING_PPM, name);
+            assertGt(cap, 0, name);
+            assertLe(_impactPpm(pool, cap), budget, name);
+            console2.log(string.concat(name, " fee ppm / impact budget ppm / baseBand ppm"), fee, budget, baseBand);
+            console2.log("  slice cap USDC", cap / 1e6);
         }
     }
 

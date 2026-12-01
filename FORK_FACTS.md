@@ -44,7 +44,7 @@ ticks, fee and history are the real pool state; only the stock token's code diff
 Test: `ExactOutputSale.t.sol`. Each stock has one stock/USDC pool at tick spacing 10 on the CL factory
 0x9CB220581b91b0C83223012FE69688b92aD07a76, read with `getPool(stock, USDC, 10)`. USDC is token0 and the stock
 is token1 in all 8, so a sale is a one-for-zero swap. A sale for exactly 1,000 USDC, with the maximum stock input
-set from the 60 s TWAP less 2%, pays exactly 1,000 USDC on all 8; with the maximum one unit under the cost, it
+set from the 60 s TWAP less 2.5%, pays exactly 1,000 USDC on all 8; with the maximum one unit under the cost, it
 reverts on all 8. **[stand-in]**
 
 | Stock | Pool | Stock in for 1,000 USDC (1e-8) | Cold sale gas |
@@ -76,7 +76,7 @@ Test: `ChargedFee.t.sol`.
   moved tick raises it. So a push inside the protect transaction cannot raise its fee; a push one block earlier
   can. **[stand-in]**
 - Maximum fee: 50,000 ppm (5%), both the module's `MAX_FEE_CAP()` and every pool's `feeCap`. This is above the
-  2% band ceiling. The factory's swap fee manager (0x42255e3C2d0b71a0b006243148fdF1a71d054cE0) controls the fee
+  2.5% band ceiling. The factory's swap fee manager (0x42255e3C2d0b71a0b006243148fdF1a71d054cE0) controls the fee
   settings.
 
 | Stock | fee() ppm | baseFee ppm | Tick distance from 120 s mean | scalingFactor (ppm per tick x 1e6) | Next-block fee after a 20,000 USDC sale |
@@ -97,16 +97,16 @@ TSLAc has no separate fee setting: the same base fee and cap as the others, and 
 Test: `TwapReplay.t.sol`. For each stock, the worst 5-minute fall of its Aave oracle (rounds from 2026-09-01 to
 2026-12-01) gives a start time. The test reads the pool's own price history, one point per second, at the first
 block 1,200 s after the start, and scans from 600 s before the start to that block. Lag = TWAP over pool price,
-minus 1. Blocked = seconds in which pool price x (1 - fee) < TWAP x (1 - 2%): a small sale at the 2% band
+minus 1. Blocked = seconds in which pool price x (1 - fee) < TWAP x (1 - 2.5%): a small sale at the 2.5% band
 ceiling cannot fill. The fee uses each pool's fee settings at the pinned block. Not counted: the oracle term of
 the floor and the sale's own price impact. No stock moves (no stand-in).
 
 | Stock (fork block, fall start UTC) | Oracle fall in 5 min | Pool fall in 5 min | Max lag at 15 / 30 / 60 / 90 / 120 s | Blocked s at 15 / 30 / 60 / 90 / 120 s | Highest fee on the path |
 | --- | --- | --- | --- | --- | --- |
-| GOOGLc (53,214,759; 2026-10-28 20:01:05) | 8.09% | 6.38% | 2.73 / 3.13 / 3.81 / 4.06 / 4.28% | 32 / 40 / 57 / 77 / 93 | 1.89% |
-| AMZNc (53,257,970; 2026-10-29 20:01:27) | 6.00% | 11.52% | 5.17 / 5.42 / 5.82 / 6.28 / 7.36% | 108 / 110 / 116 / 124 / 138 | 4.00% |
-| AAPLc (53,435,129; 2026-11-02 22:26:45) | 4.70% | 4.56% | 1.65 / 1.71 / 1.78 / 1.62 / 1.58% | 1 / 2 / 14 / 38 / 46 | 1.14% |
-| NVDAc (61,274,802; 2026-11-23 14:28:56) | 4.46% | 4.54% | 0.91 / 1.19 / 1.48 / 1.87 / 2.05% | 0 / 6 / 27 / 46 / 58 | 1.24% |
+| GOOGLc (53,214,759; 2026-10-28 20:01:05) | 8.09% | 6.38% | 2.73 / 3.13 / 3.81 / 4.06 / 4.28% | 15 / 31 / 52 / 70 / 85 | 1.89% |
+| AMZNc (53,257,970; 2026-10-29 20:01:27) | 6.00% | 11.52% | 5.17 / 5.42 / 5.82 / 6.28 / 7.36% | 94 / 96 / 109 / 117 / 129 | 4.00% |
+| AAPLc (53,435,129; 2026-11-02 22:26:45) | 4.70% | 4.56% | 1.65 / 1.71 / 1.78 / 1.62 / 1.58% | 0 / 0 / 4 / 1 / 0 | 1.14% |
+| NVDAc (61,274,802; 2026-11-23 14:28:56) | 4.46% | 4.54% | 0.91 / 1.19 / 1.48 / 1.87 / 2.05% | 0 / 0 / 4 / 16 / 29 | 1.24% |
 | MSFTc (53,214,841; 2026-10-28 20:03:49) | 2.44% | 1.45% | 0.47 / 0.57 / 0.59 / 0.73 / 0.77% | 0 / 0 / 0 / 0 / 0 | 1.30% |
 | METAc (52,943,729; 2026-10-22 13:26:45) | 2.21% | 2.81% | 0.45 / 0.77 / 1.05 / 1.22 / 1.33% | 0 / 0 / 0 / 0 / 0 | 0.38% |
 
@@ -115,12 +115,14 @@ the floor and the sale's own price impact. No stock moves (no stand-in).
   pool start. For SPCXc (2026-10-21 06:31:45, oracle -3.03%) the pool price did not move in the replay; for
   TSLAc (2026-10-21 21:35:17, oracle -2.82%) the pool history at that block is shorter than the replay. No pool
   lag is measured for SPCXc or TSLAc, and no oracle-round replay was run for them.
-- On the two worst falls, the largest lag at every window from 15 s to 120 s is above the 2% ceiling, because
+- On the two worst falls, the largest lag at every window from 15 s to 120 s is above the 2.5% ceiling, because
   the pool moved in jumps (GOOGLc: about 3.7% in 8 s). So no window keeps the worst-case lag inside the band;
   protect waits instead (the blocked seconds).
 - The fee spikes with the same jumps (up to 4.00% on AMZNc), because it grows with the tick's distance from its
   120 s mean.
-- Proposed TWAP window: 60 s (builder choice open, see below). Worst blocked time 116 s (AMZNc), 57 s (GOOGLc).
+- TWAP window: 60 s (builder decision). Measured limit, the jump case: after a jump, the floor makes protect
+  wait until the TWAP catches up. At 60 s and the 2.5% ceiling, the replay waits 109 s on AMZNc (longest single
+  wait 105 s), 52 s on GOOGLc, 4 s on AAPLc and NVDAc, and 0 s on MSFTc and METAc.
 
 ### baseBand and slice caps (R15, R58)
 
@@ -142,13 +144,42 @@ search stops within 100 USDC or 1%. **[stand-in]**
 - MSFTc at 1.00% and 1.50% is limited by the pool's USDC side, not by impact.
 - TSLAc separately: at this block its in-range liquidity (2.36e13) is not the lowest, and its caps are mid-range.
   The smallest caps at 0.25% to 0.50% are SPCXc and METAc.
-- baseBand per stock = 0.5% + TWAP lag + impact budget, with baseBand + fee <= 2%. The TWAP lag term is open
-  (builder choice): the measured worst-case lags above leave no impact budget for GOOGLc and AMZNc. Slice caps
-  follow from this table once the lag term is set. Caps come from one block; pool liquidity moves.
+- Caps come from one block; pool liquidity moves.
+
+#### baseBand and slice cap per stock
+
+Test: `SliceImpact.t.sol`, `test_sliceCap_allEightPools_largestSaleWithinBudgetLeftUnderCeiling`. Builder
+decisions: band ceiling 2.5%; the TWAP lag term is the steady-fall lag with a 60 s window.
+
+- Oracle lag: 0.5%.
+- TWAP lag: worst 5-minute oracle fall of the 8 Aave stock feeds (GOOGLc, -8.09% in 300 s, 2026-10-28) x
+  60 s / 2 = 0.809%, the same for every stock.
+- Fee: `pool.fee()` at the pinned block.
+- Impact budget = 2.5% - 0.5% - 0.809% - fee. baseBand = 0.5% + 0.809% + impact budget = 2.5% - fee, so
+  baseBand + fee = the ceiling at this block's fee.
+- Slice cap = the largest sale (USDC out) whose impact fits the impact budget; the search stops within 100 USDC
+  or 1%, and the test checks the cap's impact is inside the budget. **[stand-in]**
+
+| Stock | fee() ppm | Impact budget | baseBand | Slice cap (USDC) |
+| --- | --- | --- | --- | --- |
+| AAPLc | 216 | 1.1694% | 2.4784% | 243,079 |
+| AMZNc | 326 | 1.1584% | 2.4674% | 215,385 |
+| GOOGLc | 336 | 1.1574% | 2.4664% | 223,194 |
+| METAc | 295 | 1.1615% | 2.4705% | 113,726 |
+| MSFTc | 413 | 1.1497% | 2.4587% | 160,765 |
+| NVDAc | 278 | 1.1632% | 2.4722% | 217,916 |
+| TSLAc | 281 | 1.1629% | 2.4719% | 193,139 |
+| SPCXc | 427 | 1.1483% | 2.4573% | 195,144 |
+
+- MSFTc's cap is limited by the pool's USDC side (162,031 USDC), not by impact.
+- TSLAc separately: cap 193,139 USDC, mid-range. The smallest cap is METAc.
+- When the live fee is above the fee in this table, baseBand + fee passes the ceiling, the band stops at 2.5%, and
+  a sale at the cap may not fill: protect reverts and retries. The highest fees on the replay paths were 4.00%
+  (AMZNc) and 1.89% (GOOGLc).
 
 ### Gas of one protect-shaped call
 
 Test: `ProtectShapeGas.t.sol`. On NVDAc, a holder contract runs on its own loan: Morpho flash loan of 1,000 USDC,
-spoke repay, spoke withdraw of the slice (60 s TWAP less 2%), exact-output sale, supply of the unsold stock,
+spoke repay, spoke withdraw of the slice (60 s TWAP less 2.5%), exact-output sale, supply of the unsold stock,
 Morpho repay. Cold execution gas: 669,976 (setUp does every read; add 21,000 and calldata for a transaction). Not included: the guard's
 position-manager calls, rule and price checks, fee and tip transfers, receipt event. **[stand-in]**

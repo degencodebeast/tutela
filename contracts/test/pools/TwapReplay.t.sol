@@ -6,7 +6,7 @@ import {PoolFork, ICLPool} from "./PoolFork.sol";
 
 /// R48: replays each stock's pool price around its worst 5-minute oracle fall (Aave feed rounds, Sep 1 to
 /// Dec 1 2026) from the pool's own history, read at a block 1,200 s after the fall started. For each TWAP window
-/// it reports the largest lag of the TWAP above the pool price, and how long a sale at the 2% band ceiling would
+/// it reports the largest lag of the TWAP above the pool price, and how long a sale at the band ceiling would
 /// be blocked once the pool fee is counted. The fee uses the fee module settings at the pinned block.
 /// Not counted here: the oracle term of the floor and the sale's own price impact.
 /// No stock moves, so nothing here depends on the stand-in token.
@@ -22,7 +22,6 @@ contract TwapReplayForkTest is PoolFork {
     uint256 internal constant AFTER = 1_200;
     uint256 internal constant FEE_WINDOW = 120; // the fee module's secondsAgo, checked in ChargedFee.t.sol
     uint256 internal constant SPAN = BEFORE + AFTER + FEE_WINDOW;
-    uint256 internal constant CEILING_PPM = 20_000;
 
     struct FeeRule {
         uint256 baseFee;
@@ -115,9 +114,9 @@ contract TwapReplayForkTest is PoolFork {
             if (fee > maxFee) maxFee = fee;
             if (spot - twap > maxLagTicks) maxLagTicks = spot - twap;
 
-            // Positive ticks mean the stock is cheaper. Blocked when spot x (1 - fee) < TWAP x (1 - ceiling).
+            // Positive ticks mean the stock is cheaper. Blocked when spot x (1 - fee) < TWAP x (1 - band ceiling).
             bool isBlocked =
-                _tickPriceWad(spot - twap) * (1e6 - CEILING_PPM) > (1e6 - fee) * 1e18;
+                _tickPriceWad(spot - twap) * (1e6 - BAND_CEILING_PPM) > (1e6 - fee) * 1e18;
             if (isBlocked) {
                 ++blocked;
                 if (++run > longest) longest = run;

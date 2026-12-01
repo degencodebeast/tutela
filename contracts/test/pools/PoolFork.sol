@@ -86,6 +86,10 @@ abstract contract PoolFork is Test {
         IDynamicSwapFeeModule(0xC0ed888AfE87ed1AcF01D9f19bB850159e3ce434);
     address internal constant USDC = 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913;
     int24 internal constant TICK_SPACING = 10;
+    /// The band ceiling: effectiveBand = min(baseBand + charged fee, BAND_CEILING_PPM). Builder decision, 2.5%.
+    uint256 internal constant BAND_CEILING_PPM = 25_000;
+    /// The TWAP window (builder decision: 60 s).
+    uint32 internal constant TWAP_WINDOW = 60;
     uint256 internal constant STOCKS = 8;
 
     uint256 internal forkBlock;

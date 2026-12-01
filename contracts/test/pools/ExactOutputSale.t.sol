@@ -9,8 +9,6 @@ import {PoolFork, ICLPool, ExactOutputSeller} from "./PoolFork.sol";
 /// works on the stock/USDC tick-spacing-10 pool of every stock. Stand-in stock token (see PoolFork).
 contract ExactOutputSaleForkTest is PoolFork {
     uint256 internal constant NEED = 1_000e6; // 1,000 USDC
-    uint256 internal constant BAND_PPM = 20_000; // 2%, the band ceiling
-    uint32 internal constant WINDOW = 60;
 
     ExactOutputSeller internal seller;
     address internal receiver = makeAddr("receiver");
@@ -23,7 +21,7 @@ contract ExactOutputSaleForkTest is PoolFork {
         seller = new ExactOutputSeller();
         for (uint256 i; i < STOCKS; ++i) {
             pools[i] = _pool(i);
-            maxStockIn[i] = _maxStockIn(NEED, _twapTick(pools[i], WINDOW), BAND_PPM);
+            maxStockIn[i] = _maxStockIn(NEED, _twapTick(pools[i], TWAP_WINDOW), BAND_CEILING_PPM);
         }
     }
 
@@ -36,7 +34,7 @@ contract ExactOutputSaleForkTest is PoolFork {
             assertEq(pool.token1(), token, name);
             assertEq(pool.tickSpacing(), TICK_SPACING, name);
 
-            uint256 maxIn = _maxStockIn(NEED, _twapTick(pool, WINDOW), BAND_PPM);
+            uint256 maxIn = _maxStockIn(NEED, _twapTick(pool, TWAP_WINDOW), BAND_CEILING_PPM);
             uint256 usdcBefore = IERC20(USDC).balanceOf(receiver);
             vm.prank(receiver);
             uint256 stockIn = seller.sell(pool, NEED, maxIn);
