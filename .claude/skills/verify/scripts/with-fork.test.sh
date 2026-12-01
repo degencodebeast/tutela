@@ -8,8 +8,11 @@ repo="$(cd "$here/../../../.." && pwd)"
 tmp="$(mktemp -d)"
 UP=8592 FK=8593 BUSY=8594 SLOW=8595
 up_url="http://127.0.0.1:$UP"
-up_pid="" busy_pid="" fail=0
+up_pid="" busy_pid="" wpid="" fail=0
 cleanup() {
+  trap '' INT TERM
+  # A with-fork still running stops its own fork on TERM; wait for it before the pid file is looked at.
+  [ -n "$wpid" ] && kill -TERM "$wpid" 2>/dev/null && wait "$wpid" 2>/dev/null
   [ -f "$tmp/logs/anvil.pid" ] && kill "$(cat "$tmp/logs/anvil.pid")" 2>/dev/null
   [ -n "$up_pid" ] && kill "$up_pid" 2>/dev/null
   [ -n "$busy_pid" ] && kill "$busy_pid" 2>/dev/null
@@ -17,6 +20,8 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 listener() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | head -n 1; }
 check() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "FAIL: $1 (got '$2', wanted '$3')"; fail=1; fi; }
 for p in $UP $FK $BUSY $SLOW; do
@@ -52,6 +57,7 @@ for sig in TERM INT; do
   sleep 1
   kill -$sig "$wpid"
   wait "$wpid"; rc=$?
+  wpid=""
   [ "$rc" != 0 ] && echo "ok: $sig: exit code not 0 ($rc)" || { echo "FAIL: $sig: exit code 0"; fail=1; }
   check "$sig: port free" "$(listener $FK)" ""
 done

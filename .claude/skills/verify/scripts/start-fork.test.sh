@@ -16,6 +16,8 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 for p in $UP $FK; do
   if cast block-number --rpc-url "http://127.0.0.1:$p" >/dev/null 2>&1; then echo "port $p is busy, test not run"; exit 1; fi
 done
