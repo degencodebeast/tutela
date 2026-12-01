@@ -14,6 +14,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 
+	"tutela/backend/internal/config"
 	"tutela/backend/internal/fork"
 	"tutela/backend/internal/forktest"
 	"tutela/backend/internal/keeper"
@@ -165,5 +166,29 @@ func TestLoanRoute_rpcDNSFailure_logLineHasNoRpcAddress(t *testing.T) {
 		if strings.Contains(logs.String(), part) || strings.Contains(body, part) {
 			t.Errorf("log or response carries %q: log %q, body %q", part, logs.String(), body)
 		}
+	}
+}
+
+// R34 for the fork source: when the fork's upstream fails, Anvil puts the upstream URL (with its key) into
+// its JSON-RPC error. Neither the log line nor the response may carry it.
+func TestLoanRoute_forkUpstreamFailure_logAndBodyHaveNoForkSource(t *testing.T) {
+	cfg, err := config.Load(forktest.RepoRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	reader, err := loan.Dial(context.Background(), forktest.DeadUpstreamFork(t), cfg)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	code, body := get(t, server.New(cfg, reader), "/api/loan/0x000000000000000000000000000000000000dEaD")
+	if code != http.StatusBadGateway {
+		t.Errorf("status %d, want 502: %s", code, body)
+	}
+	if strings.Contains(logs.String(), forktest.UpstreamKey) || strings.Contains(body, forktest.UpstreamKey) {
+		t.Errorf("fork source key leaked: log %q, body %q", strings.ReplaceAll(logs.String(), forktest.UpstreamKey, "<KEY>"), body)
 	}
 }
