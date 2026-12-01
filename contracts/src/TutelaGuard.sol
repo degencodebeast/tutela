@@ -252,9 +252,10 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         LoanReads memory reads = _readLoan(borrower, plan.stock);
         uint256 needPerRepayBps = BPS + FEE_BPS + (zeroTip ? 0 : TIP_MAX_BPS);
         uint256 toTarget = _repayToTarget(reads, rule.target, needPerRepayBps);
-        uint256 allowanceLimit = _repayLimit(
-            reads, taker.withdrawAllowance(address(spoke), plan.stock, borrower, address(this)), needPerRepayBps
-        );
+        // The slice can never exceed the supplied stock, so an allowance above it (the Taker stores an unlimited
+        // allowance as type(uint256).max) limits nothing more.
+        uint256 allowance = taker.withdrawAllowance(address(spoke), plan.stock, borrower, address(this));
+        uint256 allowanceLimit = _repayLimit(reads, Math.min(allowance, reads.supplied), needPerRepayBps);
         uint256 balanceLimit = _repayLimit(reads, reads.supplied, needPerRepayBps);
         uint256 repay =
             Math.min(Math.min(toTarget, reads.liveDebt), Math.min(cap, Math.min(allowanceLimit, balanceLimit)));
@@ -274,6 +275,9 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         plan.need = repay + repay * FEE_BPS / BPS + (zeroTip ? 0 : repay * TIP_MAX_BPS / BPS);
         plan.slice = _withdrawFor(reads, plan.need);
         plan.healthFactorAfter = _healthFactorAfter(reads, repay, plan.slice);
+        if (plan.healthFactorAfter <= plan.healthFactorBefore) {
+            revert HealthNotRaised(plan.healthFactorBefore, plan.healthFactorAfter);
+        }
     }
 
     /// The live loan. Each collateral counts at its reserve's latest dynamic config key, read now: the withdraw

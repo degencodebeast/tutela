@@ -267,6 +267,62 @@ contract TutelaGuardProtectForkTest is Test {
         assertLt(LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, "the balance stopped it short of target");
     }
 
+    /// The Taker stores an unlimited allowance as type(uint256).max; protect sizes with it and lands at target.
+    function test_protect_unlimitedAllowanceFromSetup_landsAtTheTarget() public {
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, type(uint256).max);
+        _priceFallsTo(NVDAC, 1.1e18);
+
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+
+        uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
+        assertApproxEqAbs(hfAfter, 1.25e18, TARGET_TOLERANCE, "lands at the target");
+        assertApproxEqRel(plan.healthFactorAfter, hfAfter, PREDICTION_TOLERANCE, "prediction matches Aave");
+    }
+
+    function test_protect_unlimitedAllowanceFromTopUp_landsAtTheTarget() public {
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 1e8);
+        _topUp(NVDAC, type(uint256).max);
+        _priceFallsTo(NVDAC, 1.1e18);
+
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+
+        uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
+        assertApproxEqAbs(hfAfter, 1.25e18, TARGET_TOLERANCE, "lands at the target");
+        assertApproxEqRel(plan.healthFactorAfter, hfAfter, PREDICTION_TOLERANCE, "prediction matches Aave");
+    }
+
+    /// A new, lower factor on another collateral stock: Aave still reports the old health factor (under the
+    /// trigger), but the capped slice would leave the loan lower by the latest keys. The preview refuses the
+    /// plan, as protect would, instead of returning it.
+    function test_preview_healthFactorAfterNotAboveBefore_reverts() public {
+        guard = _deployGuard(_caps(50e6));
+        _supply(AAPLC, 10e8);
+        _supply(NVDAC, 10e8);
+        _borrowTo(1.5e18);
+        _setup(NVDAC, 10e8);
+        _priceFallsTo(AAPLC, 1.12e18);
+        IAaveSpoke spoke = IAaveSpoke(SPOKE);
+        IAaveSpoke.DynamicReserveConfig memory cfg =
+            spoke.getDynamicReserveConfig(AAPLC, spoke.getUserPosition(AAPLC, borrower).dynamicConfigKey);
+        vm.mockCall(
+            spoke.authority(), abi.encodeWithSelector(IAccessManagerCanCall.canCall.selector), abi.encode(true, 0)
+        );
+        cfg.collateralFactor -= 1500;
+        spoke.addDynamicReserveConfig(AAPLC, cfg);
+
+        vm.expectPartialRevert(TutelaGuard.HealthNotRaised.selector);
+        guard.previewProtect(borrower, false);
+        vm.expectPartialRevert(TutelaGuard.HealthNotRaised.selector);
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+    }
+
     // ---------------------------------------------------------------- minimum repay and dust (R3, R39)
 
     function test_protect_repayBelowMinimum_limitedByTheAllowance_reverts() public {
