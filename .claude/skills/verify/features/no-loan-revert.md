@@ -1,0 +1,17 @@
+# No-loan revert
+
+## Sub-features
+
+- Revert reason of `protect` shown when the address has no loan.
+
+## How to get to it (user POV)
+
+Open `/loan/<address>` for an address with no loan on the spoke.
+
+## Driving it with Playwright
+
+`web/e2e/walking-path.spec.ts`, second test. Proof: text `This address has no loan on the spoke.` and `data-testid="revert-reason"` containing `NoLoan(`.
+
+## Gotchas
+
+- Needs the server running (started by `scripts/page-path.sh`).

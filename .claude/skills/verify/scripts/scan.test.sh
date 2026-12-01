@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Test for scan.sh: each dirty sample must be found, the clean sample must pass.
+# Private names come from a temporary pattern file with a made-up name.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+fail=0
+printf "PATTERN='zzmadeupname|zzotherfolder'\n" > "$tmp/patterns.sh"
+export SCAN_PATTERN_FILE="$tmp/patterns.sh"
+
+expect_hit() { # name, content
+  d="$tmp/$1"; mkdir -p "$d"; printf '%s\n' "$2" > "$d/f.md"
+  if "$here/scan.sh" "$d" >/dev/null 2>&1; then echo "FAIL: $1 not found"; fail=1; else echo "ok: $1 found"; fi
+}
+d="$tmp/clean"; mkdir -p "$d"
+printf 'Fork at http://127.0.0.1:8545, set the RPC variable in your shell.\n' > "$d/f.md"
+if "$here/scan.sh" "$d" >/dev/null 2>&1; then echo "ok: clean passes"; else echo "FAIL: clean flagged"; fail=1; fi
+
+expect_hit key "key 0x$(printf 'ab%.0s' $(seq 1 32))"
+expect_hit rpc "fork from https://base-mainnet.example.quik""node.pro/abc"
+expect_hit rpc2 "url https://eth-mainnet.g.alchemy.com/v2/abc"
+expect_hit path "see /Us""ers/someone/work/x"
+expect_hit private1 "the zzmadeupname folder"
+expect_hit private2 "see zzotherfolder/notes"
+expect_hit env "BASE_RPC_URL=""https://x.example"
+
+if SCAN_PATTERN_FILE="$tmp/missing.sh" "$here/scan.sh" "$d" >/dev/null 2>&1; then echo "FAIL: missing pattern file passes"; fail=1; else echo "ok: missing pattern file fails"; fi
+exit $fail
