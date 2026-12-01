@@ -19,3 +19,4 @@ fs_permissions = [
 # The only RPC Foundry knows: the local Anvil fork started by scripts/start-fork.sh.
 [rpc_endpoints]
 fork = "http://127.0.0.1:8545"
+base = "${BASE_RPC_URL}"

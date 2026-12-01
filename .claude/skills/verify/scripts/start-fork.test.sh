@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Test: scripts/start-fork.sh forks through the foundry.toml alias, so the fork source never appears
+# in the process arguments. Upstream and fork are plain local anvil ports (8590, 8591). No network.
+# Prints only a count for the argument check, never the argument list.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../../../.." && pwd)"
+tmp="$(mktemp -d)"
+UP=8590 FK=8591
+up_pid=""
+fail=0
+cleanup() {
+  [ -f "$tmp/logs/anvil.pid" ] && kill "$(cat "$tmp/logs/anvil.pid")" 2>/dev/null
+  [ -n "$up_pid" ] && kill "$up_pid" 2>/dev/null
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+for p in $UP $FK; do
+  if cast block-number --rpc-url "http://127.0.0.1:$p" >/dev/null 2>&1; then echo "port $p is busy, test not run"; exit 1; fi
+done
+
+mkdir -p "$tmp/scripts" "$tmp/config" "$tmp/logs"
+cp "$repo/scripts/start-fork.sh" "$tmp/scripts/"
+cp "$repo/foundry.toml" "$tmp/"
+echo '{"fork":{"blockNumber":2}}' > "$tmp/config/tutela.json"
+
+anvil --quiet --port $UP --chain-id 8453 >/dev/null 2>&1 &
+up_pid=$!
+for _ in $(seq 1 20); do cast block-number --rpc-url "http://127.0.0.1:$UP" >/dev/null 2>&1 && break; sleep 0.5; done
+cast rpc --rpc-url "http://127.0.0.1:$UP" anvil_mine 5 >/dev/null
+
+if (cd "$tmp" && BASE_RPC_URL="http://127.0.0.1:$UP" FORK_PORT=$FK ./scripts/start-fork.sh >/dev/null 2>&1); then echo "ok: fork starts through the alias"; else echo "FAIL: fork did not start"; fail=1; fi
+[ "$(cast chain-id --rpc-url "http://127.0.0.1:$FK" 2>/dev/null)" = "8453" ] && echo "ok: fork has the upstream chain id" || { echo "FAIL: chain id"; fail=1; }
+n="$(ps -o args= -p "$(cat "$tmp/logs/anvil.pid" 2>/dev/null)" 2>/dev/null | grep -c "127.0.0.1:$UP")"
+[ "$n" = "0" ] && echo "ok: fork source not in the process arguments (count $n)" || { echo "FAIL: fork source in the process arguments (count $n)"; fail=1; }
+c="$(grep -c '^base = "${BASE_RPC_URL}"$' "$repo/foundry.toml")"
+[ "$c" = "1" ] && echo "ok: foundry.toml holds only the variable reference" || { echo "FAIL: alias line"; fail=1; }
+exit $fail
