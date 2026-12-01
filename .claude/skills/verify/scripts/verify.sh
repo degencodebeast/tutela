@@ -30,9 +30,16 @@ run() { # logfile command...
 cleanup() {
   trap '' INT TERM   # a second signal must not interrupt the teardown
   if [ -n "$CHILD" ]; then kill -TERM -- "-$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; fi
-  if [ "$FORKED" = 1 ]; then ./scripts/stop-fork.sh >/dev/null 2>&1; fi
+  if [ "$FORKED" = 1 ]; then
+    ./scripts/stop-fork.sh >/dev/null 2>&1
+    # Anvil takes a moment to close its port; give it up to 10 s so a following run finds the port free.
+    for _ in $(seq 1 50); do
+      [ -z "$(lsof -nP -iTCP:"$FORK_PORT" -sTCP:LISTEN -t 2>/dev/null | head -n 1)" ] && break
+      sleep 0.2
+    done
+  fi
 }
-trap cleanup EXIT
+trap 'rc=$?; cleanup; exit $rc' EXIT   # cleanup must not change the exit code
 trap 'exit 143' TERM
 trap 'exit 130' INT
 finish() { echo "---"; [ "$FAILED" = 0 ] && echo "verify: PASS" || echo "verify: FAIL (logs in $EVD/)"; exit "$FAILED"; }
