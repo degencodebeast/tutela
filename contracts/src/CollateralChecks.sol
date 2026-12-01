@@ -7,8 +7,9 @@ import {ISpokeLoan} from "./AaveV4Money.sol";
 /// freshness; a later change adds the call from protect): no collateral reserve of the loan is paused, and every
 /// collateral stock's Aave feed was updated within the last 25 hours. Every collateral counts, not only the
 /// guarded stock, so a paused or stale other stock cannot cause a wrong sale. A collateral reserve counts only
-/// while the borrower has some of it supplied: Aave keeps the collateral flag on after a full withdraw, and the
-/// borrower cannot turn it off while the reserve is paused. The guarded stock is always checked.
+/// while the borrower has some of it supplied (any share or unit above 0): Aave keeps the collateral flag on
+/// after a full withdraw, and the borrower cannot turn it off while the reserve is paused. The guarded stock is
+/// always checked.
 ///
 /// The 24/5 stock feeds update on a 0.5% move or every 24 hours and send nothing from the Friday close to the
 /// Sunday reopen, so the oldest feed passes 25 hours, usually on Saturday, and protect will stop until the reopen.
@@ -33,13 +34,18 @@ library CollateralChecks {
         for (uint256 r; r < count; r++) {
             if (r != guardedStock) {
                 (bool collateral,) = spoke.getUserReserveStatus(r, borrower);
-                if (!collateral || spoke.getUserSuppliedAssets(r, borrower) == 0) continue;
+                if (!collateral || _empty(spoke, r, borrower)) continue;
             }
             if (ISpokeReserveConfig(address(spoke)).getReserveConfig(r).paused) revert ReservePaused(r);
             if (r == USDC_RESERVE) continue;
             (,,, uint256 updatedAt,) = IFeed(oracle.getReserveSource(r)).latestRoundData();
             if (updatedAt + MAX_FEED_AGE < block.timestamp) revert FeedTooOld(r, updatedAt);
         }
+    }
+
+    /// Nothing supplied: exactly 0 shares and exactly 0 assets. Any supply, however small, counts.
+    function _empty(ISpokeLoan spoke, uint256 r, address borrower) private view returns (bool) {
+        return spoke.getUserPosition(r, borrower).suppliedShares == 0 && spoke.getUserSuppliedAssets(r, borrower) == 0;
     }
 }
 

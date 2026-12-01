@@ -139,6 +139,28 @@ contract CollateralChecksForkTest is Test {
         checks.check(LOAN, borrower, NVDAC);
     }
 
+    /// Empty means exactly 0. The smallest supply, 1 unit, in a paused stock still counts.
+    function test_reservePaused_onACollateralStockWithOneUnitSupplied_refuses() public {
+        _openLoan(NVDAC, 10e8);
+        _supply(TSLAC, 1);
+        assertGt(LOAN.getUserPosition(TSLAC, borrower).suppliedShares, 0, "one unit gives shares");
+        _pause(TSLAC);
+        vm.expectRevert(abi.encodeWithSelector(CollateralChecks.ReservePaused.selector, TSLAC));
+        checks.check(LOAN, borrower, NVDAC);
+    }
+
+    /// Shares above 0 that read as 0 assets after rounding still count. The asset read is mocked to 0: at a
+    /// supply index of 1 or more one share is never worth 0 units, so the fork cannot reach this state alone.
+    function test_reservePaused_onSharesThatReadAsZeroAssets_refuses() public {
+        _openLoan(NVDAC, 10e8);
+        _supply(TSLAC, 1);
+        vm.mockCall(SPOKE, abi.encodeCall(ISpokeLoan.getUserSuppliedAssets, (TSLAC, borrower)), abi.encode(0));
+        assertEq(LOAN.getUserSuppliedAssets(TSLAC, borrower), 0, "assets read as 0");
+        _pause(TSLAC);
+        vm.expectRevert(abi.encodeWithSelector(CollateralChecks.ReservePaused.selector, TSLAC));
+        checks.check(LOAN, borrower, NVDAC);
+    }
+
     /// The collateral flag on a reserve the borrower never supplied: outside the loan.
     function test_feedTooOld_onACollateralFlagWithNoSupply_passes() public {
         _openLoan(NVDAC, 10e8);
