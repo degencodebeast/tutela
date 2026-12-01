@@ -16,12 +16,12 @@ private="$(sed -n "s/^PATTERN='\(.*\)'\$/\1/p" "$pattern_file" | head -1)"
 if [ -z "$private" ]; then echo "scan: no PATTERN line in $pattern_file" >&2; exit 1; fi
 
 patterns=(
-  '0x[0-9a-fA-F]{64}'                                              # key or hash with prefix
+  '(^|[^0-9a-zA-Z])(0x)?[0-9a-fA-F]{64}($|[^0-9a-zA-Z])'          # key or hash, with or without 0x
   "$private"                                                       # private names, from the pattern file
-  'https?://[^ "<>]*(quiknode|alchemy|infura|ankr|drpc|blastapi)'  # provider RPC URL
-  'https?://(([a-z0-9-]+\.)+[a-z]{2,})/[^ ]*[0-9a-f]{20,}'         # URL with a long token
-  '/[U]sers/|/[h]ome/[a-z]'                                        # workspace paths
-  'BASE_RPC_UR[L]=["'"'"']?(https?|wss?)'                          # a set RPC value
+  '(https?|wss?)://[^ "<>]*(quiknode|alchemy|infura|ankr|drpc|blastapi|tenderly|coinbase)'  # provider RPC URL
+  '(https?|wss?)://[^ "<>/]+/([^ "<>]*/)?[A-Za-z0-9_-]{16,}'       # URL with a long path token
+  '/[U]sers/|/[h]ome/[a-z]|/pri[v]ate/|(^|[ "'"'"'(=])~/'          # workspace and scratch paths
+  'BASE_RPC_UR[L]["'"'"']?[[:space:]]*[=:][[:space:]]*["'"'"']?(https?|wss?)'  # a set RPC value
   '[m]nemonic|[k]eystore|BEGIN [A-Z ]*PRIVATE KEY'
 )
 hits=0

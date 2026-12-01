@@ -33,7 +33,7 @@ Teardown runs on every exit: it stops the fork (`scripts/stop-fork.sh`) and remo
 
 ```bash
 cast client --rpc-url http://127.0.0.1:8545 2>&1 | head -1   # an anvil answer means a fork is up
-ls .worktrees/HEAVY.lock 2>&1                                 # a folder means another job holds the lock
+ls "$(git rev-parse --git-common-dir)/../.worktrees/HEAVY.lock" 2>&1   # a folder means another job holds the lock
 test -n "$BASE_RPC_URL" && echo "fork source set"
 ```
 
@@ -68,4 +68,4 @@ Automatic on exit. After a crash, run `./scripts/stop-fork.sh` (it kills only th
 
 ## Scan
 
-`scripts/scan.sh` checks the skill folder for keys, provider RPC URLs, workspace paths and private names. Exit 0 and `scan: 0 hits` pass. `scripts/scan.test.sh` proves the scanner finds each kind of leak.
+`scripts/scan.sh` checks the skill folder for keys, provider RPC URLs, workspace paths and private names. Exit 0 and `scan: 0 hits` pass. Private names are read at run time from the git-excluded commit hook file (`PATTERN='...'` line); if that file is missing the scan fails. `scripts/scan.test.sh` proves the scanner finds each kind of leak, and `scripts/verify.test.sh` proves the lock, teardown and evidence rules with fake fork scripts.

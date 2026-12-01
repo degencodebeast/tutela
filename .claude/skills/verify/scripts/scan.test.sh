@@ -19,11 +19,21 @@ if "$here/scan.sh" "$d" >/dev/null 2>&1; then echo "ok: clean passes"; else echo
 
 expect_hit key "key 0x$(printf 'ab%.0s' $(seq 1 32))"
 expect_hit rpc "fork from https://base-mainnet.example.quik""node.pro/abc"
-expect_hit rpc2 "url https://eth-mainnet.g.alchemy.com/v2/abc"
+expect_hit rpc2 "url https://eth-mainnet.g.alch""emy.com/v2/abc"
 expect_hit path "see /Us""ers/someone/work/x"
 expect_hit private1 "the zzmadeupname folder"
 expect_hit private2 "see zzotherfolder/notes"
 expect_hit env "BASE_RPC_URL=""https://x.example"
 
+expect_hit bare64 "key $(printf 'cd%.0s' $(seq 1 32))"
+expect_hit wss "wss://eth-mainnet.g.alch""emy.com/v2/abc"
+expect_hit coinbase "https://api.developer.coin""base.com/rpc/v1/base/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
+expect_hit tenderly "https://base.gateway.tender""ly.co/AbCdEfGhIjKlMnOpQrStUv123"
+n="BASE_RPC_UR"
+expect_hit jsonenv "\"${n}L\": \"https://x.example/k\""
+expect_hit envspace "BASE_RPC_UR""L= https://x.example"
+expect_hit tilde "open ~""/work/notes"
+expect_hit privtmp "saved in /pri""vate/tmp/x"
+if "$here/scan.sh" "$tmp/no-such-folder" >/dev/null 2>&1; then echo "FAIL: missing folder passes"; fail=1; else echo "ok: missing folder fails"; fi
 if SCAN_PATTERN_FILE="$tmp/missing.sh" "$here/scan.sh" "$d" >/dev/null 2>&1; then echo "FAIL: missing pattern file passes"; fail=1; else echo "ok: missing pattern file fails"; fi
 exit $fail

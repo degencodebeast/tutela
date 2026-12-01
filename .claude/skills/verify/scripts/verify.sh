@@ -7,6 +7,7 @@ set -uo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 EVD="logs/verify"
 LOCK="${VERIFY_LOCK_DIR:-$(git rev-parse --git-common-dir)/../.worktrees/HEAVY.lock}"
+rm -rf "$EVD"
 mkdir -p "$EVD"
 LOCKED=0 FORKED=0 FAILED=0
 
@@ -19,12 +20,18 @@ cleanup() {
   [ "$LOCKED" = 1 ] && rm -rf "$LOCK"
 }
 trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 finish() { echo "---"; [ "$FAILED" = 0 ] && echo "verify: PASS" || echo "verify: FAIL (logs in $EVD/)"; exit "$FAILED"; }
 
 step "heavy-job lock"
-for _ in $(seq 1 "${VERIFY_LOCK_TRIES:-10}"); do
+tries="${VERIFY_LOCK_TRIES:-10}"
+mkdir -p "$(dirname "$LOCK")" 2>/dev/null
+for i in $(seq 1 "$tries"); do
   if mkdir "$LOCK" 2>/dev/null; then LOCKED=1; break; fi
-  sleep 60
+  # No lock folder and mkdir still failed: waiting cannot help.
+  [ -d "$LOCK" ] || { red "cannot create the lock folder"; finish; }
+  [ "$i" -lt "$tries" ] && sleep "${VERIFY_LOCK_SLEEP:-60}"
 done
 if [ "$LOCKED" = 1 ]; then echo "verify $(date -u +%FT%TZ)" > "$LOCK/owner"; green; else red "lock busy"; finish; fi
 
@@ -32,7 +39,10 @@ step "fork source set"
 if [ -n "${BASE_RPC_URL:-}" ]; then green; else red "BASE_RPC_URL not set"; finish; fi
 
 step "fork start (pinned block)"
-if out="$(./scripts/start-fork.sh 2>&1)"; then FORKED=1; green; echo "  $out"; else red "$out"; finish; fi
+FORKED=1   # start-fork.sh writes its pid file before it waits, so stop is needed even if the start fails
+./scripts/start-fork.sh > "$EVD/fork.log" 2>&1 &
+wait $!
+if [ $? -eq 0 ]; then green; sed 's/^/  /' "$EVD/fork.log"; else red "$(cat "$EVD/fork.log")"; finish; fi
 
 step "guard deploy on the fork"
 if ./scripts/deploy-fork.sh > "$EVD/deploy.log" 2>&1; then green; tail -1 "$EVD/deploy.log" | sed 's/^/  /'; else red "see $EVD/deploy.log"; finish; fi
