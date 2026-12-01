@@ -12,7 +12,6 @@ import {
     WithdrawPermit
 } from "../src/AavePermits.sol";
 import {ISpokeLoan, ISpokeOracle} from "../src/AaveV4Money.sol";
-import {IAaveOracleSources, IFeed} from "../src/CollateralChecks.sol";
 import {ISpoke} from "../src/ISpoke.sol";
 import {StandInStockToken} from "../src/fork/StandInStockToken.sol";
 import {OraclePriceSaleGuard} from "./OraclePriceSaleGuard.sol";
@@ -132,17 +131,6 @@ contract TutelaGuardProtectForkTest is Test {
         _borrowTo(1.5e18);
         vm.warp(block.timestamp + 7 days);
         assertGt(LOAN.getUserPremiumDebtRay(USDC_RESERVE, borrower), 0, "premium debt present");
-        // The feeds kept updating over the 7 days: same prices, updated now, so protect's 25 h check passes.
-        uint256[3] memory stocks = [AAPLC, NVDAC, SPCXC];
-        for (uint256 i; i < 3; i++) {
-            address feed = IAaveOracleSources(LOAN.ORACLE()).getReserveSource(stocks[i]);
-            (uint80 roundId, int256 answer,,,) = IFeed(feed).latestRoundData();
-            vm.mockCall(
-                feed,
-                abi.encodeCall(IFeed.latestRoundData, ()),
-                abi.encode(roundId, answer, block.timestamp, block.timestamp, roundId)
-            );
-        }
         _setup(NVDAC, 5e8);
         _priceFallsTo(SPCXC, 1.1e18);
         uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;

@@ -768,22 +768,6 @@
   },
   {
     "type": "error",
-    "name": "FeedTooOld",
-    "inputs": [
-      {
-        "name": "reserveId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "updatedAt",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "HealthAboveTrigger",
     "inputs": [
       {
@@ -873,17 +857,6 @@
       },
       {
         "name": "minimumRepay",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "ReservePaused",
-    "inputs": [
-      {
-        "name": "reserveId",
         "type": "uint256",
         "internalType": "uint256"
       }
