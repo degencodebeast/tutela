@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"os"
-	"strings"
 )
 
 // RPCURL returns the RPC address from TUTELA_RPC_URL. Callers must never print it: it can carry a provider key.
@@ -21,12 +20,4 @@ func Root() string {
 		return root
 	}
 	return "."
-}
-
-// Scrub removes the RPC address from an error message before it is printed.
-func Scrub(err error, rpcURL string) string {
-	if rpcURL == "" {
-		return err.Error()
-	}
-	return strings.ReplaceAll(err.Error(), rpcURL, "[rpc]")
 }

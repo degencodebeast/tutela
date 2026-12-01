@@ -11,6 +11,7 @@ import (
 
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/fork"
+	"tutela/backend/internal/rpcerr"
 )
 
 func main() {
@@ -29,7 +30,7 @@ func main() {
 	}
 	borrower, err := fork.StageLoan(ctx, client, config.Root(), cfg, fork.BorrowerAccount, fork.StagedHealthFactor)
 	if err != nil {
-		log.Fatalf("stage: %s", config.Scrub(err, rpcURL))
+		log.Fatalf("stage: %v", rpcerr.Safe(err))
 	}
 	fmt.Println(borrower.Hex())
 }

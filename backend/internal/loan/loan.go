@@ -17,6 +17,7 @@ import (
 	"github.com/ethereum/go-ethereum/rpc"
 
 	"tutela/backend/internal/config"
+	"tutela/backend/internal/rpcerr"
 )
 
 // receiptBlockRange bounds each log query; receipts are never read in one query from the deploy block.
@@ -67,41 +68,38 @@ type ProtectCheck struct {
 }
 
 type Reader struct {
-	eth    *ethclient.Client
-	cfg    config.Config
-	rpcURL string // scrubbed from every error; empty when the client was made elsewhere
+	eth *ethclient.Client
+	cfg config.Config
 }
 
 func NewReader(client *rpc.Client, cfg config.Config) *Reader {
 	return &Reader{eth: ethclient.NewClient(client), cfg: cfg}
 }
 
-// Dial makes a reader for an RPC address that may carry a provider key. Errors from this reader never
-// contain the address.
+// Dial makes a reader for an RPC address that may carry a provider key. Errors from Read never contain
+// the address.
 func Dial(ctx context.Context, rpcURL string, cfg config.Config) (*Reader, error) {
 	client, err := rpc.DialContext(ctx, rpcURL)
 	if err != nil {
 		return nil, errors.New("rpc dial failed")
 	}
-	r := NewReader(client, cfg)
-	r.rpcURL = rpcURL
-	return r, nil
+	return NewReader(client, cfg), nil
 }
 
 func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error) {
 	data, err := ReadAccountData(ctx, r.eth, r.cfg.Spoke, borrower)
 	if err != nil {
-		return View{}, r.scrub(fmt.Errorf("spoke read: %w", err))
+		return View{}, fmt.Errorf("spoke read: %w", rpcerr.Safe(err))
 	}
 	v := View{HasLoan: data.BorrowCount.Sign() > 0}
 	if v.HasLoan {
 		v.HealthFactor = data.HealthFactor
 	}
 	if v.Receipts, err = r.receipts(ctx, borrower); err != nil {
-		return View{}, r.scrub(fmt.Errorf("receipts: %w", err))
+		return View{}, fmt.Errorf("receipts: %w", rpcerr.Safe(err))
 	}
 	if v.ProtectCheck, err = r.simulateProtect(ctx, borrower); err != nil {
-		return View{}, r.scrub(fmt.Errorf("protect check: %w", err))
+		return View{}, fmt.Errorf("protect check: %w", rpcerr.Safe(err))
 	}
 	return v, nil
 }
@@ -233,13 +231,6 @@ func FormatHealthFactor(wad *big.Int) string {
 	hundredths.Div(hundredths, big.NewInt(1e16))
 	whole, frac := new(big.Int).DivMod(hundredths, big.NewInt(100), new(big.Int))
 	return fmt.Sprintf("%s.%02d", whole, frac.Int64())
-}
-
-func (r *Reader) scrub(err error) error {
-	if r.rpcURL == "" {
-		return err
-	}
-	return errors.New(strings.ReplaceAll(err.Error(), r.rpcURL, "[rpc]"))
 }
 
 func bytesEqual(a, b []byte) bool { return string(a) == string(b) }
