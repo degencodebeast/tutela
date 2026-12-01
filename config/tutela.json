@@ -1,0 +1,19 @@
+{
+  "mode": "fork",
+  "chainId": 8453,
+  "fork": {
+    "rpcUrl": "http://127.0.0.1:8545",
+    "blockNumber": 62300000,
+    "label": "Replay on a copy of Base"
+  },
+  "builderCode": {
+    "value": "bc_tutela_test",
+    "isTestValue": true,
+    "note": "TEST VALUE for the fork only. Replace with the registered Builder Code before any mainnet use."
+  },
+  "aave": {
+    "spoke": "0x17905Db0e4A3514467539956c084180616AE7B8D"
+  },
+  "deployment": "config/deployments/fork.json",
+  "guardAbi": "config/abi/GuardStub.json"
+}

@@ -4,3 +4,9 @@ out/
 *.tsbuildinfo
 next-env.d.ts
 backend/bin/
+out/
+cache/
+broadcast/
+web/test-results/
+web/playwright-report/
+web/AGENTS.md

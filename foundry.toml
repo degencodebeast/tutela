@@ -1,0 +1,21 @@
+[profile.default]
+src = "contracts/src"
+test = "contracts/test"
+script = "contracts/script"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.30"
+offline = true
+optimizer = true
+remappings = [
+  "forge-std/=lib/forge-std/src/",
+  "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+]
+fs_permissions = [
+  { access = "read", path = "./config" },
+  { access = "write", path = "./config/deployments" },
+]
+
+# The only RPC Foundry knows: the local Anvil fork started by scripts/start-fork.sh.
+[rpc_endpoints]
+fork = "http://127.0.0.1:8545"

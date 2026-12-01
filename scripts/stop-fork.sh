@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Stop the Anvil fork started by scripts/start-fork.sh.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+PID_FILE="logs/anvil.pid"
+if [ -f "$PID_FILE" ] && kill "$(cat "$PID_FILE")" 2>/dev/null; then
+  echo "Fork stopped."
+else
+  echo "No fork started by this repository is running."
+fi
+rm -f "$PID_FILE"
