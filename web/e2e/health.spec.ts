@@ -102,3 +102,20 @@ test("every control shows a 3 px focus ring", async ({ page }) => {
     expect(outline).toEqual({ width: "3px", style: "solid", offset: "2px" });
   }
 });
+
+test("fonts come from this server: no request leaves localhost", async ({ page }) => {
+  const outside: string[] = [];
+  page.on("request", (req) => {
+    const { hostname, protocol } = new URL(req.url());
+    if (protocol.startsWith("http") && hostname !== "127.0.0.1" && hostname !== "localhost") outside.push(req.url());
+  });
+  const fonts: string[] = [];
+  page.on("response", (res) => {
+    if (res.url().endsWith(".woff2")) fonts.push(`${res.status()} ${new URL(res.url()).pathname}`);
+  });
+  await page.goto(`/health/${stagedBorrower}`);
+  await expect(page.getByTestId("health-factor")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(outside).toEqual([]);
+  expect(fonts.sort()).toEqual(["200 /fonts/Overpass-var-latin.woff2", "200 /fonts/OverpassMono-var-latin.woff2"]);
+});

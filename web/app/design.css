@@ -1,3 +1,7 @@
+/* Self-hosted fonts (SIL Open Font License, files and licenses in public/fonts). No external font request. */
+@font-face { font-family: 'Overpass'; src: url('/fonts/Overpass-var-latin.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Overpass Mono'; src: url('/fonts/OverpassMono-var-latin.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }
+
 /* Design tokens from the design pass (light and dark colors, three layout widths). Values only. */
 .tutela {
   --bg: #FFFFFF; --panel: #DEE1E7; --plate: #FFFFFF; --well: #FFFFFF; --edge: #0A0B0D; --edge2: #0A0B0D;
