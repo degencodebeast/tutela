@@ -60,7 +60,7 @@ Proof standards: use the real page path (typed address, button), not a direct AP
 
 ## Isolation
 
-One fork port (8545) is shared by every checkout. `verify.sh` takes the lock folder `<git-common-dir>/../.worktrees/HEAVY.lock` (override with `VERIFY_LOCK_DIR`), retries every 60 s up to `VERIFY_LOCK_TRIES` times (default 10), and writes an owner line inside. It removes only a lock it created. Never delete another job's lock. Never run two verify runs at once on one machine.
+One fork port (8545) is shared by every checkout. `verify.sh` takes the lock folder `<git-common-dir>/../.worktrees/HEAVY.lock` (override with `VERIFY_LOCK_DIR`), retries every 60 s up to `VERIFY_LOCK_TRIES` times (default 10), and writes an owner line inside. It removes only a lock it created. Never delete another job's lock. Never run two verify runs at once on one machine. `verify.sh` refuses to run when a fork it did not start already answers on 8545, and it never stops that fork.
 
 ## Cleanup
 
@@ -68,4 +68,4 @@ Automatic on exit. After a crash, run `./scripts/stop-fork.sh` (it kills only th
 
 ## Scan
 
-`scripts/scan.sh` checks the skill folder for keys, provider RPC URLs, workspace paths and private names. Exit 0 and `scan: 0 hits` pass. Private names are read at run time from the git-excluded commit hook file (`PATTERN='...'` line); if that file is missing the scan fails. `scripts/scan.test.sh` proves the scanner finds each kind of leak, and `scripts/verify.test.sh` proves the lock, teardown and evidence rules with fake fork scripts.
+`scripts/scan.sh` checks the skill folder for keys, provider RPC URLs, workspace paths and private names. Exit 0 and `scan: 0 hits` pass. Private names are read at run time from the git-excluded commit hook file (`PATTERN='...'` line); if that file is missing the scan fails. `scripts/scan.test.sh` proves the scanner finds each kind of leak, `scripts/start-fork.test.sh` proves the fork source stays out of the process arguments (alias in `foundry.toml`), and `scripts/verify.test.sh` proves the lock, teardown and evidence rules with fake fork scripts.

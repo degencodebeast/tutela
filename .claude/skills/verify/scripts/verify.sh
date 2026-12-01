@@ -7,17 +7,28 @@ set -uo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 EVD="logs/verify"
 LOCK="${VERIFY_LOCK_DIR:-$(git rev-parse --git-common-dir)/../.worktrees/HEAVY.lock}"
-rm -rf "$EVD"
-mkdir -p "$EVD"
-LOCKED=0 FORKED=0 FAILED=0
+LOCKED=0 FORKED=0 FAILED=0 CHILD=""
 
 step() { printf '%-34s' "$1"; }
 green() { echo "green"; }
 red() { echo "RED  ($1)"; FAILED=1; }
 
+# Run a command in the background and wait, so a signal is handled at once and cleanup can stop the command.
+run() { # logfile command...
+  local log="$1"; shift
+  "$@" > "$log" 2>&1 &
+  CHILD=$!
+  wait "$CHILD"
+  local rc=$?
+  CHILD=""
+  return "$rc"
+}
+
 cleanup() {
-  [ "$FORKED" = 1 ] && ./scripts/stop-fork.sh >/dev/null 2>&1
-  [ "$LOCKED" = 1 ] && rm -rf "$LOCK"
+  trap '' INT TERM   # a second signal must not interrupt the teardown
+  if [ -n "$CHILD" ]; then kill "$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; fi
+  if [ "$FORKED" = 1 ]; then ./scripts/stop-fork.sh >/dev/null 2>&1; fi
+  if [ "$LOCKED" = 1 ]; then rm -rf "$LOCK"; fi
 }
 trap cleanup EXIT
 trap 'exit 143' TERM
@@ -34,22 +45,27 @@ for i in $(seq 1 "$tries"); do
   [ "$i" -lt "$tries" ] && sleep "${VERIFY_LOCK_SLEEP:-60}"
 done
 if [ "$LOCKED" = 1 ]; then echo "verify $(date -u +%FT%TZ)" > "$LOCK/owner"; green; else red "lock busy"; finish; fi
+rm -rf "$EVD"   # from here this run owns the evidence folder
+mkdir -p "$EVD"
 
 step "fork source set"
 if [ -n "${BASE_RPC_URL:-}" ]; then green; else red "BASE_RPC_URL not set"; finish; fi
 
 step "fork start (pinned block)"
+# Refuse a fork this run did not start: a live pid in the pid file or an answer on the port is someone else's.
+if { [ -f logs/anvil.pid ] && kill -0 "$(cat logs/anvil.pid)" 2>/dev/null; } \
+   || cast block-number --rpc-url http://127.0.0.1:8545 >/dev/null 2>&1; then
+  red "a fork is already running that this run did not start"; finish
+fi
 FORKED=1   # start-fork.sh writes its pid file before it waits, so stop is needed even if the start fails
-./scripts/start-fork.sh > "$EVD/fork.log" 2>&1 &
-wait $!
-if [ $? -eq 0 ]; then green; sed 's/^/  /' "$EVD/fork.log"; else red "$(cat "$EVD/fork.log")"; finish; fi
+if run "$EVD/fork.log" ./scripts/start-fork.sh; then green; sed 's/^/  /' "$EVD/fork.log"; else red "$(cat "$EVD/fork.log")"; finish; fi
 
 step "guard deploy on the fork"
-if ./scripts/deploy-fork.sh > "$EVD/deploy.log" 2>&1; then green; tail -1 "$EVD/deploy.log" | sed 's/^/  /'; else red "see $EVD/deploy.log"; finish; fi
+if run "$EVD/deploy.log" ./scripts/deploy-fork.sh; then green; tail -1 "$EVD/deploy.log" | sed 's/^/  /'; else red "see $EVD/deploy.log"; finish; fi
 
 rm -f logs/walking-path.png "$EVD/page-path.png"
 step "page path (stage, protect, page)"
-if ./scripts/page-path.sh > "$EVD/page-path.log" 2>&1; then
+if run "$EVD/page-path.log" ./scripts/page-path.sh; then
   green; grep -E "Staged loan|passed" "$EVD/page-path.log" | sed 's/^/  /'
 else red "see $EVD/page-path.log"; tail -15 "$EVD/page-path.log"; fi
 

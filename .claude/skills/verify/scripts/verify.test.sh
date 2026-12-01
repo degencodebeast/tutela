@@ -61,4 +61,31 @@ if [ "$rc" -ne 0 ] && [ $((SECONDS - s)) -lt 20 ]; then ok "uncreatable lock fai
 r="$(new_repo stale 'exit 1')"; mkdir -p "$r/logs/verify"; echo old > "$r/logs/verify/page-path.png"
 (cd "$r" && env -u BASE_RPC_URL VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1)
 [ -e "$r/logs/verify/page-path.png" ] && bad "stale screenshot kept" || ok "stale screenshot removed"
+
+# 7. A fork this run did not start is refused and left alone.
+r="$(new_repo foreign 'echo "Something already answers" >&2; exit 1')"
+sleep 400 >/dev/null 2>&1 &
+fpid=$!; echo "$fpid" > "$r/logs-pid.tmp"; mkdir -p "$r/logs"; mv "$r/logs-pid.tmp" "$r/logs/anvil.pid"
+fakebin="$tmp/fakebin"; mkdir -p "$fakebin"; printf '#!/bin/sh\necho 1\n' > "$fakebin/cast"; chmod +x "$fakebin/cast"
+out="$(cd "$r" && PATH="$fakebin:$PATH" BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ] && alive "$fpid"; then ok "foreign fork refused and left running"; else bad "foreign fork killed or run passed"; fi
+kill "$fpid" 2>/dev/null
+
+# 8. A signal before the start writes its pid file leaves no later fork.
+r="$(new_repo earlysig 'sleep 2; touch logs/spawned')"
+(cd "$r" && exec env BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1) &
+vpid=$!
+sleep 1; kill -TERM "$vpid" 2>/dev/null; wait "$vpid" 2>/dev/null
+sleep 4
+[ -e "$r/logs/spawned" ] && bad "start went on after the signal" || ok "start stopped by the signal"
+
+# 9. A second signal during cleanup leaves no lock.
+r="$(new_repo twosig 'echo $$ > logs/anvil.pid; exit 0')"
+printf '#!/usr/bin/env bash\nsleep 30\n' > "$r/scripts/deploy-fork.sh"
+printf '#!/usr/bin/env bash\nsleep 3\nrm -f "$(dirname "$0")/../logs/anvil.pid"\n' > "$r/scripts/stop-fork.sh"
+(cd "$r" && exec env BASE_RPC_URL=x VERIFY_LOCK_TRIES=1 ./.claude/skills/verify/scripts/verify.sh >/dev/null 2>&1) &
+vpid=$!
+sleep 2; kill -TERM "$vpid" 2>/dev/null; sleep 1; kill -TERM "$vpid" 2>/dev/null; wait "$vpid" 2>/dev/null
+sleep 3
+[ -d "$r/.worktrees/HEAVY.lock" ] && bad "lock left after two signals" || ok "lock removed after two signals"
 exit $fail

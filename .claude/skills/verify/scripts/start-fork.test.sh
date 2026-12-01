@@ -7,6 +7,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../../.." && pwd)"
 tmp="$(mktemp -d)"
 UP=8590 FK=8591
+up_url="http://127.0.0.1:$UP"
 up_pid=""
 fail=0
 cleanup() {
@@ -29,7 +30,7 @@ up_pid=$!
 for _ in $(seq 1 20); do cast block-number --rpc-url "http://127.0.0.1:$UP" >/dev/null 2>&1 && break; sleep 0.5; done
 cast rpc --rpc-url "http://127.0.0.1:$UP" anvil_mine 5 >/dev/null
 
-if (cd "$tmp" && BASE_RPC_URL="http://127.0.0.1:$UP" FORK_PORT=$FK ./scripts/start-fork.sh >/dev/null 2>&1); then echo "ok: fork starts through the alias"; else echo "FAIL: fork did not start"; fail=1; fi
+if (cd "$tmp" && BASE_RPC_URL="$up_url" FORK_PORT=$FK ./scripts/start-fork.sh >/dev/null 2>&1); then echo "ok: fork starts through the alias"; else echo "FAIL: fork did not start"; fail=1; fi
 [ "$(cast chain-id --rpc-url "http://127.0.0.1:$FK" 2>/dev/null)" = "8453" ] && echo "ok: fork has the upstream chain id" || { echo "FAIL: chain id"; fail=1; }
 n="$(ps -o args= -p "$(cat "$tmp/logs/anvil.pid" 2>/dev/null)" 2>/dev/null | grep -c "127.0.0.1:$UP")"
 [ "$n" = "0" ] && echo "ok: fork source not in the process arguments (count $n)" || { echo "FAIL: fork source in the process arguments (count $n)"; fail=1; }
