@@ -112,7 +112,7 @@ func ReadAccountData(ctx context.Context, eth *ethclient.Client, spoke, user com
 	}
 	out, err := eth.CallContract(ctx, ethereum.CallMsg{To: &spoke, Data: input}, nil)
 	if err != nil {
-		return AccountData{}, err
+		return AccountData{}, rpcerr.Safe(err)
 	}
 	values, err := SpokeABI.Unpack("getUserAccountData", out)
 	if err != nil {
@@ -125,7 +125,7 @@ func (r *Reader) receipts(ctx context.Context, borrower common.Address) ([]Recei
 	event := r.cfg.GuardABI.Events["StubReceipt"]
 	head, err := r.eth.BlockNumber(ctx)
 	if err != nil {
-		return nil, err
+		return nil, rpcerr.Safe(err)
 	}
 	var out []Receipt
 	for from := r.cfg.DeployBlock; from <= head; from += receiptBlockRange {
@@ -137,7 +137,7 @@ func (r *Reader) receipts(ctx context.Context, borrower common.Address) ([]Recei
 			Topics:    [][]common.Hash{{event.ID}, {common.BytesToHash(borrower.Bytes())}},
 		})
 		if err != nil {
-			return nil, err
+			return nil, rpcerr.Safe(err)
 		}
 		for _, l := range logs {
 			values, err := event.Inputs.NonIndexed().Unpack(l.Data)

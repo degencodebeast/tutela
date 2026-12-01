@@ -1,26 +1,44 @@
-// Package rpcerr makes RPC errors safe to print. Transport errors from the RPC client carry the RPC
-// address (the URL, or the bare host in a DNS failure), and that address can carry a provider key.
+// Package rpcerr makes RPC errors safe to print. Errors from the RPC client or the node can carry an RPC
+// address with a provider key: the client's URL in a transport error, the bare host in a DNS failure, or
+// an Anvil fork's upstream URL in a JSON-RPC error message. Safe fails closed: its result never holds text
+// from the client or the node.
 package rpcerr
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
+
+	"github.com/ethereum/go-ethereum/rpc"
 )
 
-// Safe returns err unchanged unless it comes from the RPC transport. A transport error becomes a fixed
-// text that names only the operation, never the address.
+// safeError is a message that this package wrote itself.
+type safeError struct{ msg string }
+
+func (e *safeError) Error() string { return e.msg }
+
+// Safe replaces an error from the RPC client or node with a fixed text that names only its kind. Pass it
+// every error that an RPC call returns, before the error is wrapped, logged or printed. It is idempotent.
 func Safe(err error) error {
 	if err == nil {
 		return nil
 	}
+	var done *safeError
+	if errors.As(err, &done) {
+		return done
+	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
-		return errors.New("rpc transport error: " + urlErr.Op)
+		return &safeError{"rpc transport error: " + urlErr.Op}
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) {
-		return errors.New("rpc transport error: network")
+		return &safeError{"rpc transport error: network"}
 	}
-	return err
+	var rpcErr rpc.Error
+	if errors.As(err, &rpcErr) {
+		return &safeError{fmt.Sprintf("rpc node error: code %d", rpcErr.ErrorCode())}
+	}
+	return &safeError{"rpc error"}
 }

@@ -24,6 +24,7 @@ import (
 
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/loan"
+	"tutela/backend/internal/rpcerr"
 )
 
 var (
@@ -75,7 +76,7 @@ func Send(ctx context.Context, client *rpc.Client, from, to common.Address, data
 	// A fixed gas limit: Anvil's estimate on a fork can come out short for the spoke's calls.
 	tx := map[string]any{"from": from, "to": to, "data": hexutil.Bytes(data), "gas": hexutil.Uint64(sendGas)}
 	if err := client.CallContext(ctx, &hash, "eth_sendTransaction", tx); err != nil {
-		return common.Hash{}, err
+		return common.Hash{}, rpcerr.Safe(err)
 	}
 	eth := ethclient.NewClient(client)
 	for range 50 {
@@ -85,7 +86,7 @@ func Send(ctx context.Context, client *rpc.Client, from, to common.Address, data
 			continue
 		}
 		if err != nil {
-			return hash, err
+			return hash, rpcerr.Safe(err)
 		}
 		if receipt.Status != types.ReceiptStatusSuccessful {
 			return hash, fmt.Errorf("transaction %s reverted", hash.Hex())
@@ -106,10 +107,10 @@ func StageLoan(ctx context.Context, client *rpc.Client, root string, cfg config.
 		return common.Address{}, err
 	}
 	if err := client.CallContext(ctx, nil, "anvil_impersonateAccount", borrower); err != nil {
-		return common.Address{}, fmt.Errorf("impersonate borrower: %w", err)
+		return common.Address{}, fmt.Errorf("impersonate borrower: %w", rpcerr.Safe(err))
 	}
 	if err := client.CallContext(ctx, nil, "anvil_setBalance", borrower, hexutil.EncodeBig(big.NewInt(1e18))); err != nil {
-		return common.Address{}, fmt.Errorf("fund borrower gas: %w", err)
+		return common.Address{}, fmt.Errorf("fund borrower gas: %w", rpcerr.Safe(err))
 	}
 	hf, borrows, err := accountData(ctx, client, cfg, borrower)
 	if err != nil {
@@ -124,7 +125,7 @@ func StageLoan(ctx context.Context, client *rpc.Client, root string, cfg config.
 		return common.Address{}, err
 	}
 	if err := client.CallContext(ctx, nil, "anvil_setCode", nvdac, hexutil.Bytes(code)); err != nil {
-		return common.Address{}, fmt.Errorf("set stand-in token code: %w", err)
+		return common.Address{}, fmt.Errorf("set stand-in token code: %w", rpcerr.Safe(err))
 	}
 	maxUint := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
 	steps := []struct {
