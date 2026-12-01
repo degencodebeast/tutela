@@ -38,6 +38,9 @@ contract TutelaGuard is Ownable2Step {
     ITakerPermits public immutable taker;
 
     mapping(address borrower => Rule) private _rules;
+    /// Aave signatures this guard already processed. An Aave nonce is unique per borrower and per signing
+    /// contract (the spoke or the Taker), so the three keys name one signature.
+    mapping(address borrower => mapping(address aaveContract => mapping(uint256 nonce => bool))) private _used;
 
     event RuleSet(address indexed borrower, uint256 guardedStock, uint256 trigger, uint256 target);
     event Revoked(address indexed borrower, uint256 guardedStock);
@@ -119,9 +122,10 @@ contract TutelaGuard is Ownable2Step {
     }
 
     /// Aave's signed calls are public, so anyone who sees a signature can send it to Aave first and use up its
-    /// nonce. When Aave refuses the signature, the call still succeeds if the state it asks for already holds;
-    /// otherwise Aave's error is passed on. The checks before this call keep the signature the caller's own.
+    /// nonce. When Aave refuses a signature this guard has not processed before, the call still succeeds if
+    /// the state it asks for already holds; otherwise Aave's error is passed on. The checks before this call keep the signature the caller's own.
     function _approveManagers(SetUserPositionManagers calldata managers, bytes calldata signature) private {
+        _markUsed(address(spoke), managers.nonce);
         try spoke.setUserPositionManagersWithSig(managers, signature) {}
         catch (bytes memory reason) {
             bool done =
@@ -132,11 +136,19 @@ contract TutelaGuard is Ownable2Step {
 
     /// As `_approveManagers`, for a Taker withdraw permit: the allowance cap must equal the permit's amount.
     function _approveWithdraw(WithdrawPermit calldata permit, bytes calldata signature) private {
+        _markUsed(address(taker), permit.nonce);
         try taker.approveWithdrawWithSig(permit, signature) {}
         catch (bytes memory reason) {
             uint256 cap = taker.withdrawAllowance(address(spoke), permit.reserveId, msg.sender, address(this));
             if (cap != permit.amount) _revertWith(reason);
         }
+    }
+
+    /// A signature is processed once: sent again through the guard, it reverts, even when the state it asks
+    /// for still holds.
+    function _markUsed(address aaveContract, uint256 nonce) private {
+        if (_used[msg.sender][aaveContract][nonce]) revert SignatureUsed();
+        _used[msg.sender][aaveContract][nonce] = true;
     }
 
     function _revertWith(bytes memory reason) private pure {
