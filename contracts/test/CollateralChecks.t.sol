@@ -149,6 +149,19 @@ contract CollateralChecksForkTest is Test {
         checks.check(LOAN, borrower, NVDAC);
     }
 
+    /// Empty means exactly 0. The smallest supply, 1 unit, of a stock whose feed is too old still counts. On the
+    /// fork, 1 unit gives 1 share that reads as 1 unit of assets.
+    function test_feedTooOld_onACollateralStockWithOneUnitSupplied_refuses() public {
+        _openLoan(NVDAC, 10e8);
+        _supply(TSLAC, 1);
+        assertEq(LOAN.getUserPosition(TSLAC, borrower).suppliedShares, 1, "one unit gives one share");
+        assertEq(LOAN.getUserSuppliedAssets(TSLAC, borrower), 1, "one share reads as one unit");
+        uint256 updatedAt = block.timestamp - 26 hours;
+        _etchFeed(TSLAC, updatedAt);
+        vm.expectRevert(abi.encodeWithSelector(CollateralChecks.FeedTooOld.selector, TSLAC, updatedAt));
+        checks.check(LOAN, borrower, NVDAC);
+    }
+
     /// Shares above 0 that read as 0 assets after rounding still count. The asset read is mocked to 0: at a
     /// supply index of 1 or more one share is never worth 0 units, so the fork cannot reach this state alone.
     function test_reservePaused_onSharesThatReadAsZeroAssets_refuses() public {
