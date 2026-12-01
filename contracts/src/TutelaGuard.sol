@@ -457,8 +457,9 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// The floor: max(oracle, TWAP) x (1 - band), rounded up, in USDC per whole stock with 18 decimals. A push
     /// of the pool's price inside this transaction cannot move the TWAP. The band is PLACEHOLDER_BAND_BPS until
     /// the effective band replaces it.
+    /// Every price here rounds up, so the floor never rounds in the borrower's disfavour.
     function _readFloor(LoanReads memory reads, uint256 stock) private view {
-        reads.oraclePrice = reads.stockPrice * 1e18 / reads.usdcPrice;
+        reads.oraclePrice = Math.mulDiv(reads.stockPrice, 1e18, reads.usdcPrice, Math.Rounding.Ceil);
         reads.twapPrice = _twapPrice(ICLPool(_pools[stock]), reads.stockUnit, reads.usdcUnit);
         uint256 referencePrice = Math.max(reads.oraclePrice, reads.twapPrice);
         reads.floorPrice = Math.mulDiv(referencePrice, BPS - PLACEHOLDER_BAND_BPS, BPS, Math.Rounding.Ceil);
@@ -466,7 +467,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
 
     /// The pool's mean price over the TWAP window, in USDC per whole stock with 18 decimals. The pool's tick
     /// prices stock units per USDC unit as 1.0001^tick; the mean tick is rounded toward negative infinity, which
-    /// rounds the stock price up.
+    /// rounds the stock price up, and the power and the unit change round up too.
     function _twapPrice(ICLPool salePool, uint256 stockUnit, uint256 usdcUnit) private view returns (uint256) {
         uint32[] memory secondsAgos = new uint32[](2);
         secondsAgos[0] = TWAP_WINDOW;
@@ -475,20 +476,25 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         int56 meanTick = delta / int56(uint56(TWAP_WINDOW));
         if (delta < 0 && delta % int56(uint56(TWAP_WINDOW)) != 0) meanTick--;
         // USDC units per stock unit = 1.0001^(-meanTick).
-        return Math.mulDiv(_tickPowerRay(-int256(meanTick)), 1e18 * stockUnit, RAY * usdcUnit);
+        return Math.mulDiv(_tickPowerRayUp(-int256(meanTick)), 1e18 * stockUnit, RAY * usdcUnit, Math.Rounding.Ceil);
     }
 
-    /// 1.0001^tick with 27 decimals, by repeated squaring.
-    function _tickPowerRay(int256 tick) private pure returns (uint256 result) {
-        uint256 exponent = tick < 0 ? uint256(-tick) : uint256(tick);
+    /// 1.0001^tick with 27 decimals, never below the exact value: a positive power rounds up at each step; a
+    /// negative one divides by the positive power rounded down, and rounds the division up.
+    function _tickPowerRayUp(int256 tick) private pure returns (uint256) {
+        if (tick >= 0) return _powerRay(uint256(tick), Math.Rounding.Ceil);
+        return Math.mulDiv(RAY, RAY, _powerRay(uint256(-tick), Math.Rounding.Floor), Math.Rounding.Ceil);
+    }
+
+    /// 1.0001^exponent with 27 decimals by repeated squaring, each step rounded by `rounding`.
+    function _powerRay(uint256 exponent, Math.Rounding rounding) private pure returns (uint256 result) {
         uint256 base = 1.0001e27;
         result = RAY;
         while (exponent != 0) {
-            if (exponent & 1 == 1) result = Math.mulDiv(result, base, RAY);
+            if (exponent & 1 == 1) result = Math.mulDiv(result, base, RAY, rounding);
             exponent >>= 1;
-            if (exponent != 0) base = Math.mulDiv(base, base, RAY);
+            if (exponent != 0) base = Math.mulDiv(base, base, RAY, rounding);
         }
-        if (tick < 0) result = Math.mulDiv(RAY, RAY, result);
     }
 
     /// The stock that raises `need` USDC at the floor price: need / (1 - band) at the reference, rounded up.
