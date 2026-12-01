@@ -23,16 +23,14 @@ contract ChargedFeeForkTest is PoolFork {
     /// The fee module sets fee = min(baseFee + |tick - mean tick over secondsAgo| x scalingFactor / 1e6, feeCap).
     function test_poolFee_allEightPools_matchesDynamicFeeModuleRule() public {
         uint32 window = FEE_MODULE.secondsAgo();
-        uint256 precision = FEE_MODULE.SCALING_PRECISION();
         for (uint256 i; i < STOCKS; ++i) {
             (string memory name,) = _stock(i);
             ICLPool pool = _pool(i);
             (uint24 baseFee, uint24 feeCap, uint64 scalingFactor) = FEE_MODULE.dynamicFeeConfig(address(pool));
             (, int24 tick,,,,) = pool.slot0();
             uint256 deviation = _absDiff(tick, _twapTick(pool, window));
-            uint256 expected = Math.min(baseFee + deviation * scalingFactor / precision, feeCap);
 
-            assertEq(pool.fee(), expected, name);
+            assertEq(pool.fee(), _moduleRule(pool), name);
             assertEq(FEE_MODULE.customFee(address(pool)), baseFee, name);
             console2.log(string.concat(name, " fee ppm / base / deviation ticks"), pool.fee(), baseFee, deviation);
             console2.log("  scaling (1e-6 ppm per tick) / fee cap ppm", scalingFactor, feeCap);
@@ -86,13 +84,25 @@ contract ChargedFeeForkTest is PoolFork {
             vm.roll(block.number + 1);
             vm.warp(block.timestamp + 1);
             uint24 nextBlock = pool.fee();
+            uint256 nextBlockRule = _moduleRule(pool);
             vm.revertToState(snap);
 
             assertEq(sameBlock, before, name);
             assertGt(nextBlock, before, name);
+            assertEq(nextBlock, nextBlockRule, name);
             console2.log(string.concat(name, " fee ppm before / same block / next block after a 20,000 USDC sale"));
             console2.log("  ", before, sameBlock, nextBlock);
         }
+    }
+
+    /// The module rule with the slot0 tick. It holds when no swap ran earlier in the same block (see
+    /// test_largeSale_allEightPools_raisesTheFeeFromTheNextBlockOnly: inside a block the fee stays at its value
+    /// before the block's first swap).
+    function _moduleRule(ICLPool pool) internal view returns (uint256) {
+        (uint24 baseFee, uint24 feeCap, uint64 scalingFactor) = FEE_MODULE.dynamicFeeConfig(address(pool));
+        (, int24 tick,,,,) = pool.slot0();
+        uint256 deviation = _absDiff(tick, _twapTick(pool, FEE_MODULE.secondsAgo()));
+        return Math.min(baseFee + deviation * scalingFactor / FEE_MODULE.SCALING_PRECISION(), feeCap);
     }
 
     function _absDiff(int24 a, int24 b) internal pure returns (uint256) {

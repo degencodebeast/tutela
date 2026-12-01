@@ -14,11 +14,17 @@ contract ExactOutputSaleForkTest is PoolFork {
 
     ExactOutputSeller internal seller;
     address internal receiver = makeAddr("receiver");
+    ICLPool[8] internal pools;
+    uint256[8] internal maxStockIn;
 
     function setUp() public override {
         super.setUp();
         _etchStandIns();
         seller = new ExactOutputSeller();
+        for (uint256 i; i < STOCKS; ++i) {
+            pools[i] = _pool(i);
+            maxStockIn[i] = _maxStockIn(NEED, _twapTick(pools[i], WINDOW), BAND_PPM);
+        }
     }
 
     function test_exactOutputSale_allEightPools_paysExactNeedWithinMaxInput() public {
@@ -33,15 +39,58 @@ contract ExactOutputSaleForkTest is PoolFork {
             uint256 maxIn = _maxStockIn(NEED, _twapTick(pool, WINDOW), BAND_PPM);
             uint256 usdcBefore = IERC20(USDC).balanceOf(receiver);
             vm.prank(receiver);
-            uint256 gasBefore = gasleft();
             uint256 stockIn = seller.sell(pool, NEED, maxIn);
-            uint256 gasUsed = gasBefore - gasleft();
 
             assertEq(IERC20(USDC).balanceOf(receiver) - usdcBefore, NEED, name);
             assertLe(stockIn, maxIn, name);
             console2.log(string.concat(name, " pool"), address(pool));
-            console2.log("  stock in (1e-8) / max in / swap gas", stockIn, maxIn, gasUsed);
+            console2.log("  stock in (1e-8) / max in", stockIn, maxIn);
         }
+    }
+
+    // Swap gas, one test per pool: setUp does every read, so the sale is the first touch of the pool, the fee
+    // module, the factory and USDC in the test's transaction (cold gas).
+    function test_saleGas_aaplc() public {
+        _logColdSaleGas(0);
+    }
+
+    function test_saleGas_amznc() public {
+        _logColdSaleGas(1);
+    }
+
+    function test_saleGas_googlc() public {
+        _logColdSaleGas(2);
+    }
+
+    function test_saleGas_metac() public {
+        _logColdSaleGas(3);
+    }
+
+    function test_saleGas_msftc() public {
+        _logColdSaleGas(4);
+    }
+
+    function test_saleGas_nvdac() public {
+        _logColdSaleGas(5);
+    }
+
+    function test_saleGas_tslac() public {
+        _logColdSaleGas(6);
+    }
+
+    function test_saleGas_spcxc() public {
+        _logColdSaleGas(7);
+    }
+
+    function _logColdSaleGas(uint256 i) internal {
+        ICLPool pool = pools[i];
+        uint256 maxIn = maxStockIn[i];
+        uint256 gasBefore = gasleft();
+        uint256 stockIn = seller.sell(pool, NEED, maxIn);
+        uint256 gasUsed = gasBefore - gasleft();
+        assertLe(stockIn, maxIn);
+        (string memory name,) = _stock(i);
+        console2.log(string.concat(name, " cold sale gas"), gasUsed);
     }
 
     function test_exactOutputSale_allEightPools_revertsWhenMaxInputBelowCost() public {

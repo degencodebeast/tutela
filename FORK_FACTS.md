@@ -47,18 +47,19 @@ is token1 in all 8, so a sale is a one-for-zero swap. A sale for exactly 1,000 U
 set from the 60 s TWAP less 2%, pays exactly 1,000 USDC on all 8; with the maximum one unit under the cost, it
 reverts on all 8. **[stand-in]**
 
-| Stock | Pool | Stock in for 1,000 USDC (1e-8) | Swap gas |
+| Stock | Pool | Stock in for 1,000 USDC (1e-8) | Cold sale gas |
 | --- | --- | --- | --- |
-| AAPLc | 0xF5FCB9CDAFcE67d50AfEf298F88E709d2B946BA6 | 281,589,071 | 288,253 |
-| AMZNc | 0x532e0F46d1e528507FC9454d5847C231f23bDDf6 | 406,717,918 | 384,148 |
-| GOOGLc | 0x16c70F04C3080a127486Cdf5a4C33c066bBF47C3 | 364,547,851 | 224,933 |
-| METAc | 0xd072410fa13D242e1d53721Bcf7AF02e3455DC96 | 164,099,342 | 289,236 |
-| MSFTc | 0x2740C0faAb738F6e346e545fDE02aEF9B1A01ee7 | 203,478,819 | 235,035 |
-| NVDAc | 0xF668e21993f0ACd7ab00BB1cFbAeD0df28A3C8EC | 665,485,371 | 226,234 |
-| TSLAc | 0x7A33000372f3F028f074182CCb9d16cBEEfBF920 | 262,757,190 | 234,746 |
-| SPCXc | 0x880dB7Dda4407D99508574E680d067D1164B3cFE | 782,779,959 | 239,350 |
+| AAPLc | 0xF5FCB9CDAFcE67d50AfEf298F88E709d2B946BA6 | 281,589,071 | 347,728 |
+| AMZNc | 0x532e0F46d1e528507FC9454d5847C231f23bDDf6 | 406,717,918 | 505,522 |
+| GOOGLc | 0x16c70F04C3080a127486Cdf5a4C33c066bBF47C3 | 364,547,851 | 342,307 |
+| METAc | 0xd072410fa13D242e1d53721Bcf7AF02e3455DC96 | 164,099,342 | 406,610 |
+| MSFTc | 0x2740C0faAb738F6e346e545fDE02aEF9B1A01ee7 | 203,478,819 | 352,408 |
+| NVDAc | 0xF668e21993f0ACd7ab00BB1cFbAeD0df28A3C8EC | 665,485,371 | 347,607 |
+| TSLAc | 0x7A33000372f3F028f074182CCb9d16cBEEfBF920 | 262,757,190 | 352,118 |
+| SPCXc | 0x880dB7Dda4407D99508574E680d067D1164B3cFE | 782,779,959 | 356,722 |
 
-Swap gas is the seller call with cold pool state, stand-in transfers included. **[stand-in]**
+Cold sale gas: tests `test_saleGas_<stock>`, one per pool. setUp does every read, so the seller call is the
+first touch of the pool, fee module, factory and USDC in the transaction. Stand-in transfers included. **[stand-in]**
 
 ### Charged fee and maximum fee
 
@@ -67,8 +68,10 @@ Test: `ChargedFee.t.sol`.
 - The call that returns the charged fee is `pool.fee()`. It is not a view: the pool asks the factory's dynamic
   swap fee module 0xC0ed888AfE87ed1AcF01D9f19bB850159e3ce434. On all 8 pools the fee a 100 USDC sale pays equals
   `fee()` read in the same block before the sale, to 1 stock unit. **[stand-in]**
-- The module's rule, matched exactly on all 8 pools: fee = min(baseFee + |tick - mean tick over 120 s| x
-  scalingFactor / 1,000,000, feeCap), from `dynamicFeeConfig(pool)` and `secondsAgo()` = 120.
+- The module's rule: fee = min(baseFee + |tick - mean tick over 120 s| x scalingFactor / 1,000,000, feeCap),
+  from `dynamicFeeConfig(pool)` and `secondsAgo()` = 120, with the slot0 tick. It matches `fee()` exactly on all
+  8 pools when no swap ran earlier in the block (at the pinned block, and in the block after a sale). It does not
+  hold after a swap earlier in the same block: there `fee()` keeps its value from before the block's first swap.
 - A 20,000 USDC sale leaves the fee unchanged for a later sale in the same block; from the next block on, the
   moved tick raises it. So a push inside the protect transaction cannot raise its fee; a push one block earlier
   can. **[stand-in]**
@@ -113,7 +116,7 @@ the floor and the sale's own price impact. No stock moves (no stand-in).
   TSLAc (2026-10-21 21:35:17, oracle -2.82%) the pool history at that block is shorter than the replay. No pool
   lag is measured for SPCXc or TSLAc, and no oracle-round replay was run for them.
 - On the two worst falls, the largest lag at every window from 15 s to 120 s is above the 2% ceiling, because
-  the pool moved in jumps (GOOGLc: about 3.6% in 8 s). So no window keeps the worst-case lag inside the band;
+  the pool moved in jumps (GOOGLc: about 3.7% in 8 s). So no window keeps the worst-case lag inside the band;
   protect waits instead (the blocked seconds).
 - The fee spikes with the same jumps (up to 4.00% on AMZNc), because it grows with the tick's distance from its
   120 s mean.
@@ -147,5 +150,5 @@ search stops within 100 USDC or 1%. **[stand-in]**
 
 Test: `ProtectShapeGas.t.sol`. On NVDAc, a holder contract runs on its own loan: Morpho flash loan of 1,000 USDC,
 spoke repay, spoke withdraw of the slice (60 s TWAP less 2%), exact-output sale, supply of the unsold stock,
-Morpho repay. Execution gas: 525,371 (add 21,000 and calldata for a transaction). Not included: the guard's
+Morpho repay. Cold execution gas: 669,976 (setUp does every read; add 21,000 and calldata for a transaction). Not included: the guard's
 position-manager calls, rule and price checks, fee and tip transfers, receipt event. **[stand-in]**

@@ -78,8 +78,12 @@ contract ProtectShapeGasForkTest is PoolFork {
     uint256 internal constant NVDAC_RESERVE = 5;
     uint256 internal constant USDC_RESERVE = 7;
 
+    uint256 internal constant REPAY = 1_000e6;
+
     ProtectShape internal shape;
     StandInStockToken internal nvdac;
+    uint256 internal slice;
+    uint256 internal hfBefore;
 
     function setUp() public override {
         super.setUp();
@@ -91,19 +95,18 @@ contract ProtectShapeGasForkTest is PoolFork {
         shape = new ProtectShape(SPOKE, MORPHO, IERC20(USDC), nvdac, _pool(NVDAC), NVDAC_RESERVE, USDC_RESERVE);
         nvdac.mint(address(shape), 100e8);
         shape.openLoan(100e8, 6_000e6);
+        // Read here, not in the test, so the measured call is the first touch of pool, spoke and hub state.
+        slice = _maxStockIn(REPAY, _twapTick(_pool(NVDAC), 60), 20_000);
+        hfBefore = SPOKE.getUserAccountData(address(shape)).healthFactor;
     }
 
     function test_protectShapedCall_nvdac_gas() public {
-        uint256 repay = 1_000e6;
-        uint256 slice = _maxStockIn(repay, _twapTick(_pool(NVDAC), 60), 20_000);
-        uint256 hfBefore = SPOKE.getUserAccountData(address(shape)).healthFactor;
-
         uint256 gasBefore = gasleft();
-        shape.protect(repay, slice);
+        shape.protect(REPAY, slice);
         uint256 gasUsed = gasBefore - gasleft();
 
         assertGt(SPOKE.getUserAccountData(address(shape)).healthFactor, hfBefore);
         assertEq(nvdac.balanceOf(address(shape)), 0);
-        console2.log("protect-shaped call gas (execution, no 21,000 base)", gasUsed);
+        console2.log("protect-shaped call gas, cold (execution, no 21,000 base)", gasUsed);
     }
 }
