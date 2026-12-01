@@ -8,6 +8,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/ethereum/go-ethereum/ethclient"
+	"github.com/ethereum/go-ethereum/rpc"
+
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/loan"
 	"tutela/backend/internal/server"
@@ -22,10 +25,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	reader, err := loan.Dial(context.Background(), rpcURL, cfg)
+	ctx := context.Background()
+	client, err := rpc.DialContext(ctx, rpcURL)
 	if err != nil {
+		log.Fatal("rpc dial failed")
+	}
+	if err := loan.RequireGuard(ctx, ethclient.NewClient(client), cfg); err != nil {
 		log.Fatal(err)
 	}
+	reader := loan.NewReader(client, cfg)
 	addr := os.Getenv("TUTELA_SERVER_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"

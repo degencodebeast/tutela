@@ -10,10 +10,12 @@ import (
 	"os"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
 
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/keeper"
+	"tutela/backend/internal/loan"
 	"tutela/backend/internal/rpcerr"
 )
 
@@ -35,6 +37,9 @@ func main() {
 	client, err := rpc.DialContext(ctx, rpcURL)
 	if err != nil {
 		log.Fatal("rpc dial failed")
+	}
+	if err := loan.RequireGuard(ctx, ethclient.NewClient(client), cfg); err != nil {
+		log.Fatal(err)
 	}
 	result, err := keeper.ProtectOnce(ctx, client, cfg, common.HexToAddress(*borrowerFlag))
 	if err != nil {

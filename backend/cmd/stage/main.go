@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
 
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/fork"
+	"tutela/backend/internal/loan"
 	"tutela/backend/internal/rpcerr"
 )
 
@@ -27,6 +29,9 @@ func main() {
 	client, err := rpc.DialContext(ctx, rpcURL)
 	if err != nil {
 		log.Fatal("rpc dial failed")
+	}
+	if err := loan.RequireGuard(ctx, ethclient.NewClient(client), cfg); err != nil {
+		log.Fatal(err)
 	}
 	borrower, err := fork.StageLoan(ctx, client, config.Root(), cfg, fork.BorrowerAccount, fork.StagedHealthFactor)
 	if err != nil {
