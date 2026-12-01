@@ -59,6 +59,11 @@ contract TwapReplayForkTest is PoolFork {
 
         vm.createSelectFork("fork", f.forkBlock);
         assertEq(block.timestamp, f.start + AFTER, name);
+        if (address(pool).code.length == 0) {
+            console2.log(string.concat(name, " pool did not exist yet at this fall: no pool history"));
+            vm.createSelectFork("fork", forkBlock);
+            return;
+        }
 
         // spot[k] and the cumulative tick at time t0 + k, one point per second.
         uint32[] memory agos = new uint32[](SPAN + 1);
@@ -74,8 +79,8 @@ contract TwapReplayForkTest is PoolFork {
             (uint256 lagBps, uint256 blocked, uint256 longest, uint256 feeSeen) =
                 _scan(c, windows[w], rule);
             if (feeSeen > maxFee) maxFee = feeSeen;
-            console2.log("  window s / max lag bps / blocked s / longest blocked s", windows[w], lagBps, blocked);
-            console2.log("    longest", longest);
+            console2.log(string.concat("  window s ", vm.toString(windows[w]), ": max lag bps / blocked s / longest blocked s"));
+            console2.log("   ", lagBps, blocked, longest);
         }
         console2.log("  max fee ppm on this path", maxFee);
         assertGt(_poolFallBps(c), 0, name);
