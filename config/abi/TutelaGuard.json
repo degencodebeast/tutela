@@ -612,6 +612,11 @@
   },
   {
     "type": "error",
+    "name": "SignatureUsed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "WrongPermit",
     "inputs": []
   },
