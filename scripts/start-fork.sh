@@ -3,6 +3,7 @@
 #
 # The fork source is read from $BASE_RPC_URL. This script never prints it: Anvil runs with
 # --quiet and all of its output goes to /dev/null, because its banner and errors can name the URL.
+# Known limit: Anvil gets the URL as a command-line argument, so a local `ps` can show it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
