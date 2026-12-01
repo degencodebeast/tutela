@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {TutelaGuard} from "../src/TutelaGuard.sol";
@@ -183,23 +184,8 @@ contract TutelaGuardSaleForkTest is GuardFork {
         vm.recordLogs();
         vm.prank(keeper);
         guard.protect(borrower, false);
-        Vm.Log[] memory logs = vm.getRecordedLogs();
+        (address[] memory to, uint256[] memory amount, uint256 n) = _payoutsAfterTheSale(vm.getRecordedLogs());
 
-        address[] memory to = new address[](4);
-        uint256[] memory amount = new uint256[](4);
-        uint256 n;
-        bool morphoSeen;
-        for (uint256 i; i < logs.length; i++) {
-            Vm.Log memory l = logs[i];
-            if (l.emitter != USDC || l.topics[0] != TRANSFER_TOPIC) continue;
-            if (address(uint160(uint256(l.topics[1]))) != address(guard)) continue;
-            address recipient = address(uint160(uint256(l.topics[2])));
-            if (recipient == MORPHO) morphoSeen = true;
-            if (!morphoSeen) continue;
-            to[n] = recipient;
-            amount[n] = abi.decode(l.data, (uint256));
-            n++;
-        }
         assertEq(n, 4, "four payouts after the sale");
         assertEq(to[0], MORPHO, "1: Morpho");
         assertEq(amount[0], 1_000e6, "Morpho gets the flash loan back");
@@ -210,6 +196,74 @@ contract TutelaGuardSaleForkTest is GuardFork {
         assertEq(to[3], borrower, "4: left-over USDC to the borrower");
         assertEq(_usdcOf(borrower) - borrowerBefore, 0.5e6, "the borrower gets the left-over USDC");
         _assertGuardHoldsNothing(NVDAC);
+    }
+
+    /// R43, fee 0: the owner lowers the fee to 0, so protect skips the fee transfer. The rest of the payout keeps
+    /// its order: Morpho, the tip, then the left-over USDC (0.5 USDC sent to the guard before the call).
+    function test_feeLoweredToZero_skipsTheFeeTransfer_andKeepsThePayoutOrder() public {
+        _guardedNvdacBesideFallingAaplc(1_000e6);
+        vm.prank(deployer);
+        guard.lowerFee(0);
+        vm.prank(MORPHO);
+        assertTrue(IERC20(USDC).transfer(address(guard), 0.5e6), "stray USDC on the guard");
+        uint256 feeRecipientBefore = _usdcOf(feeRecipient);
+        assertEq(guard.previewProtect(borrower, false).fee, 0, "no fee planned");
+
+        vm.recordLogs();
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+        (address[] memory to, uint256[] memory amount, uint256 n) = _payoutsAfterTheSale(vm.getRecordedLogs());
+
+        assertEq(n, 3, "three payouts after the sale");
+        assertEq(to[0], MORPHO, "1: Morpho");
+        assertEq(amount[0], 1_000e6, "Morpho gets the flash loan back");
+        assertEq(to[1], keeper, "2: tip to the caller");
+        assertEq(amount[1], 1e6, "tip 0.1% of the repay");
+        assertEq(to[2], borrower, "3: left-over USDC to the borrower");
+        assertEq(amount[2], 0.5e6, "the left-over USDC");
+        assertEq(_usdcOf(feeRecipient), feeRecipientBefore, "no fee transfer");
+        _assertGuardHoldsNothing(NVDAC);
+    }
+
+    function test_lowerFee_isUsedByTheNextProtect() public {
+        _guardedNvdacBesideFallingAaplc(1_000e6);
+        vm.prank(deployer);
+        guard.lowerFee(5);
+        uint256 before = _usdcOf(feeRecipient);
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+        assertEq(_usdcOf(feeRecipient) - before, 0.5e6, "0.05% of 1,000 USDC");
+    }
+
+    function test_fee_startsAtTenBps() public view {
+        assertEq(guard.feeBps(), 10, "0.1%");
+    }
+
+    function test_lowerFee_aRaise_reverts() public {
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.FeeNotLowered.selector, 10, 11));
+        vm.prank(deployer);
+        guard.lowerFee(11);
+
+        vm.prank(deployer);
+        guard.lowerFee(5);
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.FeeNotLowered.selector, 5, 6));
+        vm.prank(deployer);
+        guard.lowerFee(6);
+        assertEq(guard.feeBps(), 5, "unchanged");
+    }
+
+    /// Setting the same value is accepted and changes nothing, so a repeated owner call is harmless.
+    function test_lowerFee_toTheSameValue_isAcceptedAndChangesNothing() public {
+        vm.prank(deployer);
+        guard.lowerFee(10);
+        assertEq(guard.feeBps(), 10, "unchanged");
+    }
+
+    function test_lowerFee_byAnyoneButTheOwner_reverts() public {
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, keeper));
+        vm.prank(keeper);
+        guard.lowerFee(0);
+        assertEq(guard.feeBps(), 10, "unchanged");
     }
 
     function test_fee_roundsDown() public {
@@ -599,6 +653,28 @@ contract TutelaGuardSaleForkTest is GuardFork {
             (r.fee, r.tip, r.healthFactorBefore, r.healthFactorAfter) = (f[8], f[9], f[10], f[11]);
         }
         assertEq(found, 1, "one receipt");
+    }
+
+    /// The USDC transfers out of the guard from the one to Morpho on: the payout after the sale.
+    function _payoutsAfterTheSale(Vm.Log[] memory logs)
+        internal
+        view
+        returns (address[] memory to, uint256[] memory amount, uint256 n)
+    {
+        to = new address[](logs.length);
+        amount = new uint256[](logs.length);
+        bool morphoSeen;
+        for (uint256 i; i < logs.length; i++) {
+            Vm.Log memory l = logs[i];
+            if (l.emitter != USDC || l.topics[0] != TRANSFER_TOPIC) continue;
+            if (address(uint160(uint256(l.topics[1]))) != address(guard)) continue;
+            address recipient = address(uint160(uint256(l.topics[2])));
+            if (recipient == MORPHO) morphoSeen = true;
+            if (!morphoSeen) continue;
+            to[n] = recipient;
+            amount[n] = abi.decode(l.data, (uint256));
+            n++;
+        }
     }
 
     function _callWith(address target, bytes memory data, bytes memory suffix) internal {
