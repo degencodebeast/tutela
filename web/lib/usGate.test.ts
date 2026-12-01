@@ -85,3 +85,11 @@ describe("gateResponse", () => {
     expect(gateResponse(new Request("http://localhost/api/gate"), onVercel, HEADER).status).toBe(400);
   });
 });
+
+describe("the site action", () => {
+  it("is closed for the US and unknown, open elsewhere", () => {
+    expect(decideGate("site", "US").allowed).toBe(false);
+    expect(decideGate("site", "unknown").allowed).toBe(false);
+    expect(decideGate("site", "DE").allowed).toBe(true);
+  });
+});

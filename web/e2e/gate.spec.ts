@@ -19,5 +19,5 @@ test("a forged US header does not close repay", async ({ request }) => {
 test("with no dev country the gate fails closed even for a forged allowed country", async ({ request }) => {
   test.skip(country !== undefined, "needs TUTELA_DEV_COUNTRY unset");
   const res = await request.get("/api/gate?action=setup", { headers: { "x-vercel-ip-country": "DE" } });
-  expect((await res.json()).allowed).toBe(false);
+  expect(res.status()).toBe(403); // the whole site is closed when the country is unknown
 });

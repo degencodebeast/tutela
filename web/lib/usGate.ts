@@ -1,9 +1,9 @@
-export type GateAction = "borrow" | "setup" | "topUp" | "changeRule" | "health" | "repay" | "withdraw" | "guardOff";
+export type GateAction = "site" | "borrow" | "setup" | "topUp" | "changeRule" | "health" | "repay" | "withdraw" | "guardOff";
 
-/** Actions that add risk. Blocked for visitors in a closed country. */
-const BLOCKED_ACTIONS: ReadonlySet<GateAction> = new Set(["borrow", "setup", "topUp", "changeRule"]);
+/** Actions that add risk, and "site" (any use of the site). Blocked for visitors in a closed country. */
+const BLOCKED_ACTIONS: ReadonlySet<GateAction> = new Set(["site", "borrow", "setup", "topUp", "changeRule"]);
 const GATE_ACTIONS: ReadonlySet<string> = new Set([
-  "borrow", "setup", "topUp", "changeRule", "health", "repay", "withdraw", "guardOff",
+  "site", "borrow", "setup", "topUp", "changeRule", "health", "repay", "withdraw", "guardOff",
 ]);
 
 /** The US and its territories. Anything not a clear country code is "unknown" and also closed. */
