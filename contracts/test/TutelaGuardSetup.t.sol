@@ -278,10 +278,27 @@ contract TutelaGuardSetupForkTest is Test {
         guard.setup(m, ms, p, ps, 1.15e18, 1.25e18);
         _revokeBorrower();
 
-        vm.expectRevert();
+        vm.expectRevert(TutelaGuard.SignatureUsed.selector);
         vm.prank(borrower);
         guard.setup(m, ms, p, ps, 1.15e18, 1.25e18);
         assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 0, "cap stays revoked");
+        assertFalse(guard.ruleOf(borrower).active, "rule stays off");
+    }
+
+    /// The managers approval still holds after revoke, but its used signature is still refused.
+    function test_setup_reusedManagersSignatureWithANewPermit_reverts() public {
+        _stageLoan(borrower, 1.5e18);
+        (SetUserPositionManagers memory m, bytes memory ms, WithdrawPermit memory p, bytes memory ps) =
+            _setupSignatures(borrowerKey, borrower, NVDAC_RESERVE, 3e8);
+        vm.prank(borrower);
+        guard.setup(m, ms, p, ps, 1.15e18, 1.25e18);
+        _revokeBorrower();
+        WithdrawPermit memory fresh = _permit(borrower, NVDAC_RESERVE, 3e8);
+        bytes memory freshSig = _signPermit(borrowerKey, fresh);
+
+        vm.expectRevert(TutelaGuard.SignatureUsed.selector);
+        vm.prank(borrower);
+        guard.setup(m, ms, fresh, freshSig, 1.15e18, 1.25e18);
         assertFalse(guard.ruleOf(borrower).active, "rule stays off");
     }
 
@@ -401,8 +418,35 @@ contract TutelaGuardSetupForkTest is Test {
         assertTrue(guard.ruleOf(borrower).active, "rule still on");
     }
 
+    function test_topUp_reusedPermitWhileItsCapHolds_reverts() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        WithdrawPermit memory p = _permit(borrower, NVDAC_RESERVE, 8e8);
+        bytes memory sig = _signPermit(borrowerKey, p);
+        vm.prank(borrower);
+        guard.topUp(p, sig);
+
+        vm.expectRevert(TutelaGuard.SignatureUsed.selector);
+        vm.prank(borrower);
+        guard.topUp(p, sig);
+        assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 8e8, "cap unchanged");
+    }
+
+    function test_revoke_reusedPermit_reverts() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        WithdrawPermit memory zero = _permit(borrower, NVDAC_RESERVE, 0);
+        bytes memory zeroSig = _signPermit(borrowerKey, zero);
+        vm.prank(borrower);
+        guard.revoke(zero, zeroSig);
+
+        vm.expectRevert(TutelaGuard.SignatureUsed.selector);
+        vm.prank(borrower);
+        guard.revoke(zero, zeroSig);
+    }
+
     /// A used permit is refused once the cap it set has changed. (Sent again while its cap still holds, it
-    /// changes nothing, so the guard accepts it: see the front-run tests.)
+    /// is refused too: see the test above.)
     function test_topUp_reusedPermitAfterTheCapChanged_reverts() public {
         _stageLoan(borrower, 1.5e18);
         _setupBorrower(NVDAC_RESERVE, 3e8);
@@ -530,6 +574,9 @@ contract TutelaGuardSetupForkTest is Test {
 
         assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 0, "allowance cap 0");
         assertFalse(guard.ruleOf(borrower).active, "rule off");
+        vm.expectRevert(TutelaGuard.SignatureUsed.selector);
+        vm.prank(borrower);
+        guard.revoke(zero, zeroSig);
         _setupBorrower(0, 1e8);
         assertTrue(guard.ruleOf(borrower).active, "setup again works");
     }
@@ -573,8 +620,12 @@ contract TutelaGuardSetupForkTest is Test {
 
         vm.prank(borrower);
         guard.topUp(p, sig);
-
         assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 8e8, "allowance cap raised");
+
+        // The borrower's call passes once; the same signature again is refused.
+        vm.expectRevert(TutelaGuard.SignatureUsed.selector);
+        vm.prank(borrower);
+        guard.topUp(p, sig);
     }
 
     /// A failed signature with the wrong state left behind still reverts with Aave's own error.

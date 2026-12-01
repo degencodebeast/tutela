@@ -50,6 +50,7 @@ contract TutelaGuard is Ownable2Step {
     error BadTarget(uint256 trigger, uint256 target);
     error RuleOn();
     error RuleOff();
+    error SignatureUsed();
 
     constructor(address spoke_, address giver_, address taker_, address owner_) Ownable(owner_) {
         spoke = ISpokePermits(spoke_);
