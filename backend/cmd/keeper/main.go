@@ -16,7 +16,6 @@ import (
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/keeper"
 	"tutela/backend/internal/loan"
-	"tutela/backend/internal/rpcerr"
 )
 
 func main() {
@@ -43,7 +42,7 @@ func main() {
 	}
 	result, err := keeper.ProtectOnce(ctx, client, cfg, common.HexToAddress(*borrowerFlag))
 	if err != nil {
-		log.Fatalf("protect failed: %v", rpcerr.Safe(err))
+		log.Fatalf("protect failed: %v", err) // RPC errors are already made safe where each RPC call returns
 	}
 	if result.RevertReason != "" {
 		fmt.Printf("protect not sent: simulated call reverts with %s\n", result.RevertReason)

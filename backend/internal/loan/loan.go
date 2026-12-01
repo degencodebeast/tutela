@@ -174,9 +174,13 @@ func SimulateProtect(ctx context.Context, eth *ethclient.Client, cfg config.Conf
 	if err == nil {
 		return "", nil
 	}
+	if !isRevert(err) {
+		return "", rpcerr.Safe(err)
+	}
+	// The reason text comes only from our ABI decode of the revert data, never from the node's message.
 	var dataErr rpc.DataError
 	if !errors.As(err, &dataErr) {
-		return "", err
+		return "reverted without a reason", nil
 	}
 	hexData, _ := dataErr.ErrorData().(string)
 	revertData, decodeErr := hexutil.Decode(hexData)
@@ -184,6 +188,16 @@ func SimulateProtect(ctx context.Context, eth *ethclient.Client, cfg config.Conf
 		return "reverted without a reason", nil
 	}
 	return DecodeRevert(cfg.GuardABI, revertData), nil
+}
+
+// isRevert reports an execution revert: JSON-RPC error code 3, or a message that starts "execution reverted".
+// Any other error is a failure to read the chain, not an answer from the guard.
+func isRevert(err error) bool {
+	var rpcErr rpc.Error
+	if errors.As(err, &rpcErr) && rpcErr.ErrorCode() == 3 {
+		return true
+	}
+	return strings.HasPrefix(err.Error(), "execution reverted")
 }
 
 // DecodeRevert turns guard revert data into "Name(arg=value, ...)". Health factor values are shown as decimals.
