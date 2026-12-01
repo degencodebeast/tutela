@@ -62,6 +62,10 @@ interface ISpokeOracle {
 }
 
 interface IGiver {
+    /// Supplies the caller's tokens to `onBehalfOf`'s position; the Giver must be their position manager.
+    function supplyOnBehalfOf(address spoke, uint256 reserveId, uint256 amount, address onBehalfOf)
+        external
+        returns (uint256, uint256);
     function repayOnBehalfOf(address spoke, uint256 reserveId, uint256 amount, address onBehalfOf)
         external
         returns (uint256, uint256);

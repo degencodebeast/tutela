@@ -8,6 +8,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {ISpokePermits, ITakerPermits, SetUserPositionManagers, WithdrawPermit} from "./AavePermits.sol";
+import {ICLPool} from "./AerodromeCL.sol";
 import {IGiver, IHubDrawnIndex, IMorphoFlashLoan, ISpokeLoan, ISpokeOracle, ITakerWithdraw} from "./AaveV4Money.sol";
 
 /// @notice The Tutela guard: holds each borrower's rule. Not upgradable. It never holds borrow rights and
@@ -41,11 +42,21 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         uint256 repay;
         /// The USDC the sale must raise: repay + fee + tip.
         uint256 need;
-        /// The guarded stock withdrawn: the need at the reference price, widened by the band, rounded up.
+        /// The guarded stock withdrawn: the need at the floor price, rounded up. It is also the most stock the
+        /// sale may use.
         uint256 slice;
         uint256 healthFactorBefore;
         /// From the spoke's reads after this repay and this full withdrawal, before any stock goes back.
         uint256 healthFactorAfter;
+        /// Tutela's fee: a share of the repay, rounded down.
+        uint256 fee;
+        /// The tip to the caller of protect; 0 when the caller asks for none.
+        uint256 tip;
+        /// Prices in USDC per whole stock, 18 decimals: the Aave oracle (stock price over USDC price), the
+        /// pool's TWAP, and the floor = max(oracle, TWAP) x (1 - band), rounded up.
+        uint256 oraclePrice;
+        uint256 twapPrice;
+        uint256 floorPrice;
     }
 
     /// The loan as the spoke counts it, with each collateral weighted by its reserve's latest collateral factor.
@@ -60,10 +71,15 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         uint256 supplied;
         /// Latest collateral factor of the guarded stock (bps); 0 when the stock is not collateral.
         uint256 stockFactor;
+        /// Aave oracle prices in USD, 8 decimals, and the token units.
         uint256 stockPrice;
         uint256 usdcPrice;
         uint256 stockUnit;
         uint256 usdcUnit;
+        /// USDC per whole stock, 18 decimals (see Plan).
+        uint256 oraclePrice;
+        uint256 twapPrice;
+        uint256 floorPrice;
     }
 
     uint256 public constant MIN_TRIGGER = 1.12e18;
@@ -78,6 +94,12 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     uint256 public constant TIP_MAX_BPS = 200;
     /// The effective band never exceeds this.
     uint256 public constant BAND_CEILING_BPS = 250;
+    /// Tip = min(max(share x repay, minimum tip), ceiling, TIP_MAX_BPS x repay); starting values (QUESTIONS Q24).
+    uint256 public constant TIP_SHARE_BPS = 10;
+    uint256 public constant MIN_TIP = 0.1e6;
+    uint256 public constant TIP_CEILING = 25e6;
+    /// The pool's TWAP window, in seconds (FORK_FACTS.md, TWAP window replay).
+    uint32 public constant TWAP_WINDOW = 60;
     /// The set minimum repay (start $5). The minimum repay of one protect is the lower of this and the live debt.
     uint256 public constant MIN_REPAY = 5e6;
 
@@ -85,6 +107,10 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// ceiling at the Aave oracle price.
     uint256 private constant PLACEHOLDER_BAND_BPS = BAND_CEILING_BPS;
     uint256 private constant BPS = 10_000;
+    uint256 private constant RAY = 1e27;
+    /// The swap's price limit for a stock-to-USDC sale (token1 in): the pool's highest price, so the swap never
+    /// stops early on price. The floor is enforced by the maximum stock input instead.
+    uint160 private constant MAX_SQRT_PRICE_LESS_ONE = 1461446703485210103287273052203988822378723970342 - 1;
 
     /// Reserve ids on the Coinbase Stocks spoke: 0 to 6 and 8 are stocks, 7 is USDC.
     uint256 private constant USDC_RESERVE = 7;
@@ -95,16 +121,45 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     ITakerPermits public immutable taker;
     IMorphoFlashLoan public immutable morpho;
     IERC20 public immutable usdc;
+    /// Receives the fee. Fixed at deploy.
+    address public immutable feeRecipient;
 
     /// Per stock reserve, the largest repay of one protect, in USDC. A cap of 0 turns that stock off.
     uint256[9] private _sliceCaps;
+    /// Per stock reserve, its one stock/USDC pool. Fixed at deploy; 0 for the USDC reserve.
+    address[9] private _pools;
     mapping(address borrower => Rule) private _rules;
     /// Aave signatures this guard already processed. An Aave nonce is unique per borrower and per signing
     /// contract (the spoke or the Taker), so the three keys name one signature.
     mapping(address borrower => mapping(address aaveContract => mapping(uint256 nonce => bool))) private _used;
+    /// Set by the Morpho callback for the receipt of the same protect.
+    uint256 private transient _stockSold;
+    uint256 private transient _stockResupplied;
+    /// The pool of the sale in progress; only it may call the swap callback.
+    address private transient _salePool;
 
     event RuleSet(address indexed borrower, uint256 guardedStock, uint256 trigger, uint256 target);
     event Revoked(address indexed borrower, uint256 guardedStock);
+    /// The receipt of one protect, fields in the order of spec 4.4. USDC amounts have 6 decimals, stock amounts
+    /// the stock's 8, prices are USDC per whole stock with 18 decimals, health factors have 18 decimals. The
+    /// health factor after is Aave's, after the unsold stock went back.
+    event Receipt(
+        address indexed borrower,
+        uint256 indexed stock,
+        uint256 repay,
+        uint256 stockWithdrawn,
+        uint256 stockSold,
+        uint256 stockResupplied,
+        uint256 usdcReceived,
+        uint256 oraclePrice,
+        uint256 twapPrice,
+        uint256 floorPrice,
+        uint256 fee,
+        uint256 tip,
+        uint256 healthFactorBefore,
+        uint256 healthFactorAfter,
+        address indexed caller
+    );
 
     error NotYourSignature();
     error WrongPositionManagers();
@@ -120,28 +175,44 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     error RepayBelowMinimum(uint256 repay, uint256 minimumRepay);
     error HealthNotRaised(uint256 before, uint256 afterProtect);
     error NotMorpho();
-    error SaleNotBuilt();
+    error WrongPool(uint256 reserveId);
+    error NoFeeRecipient();
+    error NotThePool();
+    /// The pool asked for more stock than the floor allows.
+    error Oversell(uint256 stockIn, uint256 maxStockIn);
+    error SaleShort(uint256 received, uint256 need);
 
+    /// @param pools_ Per reserve id, the stock's USDC pool (USDC token0, the stock token1); 0 for the USDC reserve.
     /// @param sliceCaps_ Slice cap per reserve id, in USDC; the USDC reserve's entry must be 0.
     constructor(
         address spoke_,
         address giver_,
         address taker_,
         address morpho_,
+        address[9] memory pools_,
         uint256[9] memory sliceCaps_,
+        address feeRecipient_,
         address owner_
     ) Ownable(owner_) {
         if (sliceCaps_[USDC_RESERVE] != 0) revert NotAStock(USDC_RESERVE);
+        if (feeRecipient_ == address(0)) revert NoFeeRecipient();
         spoke = ISpokePermits(spoke_);
         giver = giver_;
         taker = ITakerPermits(taker_);
         morpho = IMorphoFlashLoan(morpho_);
         usdc = IERC20(ISpokeLoan(spoke_).getReserve(USDC_RESERVE).underlying);
+        feeRecipient = feeRecipient_;
         _sliceCaps = sliceCaps_;
+        _checkPools(ISpokeLoan(spoke_), pools_);
+        _pools = pools_;
     }
 
     function sliceCap(uint256 reserveId) external view returns (uint256) {
         return _sliceCaps[reserveId];
+    }
+
+    function pool(uint256 reserveId) external view returns (address) {
+        return _pools[reserveId];
     }
 
     function ruleOf(address borrower) external view returns (Rule memory) {
@@ -204,16 +275,24 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         emit Revoked(msg.sender, rule.guardedStock);
     }
 
-    /// Repays part of the borrower's loan with a Morpho flash loan and withdraws the matching slice of the
-    /// guarded stock through the Taker. Reverts unless the health factor rises.
+    /// Repays part of the borrower's loan with a Morpho flash loan, withdraws the matching slice of the
+    /// guarded stock through the Taker, sells only what raises the need, and supplies the rest back. Then pays
+    /// out in order: Morpho (it takes the flash loan back when the callback returns), the fee, the tip to the
+    /// caller, and any USDC left by rounding to the borrower. The guard holds nothing after. Reverts unless the
+    /// health factor rises.
     /// @param zeroTip The caller asks for no tip.
     function protect(address borrower, bool zeroTip) external nonReentrant {
         Plan memory plan = _plan(borrower, zeroTip);
         morpho.flashLoan(address(usdc), plan.repay, abi.encode(plan));
+        if (plan.fee != 0) usdc.safeTransfer(feeRecipient, plan.fee);
+        if (plan.tip != 0) usdc.safeTransfer(msg.sender, plan.tip);
+        uint256 dust = usdc.balanceOf(address(this));
+        if (dust != 0) usdc.safeTransfer(borrower, dust);
         uint256 healthFactorAfter = _loan().getUserAccountData(borrower).healthFactor;
         if (healthFactorAfter <= plan.healthFactorBefore) {
             revert HealthNotRaised(plan.healthFactorBefore, healthFactorAfter);
         }
+        _emitReceipt(plan, healthFactorAfter);
     }
 
     /// The protect that would run now, or its revert.
@@ -228,13 +307,60 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         usdc.forceApprove(giver, plan.repay);
         IGiver(giver).repayOnBehalfOf(address(spoke), USDC_RESERVE, plan.repay, plan.borrower);
         ITakerWithdraw(address(taker)).withdrawOnBehalfOf(address(spoke), plan.stock, plan.slice, plan.borrower);
-        _sell(plan.stock, plan.slice, plan.need);
+        _stockSold = _sell(plan.stock, plan.slice, plan.need);
+        _stockResupplied = _resupply(plan.stock, plan.borrower);
         usdc.forceApprove(address(morpho), assets);
     }
 
-    /// Sells at most `maxStockIn` of the stock for exactly `need` USDC.
-    function _sell(uint256, uint256, uint256) internal virtual {
-        revert SaleNotBuilt();
+    /// Sells at most `maxStockIn` of the stock for exactly `need` USDC: an exact-output swap on the stock's
+    /// fixed pool. The swap callback refuses to pay more than `maxStockIn`, so the floor holds inside the swap.
+    /// Returns the stock sold.
+    function _sell(uint256 stock, uint256 maxStockIn, uint256 need) internal virtual returns (uint256) {
+        ICLPool salePool = ICLPool(_pools[stock]);
+        _salePool = address(salePool);
+        (int256 usdcDelta, int256 stockDelta) =
+            salePool.swap(address(this), false, -int256(need), MAX_SQRT_PRICE_LESS_ONE, abi.encode(maxStockIn));
+        _salePool = address(0);
+        if (uint256(-usdcDelta) != need) revert SaleShort(uint256(-usdcDelta), need);
+        return uint256(stockDelta);
+    }
+
+    /// The pool's request for the stock it is owed. Only the pool of the sale in progress may call it.
+    function uniswapV3SwapCallback(int256, int256 stockDelta, bytes calldata data) external {
+        if (msg.sender != _salePool || _salePool == address(0)) revert NotThePool();
+        uint256 maxStockIn = abi.decode(data, (uint256));
+        if (stockDelta <= 0 || uint256(stockDelta) > maxStockIn) revert Oversell(uint256(stockDelta), maxStockIn);
+        IERC20(ICLPool(msg.sender).token1()).safeTransfer(msg.sender, uint256(stockDelta));
+    }
+
+    /// Supplies all the guarded stock the guard holds back to the borrower's loan through the Giver.
+    function _resupply(uint256 stock, address borrower) private returns (uint256 rest) {
+        IERC20 token = IERC20(_loan().getReserve(stock).underlying);
+        rest = token.balanceOf(address(this));
+        if (rest == 0) return 0;
+        token.forceApprove(giver, rest);
+        IGiver(giver).supplyOnBehalfOf(address(spoke), stock, rest, borrower);
+    }
+
+    function _emitReceipt(Plan memory plan, uint256 healthFactorAfter) private {
+        emit Receipt(
+            plan.borrower,
+            plan.stock,
+            plan.repay,
+            plan.slice,
+            _stockSold,
+            _stockResupplied,
+            // The sale reverts unless it pays exactly the need.
+            plan.need,
+            plan.oraclePrice,
+            plan.twapPrice,
+            plan.floorPrice,
+            plan.fee,
+            plan.tip,
+            plan.healthFactorBefore,
+            healthFactorAfter,
+            msg.sender
+        );
     }
 
     /// Spec 4.4 order: limits sized with the tip at its maximum share (or 0 on request); repay with the dust
@@ -250,8 +376,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         if (cap == 0) revert StockOff(plan.stock);
 
         LoanReads memory reads = _readLoan(borrower, plan.stock);
-        uint256 needPerRepayBps = BPS + FEE_BPS + (zeroTip ? 0 : TIP_MAX_BPS);
-        uint256 toTarget = _repayToTarget(reads, rule.target, needPerRepayBps);
+        uint256 needPerRepayBps = BPS + _feeBps() + (zeroTip ? 0 : TIP_MAX_BPS);
+        uint256 toTarget = _repayToTarget(reads, rule.target, zeroTip);
         // The slice can never exceed the supplied stock, so an allowance above it (the Taker stores an unlimited
         // allowance as type(uint256).max) limits nothing more.
         uint256 allowance = taker.withdrawAllowance(address(spoke), plan.stock, borrower, address(this));
@@ -272,8 +398,13 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         }
 
         plan.repay = repay;
-        plan.need = repay + repay * FEE_BPS / BPS + (zeroTip ? 0 : repay * TIP_MAX_BPS / BPS);
+        plan.fee = repay * _feeBps() / BPS;
+        plan.tip = zeroTip ? 0 : _tip(repay);
+        plan.need = repay + plan.fee + plan.tip;
         plan.slice = _withdrawFor(reads, plan.need);
+        plan.oraclePrice = reads.oraclePrice;
+        plan.twapPrice = reads.twapPrice;
+        plan.floorPrice = reads.floorPrice;
         plan.healthFactorAfter = _healthFactorAfter(reads, repay, plan.slice);
         if (plan.healthFactorAfter <= plan.healthFactorBefore) {
             revert HealthNotRaised(plan.healthFactorBefore, plan.healthFactorAfter);
@@ -291,8 +422,11 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         }
         reads.liveDebt = loan.getUserTotalDebt(USDC_RESERVE, borrower);
         reads.supplied = loan.getUserSuppliedAssets(stock, borrower);
-        (reads.stockPrice, reads.stockUnit) = _placeholderReferencePrice(loan, oracle, stock);
-        (reads.usdcPrice, reads.usdcUnit) = _placeholderReferencePrice(loan, oracle, USDC_RESERVE);
+        reads.stockPrice = oracle.getReservePrice(stock);
+        reads.usdcPrice = oracle.getReservePrice(USDC_RESERVE);
+        reads.stockUnit = 10 ** loan.getReserve(stock).decimals;
+        reads.usdcUnit = 10 ** loan.getReserve(USDC_RESERVE).decimals;
+        _readFloor(reads, stock);
     }
 
     function _addReserve(
@@ -320,24 +454,46 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         }
     }
 
-    /// PLACEHOLDER_REFERENCE_PRICE: the Aave oracle price (8 decimals) and the token's unit. The floor reference
-    /// replaces it for the slice.
-    function _placeholderReferencePrice(ISpokeLoan loan, ISpokeOracle oracle, uint256 reserveId)
-        private
-        view
-        returns (uint256 price, uint256 unit)
-    {
-        return (oracle.getReservePrice(reserveId), 10 ** loan.getReserve(reserveId).decimals);
+    /// The floor: max(oracle, TWAP) x (1 - band), rounded up, in USDC per whole stock with 18 decimals. A push
+    /// of the pool's price inside this transaction cannot move the TWAP. The band is PLACEHOLDER_BAND_BPS until
+    /// the effective band replaces it.
+    function _readFloor(LoanReads memory reads, uint256 stock) private view {
+        reads.oraclePrice = reads.stockPrice * 1e18 / reads.usdcPrice;
+        reads.twapPrice = _twapPrice(ICLPool(_pools[stock]), reads.stockUnit, reads.usdcUnit);
+        uint256 referencePrice = Math.max(reads.oraclePrice, reads.twapPrice);
+        reads.floorPrice = Math.mulDiv(referencePrice, BPS - PLACEHOLDER_BAND_BPS, BPS, Math.Rounding.Ceil);
     }
 
-    /// The stock that raises `need` USDC at the reference price less the band: need / (1 - band), rounded up.
+    /// The pool's mean price over the TWAP window, in USDC per whole stock with 18 decimals. The pool's tick
+    /// prices stock units per USDC unit as 1.0001^tick; the mean tick is rounded toward negative infinity, which
+    /// rounds the stock price up.
+    function _twapPrice(ICLPool salePool, uint256 stockUnit, uint256 usdcUnit) private view returns (uint256) {
+        uint32[] memory secondsAgos = new uint32[](2);
+        secondsAgos[0] = TWAP_WINDOW;
+        (int56[] memory cumulatives,) = salePool.observe(secondsAgos);
+        int56 delta = cumulatives[1] - cumulatives[0];
+        int56 meanTick = delta / int56(uint56(TWAP_WINDOW));
+        if (delta < 0 && delta % int56(uint56(TWAP_WINDOW)) != 0) meanTick--;
+        // USDC units per stock unit = 1.0001^(-meanTick).
+        return Math.mulDiv(_tickPowerRay(-int256(meanTick)), 1e18 * stockUnit, RAY * usdcUnit);
+    }
+
+    /// 1.0001^tick with 27 decimals, by repeated squaring.
+    function _tickPowerRay(int256 tick) private pure returns (uint256 result) {
+        uint256 exponent = tick < 0 ? uint256(-tick) : uint256(tick);
+        uint256 base = 1.0001e27;
+        result = RAY;
+        while (exponent != 0) {
+            if (exponent & 1 == 1) result = Math.mulDiv(result, base, RAY);
+            exponent >>= 1;
+            if (exponent != 0) base = Math.mulDiv(base, base, RAY);
+        }
+        if (tick < 0) result = Math.mulDiv(RAY, RAY, result);
+    }
+
+    /// The stock that raises `need` USDC at the floor price: need / (1 - band) at the reference, rounded up.
     function _withdrawFor(LoanReads memory reads, uint256 need) private pure returns (uint256) {
-        return Math.mulDiv(
-            need * reads.usdcPrice,
-            reads.stockUnit * BPS,
-            reads.stockPrice * reads.usdcUnit * (BPS - PLACEHOLDER_BAND_BPS),
-            Math.Rounding.Ceil
-        );
+        return Math.mulDiv(need, reads.stockUnit * 1e18, reads.floorPrice * reads.usdcUnit, Math.Rounding.Ceil);
     }
 
     /// The largest repay whose full withdrawal fits in `stockLimit`. The need is rounded down first, so the
@@ -347,18 +503,31 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         pure
         returns (uint256)
     {
-        uint256 needLimit = Math.mulDiv(
-            stockLimit * reads.stockPrice,
-            reads.usdcUnit * (BPS - PLACEHOLDER_BAND_BPS),
-            reads.usdcPrice * reads.stockUnit * BPS
-        );
+        uint256 needLimit = Math.mulDiv(stockLimit, reads.floorPrice * reads.usdcUnit, reads.stockUnit * 1e18);
         return needLimit * BPS / needPerRepayBps;
     }
 
-    /// The repay that brings the health factor to `target`, counting the slice it withdraws. Each USDC unit
-    /// repaid lowers the debt by its value and the weighted collateral by factor x need / (1 - band) of it.
-    /// type(uint256).max when no repay can reach the target.
-    function _repayToTarget(LoanReads memory reads, uint256 target, uint256 needPerRepayBps)
+    /// The repay that brings the health factor to `target`, counting the slice it withdraws for the need that
+    /// repay brings: repay + fee + the tip of `_tip`. The tip is linear in the repay on four stretches (X% under
+    /// MIN_TIP / X%, then MIN_TIP, then the share, then the ceiling) and continuous, so the first stretch whose
+    /// solution lies inside it holds the answer. type(uint256).max when no repay can reach the target.
+    function _repayToTarget(LoanReads memory reads, uint256 target, bool zeroTip) private pure returns (uint256) {
+        uint256 feeBps = BPS + _feeBps();
+        if (zeroTip) return _repayToTargetWith(reads, target, feeBps, 0);
+        uint256 repay = _repayToTargetWith(reads, target, feeBps + TIP_MAX_BPS, 0);
+        if (repay <= MIN_TIP * BPS / TIP_MAX_BPS) return repay;
+        repay = _repayToTargetWith(reads, target, feeBps, MIN_TIP);
+        if (repay <= MIN_TIP * BPS / TIP_SHARE_BPS) return repay;
+        repay = _repayToTargetWith(reads, target, feeBps + TIP_SHARE_BPS, 0);
+        if (repay <= TIP_CEILING * BPS / TIP_SHARE_BPS) return repay;
+        return _repayToTargetWith(reads, target, feeBps, TIP_CEILING);
+    }
+
+    /// The repay that brings the health factor to `target` when the need is repay x needPerRepayBps / BPS +
+    /// fixedNeed. Each USDC unit of need withdraws stock at the floor price, which Aave values at the oracle:
+    /// it lowers the weighted collateral by factor x (oracle price / floor price) of its value. Each USDC unit
+    /// repaid lowers the debt by its value.
+    function _repayToTargetWith(LoanReads memory reads, uint256 target, uint256 needPerRepayBps, uint256 fixedNeed)
         private
         pure
         returns (uint256)
@@ -366,11 +535,16 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         uint256 targetDebt = Math.mulDiv(target, reads.debtValueRay, 1e27);
         uint256 weighted = reads.weighted * 1e14;
         if (weighted >= targetDebt) return 0;
-        uint256 lostPerRepay =
-            Math.mulDiv(reads.stockFactor * 1e14, needPerRepayBps, BPS - PLACEHOLDER_BAND_BPS, Math.Rounding.Ceil);
+        uint256 lostPerNeed = Math.mulDiv(
+            reads.stockFactor * 1e14 * reads.stockPrice, 1e18, reads.floorPrice * reads.usdcPrice, Math.Rounding.Ceil
+        );
+        uint256 lostPerRepay = Math.mulDiv(lostPerNeed, needPerRepayBps, BPS, Math.Rounding.Ceil);
         if (lostPerRepay >= target) return type(uint256).max;
         uint256 usdcValue = reads.usdcPrice * 1e18 / reads.usdcUnit;
-        return Math.ceilDiv(targetDebt - weighted, usdcValue * (target - lostPerRepay));
+        return
+            Math.ceilDiv(
+                targetDebt - weighted + fixedNeed * usdcValue * lostPerNeed, usdcValue * (target - lostPerRepay)
+            );
     }
 
     /// Health factor from the spoke's reads after repaying `repay` USDC and withdrawing `slice` stock.
@@ -380,6 +554,32 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         uint256 repaidRay = repay * (reads.usdcPrice * 1e18 / reads.usdcUnit) * 1e27;
         if (repaidRay >= reads.debtValueRay) return type(uint256).max;
         return Math.mulDiv(weighted * 1e14, 1e27, reads.debtValueRay - repaidRay);
+    }
+
+    /// The tip before the zero-tip request: min(max(share x repay, minimum tip), ceiling, TIP_MAX_BPS x repay).
+    function _tip(uint256 repay) private pure returns (uint256) {
+        uint256 tip = Math.max(repay * TIP_SHARE_BPS / BPS, MIN_TIP);
+        return Math.min(Math.min(tip, TIP_CEILING), repay * TIP_MAX_BPS / BPS);
+    }
+
+    /// The fee rate in bps. Every fee read goes through here.
+    function _feeBps() private pure returns (uint256) {
+        return FEE_BPS;
+    }
+
+    /// Each stock pool must pair USDC (token0) with that reserve's stock (token1).
+    function _checkPools(ISpokeLoan loan, address[9] memory pools_) private view {
+        for (uint256 r; r <= LAST_STOCK_RESERVE; r++) {
+            if (r == USDC_RESERVE) {
+                if (pools_[r] != address(0)) revert WrongPool(r);
+                continue;
+            }
+            ICLPool p = ICLPool(pools_[r]);
+            if (address(p) == address(0) || p.token0() != address(usdc) || p.token1() != loan.getReserve(r).underlying)
+            {
+                revert WrongPool(r);
+            }
+        }
     }
 
     function _loan() private view returns (ISpokeLoan) {

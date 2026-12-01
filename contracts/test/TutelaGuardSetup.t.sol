@@ -11,6 +11,8 @@ import {
     WithdrawPermit
 } from "../src/AavePermits.sol";
 import {ISpoke} from "../src/ISpoke.sol";
+import {ISpokeLoan} from "../src/AaveV4Money.sol";
+import {ForkPools} from "./GuardFork.sol";
 import {StandInStockToken} from "../src/fork/StandInStockToken.sol";
 
 /// Seam 1 on the local copy of Base (scripts/start-fork.sh), at the pinned block in config/tutela.json.
@@ -36,6 +38,7 @@ contract TutelaGuardSetupForkTest is Test {
 
     TutelaGuard guard;
     address deployer = makeAddr("deployer");
+    address feeRecipient = makeAddr("feeRecipient");
     address borrower;
     uint256 borrowerKey;
     address stranger = makeAddr("stranger");
@@ -50,7 +53,9 @@ contract TutelaGuardSetupForkTest is Test {
         uint256 forkBlock = vm.parseJsonUint(vm.readFile("config/tutela.json"), ".fork.blockNumber");
         vm.createSelectFork("fork", forkBlock);
         vm.prank(deployer);
-        guard = new TutelaGuard(SPOKE, GIVER, TAKER, MORPHO, _caps(), deployer);
+        guard = new TutelaGuard(
+            SPOKE, GIVER, TAKER, MORPHO, ForkPools.stockPools(ISpokeLoan(SPOKE)), _caps(), feeRecipient, deployer
+        );
         vm.etch(address(NVDAC), address(new StandInStockToken()).code);
         // The hub checks its token balance against its own books, which the stand-in starts without.
         NVDAC.mint(HUB, 1e18);

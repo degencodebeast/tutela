@@ -5,6 +5,11 @@ import {Script} from "forge-std/Script.sol";
 import {GuardStub} from "../src/GuardStub.sol";
 import {TutelaGuard} from "../src/TutelaGuard.sol";
 import {ISpoke} from "../src/ISpoke.sol";
+import {ISpokeLoan} from "../src/AaveV4Money.sol";
+
+interface ICLFactory {
+    function getPool(address tokenA, address tokenB, int24 tickSpacing) external view returns (address);
+}
 
 /// Deploys the guard stub (protect path) and the guard with setup, top-up and revoke to the local copy of Base,
 /// and records both addresses for the server, page and keeper. Run it only through scripts/deploy-fork.sh.
@@ -17,6 +22,11 @@ contract DeployFork is Script {
     /// PLACEHOLDER until the pool measurements set a slice cap per stock: the same cap, in USDC, for every
     /// stock. Fork only: run() refuses any chain that is not a local Anvil node.
     uint256 constant PLACEHOLDER_SLICE_CAP = 50_000e6;
+    /// PLACEHOLDER until the builder provides the fee recipient: Anvil's first dev account, the fork deployer.
+    address constant PLACEHOLDER_FEE_RECIPIENT = 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266;
+    /// The newer Aerodrome CL factory: one stock/USDC pool per stock at tick spacing 10 (FORK_FACTS.md, Pools).
+    ICLFactory constant CL_FACTORY = ICLFactory(0x9CB220581b91b0C83223012FE69688b92aD07a76);
+    int24 constant TICK_SPACING = 10;
     uint256 constant USDC_RESERVE = 7;
 
     function run() external {
@@ -27,8 +37,16 @@ contract DeployFork is Script {
 
         vm.startBroadcast();
         GuardStub guard = new GuardStub(spoke);
-        TutelaGuard guardSetup =
-            new TutelaGuard(address(spoke), GIVER, TAKER, MORPHO, _placeholderSliceCaps(), msg.sender);
+        TutelaGuard guardSetup = new TutelaGuard(
+            address(spoke),
+            GIVER,
+            TAKER,
+            MORPHO,
+            _pools(ISpokeLoan(address(spoke))),
+            _placeholderSliceCaps(),
+            PLACEHOLDER_FEE_RECIPIENT,
+            msg.sender
+        );
         vm.stopBroadcast();
 
         string memory out = "deployment";
@@ -37,6 +55,14 @@ contract DeployFork is Script {
         vm.serializeAddress(out, "guardSetup", address(guardSetup));
         string memory json = vm.serializeAddress(out, "guard", address(guard));
         vm.writeJson(json, "config/deployments/fork.json");
+    }
+
+    /// Each stock's pool, read from the factory at deploy; the guard fixes them for its whole life.
+    function _pools(ISpokeLoan spoke) internal view returns (address[9] memory pools) {
+        address usdc = spoke.getReserve(USDC_RESERVE).underlying;
+        for (uint256 r; r < 9; r++) {
+            if (r != USDC_RESERVE) pools[r] = CL_FACTORY.getPool(spoke.getReserve(r).underlying, usdc, TICK_SPACING);
+        }
     }
 
     function _placeholderSliceCaps() internal pure returns (uint256[9] memory caps) {
