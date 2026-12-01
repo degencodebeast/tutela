@@ -147,6 +147,30 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _assertGuardHoldsNothing(NVDAC);
     }
 
+    /// R52, R4: the slice (the withdraw and the sale's maximum stock input) is the need at the floor price
+    /// rounded up to the next stock unit, on several loan sizes; at least one division is not exact, so the
+    /// rounding direction shows.
+    function test_slice_isTheNeedAtTheFloorPrice_roundedUp() public {
+        uint256[4] memory amounts = [uint256(100e8), 7e8, 3_333e6, 1_234_567_891];
+        uint256 inexact;
+        for (uint256 i; i < amounts.length; i++) {
+            (borrower, borrowerKey) = makeAddrAndKey(string.concat("sliceBorrower", vm.toString(i)));
+            _openLoan(NVDAC, amounts[i], 1.5e18);
+            _setup(NVDAC, type(uint256).max);
+            _priceFallsTo(NVDAC, 1.1e18);
+            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+
+            // Stock units for the need: need (6 decimals) x 1e8 x 1e18 / (floor price x 1e6).
+            uint256 stockTimesFloor = plan.need * 1e8 * 1e18;
+            uint256 floorUnits = plan.floorPrice * 1e6;
+            if (stockTimesFloor % floorUnits != 0) inexact++;
+            assertEq(plan.slice, Math.ceilDiv(stockTimesFloor, floorUnits), "slice = ceil(need / floor price)");
+            assertGe(plan.slice * floorUnits, stockTimesFloor, "the slice raises the need at the floor");
+            assertLt((plan.slice - 1) * floorUnits, stockTimesFloor, "one unit less would not");
+        }
+        assertGt(inexact, 0, "at least one division is not exact");
+    }
+
     /// R49: the guard's sale works on all 8 pools of the CL factory.
     function test_protect_onEveryStockPool_sellsTheNeedAndHoldsNothing() public {
         for (uint256 stock; stock < 9; stock++) {

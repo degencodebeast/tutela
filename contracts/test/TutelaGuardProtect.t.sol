@@ -54,6 +54,31 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertGt(plan.repay, 0, "repaid");
     }
 
+    /// Q37: a lowered fee is counted in the sizing as well as in the need. On a loan that the target binds (no
+    /// cap), protect lands at the target with the fee at 0 and at 5 bps, with and without a tip.
+    function test_protect_feeLowered_landsAtTheTarget() public {
+        uint256[2] memory fees = [uint256(0), 5];
+        for (uint256 i; i < 4; i++) {
+            uint256 snapshot = vm.snapshotState();
+            bool zeroTip = i >= 2;
+            vm.prank(deployer);
+            guard.lowerFee(fees[i % 2]);
+            _openLoan(NVDAC, 100e8, 1.5e18);
+            _setup(NVDAC, type(uint256).max);
+            _priceFallsTo(NVDAC, 1.1e18);
+
+            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, zeroTip);
+            assertLt(plan.repay, TEST_SLICE_CAP, "the target binds, not the cap");
+            assertEq(plan.fee, plan.repay * fees[i % 2] / 10_000, "fee at the lowered rate");
+            vm.prank(keeper);
+            guard.protect(borrower, zeroTip);
+            assertApproxEqAbs(
+                LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, TARGET_TOLERANCE, "lands at the target"
+            );
+            vm.revertToState(snapshot);
+        }
+    }
+
     function test_protect_zeroTip_withdrawsASmallerSliceForTheSameRepay() public {
         _openLoan(NVDAC, 100e8, 1.5e18);
         _setup(NVDAC, 100e8);
