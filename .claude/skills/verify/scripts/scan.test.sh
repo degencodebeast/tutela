@@ -47,5 +47,9 @@ if "$here/scan.sh" "$d" >/dev/null 2>&1; then echo "FAIL: token URL beside an al
 out="$("$here/scan.sh" "$tmp/key" 2>&1)"
 if echo "$out" | grep -q "HIT pattern #[0-9]"; then echo "ok: hit lines show the pattern number"; else echo "FAIL: hit lines lack the pattern number"; fail=1; fi
 if echo "$out" | grep -q "0x\[0-9a-fA-F\]"; then echo "FAIL: hit lines show pattern text"; fail=1; fi
+d="$tmp/query"; mkdir -p "$d"
+tok2="AbCdEfGhIj""KlMnOpQr12"
+printf 'https://github.com/x/y?u=https://rpc.example/%s\n' "$tok2" > "$d/f.md"
+if "$here/scan.sh" "$d" >/dev/null 2>&1; then echo "FAIL: token in an allowed URL query passes"; fail=1; else echo "ok: token in an allowed URL query found"; fi
 if SCAN_PATTERN_FILE="$tmp/missing.sh" "$here/scan.sh" "$d" >/dev/null 2>&1; then echo "FAIL: missing pattern file passes"; fail=1; else echo "ok: missing pattern file fails"; fi
 exit $fail

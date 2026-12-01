@@ -26,7 +26,7 @@ patterns=(
   '[m]nemonic|[k]eystore|BEGIN [A-Z ]*PRIVATE KEY'
 )
 # Remove URLs that are not secrets (npm registry tarballs, GitHub repositories) before the token check.
-strip_allowed() { sed -E 's#(git\+)?(https?|ssh)://(registry\.npmjs\.org|github\.com)[/:][^ "<>]*##g'; }
+strip_allowed() { sed -E 's#(git\+)?(https?|ssh)://(registry\.npmjs\.org|github\.com)[/:][^ "<>?#]*##g'; }
 hits=0
 n=0
 for p in "${patterns[@]}"; do

@@ -3,7 +3,7 @@
 #
 # The fork source is read from $BASE_RPC_URL. This script never prints it: Anvil runs with
 # --quiet and all of its output goes to /dev/null, because its banner and errors can name the URL.
-# Anvil gets the alias "base" from foundry.toml ([rpc_endpoints] base = "${BASE_RPC_URL}"), so the URL
+# Anvil gets the alias "fork_source" from foundry.toml ([rpc_endpoints] fork_source = "${BASE_RPC_URL}"), so the URL
 # is read from the environment by Anvil itself and is not in its command-line arguments.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,7 +24,7 @@ if cast block-number --rpc-url "$FORK_RPC" >/dev/null 2>&1; then
 fi
 
 nohup anvil --quiet --host 127.0.0.1 --port "$FORK_PORT" \
-  --fork-url base --fork-block-number "$FORK_BLOCK" >/dev/null 2>&1 &
+  --fork-url fork_source --fork-block-number "$FORK_BLOCK" >/dev/null 2>&1 &
 echo $! > "$PID_FILE"
 
 for _ in $(seq 1 60); do
