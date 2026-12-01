@@ -646,6 +646,118 @@ contract TutelaGuardSetupForkTest is Test {
         assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 8e8, "cap unchanged");
     }
 
+    // ---------------------------------------------------------------- refused signature, state already holds
+
+    // A signature Aave refuses (expired or not the borrower's) must revert even when the state it asks for
+    // already holds, and must not use up the nonce: the borrower's next fresh signature on that key works.
+
+    bytes constant JUNK_SIGNATURE =
+        hex"0000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000101";
+
+    /// Aave's keyed nonce: nonces(owner, key) reads key << 64 plus the count used on that key, so a nonce is
+    /// used when nonces(owner, nonce >> 64) is above it.
+    function test_keyedNonce_readsKeyShiftedPlusCount() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        assertEq(ITakerPermits(TAKER).nonces(borrower, 0), 1, "key 0: one permit used");
+        assertEq(ISpokePermits(SPOKE).nonces(borrower, 0), 1, "spoke key 0: one signature used");
+        assertEq(ITakerPermits(TAKER).nonces(borrower, 1), uint256(1) << 64, "key 1: none used");
+
+        WithdrawPermit memory p = _permit(borrower, NVDAC_RESERVE, 5e8);
+        p.nonce = uint256(1) << 64;
+        bytes memory sig = _signPermit(borrowerKey, p);
+        ITakerPermits(TAKER).approveWithdrawWithSig(p, sig);
+        assertEq(ITakerPermits(TAKER).nonces(borrower, 1), (uint256(1) << 64) + 1, "key 1: one used");
+    }
+
+    function test_refused_expiredTopUpEqualToCap_revertsAndNextRevokeWorks() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        WithdrawPermit memory late = _permit(borrower, NVDAC_RESERVE, 3e8);
+        bytes memory lateSig = _signPermit(borrowerKey, late);
+        vm.warp(late.deadline + 1);
+
+        vm.expectRevert();
+        vm.prank(borrower);
+        guard.topUp(late, lateSig);
+
+        _revokeBorrower();
+        assertFalse(guard.ruleOf(borrower).active, "fresh revoke on the same nonce works");
+    }
+
+    function test_refused_forgedPermitOnTheNextNonce_revertsAndTheRealPermitWorks() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        WithdrawPermit memory real = _permit(borrower, NVDAC_RESERVE, 8e8);
+        bytes memory realSig = _signPermit(borrowerKey, real);
+        WithdrawPermit memory forged = real;
+        forged.amount = 3e8; // equals the cap
+
+        vm.expectRevert();
+        vm.prank(borrower);
+        guard.topUp(forged, JUNK_SIGNATURE);
+
+        vm.prank(borrower);
+        guard.topUp(real, realSig);
+        assertEq(_allowanceCap(borrower, NVDAC_RESERVE), 8e8, "real top-up works");
+    }
+
+    function test_refused_expiredManagersSignatureAfterRevoke_revertsAndFreshSetupWorks() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        _revokeBorrower();
+        // Giver and Taker are still approved, so the state the managers signature asks for holds.
+        (SetUserPositionManagers memory m, bytes memory ms, WithdrawPermit memory p, bytes memory ps) =
+            _setupSignatures(borrowerKey, borrower, NVDAC_RESERVE, 3e8);
+        vm.warp(m.deadline + 1);
+        WithdrawPermit memory p2 = _permit(borrower, NVDAC_RESERVE, 3e8);
+        bytes memory ps2 = _signPermit(borrowerKey, p2);
+
+        vm.expectRevert();
+        vm.prank(borrower);
+        guard.setup(m, ms, p2, ps2, 1.15e18, 1.25e18);
+        assertFalse(guard.ruleOf(borrower).active, "rule stays off");
+
+        (m, ms, p, ps) = _setupSignatures(borrowerKey, borrower, NVDAC_RESERVE, 3e8);
+        vm.prank(borrower);
+        guard.setup(m, ms, p, ps, 1.15e18, 1.25e18);
+        assertTrue(guard.ruleOf(borrower).active, "fresh setup on the same nonces works");
+    }
+
+    function test_refused_junkManagersSignatureOnAnUnusedNonce_reverts() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        _revokeBorrower();
+        SetUserPositionManagers memory m = _managers(borrower);
+        m.nonce = 777;
+        m.deadline = block.timestamp - 1;
+        WithdrawPermit memory p = _permit(borrower, NVDAC_RESERVE, 3e8);
+        bytes memory ps = _signPermit(borrowerKey, p);
+
+        vm.expectRevert();
+        vm.prank(borrower);
+        guard.setup(m, JUNK_SIGNATURE, p, ps, 1.15e18, 1.25e18);
+    }
+
+    function test_refused_junkRevokeWhenCapIsAlreadyZero_revertsAndRealRevokeWorks() public {
+        _stageLoan(borrower, 1.5e18);
+        _setupBorrower(NVDAC_RESERVE, 3e8);
+        WithdrawPermit memory zero = _permit(borrower, NVDAC_RESERVE, 0);
+        bytes memory zeroSig = _signPermit(borrowerKey, zero);
+        vm.prank(stranger);
+        ITakerPermits(TAKER).approveWithdrawWithSig(zero, zeroSig);
+        WithdrawPermit memory junk = _permit(borrower, NVDAC_RESERVE, 0); // the next, unused nonce
+
+        vm.expectRevert();
+        vm.prank(borrower);
+        guard.revoke(junk, JUNK_SIGNATURE);
+        assertTrue(guard.ruleOf(borrower).active, "rule still on");
+
+        vm.prank(borrower);
+        guard.revoke(zero, zeroSig);
+        assertFalse(guard.ruleOf(borrower).active, "the front-run revoke still turns the rule off");
+    }
+
     // ---------------------------------------------------------------- events
 
     function test_events_setupRuleChangeAndRevoke_arePublic() public {
