@@ -81,8 +81,8 @@ contract TutelaGuard is Ownable2Step {
         if (permit.amount == 0) revert WrongPermit();
         _checkRule(trigger, target);
 
-        spoke.setUserPositionManagersWithSig(managers, managersSignature);
-        taker.approveWithdrawWithSig(permit, permitSignature);
+        _approveManagers(managers, managersSignature);
+        _approveWithdraw(permit, permitSignature);
         _rules[msg.sender] = Rule(trigger, target, stock, true);
         emit RuleSet(msg.sender, stock, trigger, target);
     }
@@ -103,7 +103,7 @@ contract TutelaGuard is Ownable2Step {
         _checkPermit(permit, rule.guardedStock);
         if (!rule.active) revert RuleOff();
         if (permit.amount == 0) revert WrongPermit();
-        taker.approveWithdrawWithSig(permit, permitSignature);
+        _approveWithdraw(permit, permitSignature);
     }
 
     /// Sets the allowance cap to 0 from one Taker withdraw permit for 0, and turns the rule off. The
@@ -112,9 +112,36 @@ contract TutelaGuard is Ownable2Step {
         Rule storage rule = _rules[msg.sender];
         _checkPermit(permit, rule.guardedStock);
         if (permit.amount != 0) revert WrongPermit();
-        taker.approveWithdrawWithSig(permit, permitSignature);
+        _approveWithdraw(permit, permitSignature);
         rule.active = false;
         emit Revoked(msg.sender, rule.guardedStock);
+    }
+
+    /// Aave's signed calls are public, so anyone who sees a signature can send it to Aave first and use up its
+    /// nonce. When Aave refuses the signature, the call still succeeds if the state it asks for already holds;
+    /// otherwise Aave's error is passed on. The checks before this call keep the signature the caller's own.
+    function _approveManagers(SetUserPositionManagers calldata managers, bytes calldata signature) private {
+        try spoke.setUserPositionManagersWithSig(managers, signature) {}
+        catch (bytes memory reason) {
+            bool done =
+                spoke.isPositionManager(msg.sender, giver) && spoke.isPositionManager(msg.sender, address(taker));
+            if (!done) _revertWith(reason);
+        }
+    }
+
+    /// As `_approveManagers`, for a Taker withdraw permit: the allowance cap must equal the permit's amount.
+    function _approveWithdraw(WithdrawPermit calldata permit, bytes calldata signature) private {
+        try taker.approveWithdrawWithSig(permit, signature) {}
+        catch (bytes memory reason) {
+            uint256 cap = taker.withdrawAllowance(address(spoke), permit.reserveId, msg.sender, address(this));
+            if (cap != permit.amount) _revertWith(reason);
+        }
+    }
+
+    function _revertWith(bytes memory reason) private pure {
+        assembly ("memory-safe") {
+            revert(add(reason, 32), mload(reason))
+        }
     }
 
     /// The managers signature must approve exactly the Giver and the Taker, so it can never give the guard
