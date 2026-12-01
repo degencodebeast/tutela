@@ -15,11 +15,13 @@ contract ExactOutputSaleForkTest is PoolFork {
     ICLPool[8] internal pools;
     uint256[8] internal maxStockIn;
     uint256[8] internal maxStockInAtCap;
+    uint256 internal usdcAtStart; // read in setUp so the cap sale stays the first touch of USDC
 
     function setUp() public override {
         super.setUp();
         _etchStandIns();
         seller = new ExactOutputSeller();
+        usdcAtStart = IERC20(USDC).balanceOf(address(this));
         for (uint256 i; i < STOCKS; ++i) {
             pools[i] = _pool(i);
             maxStockIn[i] = _maxStockIn(NEED, _twapTick(pools[i], TWAP_WINDOW), BAND_CEILING_PPM);
@@ -122,6 +124,7 @@ contract ExactOutputSaleForkTest is PoolFork {
         uint256 stockIn = seller.sell(pools[i], need, maxStockInAtCap[i]);
         uint256 gasUsed = gasBefore - gasleft();
         assertLe(stockIn, maxStockInAtCap[i]);
+        assertEq(IERC20(USDC).balanceOf(address(this)) - usdcAtStart, _sliceCapUsdc(i) * 1e6);
         (string memory name,) = _stock(i);
         console2.log(string.concat(name, " cold sale gas at the slice cap, USDC"), gasUsed, need / 1e6);
     }

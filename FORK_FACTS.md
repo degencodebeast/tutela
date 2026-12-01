@@ -143,8 +143,8 @@ search stops within 100 USDC or 1%. (Stand-in)
 
 - MSFTc at 1.00% and 1.50% is limited by the pool's USDC side, not by impact. (Stand-in)
 - TSLAc separately: at this block its in-range liquidity is 2.36e13 (`pool.liquidity()`, logged by
-  `test_sliceImpact_allEightPools_largestSalePerImpactBudget`); METAc's 1.70e13 is the lowest. TSLAc's caps are mid-range.
-  The smallest caps at 0.25% to 0.50% are SPCXc and METAc.
+  `test_sliceImpact_allEightPools_largestSalePerImpactBudget`); METAc's 1.70e13 is the lowest.
+- TSLAc's largest sales in the table are mid-range. The smallest at 0.25% to 0.50% are SPCXc and METAc. (Stand-in)
 - Caps come from one block; pool liquidity moves.
 
 #### baseBand and slice cap per stock
@@ -159,7 +159,8 @@ decisions: band ceiling 2.5%; the TWAP lag term is the steady-fall lag with a 60
 - Impact budget = 2.5% - 0.5% - 0.809% - fee. baseBand = 0.5% + 0.809% + impact budget = 2.5% - fee, so
   baseBand + fee = the ceiling at this block's fee.
 - Slice cap = the largest sale (USDC out) whose impact fits the impact budget; the search stops within 100 USDC
-  or 1%, and the test checks the cap's impact is inside the budget. (Stand-in)
+  or 1%, and the test checks the cap's impact is inside the budget and that the cap equals the value the gas
+  tests use. (Stand-in)
 
 | Stock | fee() ppm | Impact budget | baseBand | Slice cap (USDC) |
 | --- | --- | --- | --- | --- |
@@ -182,11 +183,12 @@ decisions: band ceiling 2.5%; the TWAP lag term is the steady-fall lag with a 60
 
 Each gas value is cold: setUp does every read, so the measured call is the first touch of its state in the test's
 transaction. Execution gas only: add 21,000 and calldata for a transaction. The sale size is on every row. A sale
-crosses more ticks as it grows, so gas grows with the sale size. (Stand-in) on every row: the stock transfers are
-the stand-in token's.
+crosses more ticks as it grows, so gas grows with the sale size. (Stand-in) Every gas row is marked (Stand-in): the
+stock transfers are the stand-in token's.
 
-Sale alone (`ExactOutputSale.t.sol`; 1,000 USDC: `test_saleGas_<stock>`; at the slice cap:
-`test_capSaleGas_<stock>`):
+Sale alone (`ExactOutputSale.t.sol`, block 62,300,000, `forge test --match-path
+contracts/test/pools/ExactOutputSale.t.sol -vv`; the tests check the USDC out equals the sale size; 1,000 USDC:
+`test_saleGas_<stock>`; at the slice cap: `test_capSaleGas_<stock>`):
 
 | Stock | Gas for a 1,000 USDC sale | Slice cap sale (USDC) | Gas at the slice cap |
 | --- | --- | --- | --- |
@@ -199,7 +201,8 @@ Sale alone (`ExactOutputSale.t.sol`; 1,000 USDC: `test_saleGas_<stock>`; at the 
 | TSLAc | 352,118 (Stand-in) | 193,139 | 1,679,892 (Stand-in) |
 | SPCXc | 356,722 (Stand-in) | 195,144 | 1,470,933 (Stand-in) |
 
-Protect-shaped call (`ProtectShapeGas.t.sol`): a holder contract runs on its own loan: Morpho flash loan, spoke
+Protect-shaped call (`ProtectShapeGas.t.sol`, block 62,300,000, `forge test --match-path
+contracts/test/pools/ProtectShapeGas.t.sol -vv`): a holder contract runs on its own loan: Morpho flash loan, spoke
 repay, spoke withdraw of the slice (60 s TWAP less 2.5%), exact-output sale, supply of the unsold stock, Morpho
 repay. Not included: the guard's position-manager calls, rule and price checks, fee and tip transfers, receipt
 event.
@@ -207,9 +210,10 @@ event.
 | Call | Repay and sale (USDC) | Gas |
 | --- | --- | --- |
 | NVDAc, `test_protectShapedCall_nvdac_gas` | 1,000 | 669,976 (Stand-in) |
-| AAPLc at its slice cap (the largest cap), `test_protectShapedCall_aaplcAtSliceCap_gas` | 243,079 | 2,290,188 (Stand-in) |
+| AAPLc at its slice cap (the largest cap), `test_protectShapedCall_aaplcAtSliceCap_gas` | 243,079 | 2,283,918 (Stand-in) |
+| MSFTc at its slice cap (the highest sale gas at a cap), `test_protectShapedCall_msftcAtSliceCap_gas` | 160,765 | 3,161,648 (Stand-in) |
 
-- The highest sale gas at a cap is MSFTc (2,847,723), not the largest cap. A protect at the MSFTc cap was not
-  measured; by the AAPLc call less its sale (320,200 gas outside the sale), it is about 3.17 million. This is an
-  estimate, not a measurement.
+- The cap calls run on loans of 2,000 stock units of collateral and 350,000 USDC debt. The tests check the repay
+  equals the slice cap, the USDC debt falls by the repay (to 1 unit), the health factor rises and no unsold stock
+  stays in the holder. The highest gas is the MSFTc call (3,161,648), not the largest cap. (Stand-in)
 - No test ran out of gas; the default test gas limit was enough.

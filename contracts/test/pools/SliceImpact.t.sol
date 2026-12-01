@@ -61,6 +61,7 @@ contract SliceImpactForkTest is PoolFork {
             assertEq(baseBand + fee, BAND_CEILING_PPM, name);
             assertGt(cap, 0, name);
             assertLe(_impactPpm(pool, cap), budget, name);
+            assertEq(cap / 1e6, _sliceCapUsdc(i), name); // the literal the gas tests use
             console2.log(string.concat(name, " fee ppm / impact budget ppm / baseBand ppm"), fee, budget, baseBand);
             console2.log("  slice cap USDC", cap / 1e6);
         }
