@@ -1,0 +1,104 @@
+import { expect, test } from "@playwright/test";
+
+// The health page on the local copy of Base. scripts/page-path.sh stages the loan (10 NVDAc, health factor 1.10)
+// and passes its address in STAGED_BORROWER. No wallet is connected anywhere in this file.
+const stagedBorrower = process.env.STAGED_BORROWER ?? "";
+const noLoan = "0x000000000000000000000000000000000000dEaD";
+const FOLD = 844;
+
+test("an address typed on the health page shows health factor, liquidation price and the margin line", async ({ page }) => {
+  expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
+  await page.goto("/health");
+  await page.getByLabel("Base address").fill(stagedBorrower);
+  await page.getByRole("button", { name: "Check loan" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/health/${stagedBorrower}$`, "i"));
+  await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
+  await expect(page.getByTestId("health-factor")).toHaveText("1.10");
+  await expect(page.getByTestId("status")).toHaveText("Under trigger");
+  const row = page.getByTestId("stock-row");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("NVDAc");
+  await expect(row).toContainText("10.00000000");
+  await expect(page.getByTestId("liquidation-price")).toHaveText(/^\$[\d,]+\.\d{2} \(−9\.0%\)$/);
+  await expect(page.getByTestId("margin-line")).toHaveText(
+    "Your loan survives a fall of 9.0% if all your stock collateral falls together.",
+  );
+  await expect(page.getByTestId("collateral")).toHaveText(/^\$[\d,]+\.\d{2}$/);
+  await expect(page.getByTestId("debt")).toHaveText(/^[\d,]+\.\d{2} USDC$/);
+  await expect(page.getByRole("link", { name: "Protect this loan" })).toHaveAttribute("href", `/loan/${stagedBorrower}`);
+  await page.screenshot({ path: "../logs/health-page.png", fullPage: true });
+});
+
+test("a link with the address loads that loan, and no page lists loans", async ({ page, request }) => {
+  await page.goto(`/health/${stagedBorrower}`);
+  await expect(page.getByTestId("health-factor")).toHaveText("1.10");
+  await expect(page.getByTestId("stock-row")).toHaveCount(1);
+  await expect(page.getByText("We never list or rank loans.")).toBeVisible();
+  for (const path of ["/api/health", "/api/loans", "/health/list"]) {
+    const res = await request.get(path);
+    expect(res.status(), path).not.toBe(200);
+  }
+});
+
+test("the Protect this loan link opens the loan page for the same address", async ({ page }) => {
+  await page.goto(`/health/${stagedBorrower}`);
+  await page.getByRole("link", { name: "Protect this loan" }).click();
+  await expect(page).toHaveURL(new RegExp(`/loan/${stagedBorrower}$`, "i"));
+  await expect(page.getByTestId("health-factor")).toHaveText("1.10");
+});
+
+test("an address with no loan says so", async ({ page }) => {
+  await page.goto(`/health/${noLoan}`);
+  await expect(page.getByText("This address has no loan on the Aave V4 stock market on Base.")).toBeVisible();
+  await expect(page.getByTestId("health-factor")).toHaveCount(0);
+});
+
+test("text that is not an address gets a plain message", async ({ page }) => {
+  await page.goto("/health/not-an-address");
+  await expect(page.getByText("That is not a Base address.")).toBeVisible();
+});
+
+test("the response page never carries the RPC address or the shared secret", async ({ page }) => {
+  await page.goto(`/health/${stagedBorrower}`);
+  const html = await page.content();
+  for (const name of ["TUTELA_SERVER_RPC_URL", "TUTELA_RPC_URL", "TUTELA_SECRET_VALUE"]) {
+    const value = process.env[name];
+    if (value) expect(html, name).not.toContain(value);
+  }
+  expect(html).not.toContain("127.0.0.1:8545");
+});
+
+// Fold rule (design check): at 390 x 844 the health factor, the status and the Protect this loan link end at or above 844.
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`fold rule at 390 px, ${colorScheme}: health factor, status and Protect this loan sit above ${FOLD}`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: FOLD }, colorScheme });
+    const page = await context.newPage();
+    await page.goto(`/health/${stagedBorrower}`);
+    await expect(page.getByTestId("health-factor")).toBeVisible();
+    for (const locator of [
+      page.getByTestId("health-factor"),
+      page.getByTestId("status"),
+      page.getByRole("link", { name: "Protect this loan" }),
+    ]) {
+      const box = await locator.boundingBox();
+      expect(box, "box").not.toBeNull();
+      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(FOLD);
+    }
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(scrollWidth).toBeLessThanOrEqual(390);
+    await context.close();
+  });
+}
+
+test("every control shows a 3 px focus ring", async ({ page }) => {
+  await page.goto(`/health/${stagedBorrower}`);
+  for (const target of [page.getByLabel("Base address"), page.getByRole("button", { name: "Check loan" }), page.getByRole("link", { name: "Protect this loan" })]) {
+    await target.focus();
+    const outline = await target.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { width: s.outlineWidth, style: s.outlineStyle, offset: s.outlineOffset };
+    });
+    expect(outline).toEqual({ width: "3px", style: "solid", offset: "2px" });
+  }
+});

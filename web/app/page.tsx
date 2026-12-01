@@ -10,6 +10,9 @@ export default function StartPage() {
         <input id="address" name="address" required pattern="0x[0-9a-fA-F]{40}" size={44} />{" "}
         <button type="submit">Check loan</button>
       </form>
+      <p>
+        <a href="/health">Check the health of any loan</a>
+      </p>
     </main>
   );
 }

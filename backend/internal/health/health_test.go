@@ -1,0 +1,105 @@
+package health_test
+
+import (
+	"math/big"
+	"testing"
+
+	"tutela/backend/internal/health"
+)
+
+// Worked examples are computed by hand from the spec (4.7), not by the code under test.
+// Prices have 8 decimals (1e8 = $1). Stocks have 8 decimals, USDC 6.
+
+func stock(sym string, units, priceUSD, factorBps int64) health.Collateral {
+	return health.Collateral{Symbol: sym, Stock: true, Amount: big.NewInt(units), Decimals: 8, PriceE8: big.NewInt(priceUSD * 1e8), FactorBps: uint16(factorBps)}
+}
+
+func usdc(units int64, factorBps int64) health.Collateral {
+	return health.Collateral{Symbol: "USDC", Amount: big.NewInt(units), Decimals: 6, PriceE8: big.NewInt(1e8), FactorBps: uint16(factorBps)}
+}
+
+func debt(usdcUnits int64) health.Debt {
+	return health.Debt{Units: big.NewInt(usdcUnits), Decimals: 6, PriceE8: big.NewInt(1e8)}
+}
+
+func rat(t *testing.T, s string) *big.Rat {
+	t.Helper()
+	r, ok := new(big.Rat).SetString(s)
+	if !ok {
+		t.Fatalf("bad rational %q", s)
+	}
+	return r
+}
+
+func eq(t *testing.T, name string, got *big.Rat, want string) {
+	t.Helper()
+	if got == nil {
+		t.Fatalf("%s is nil, want %s", name, want)
+	}
+	if got.Cmp(rat(t, want)) != 0 {
+		t.Errorf("%s = %s, want %s", name, got.RatString(), want)
+	}
+}
+
+// One stock, factor 70%, 10 tokens at $180 = $1,800; collateral value x factor = $1,260. Debt $1,050 gives HF 1.2.
+func TestCompute_stockOnlyLoan_marginIsOneMinusOneOverHF(t *testing.T) {
+	r := health.Compute([]health.Collateral{stock("NVDAc", 10e8, 180, 7000)}, debt(1_050_000_000))
+	eq(t, "margin", r.Margin, "1/6") // 1 - 1/1.2
+	eq(t, "collateral", r.CollateralUSD, "1800")
+	eq(t, "debt", r.DebtUSD, "1050")
+	line := r.Stocks[0]
+	eq(t, "liquidation price", line.LiquidationPrice, "150") // 1050 / (0.7 x 10)
+	eq(t, "drop", line.Drop, "1/6")
+}
+
+// Two stocks. NVDAc: 10 at $180, factor 70% -> 1,260. AAPLc: 4 at $250, factor 78% -> 780. Debt $1,750; HF = 2040/1750.
+// NVDAc liquidates when 0.7 x 10 x p + 780 = 1750 -> p = 970/7. Margin = 1 - 1750/2040.
+func TestCompute_twoStocks_liquidationPricePerStockHoldsTheOtherFixed(t *testing.T) {
+	r := health.Compute([]health.Collateral{stock("NVDAc", 10e8, 180, 7000), stock("AAPLc", 4e8, 250, 7800)}, debt(1_750_000_000))
+	eq(t, "NVDAc liquidation", r.Stocks[0].LiquidationPrice, "970/7")
+	// AAPLc: 0.78 x 4 x p + 1260 = 1750 -> p = 490/3.12
+	eq(t, "AAPLc liquidation", r.Stocks[1].LiquidationPrice, "6125/39")
+	eq(t, "margin", r.Margin, "29/204") // 1 - 1750/2040
+}
+
+// R17: when one stock at zero still leaves HF above 1, that stock has no single-stock liquidation price.
+func TestCompute_otherStockAloneCoversDebt_noSingleStockLiquidationPrice(t *testing.T) {
+	r := health.Compute([]health.Collateral{stock("NVDAc", 10e8, 180, 7000), stock("AAPLc", 4e8, 250, 7800)}, debt(700_000_000))
+	for _, line := range r.Stocks { // NVDAc: AAPLc alone gives 780 > 700. AAPLc: NVDAc alone gives 1260 > 700.
+		if line.LiquidationPrice != nil || line.Drop != nil {
+			t.Errorf("%s: want no liquidation price, got %v", line.Symbol, line.LiquidationPrice)
+		}
+	}
+}
+
+// With the other collateral exactly equal to the debt, HF at zero is exactly 1, not above: a price of 0 applies.
+func TestCompute_otherStockExactlyCoversDebt_liquidationPriceIsZero(t *testing.T) {
+	r := health.Compute([]health.Collateral{stock("NVDAc", 10e8, 180, 7000), stock("AAPLc", 4e8, 250, 7800)}, debt(780_000_000))
+	eq(t, "NVDAc liquidation", r.Stocks[0].LiquidationPrice, "0")
+	eq(t, "NVDAc drop", r.Stocks[0].Drop, "1")
+}
+
+// USDC collateral is held fixed in the margin line: stock value x factor 1,260, USDC 100 x 100% = 100, debt 1,050.
+// Stocks fall by x: 1260 (1 - x) + 100 = 1050 -> x = 1 - 950/1260 = 31/126.
+func TestCompute_usdcCollateralHeldFixedInMarginLine(t *testing.T) {
+	r := health.Compute([]health.Collateral{stock("NVDAc", 10e8, 180, 7000), usdc(100_000_000, 10000)}, debt(1_050_000_000))
+	eq(t, "margin", r.Margin, "31/126")
+	if len(r.Stocks) != 1 {
+		t.Fatalf("stock lines %d, want 1 (USDC is not a stock line)", len(r.Stocks))
+	}
+	eq(t, "collateral", r.CollateralUSD, "1900")
+	eq(t, "liquidation", r.Stocks[0].LiquidationPrice, "950/7") // (1050 - 100) / (0.7 x 10)
+}
+
+// X = 0 at HF <= 1.
+func TestCompute_healthFactorAtOrBelowOne_marginIsZero(t *testing.T) {
+	for _, d := range []int64{1_260_000_000, 1_500_000_000} { // HF 1.0 and 0.84
+		r := health.Compute([]health.Collateral{stock("NVDAc", 10e8, 180, 7000)}, debt(d))
+		eq(t, "margin", r.Margin, "0")
+	}
+}
+
+func TestCompute_usdcAloneCoversDebt_marginIsWholeFall(t *testing.T) {
+	r := health.Compute([]health.Collateral{stock("NVDAc", 10e8, 180, 7000), usdc(2_000_000_000, 10000)}, debt(1_000_000_000))
+	eq(t, "margin", r.Margin, "1")
+}

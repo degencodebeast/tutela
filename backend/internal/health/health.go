@@ -1,0 +1,110 @@
+// Package health computes what the health page shows for one loan: each stock's liquidation price and the
+// margin line. Inputs are Aave reads; all math is exact (big.Rat), and nothing here touches the chain.
+package health
+
+import "math/big"
+
+// Collateral is one collateral reserve of the loan. Stock is false for USDC collateral, which is held fixed.
+type Collateral struct {
+	Symbol    string
+	Stock     bool
+	Amount    *big.Int // token units
+	Decimals  uint8
+	PriceE8   *big.Int // USD price with 8 decimals
+	FactorBps uint16   // collateral factor in basis points, from the user's own config key
+}
+
+// Debt is the loan's USDC debt.
+type Debt struct {
+	Units    *big.Int
+	Decimals uint8
+	PriceE8  *big.Int
+}
+
+// StockLine is one stock's row. LiquidationPrice and Drop are nil when one stock at zero still leaves the
+// health factor above 1 ("no single-stock liquidation price"). Drop is a fraction of the current price; it is
+// 0 or negative when the price is already at or past the liquidation price.
+type StockLine struct {
+	Symbol           string
+	Amount           *big.Rat // in whole tokens
+	PriceUSD         *big.Rat
+	ValueUSD         *big.Rat
+	LiquidationPrice *big.Rat
+	Drop             *big.Rat
+}
+
+// Result is the computed view. Margin is a fraction in [0, 1].
+type Result struct {
+	Stocks        []StockLine
+	CollateralUSD *big.Rat
+	DebtUSD       *big.Rat
+	Margin        *big.Rat
+}
+
+func scaled(units *big.Int, decimals uint8) *big.Rat {
+	return new(big.Rat).SetFrac(units, new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil))
+}
+
+func usd(priceE8 *big.Int) *big.Rat { return new(big.Rat).SetFrac(priceE8, big.NewInt(1e8)) }
+
+func factor(bps uint16) *big.Rat { return big.NewRat(int64(bps), 10_000) }
+
+// Compute applies the spec's rules (4.7): liquidation price per stock with the other collateral held fixed,
+// and the margin line over stock collateral with USDC collateral held fixed.
+func Compute(collateral []Collateral, debt Debt) Result {
+	debtUSD := new(big.Rat).Mul(scaled(debt.Units, debt.Decimals), usd(debt.PriceE8))
+	res := Result{CollateralUSD: new(big.Rat), DebtUSD: debtUSD}
+
+	totalWeighted, stockWeighted, fixedWeighted := new(big.Rat), new(big.Rat), new(big.Rat)
+	weighted := make([]*big.Rat, len(collateral)) // factor x value, per entry
+	for i, c := range collateral {
+		amount := scaled(c.Amount, c.Decimals)
+		value := new(big.Rat).Mul(amount, usd(c.PriceE8))
+		res.CollateralUSD.Add(res.CollateralUSD, value)
+		weighted[i] = new(big.Rat).Mul(value, factor(c.FactorBps))
+		totalWeighted.Add(totalWeighted, weighted[i])
+		if c.Stock {
+			stockWeighted.Add(stockWeighted, weighted[i])
+		} else {
+			fixedWeighted.Add(fixedWeighted, weighted[i])
+		}
+	}
+
+	for i, c := range collateral {
+		if !c.Stock {
+			continue
+		}
+		amount := scaled(c.Amount, c.Decimals)
+		price := usd(c.PriceE8)
+		line := StockLine{Symbol: c.Symbol, Amount: amount, PriceUSD: price, ValueUSD: new(big.Rat).Mul(amount, price)}
+		others := new(big.Rat).Sub(totalWeighted, weighted[i])
+		if others.Cmp(debtUSD) <= 0 && weighted[i].Sign() > 0 {
+			// factor x amount x p + others = debt, so p = price x (debt - others) / (factor x value).
+			need := new(big.Rat).Sub(debtUSD, others)
+			ratio := new(big.Rat).Quo(need, weighted[i])
+			line.LiquidationPrice = new(big.Rat).Mul(price, ratio)
+			line.Drop = new(big.Rat).Sub(big.NewRat(1, 1), ratio)
+		}
+		res.Stocks = append(res.Stocks, line)
+	}
+
+	res.Margin = margin(stockWeighted, fixedWeighted, debtUSD)
+	return res
+}
+
+// margin: stock collateral falls by x, USDC stays; debt = stockWeighted (1 - x) + fixedWeighted.
+func margin(stockWeighted, fixedWeighted, debtUSD *big.Rat) *big.Rat {
+	if stockWeighted.Sign() == 0 {
+		return new(big.Rat)
+	}
+	x := new(big.Rat).Sub(debtUSD, fixedWeighted)
+	x.Quo(x, stockWeighted)
+	x.Sub(big.NewRat(1, 1), x)
+	if x.Sign() < 0 {
+		return new(big.Rat)
+	}
+	if x.Cmp(big.NewRat(1, 1)) > 0 {
+		return big.NewRat(1, 1)
+	}
+	return x
+}

@@ -16,6 +16,7 @@ import (
 // LoanReader reads one loan's view.
 type LoanReader interface {
 	Read(ctx context.Context, borrower common.Address) (loan.View, error)
+	ReadHealth(ctx context.Context, borrower common.Address) (loan.HealthView, error)
 }
 
 type loanResponse struct {
@@ -58,6 +59,21 @@ func New(cfg config.Config, reader LoanReader) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, toResponse(cfg, borrower, view))
+	})
+	mux.HandleFunc("GET /api/health/{address}", func(w http.ResponseWriter, r *http.Request) {
+		raw := r.PathValue("address")
+		if !common.IsHexAddress(raw) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "not an address"})
+			return
+		}
+		borrower := common.HexToAddress(raw)
+		view, err := reader.ReadHealth(r.Context(), borrower)
+		if err != nil {
+			log.Printf("health read failed for %s: %v", borrower.Hex(), err)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, toHealthResponse(cfg, borrower, view))
 	})
 	return mux
 }

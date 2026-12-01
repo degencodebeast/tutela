@@ -1,0 +1,149 @@
+import Link from "next/link";
+import {
+  groupThousands,
+  railPercent,
+  RAIL_TARGET_PERCENT,
+  RAIL_TRIGGER_PERCENT,
+  statusOf,
+  type Liquidation,
+  type Status,
+  type StockLine,
+} from "@/lib/health";
+
+const STATUS_WORD: Record<Status, string> = { under: "Under trigger", near: "Near trigger", healthy: "Healthy" };
+
+function Rail({ wad, healthFactor }: { wad: bigint; healthFactor: string }) {
+  const hf = `${railPercent(wad)}%`;
+  const trig = `${RAIL_TRIGGER_PERCENT}%`;
+  const targ = `${RAIL_TARGET_PERCENT}%`;
+  return (
+    <div
+      className="t-rail"
+      role="img"
+      aria-label={`Rail from 1.00 to 1.60. Liquidation at 1.00. Trigger at 1.15, target at 1.25, health factor now ${healthFactor}.`}
+    >
+      <span className="lbl" style={{ left: targ, top: 0 }}>
+        target 1.25
+      </span>
+      <span className="tmark" style={{ left: targ }} aria-hidden="true" />
+      <div className="slot">
+        <span className="hatch" style={{ width: trig }} />
+      </div>
+      <span className="trip" style={{ left: trig }} aria-hidden="true" />
+      <span className="knob" style={{ left: hf }} aria-hidden="true" />
+      <span className="end" style={{ left: 0 }}>
+        1.00
+      </span>
+      <span className="lbl" style={{ left: trig, top: 58 }}>
+        trigger 1.15
+      </span>
+      <span className="end" style={{ right: 0 }}>
+        1.60
+      </span>
+    </div>
+  );
+}
+
+function liquidationText(l: Liquidation): string {
+  switch (l.kind) {
+    case "price":
+      return `$${groupThousands(l.priceUsd)} (−${l.dropPercent}%)`;
+    case "reached":
+      return `$${groupThousands(l.priceUsd)} (reached)`;
+    case "none":
+      return "no single-stock liquidation price";
+    default: {
+      const _exhaustive: never = l;
+      return _exhaustive;
+    }
+  }
+}
+
+function StockRow({ stock }: { stock: StockLine }) {
+  return (
+    <div className="t-row" data-testid="stock-row">
+      <strong className="t-sym">{stock.symbol}</strong>
+      <div className="t-cell">
+        <small>Amount, price, value</small>
+        {stock.amount} at ${groupThousands(stock.priceUsd)} = ${groupThousands(stock.valueUsd)}
+      </div>
+      <div className="t-cell">
+        <small>Liquidation price</small>
+        <span data-testid="liquidation-price">{liquidationText(stock.liquidation)}</span>
+      </div>
+    </div>
+  );
+}
+
+export type LoanHealth = {
+  address: string;
+  healthFactor: string;
+  healthFactorWad: bigint;
+  collateralUsd: string;
+  debtUsdc: string;
+  marginPercent: string;
+  stocks: StockLine[];
+};
+
+/** `dataLabel` is the visible label for fork data; it is null on mainnet. */
+export function HealthResult({ loan, dataLabel }: { loan: LoanHealth; dataLabel: string | null }) {
+  const status = statusOf(loan.healthFactorWad);
+  return (
+    <>
+      <section className="t-panel" aria-label="Health">
+        <span className="screw tl" aria-hidden="true" />
+        <span className="screw tr" aria-hidden="true" />
+        <span className="screw bl" aria-hidden="true" />
+        <span className="screw br" aria-hidden="true" />
+        <div className="t-well">
+          <div className="top">
+            <span className="label">Health factor</span>
+            {dataLabel ? <span className="t-tag">{dataLabel}</span> : null}
+          </div>
+          <div className="t-hf-row">
+            <span className="t-hf" data-testid="health-factor">
+              {loan.healthFactor}
+            </span>
+            <span className={`t-status ${status}`} data-testid="status">
+              <i aria-hidden="true" />
+              {STATUS_WORD[status]}
+            </span>
+          </div>
+          <span className="t-sub">
+            Loan <span className="mono">{loan.address}</span>. Liquidation at 1.00.
+          </span>
+        </div>
+        <Rail wad={loan.healthFactorWad} healthFactor={loan.healthFactor} />
+        <Link className="t-cta" href={`/loan/${loan.address}`}>
+          Protect this loan
+        </Link>
+      </section>
+
+      <section className="t-lower">
+        <div className="t-rows">
+          {loan.stocks.map((s) => (
+            <StockRow key={s.symbol} stock={s} />
+          ))}
+          {loan.stocks.length > 0 ? (
+            <p className="t-margin" data-testid="margin-line">
+              Your loan survives a fall of <strong>{loan.marginPercent}%</strong> if all your stock collateral falls together.
+            </p>
+          ) : null}
+        </div>
+        <div className="t-side">
+          <div className="t-tiles">
+            <div className="t-tile">
+              <small>Collateral</small>
+              <strong data-testid="collateral">${groupThousands(loan.collateralUsd)}</strong>
+            </div>
+            <div className="t-tile">
+              <small>Debt</small>
+              <strong data-testid="debt">{groupThousands(loan.debtUsdc)} USDC</strong>
+            </div>
+          </div>
+          <p className="t-note">Share only your own loan.</p>
+        </div>
+      </section>
+    </>
+  );
+}

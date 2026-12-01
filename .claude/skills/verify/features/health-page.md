@@ -1,0 +1,22 @@
+# Health page
+
+## Sub-features
+
+- Address entry at `/health`, and a link with the address at `/health/<address>`.
+- Health factor, status word, rail, collateral and debt.
+- Each stock's liquidation price with the percent drop, or "no single-stock liquidation price".
+- The margin line.
+- A "Protect this loan" link to `/loan/<address>`.
+
+## How to get to it (user POV)
+
+Open `/health`, type a loan address in `Base address`, press `Check loan`. No wallet is needed.
+
+## Driving it with Playwright
+
+`web/e2e/health.spec.ts`. Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Base address`, button `Check loan`, link `Protect this loan`, `data-testid` `health-factor`, `status`, `stock-row`, `liquidation-price`, `margin-line`, `collateral` and `debt`. Proof: health factor `1.10`, status `Under trigger`, one NVDAc row, margin line `9.0%`, screenshot at `logs/verify/health-page.png`. The same file checks the 390 px fold rule (light and dark) and the focus ring.
+
+## Gotchas
+
+- The staged loan is one stock (NVDAc, stand-in token). The fork label is the visible sample-data tag.
+- No share button, weekend line or overnight gap yet; those belong to later tickets and are not drawn.

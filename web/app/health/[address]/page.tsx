@@ -1,0 +1,44 @@
+import { SiteHeader } from "../../SiteHeader";
+import { AddressForm } from "../AddressForm";
+import { HealthResult } from "../HealthResult";
+import { fetchHealth } from "@/lib/healthApi";
+import { isAddress } from "@/lib/loanApi";
+import { readSharedConfig } from "@/lib/sharedConfig";
+
+export const dynamic = "force-dynamic";
+
+function Message({ text, retryHref }: { text: string; retryHref?: string }) {
+  return (
+    <section className="t-panel t-msg" role="status">
+      <p>{text}</p>
+      {retryHref ? (
+        <a className="t-link-btn" href={retryHref}>
+          Retry
+        </a>
+      ) : null}
+    </section>
+  );
+}
+
+async function Body({ address }: { address: string }) {
+  if (!isAddress(address)) return <Message text="That is not a Base address. It starts with 0x and has 40 more characters." />;
+  const result = await fetchHealth(address);
+  if (result.kind === "error") return <Message text={result.message} retryHref={`/health/${address}`} />;
+  if (result.view.kind === "noLoan") return <Message text="This address has no loan on the Aave V4 stock market on Base." />;
+  const config = await readSharedConfig();
+  return <HealthResult loan={result.view} dataLabel={config.mode === "fork" ? config.forkLabel : null} />;
+}
+
+export default async function HealthPage({ params }: { params: Promise<{ address: string }> }) {
+  const { address } = await params;
+  const decoded = decodeURIComponent(address);
+  return (
+    <div className="tutela">
+      <SiteHeader />
+      <main className="t-main">
+        <AddressForm defaultValue={decoded} />
+        <Body address={decoded} />
+      </main>
+    </div>
+  );
+}

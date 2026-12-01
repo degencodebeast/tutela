@@ -1,0 +1,106 @@
+/* Design tokens from the design pass (light and dark colors, three layout widths). Values only. */
+.tutela {
+  --bg: #FFFFFF; --panel: #DEE1E7; --plate: #FFFFFF; --well: #FFFFFF; --edge: #0A0B0D; --edge2: #0A0B0D;
+  --slot: #0A0B0D; --shadow: #B1B7C3; --keyShadow: #B1B7C3; --ink: #0A0B0D; --ink2: #5B616E; --line: #DEE1E7;
+  --line2: #B1B7C3; --tagBg: #0A0B0D; --tagInk: #FFFFFF; --blueText: #0000FF; --focus: #0A0B0D; --linkHover: #0000FF;
+  --danger: #C8102E; --dangerInk: #FFFFFF; --ok: #0A7B3E; --okInk: #FFFFFF; --stopped: #A0A6B1; --stoppedInk: #0A0B0D;
+  --near: #F5B946; --nearInk: #0A0B0D;
+  --pad: 16px; --ppad: 18px; --pgap: 14px; --wpad: 14px; --hf: 84px; --stF: 15px; --cols: minmax(0, 1fr);
+  --rowCols: minmax(0, 1fr); --gap: 32px; --h3: 22px;
+}
+@media (prefers-color-scheme: dark) {
+  .tutela {
+    --bg: #0A0B0D; --panel: #1E2025; --plate: #1E2025; --well: #0A0B0D; --edge: #5B616E; --edge2: #FFFFFF;
+    --slot: #000000; --shadow: #000000; --keyShadow: #A0A6B1; --ink: #FFFFFF; --ink2: #B1B7C3; --line: #32353D;
+    --line2: #32353D; --tagBg: #FFFFFF; --tagInk: #0A0B0D; --blueText: #4684FF; --focus: #FFFFFF; --linkHover: #4684FF;
+    --danger: #FF8A8A; --dangerInk: #0A0B0D; --ok: #5BD98A; --okInk: #0A0B0D;
+  }
+}
+@media (min-width: 720px) {
+  .tutela { --pad: 32px; --ppad: 24px; --pgap: 20px; --wpad: 20px; --hf: 132px; --stF: 18px; --cols: minmax(0, 1fr);
+    --rowCols: 120px minmax(0, 2.2fr) minmax(0, 1.3fr); --gap: 36px; --h3: 24px; }
+}
+@media (min-width: 1180px) {
+  .tutela { --pad: 56px; --ppad: 32px; --pgap: 28px; --wpad: 24px; --hf: 184px; --stF: 20px;
+    --cols: minmax(0, 9fr) minmax(0, 3fr); --rowCols: 200px minmax(0, 2fr) minmax(0, 1fr); --gap: 48px; --h3: 28px; }
+}
+
+.tutela { font-family: Overpass, system-ui, sans-serif; font-variant-numeric: tabular-nums; background: var(--bg); color: var(--ink); min-height: 100vh; }
+.tutela * { box-sizing: border-box; }
+.tutela a { color: inherit; }
+.tutela a:hover { color: var(--linkHover); }
+.tutela a:focus, .tutela button:focus, .tutela input:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
+.tutela .mono { font-family: "Overpass Mono", ui-monospace, monospace; }
+
+.t-header { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; padding: 14px var(--pad) 0; }
+.t-logo { font-weight: 900; font-size: 26px; letter-spacing: -0.01em; }
+.t-base { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; padding: 6px 12px; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); }
+.t-base img { display: block; }
+.t-base .dark-only { display: none; }
+@media (prefers-color-scheme: dark) { .t-base .light-only { display: none; } .t-base .dark-only { display: block; } }
+.t-nav { display: flex; gap: 4px; flex-basis: 100%; }
+.t-nav a { display: grid; align-items: center; height: 44px; padding: 0 12px; border-bottom: 4px solid transparent; color: var(--ink2); font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.t-nav a[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
+.t-nav a:focus { outline-offset: -3px; }
+
+.t-main { max-width: 1328px; margin: 0 auto; padding: 20px var(--pad) 48px; }
+.t-find { display: grid; gap: 8px; max-width: 720px; }
+.t-find label { font-size: 14px; font-weight: 700; }
+.t-find .row { display: flex; gap: 8px; }
+.t-find input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border: 2px solid var(--edge); border-radius: 10px; background: var(--well); color: var(--ink); font-family: "Overpass Mono", ui-monospace, monospace; font-size: 16px; }
+.t-btn { height: 48px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); white-space: nowrap; }
+.t-find p { margin: 0; font-size: 14px; color: var(--ink2); }
+
+.t-panel { position: relative; margin-top: 24px; background: var(--panel); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); padding: var(--ppad); display: grid; gap: var(--pgap); }
+.t-panel > .screw { position: absolute; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--edge); background: var(--well); }
+.screw.tl { left: 10px; top: 10px; } .screw.tr { right: 10px; top: 10px; } .screw.bl { left: 10px; bottom: 10px; } .screw.br { right: 10px; bottom: 10px; }
+.t-msg { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.t-msg p { margin: 0; font-size: 18px; font-weight: 700; flex: 1; min-width: 220px; }
+.t-link-btn { display: inline-grid; place-items: center; height: 46px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font-size: 15px; font-weight: 700; text-decoration: none; box-shadow: 0 4px 0 var(--shadow); }
+
+.t-well { background: var(--well); border: 3px solid var(--edge); border-radius: 14px; padding: var(--wpad); display: grid; gap: 8px; }
+.t-well .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.t-well .label { font-size: 14px; font-weight: 700; }
+.t-tag { flex: none; white-space: nowrap; font-size: 12px; color: var(--ink2); border: 1px solid var(--ink2); border-radius: 4px; padding: 2px 8px; }
+.t-hf-row { display: flex; align-items: flex-end; gap: 12px 28px; flex-wrap: wrap; }
+.t-hf { font-size: var(--hf); line-height: 0.86; font-weight: 900; letter-spacing: -0.03em; color: var(--blueText); }
+.t-sub { font-size: 13px; color: var(--ink2); }
+.t-status { display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 8px 12px; margin-bottom: 6px; font-size: var(--stF); font-weight: 800; white-space: nowrap; box-shadow: 0 4px 0 var(--shadow); border: 2px solid #0A0B0D; }
+.t-status.under { background: var(--danger); color: var(--dangerInk); }
+.t-status.near { background: var(--near); color: var(--nearInk); }
+.t-status.healthy { background: var(--ok); color: var(--okInk); }
+.t-status i { display: block; flex: none; }
+.under i { width: 11px; height: 11px; background: var(--dangerInk); transform: rotate(45deg); margin: 0 2px; }
+.near i { width: 16px; height: 14px; background: #0A0B0D; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.healthy i { width: 14px; height: 14px; border: 3px solid var(--okInk); border-radius: 50%; }
+
+.t-rail { position: relative; height: 76px; margin: 0 6px; }
+.t-rail .lbl { position: absolute; transform: translateX(-50%); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.t-rail .slot { position: absolute; left: 0; right: 0; top: 28px; height: 16px; background: var(--slot); border-radius: 8px; overflow: hidden; }
+.t-rail .hatch { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, #FFFFFF 0 3px, #0A0B0D 3px 7px); }
+.t-rail .tmark { position: absolute; top: 18px; width: 2px; height: 36px; margin-left: -1px; background: var(--ink); }
+.t-rail .trip { position: absolute; top: 20px; width: 10px; height: 32px; margin-left: -5px; background: var(--ink); border-radius: 3px; }
+.t-rail .knob { position: absolute; top: 18px; width: 28px; height: 36px; margin-left: -14px; background: var(--well); border: 3px solid var(--edge2); border-radius: 8px; box-shadow: 0 4px 0 var(--shadow); }
+.t-rail .end { position: absolute; top: 58px; font-size: 12px; font-weight: 600; }
+
+.t-cta { display: grid; place-items: center; height: 54px; max-width: 420px; border: 2px solid var(--edge2); background: var(--tagBg); color: var(--tagInk); border-radius: 12px; font-size: 17px; font-weight: 800; text-decoration: none; box-shadow: 0 4px 0 var(--shadow); }
+.tutela a.t-cta:hover { color: var(--tagInk); }
+
+.t-lower { display: grid; grid-template-columns: var(--cols); gap: var(--gap); padding-top: 40px; align-items: start; }
+.t-rows { display: grid; gap: 12px; }
+.t-row { display: grid; grid-template-columns: var(--rowCols); gap: 10px 16px; align-items: center; background: var(--plate); border: 2px solid var(--edge); border-radius: 14px; padding: 14px; box-shadow: 0 4px 0 var(--shadow); }
+.t-sym { justify-self: start; background: var(--tagBg); color: var(--tagInk); border-radius: 6px; padding: 6px 10px; font-size: 17px; }
+.t-cell { display: grid; gap: 2px; font-family: "Overpass Mono", ui-monospace, monospace; font-size: 14px; }
+.t-cell small { font-family: Overpass, system-ui, sans-serif; font-size: 12px; color: var(--ink2); }
+.t-margin { margin: 8px 0 0; font-size: 18px; line-height: 1.45; text-wrap: pretty; }
+.t-side { display: grid; gap: 16px; }
+.t-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+.t-tile { display: grid; gap: 2px; padding: 14px 16px; background: var(--panel); border: 2px solid var(--edge); border-radius: 14px; }
+.t-tile small { font-size: 13px; color: var(--ink2); }
+.t-tile strong { font-size: var(--h3); font-weight: 800; }
+.t-note { font-size: 14px; color: var(--ink2); margin: 0; }
+.t-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Pages not yet in the design: a plain column. */
+body { margin: 0; font-family: system-ui, sans-serif; }
+body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }

@@ -53,6 +53,7 @@ To drive a new page, add a spec under `web/e2e/` and keep the same stable handle
 ## Evidence
 
 - `logs/verify/page-path.png`: full-page screenshot of the loan page after the staged protect. Stable path. This is the done-line proof for page tickets.
+- `logs/verify/health-page.png`: full-page screenshot of the health page for the staged loan.
 - `logs/verify/page-path.log`: staged loan address, server and Playwright result lines.
 - `logs/verify/deploy.log`, `logs/verify/scan.log`.
 
