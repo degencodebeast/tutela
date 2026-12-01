@@ -6,6 +6,7 @@ import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {TutelaGuard} from "../src/TutelaGuard.sol";
+import {ICLPool} from "../src/AerodromeCL.sol";
 import {ITakerPermits, SetUserPositionManagers, WithdrawPermit} from "../src/AavePermits.sol";
 import {IGiver, ISpokeOracle} from "../src/AaveV4Money.sol";
 import {ISpoke} from "../src/ISpoke.sol";
@@ -17,7 +18,25 @@ import {ReentrantStockToken} from "./ReentrantStockToken.sol";
 /// Protect with the real sale: an exact-output swap on the stock's fixed Aerodrome pool, the unsold stock
 /// supplied back through the Giver, then the payout and the receipt. The stock tokens are the fork stand-in;
 /// the pools' price, liquidity, fee and history are the real pool state (FORK_FACTS.md, Pools).
+interface IPoolSlot0 {
+    function slot0() external view returns (uint160, int24, uint16, uint16, uint16, bool);
+}
+
+/// Test only: sells stand-in stock into a pool until its price reaches a limit (stock cheaper in USDC).
+contract PoolPricePusher {
+    function sellStockUntil(ICLPool pool, uint160 sqrtPriceLimitX96) external {
+        pool.swap(address(this), false, type(int128).max, sqrtPriceLimitX96, "");
+    }
+
+    function uniswapV3SwapCallback(int256, int256 stockDelta, bytes calldata) external {
+        if (stockDelta > 0) StandInStockToken(ICLPool(msg.sender).token1()).mint(msg.sender, uint256(stockDelta));
+    }
+}
+
 contract TutelaGuardSaleForkTest is GuardFork {
+    /// Whole-stock prices from $1 (tick 46,054) to $100,000 (tick -69,078): stock units per USDC unit = 100 / price.
+    int256 constant MIN_TICK = -69_078;
+    int256 constant MAX_TICK = 46_054;
     bytes32 constant RECEIPT_TOPIC = keccak256(
         "Receipt(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,address)"
     );
@@ -252,17 +271,74 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _assertGuardHoldsNothing(NVDAC);
     }
 
-    function test_twentyDollarLoan_isProtected_withZeroTip_andRepaidInFull() public {
-        _supply(NVDAC, 1e8);
+    /// R10 zero-tip path and R39 on a realistic fall: the pool falls with the oracle (its TWAP and its fee follow),
+    /// so the floor sits near the oracle. A $20 loan at 0.85 whose repay to target would leave under $5 of debt
+    /// is repaid in full. With the slice cap just under the live debt the dust rule cannot apply, which shows the
+    /// repay to target and the dust it would leave.
+    function test_dustRule_twentyDollarLoan_poolFallsWithOracle_repaysInFull() public {
+        uint256 price = ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
+        guard = _deployGuard(_caps(19e6));
+        // About $30 of NVDAc against $20 of debt: health factor about 1.05.
+        _supply(NVDAC, 30e8 * 1e8 / price);
         _borrowExactly(20e6);
-        _setup(NVDAC, 1e8);
-        _priceFallsTo(NVDAC, 0.3e18);
+        _setup(NVDAC, type(uint256).max);
+        _priceFallsTo(NVDAC, 0.85e18);
+        _poolFollowsOracle(NVDAC);
+        uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+
+        TutelaGuard.Plan memory toTarget = guard.previewProtect(borrower, true);
+        assertApproxEqRel(toTarget.twapPrice, toTarget.oraclePrice, 0.001e18, "the TWAP followed the oracle");
+        assertLt(toTarget.repay, 19e6, "under the cap: the repay to target");
+        assertLt(liveDebt - toTarget.repay, 5e6, "the repay to target would leave under $5");
+
+        guard = _deployGuard(_caps(TEST_SLICE_CAP));
+        _setup(NVDAC, type(uint256).max);
+        assertEq(guard.previewProtect(borrower, true).repay, liveDebt, "repays the live debt");
         uint256 keeperBefore = _usdcOf(keeper);
         vm.prank(keeper);
         guard.protect(borrower, true);
+
         assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), 0, "debt repaid in full");
         assertEq(_usdcOf(keeper), keeperBefore, "zero tip");
         _assertGuardHoldsNothing(NVDAC);
+    }
+
+    // ---------------------------------------------------------------- the TWAP price (floor rounding)
+
+    /// The guard's TWAP price for a mean tick against an independent reference: 1.0001^n by n plain
+    /// multiplications at 36 decimals, rounded down and up, which brackets the exact value within a few wei.
+    /// The pool's history is mocked to the tick; the rest (0 to 59) checks the mean tick rounds toward negative
+    /// infinity. The guard's price is never below the exact price (the floor never rounds against the borrower)
+    /// and at most 1e-18 relative (plus 1 wei) above it. Tick range: whole-stock prices $1 to $100,000.
+    /// forge-config: default.fuzz.runs = 64
+    function testFuzz_twapPrice_matchesTheTickPower_andNeverRoundsDown(int256 tick, uint256 rest) public {
+        tick = bound(tick, MIN_TICK, MAX_TICK);
+        rest = bound(rest, 0, 59);
+        _guardedNvdacBesideFallingAaplc(1_000e6);
+        int56[] memory cumulatives = new int56[](2);
+        cumulatives[1] = int56(tick * 60 + int256(rest));
+        vm.mockCall(
+            guard.pool(NVDAC),
+            abi.encodeWithSelector(ICLPool.observe.selector),
+            abi.encode(cumulatives, new uint160[](2))
+        );
+
+        uint256 got = guard.previewProtect(borrower, false).twapPrice;
+
+        (uint256 low, uint256 high) = _usdcPerStockBounds(-tick);
+        assertLe(high - low, high / 1e30 + 2, "the reference brackets the exact price within a few wei");
+        assertGe(got, high, "never below the exact price");
+        assertLe(got, high + high / 1e18 + 1, "within 1e-18 relative of the exact price");
+    }
+
+    /// The fuzzed tick range covers every pool's tick today.
+    function test_everyPoolTickToday_isInsideTheFuzzedRange() public view {
+        for (uint256 stock; stock < 9; stock++) {
+            if (stock == USDC_RESERVE) continue;
+            (, int24 tick,,,,) = IPoolSlot0(guard.pool(stock)).slot0();
+            assertGe(tick, MIN_TICK, "above $100,000 per stock");
+            assertLe(tick, MAX_TICK, "below $1 per stock");
+        }
     }
 
     // ---------------------------------------------------------------- receipt (R30)
@@ -278,7 +354,8 @@ contract TutelaGuardSaleForkTest is GuardFork {
         uint256 feeBefore = _usdcOf(feeRecipient);
         uint256 keeperBefore = _usdcOf(keeper);
         ISpokeOracle oracle = ISpokeOracle(LOAN.ORACLE());
-        uint256 oraclePrice = oracle.getReservePrice(NVDAC) * 1e18 / oracle.getReservePrice(USDC_RESERVE);
+        uint256 oraclePrice =
+            Math.mulDiv(oracle.getReservePrice(NVDAC), 1e18, oracle.getReservePrice(USDC_RESERVE), Math.Rounding.Ceil);
 
         vm.recordLogs();
         vm.prank(keeper);
@@ -296,7 +373,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         );
         assertEq(r.usdcReceived, poolUsdcBefore - _usdcOf(pool), "USDC received = what the pool paid");
         assertEq(r.usdcReceived, 1_002e6, "repay + fee + tip");
-        assertEq(r.oraclePrice, oraclePrice, "oracle price, USDC per stock");
+        assertEq(r.oraclePrice, oraclePrice, "oracle price, USDC per stock, rounded up");
         assertGt(r.twapPrice, r.oraclePrice, "the pool's TWAP is above the fallen oracle");
         assertEq(r.floorPrice, Math.ceilDiv(r.twapPrice * 9_750, 10_000), "floor = max(oracle, TWAP) less 2.5%");
         assertGe(r.usdcReceived * 1e8 * 1e18 / (r.stockSold * 1e6), r.floorPrice, "sold at or above the floor");
@@ -433,6 +510,39 @@ contract TutelaGuardSaleForkTest is GuardFork {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// Sells stand-in stock into the stock's pool until its price is the oracle's, then lets 150 s pass, so the
+    /// 60 s TWAP and the fee module's 120 s mean tick both sit at the new price.
+    function _poolFollowsOracle(uint256 stock) internal {
+        ISpokeOracle oracle = ISpokeOracle(LOAN.ORACLE());
+        // Stock units per USDC unit = 100 x USDC price / stock price; sqrt price in Q96.
+        uint160 sqrtPrice = uint160(
+            Math.sqrt(Math.mulDiv(100 * oracle.getReservePrice(USDC_RESERVE), 1 << 192, oracle.getReservePrice(stock)))
+        );
+        PoolPricePusher pusher = new PoolPricePusher();
+        pusher.sellStockUntil(ICLPool(guard.pool(stock)), sqrtPrice);
+        vm.warp(block.timestamp + 150);
+        vm.roll(block.number + 75);
+    }
+
+    /// USDC per whole stock (18 decimals) at 1.0001^exponent stock-price steps: 100e18 x 1.0001^exponent, as a
+    /// lower and an upper bound. Plain repeated multiplication at 36 decimals, a method apart from the guard's.
+    function _usdcPerStockBounds(int256 exponent) internal pure returns (uint256 low, uint256 high) {
+        uint256 n = exponent < 0 ? uint256(-exponent) : uint256(exponent);
+        uint256 down = 1e36;
+        uint256 up = 1e36;
+        for (uint256 i; i < n; i++) {
+            down = down * 10_001 / 10_000;
+            up = (up * 10_001 + 9_999) / 10_000;
+        }
+        if (exponent >= 0) {
+            low = Math.mulDiv(down, 100e18, 1e36);
+            high = Math.mulDiv(up, 100e18, 1e36, Math.Rounding.Ceil);
+        } else {
+            low = Math.mulDiv(100e18, 1e36, up);
+            high = Math.mulDiv(100e18, 1e36, down, Math.Rounding.Ceil);
+        }
+    }
 
     /// A loan whose health factor falls by AAPLc while the guarded NVDAc keeps its oracle price, with the slice
     /// cap at `cap`, so the repay is exactly the cap and the NVDAc oracle can move without moving the repay.

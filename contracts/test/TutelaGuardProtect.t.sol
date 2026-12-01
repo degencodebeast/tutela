@@ -303,39 +303,6 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertApproxEqAbs(LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, TARGET_TOLERANCE, "at target");
     }
 
-    /// R39: a $20 loan whose repay to target would leave under $5 of debt is repaid in full. Aave has no minimum
-    /// debt of its own (FORK_FACTS.md), so a full repay can never break one.
-    function test_dustRule_twentyDollarLoan_repaysTheLiveDebtInFull() public {
-        _supply(NVDAC, 1e8);
-        _borrowExactly(20e6);
-        _setup(NVDAC, 1e8);
-        // Only the oracle falls; the pool stays at the market, so the floor (from the TWAP) sells far above the
-        // oracle and each repay unit withdraws little collateral. A deep fall makes the repay to target leave dust.
-        _priceFallsTo(NVDAC, 0.3e18);
-        uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
-
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true);
-        assertEq(plan.repay, liveDebt, "repays the live debt");
-        vm.prank(keeper);
-        guard.protect(borrower, true);
-        assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), 0, "no debt left");
-    }
-
-    function test_dustRule_needsTheLiveDebtWithinTheSliceCap() public {
-        guard = _deployGuard(_caps(19e6));
-        _supply(NVDAC, 1e8);
-        _borrowExactly(20e6);
-        _setup(NVDAC, 1e8);
-        // Only the oracle falls; the pool stays at the market, so the floor (from the TWAP) sells far above the
-        // oracle and each repay unit withdraws little collateral. A deep fall makes the repay to target leave dust.
-        _priceFallsTo(NVDAC, 0.3e18);
-
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true);
-        // The debt left is under the $5 minimum, but the live debt is above the cap: no full repay.
-        assertLt(LOAN.getUserTotalDebt(USDC_RESERVE, borrower) - plan.repay, 5e6, "dust would be left");
-        assertLt(plan.repay, 19e6, "no full repay above the cap");
-    }
-
     function test_sliceCapZero_turnsTheStockOff() public {
         uint256[9] memory caps = _caps(TEST_SLICE_CAP);
         caps[NVDAC] = 0;
