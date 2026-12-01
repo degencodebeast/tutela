@@ -1,11 +1,14 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -139,5 +142,28 @@ func TestLoanRoute_rpcFailure_neverEchoesRpcURL(t *testing.T) {
 	}
 	if strings.Contains(body, secret) || strings.Contains(body, "127.0.0.1:1") {
 		t.Errorf("response leaks the RPC address: %s", body)
+	}
+}
+
+// R34 in the server log: a transport failure (here a DNS failure for an uppercase-scheme URL) must not put
+// any part of the RPC address, host included, into a log line.
+func TestLoanRoute_rpcDNSFailure_logLineHasNoRpcAddress(t *testing.T) {
+	_, cfg := forktest.Setup(t)
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	reader, err := loan.Dial(context.Background(), "HTTPS://secretname-abc123.invalid/v2/SECRETKEY", cfg)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	code, body := get(t, server.New(cfg, reader), "/api/loan/0x000000000000000000000000000000000000dEaD")
+	if code != http.StatusBadGateway {
+		t.Errorf("status %d, want 502", code)
+	}
+	for _, part := range []string{"secretname-abc123", "SECRETKEY"} {
+		if strings.Contains(logs.String(), part) || strings.Contains(body, part) {
+			t.Errorf("log or response carries %q: log %q, body %q", part, logs.String(), body)
+		}
 	}
 }
