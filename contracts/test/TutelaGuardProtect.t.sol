@@ -19,9 +19,10 @@ contract TutelaGuardProtectForkTest is GuardFork {
     /// The guard predicts the health factor after from today's reads; Aave converts the repay and the withdraw
     /// to shares with its own rounding, so the two differ in the last digits (relative, 1e18 = 100%).
     uint256 constant PREDICTION_TOLERANCE = 1e12;
-    /// For the lowered-fee test only: the largest measured miss of its 4 cases is 2.64e8 (fee 0, zero tip), so
-    /// 1e10 is that bound with a margin of about 38. Sizing with the deploy fee instead misses by 1.7e13 or more.
-    uint256 constant FEE_TARGET_TOLERANCE = 1e10;
+    /// For the lowered-fee target test only. Measured misses over its 12 cases (loans of 1, 100 and 1,000 NVDAc;
+    /// fee 0 and 5 bps; tip and zero tip): at most 2.06e10, on the 1-NVDAc loan. 1e11 is that bound with a margin
+    /// of about 5. Sizing with the deploy fee instead (fee_all_sizing) misses by 6.85e13 or more, 685 times this.
+    uint256 constant FEE_TARGET_TOLERANCE = 1e11;
 
     address buyer = makeAddr("buyer");
 
@@ -57,29 +58,104 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertGt(plan.repay, 0, "repaid");
     }
 
-    /// Q37: a lowered fee is counted in the sizing as well as in the need. On a loan that the target binds (no
-    /// cap), protect lands at the target with the fee at 0 and at 5 bps, with and without a tip.
+    /// Q37: a lowered fee is counted in the sizing as well as in the need. On loans that the target binds (no
+    /// cap), of three sizes, protect lands at the target with the fee at 0 and at 5 bps, with and without a tip.
+    /// Each case clears the oracle mocks (vm.revertToState does not undo vm.mockCall), so the four cases of one
+    /// size run on the same loan at the same price.
     function test_protect_feeLowered_landsAtTheTarget() public {
+        uint256[3] memory sizes = [uint256(1e8), 100e8, 1_000e8];
         uint256[2] memory fees = [uint256(0), 5];
-        for (uint256 i; i < 4; i++) {
-            uint256 snapshot = vm.snapshotState();
-            bool zeroTip = i >= 2;
-            vm.prank(deployer);
-            guard.lowerFee(fees[i % 2]);
-            _openLoan(NVDAC, 100e8, 1.5e18);
-            _setup(NVDAC, type(uint256).max);
-            _priceFallsTo(NVDAC, 1.1e18);
+        for (uint256 size; size < sizes.length; size++) {
+            uint256 hfAtTheFall;
+            for (uint256 c; c < 4; c++) {
+                uint256 snapshot = vm.snapshotState();
+                vm.clearMockedCalls();
+                uint256 fee = fees[c % 2];
+                bool zeroTip = c >= 2;
+                vm.prank(deployer);
+                guard.lowerFee(fee);
+                _openLoan(NVDAC, sizes[size], 1.5e18);
+                _setup(NVDAC, type(uint256).max);
+                _priceFallsTo(NVDAC, 1.1e18);
+                uint256 hf = LOAN.getUserAccountData(borrower).healthFactor;
+                if (c == 0) hfAtTheFall = hf;
+                assertEq(hf, hfAtTheFall, "the same loan at the same price in every case");
 
-            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, zeroTip);
-            assertLt(plan.repay, TEST_SLICE_CAP, "the target binds, not the cap");
-            assertEq(plan.fee, plan.repay * fees[i % 2] / 10_000, "fee at the lowered rate");
-            vm.prank(keeper);
-            guard.protect(borrower, zeroTip);
-            assertApproxEqAbs(
-                LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, FEE_TARGET_TOLERANCE, "lands at the target"
-            );
-            vm.revertToState(snapshot);
+                TutelaGuard.Plan memory plan = guard.previewProtect(borrower, zeroTip);
+                assertLt(plan.repay, TEST_SLICE_CAP, "the target binds, not the cap");
+                assertEq(plan.fee, plan.repay * fee / 10_000, "fee at the lowered rate");
+                vm.prank(keeper);
+                guard.protect(borrower, zeroTip);
+                uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
+                assertApproxEqAbs(hfAfter, 1.25e18, FEE_TARGET_TOLERANCE, "lands at the target");
+                vm.revertToState(snapshot);
+            }
         }
+    }
+
+    /// Spec 4.4, R52: with zero tip the allowance and balance limits size the need as repay plus the fee alone,
+    /// so a binding limit shows the fee. The largest repay whose full withdrawal fits `stockLimit`: the need the
+    /// limit allows at the floor price, rounded down, then divided by (1 + fee), rounded down.
+    function _repayLimitFor(uint256 stockLimit, uint256 floorPrice, uint256 feeBps) internal pure returns (uint256) {
+        uint256 needLimit = stockLimit * floorPrice * 1e6 / (1e8 * 1e18);
+        return needLimit * 10_000 / (10_000 + feeBps);
+    }
+
+    function test_protect_zeroTip_allowanceBinds_repayIsTheLimitWithTheFee() public {
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 5e8);
+        _priceFallsTo(NVDAC, 1.1e18);
+
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true);
+        assertEq(plan.repay, _repayLimitFor(5e8, plan.floorPrice, 10), "repay = the allowance limit with the fee");
+        assertLe(plan.slice, 5e8, "the slice fits the allowance");
+        assertGe(plan.slice + 5, 5e8, "the allowance binds");
+        vm.prank(keeper);
+        guard.protect(borrower, true);
+        assertLe(5e8 - _allowanceLeft(NVDAC), 5e8, "withdrew within the allowance");
+        assertEq(5e8 - _allowanceLeft(NVDAC), plan.slice, "withdrew the slice");
+    }
+
+    function test_protect_zeroTip_balanceBinds_repayIsTheLimitWithTheFee() public {
+        // Most of the collateral is AAPLc; only 2 NVDAc are guarded, with an unlimited allowance.
+        _supply(AAPLC, 50e8);
+        _supply(NVDAC, 2e8);
+        _borrowTo(1.5e18);
+        _setup(NVDAC, type(uint256).max);
+        _priceFallsTo(AAPLC, 1.1e18);
+
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true);
+        assertEq(plan.repay, _repayLimitFor(2e8, plan.floorPrice, 10), "repay = the balance limit with the fee");
+        assertLe(plan.slice, 2e8, "the slice fits the supplied stock");
+        assertGe(plan.slice + 5, 2e8, "the supplied stock binds");
+        vm.prank(keeper);
+        guard.protect(borrower, true);
+        assertEq(LOAN.getUserSuppliedAssets(NVDAC, borrower), 2e8 - plan.slice, "withdrew the slice");
+    }
+
+    /// A lowered fee leaves more of the allowance for the repay: on the same allowance-bound loan the repay grows
+    /// to exactly the limit at 5 bps, then at 0.
+    function test_protect_feeLowered_allowanceBinds_repayGrowsToTheNewLimit() public {
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 5e8);
+        _priceFallsTo(NVDAC, 1.1e18);
+        TutelaGuard.Plan memory atTen = guard.previewProtect(borrower, true);
+
+        vm.prank(deployer);
+        guard.lowerFee(5);
+        TutelaGuard.Plan memory atFive = guard.previewProtect(borrower, true);
+        assertEq(atFive.repay, _repayLimitFor(5e8, atFive.floorPrice, 5), "the limit at 5 bps");
+        assertGt(atFive.repay, atTen.repay, "a lower fee, a larger repay");
+
+        vm.prank(deployer);
+        guard.lowerFee(0);
+        TutelaGuard.Plan memory atZero = guard.previewProtect(borrower, true);
+        assertEq(atZero.repay, _repayLimitFor(5e8, atZero.floorPrice, 0), "the limit at 0");
+        assertGt(atZero.repay, atFive.repay, "no fee, the largest repay");
+        assertLe(atZero.slice, 5e8, "the slice fits the allowance");
+        vm.prank(keeper);
+        guard.protect(borrower, true);
+        assertEq(5e8 - _allowanceLeft(NVDAC), atZero.slice, "withdrew the slice");
     }
 
     function test_protect_zeroTip_withdrawsASmallerSliceForTheSameRepay() public {

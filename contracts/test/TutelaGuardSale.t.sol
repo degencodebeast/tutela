@@ -154,6 +154,8 @@ contract TutelaGuardSaleForkTest is GuardFork {
         uint256[4] memory amounts = [uint256(100e8), 7e8, 3_333e6, 1_234_567_891];
         uint256 inexact;
         for (uint256 i; i < amounts.length; i++) {
+            // Each case starts with no oracle mock from the one before.
+            vm.clearMockedCalls();
             (borrower, borrowerKey) = makeAddrAndKey(string.concat("sliceBorrower", vm.toString(i)));
             _openLoan(NVDAC, amounts[i], 1.5e18);
             _setup(NVDAC, type(uint256).max);
