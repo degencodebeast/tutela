@@ -68,7 +68,7 @@ contract ProtectShape {
     }
 }
 
-/// Gas of one protect-shaped call on NVDAc (the reserve ticket 01 stages). Uses the stand-in stock token (see
+/// Gas of one protect-shaped call: on NVDAc for 1,000 USDC, and on AAPLc at its slice cap (the largest cap). Uses the stand-in stock token (see
 /// PoolFork), so the stock transfers cost what the stand-in costs, not what the native token costs.
 contract ProtectShapeGasForkTest is PoolFork {
     ISpoke internal constant SPOKE = ISpoke(0x17905Db0e4A3514467539956c084180616AE7B8D);
@@ -78,12 +78,20 @@ contract ProtectShapeGasForkTest is PoolFork {
     uint256 internal constant NVDAC_RESERVE = 5;
     uint256 internal constant USDC_RESERVE = 7;
 
+    uint256 internal constant AAPLC = 0;
+    uint256 internal constant AAPLC_RESERVE = 0;
+
     uint256 internal constant REPAY = 1_000e6;
 
     ProtectShape internal shape;
     StandInStockToken internal nvdac;
     uint256 internal slice;
     uint256 internal hfBefore;
+
+    ProtectShape internal capShape;
+    uint256 internal capRepay;
+    uint256 internal capSlice;
+    uint256 internal capHfBefore;
 
     function setUp() public override {
         super.setUp();
@@ -98,6 +106,17 @@ contract ProtectShapeGasForkTest is PoolFork {
         // Read here, not in the test, so the measured call is the first touch of pool, spoke and hub state.
         slice = _maxStockIn(REPAY, _twapTick(_pool(NVDAC), TWAP_WINDOW), BAND_CEILING_PPM);
         hfBefore = SPOKE.getUserAccountData(address(shape)).healthFactor;
+
+        // AAPLc loan large enough for a repay at the slice cap: 2,000 AAPLc collateral, 350,000 USDC debt.
+        (, address aaplToken) = _stock(AAPLC);
+        StandInStockToken aaplc = StandInStockToken(aaplToken);
+        aaplc.mint(HUB, 1e18);
+        capShape = new ProtectShape(SPOKE, MORPHO, IERC20(USDC), aaplc, _pool(AAPLC), AAPLC_RESERVE, USDC_RESERVE);
+        aaplc.mint(address(capShape), 2_000e8);
+        capShape.openLoan(2_000e8, 350_000e6);
+        capRepay = _sliceCapUsdc(AAPLC) * 1e6;
+        capSlice = _maxStockIn(capRepay, _twapTick(_pool(AAPLC), TWAP_WINDOW), BAND_CEILING_PPM);
+        capHfBefore = SPOKE.getUserAccountData(address(capShape)).healthFactor;
     }
 
     function test_protectShapedCall_nvdac_gas() public {
@@ -107,6 +126,15 @@ contract ProtectShapeGasForkTest is PoolFork {
 
         assertGt(SPOKE.getUserAccountData(address(shape)).healthFactor, hfBefore);
         assertEq(nvdac.balanceOf(address(shape)), 0);
-        console2.log("protect-shaped call gas, cold (execution, no 21,000 base)", gasUsed);
+        console2.log("protect-shaped call gas for 1,000 USDC, cold (execution, no 21,000 base)", gasUsed);
+    }
+
+    function test_protectShapedCall_aaplcAtSliceCap_gas() public {
+        uint256 gasBefore = gasleft();
+        capShape.protect(capRepay, capSlice);
+        uint256 gasUsed = gasBefore - gasleft();
+
+        assertGt(SPOKE.getUserAccountData(address(capShape)).healthFactor, capHfBefore);
+        console2.log("AAPLc protect-shaped call gas at the slice cap, cold; repay USDC", gasUsed, capRepay / 1e6);
     }
 }

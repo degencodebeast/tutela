@@ -36,6 +36,7 @@ contract SliceImpactForkTest is PoolFork {
             ICLPool pool = _pool(i);
             uint256 previous;
             console2.log(string.concat(name, " fee ppm / pool USDC"), pool.fee(), IERC20(USDC).balanceOf(address(pool)));
+            console2.log("  in-range liquidity", pool.liquidity());
             for (uint256 b; b < budgetsPpm.length; ++b) {
                 uint256 largest = _largestSaleWithin(pool, budgetsPpm[b]);
                 assertGe(largest, previous, name);

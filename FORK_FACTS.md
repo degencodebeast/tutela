@@ -35,7 +35,7 @@ Owner: the pool measurements.
 
 How to rerun: `./scripts/start-fork.sh`, then `forge test --match-path 'contracts/test/pools/<file>' -vv`
 (the values are in the test logs), then `./scripts/stop-fork.sh`. Block is 62,300,000 unless a line says
-otherwise. **[stand-in]** marks a value from a test that moves stock: the stock token at its address is the
+otherwise. (Stand-in) marks a value from a test that moves stock: the stock token at its address is the
 fork stand-in (`contracts/src/fork/StandInStockToken.sol`), not the native token. The pool's price, liquidity,
 ticks, fee and history are the real pool state; only the stock token's code differs.
 
@@ -45,21 +45,21 @@ Test: `ExactOutputSale.t.sol`. Each stock has one stock/USDC pool at tick spacin
 0x9CB220581b91b0C83223012FE69688b92aD07a76, read with `getPool(stock, USDC, 10)`. USDC is token0 and the stock
 is token1 in all 8, so a sale is a one-for-zero swap. A sale for exactly 1,000 USDC, with the maximum stock input
 set from the 60 s TWAP less 2.5%, pays exactly 1,000 USDC on all 8; with the maximum one unit under the cost, it
-reverts on all 8. **[stand-in]**
+reverts on all 8. (Stand-in)
 
-| Stock | Pool | Stock in for 1,000 USDC (1e-8) | Cold sale gas |
+| Stock | Pool | Stock in for 1,000 USDC (1e-8) | Cold gas, 1,000 USDC sale |
 | --- | --- | --- | --- |
-| AAPLc | 0xF5FCB9CDAFcE67d50AfEf298F88E709d2B946BA6 | 281,589,071 | 347,728 |
-| AMZNc | 0x532e0F46d1e528507FC9454d5847C231f23bDDf6 | 406,717,918 | 505,522 |
-| GOOGLc | 0x16c70F04C3080a127486Cdf5a4C33c066bBF47C3 | 364,547,851 | 342,307 |
-| METAc | 0xd072410fa13D242e1d53721Bcf7AF02e3455DC96 | 164,099,342 | 406,610 |
-| MSFTc | 0x2740C0faAb738F6e346e545fDE02aEF9B1A01ee7 | 203,478,819 | 352,408 |
-| NVDAc | 0xF668e21993f0ACd7ab00BB1cFbAeD0df28A3C8EC | 665,485,371 | 347,607 |
-| TSLAc | 0x7A33000372f3F028f074182CCb9d16cBEEfBF920 | 262,757,190 | 352,118 |
-| SPCXc | 0x880dB7Dda4407D99508574E680d067D1164B3cFE | 782,779,959 | 356,722 |
+| AAPLc | 0xF5FCB9CDAFcE67d50AfEf298F88E709d2B946BA6 | 281,589,071 | 347,728 (Stand-in) |
+| AMZNc | 0x532e0F46d1e528507FC9454d5847C231f23bDDf6 | 406,717,918 | 505,522 (Stand-in) |
+| GOOGLc | 0x16c70F04C3080a127486Cdf5a4C33c066bBF47C3 | 364,547,851 | 342,307 (Stand-in) |
+| METAc | 0xd072410fa13D242e1d53721Bcf7AF02e3455DC96 | 164,099,342 | 406,610 (Stand-in) |
+| MSFTc | 0x2740C0faAb738F6e346e545fDE02aEF9B1A01ee7 | 203,478,819 | 352,408 (Stand-in) |
+| NVDAc | 0xF668e21993f0ACd7ab00BB1cFbAeD0df28A3C8EC | 665,485,371 | 347,607 (Stand-in) |
+| TSLAc | 0x7A33000372f3F028f074182CCb9d16cBEEfBF920 | 262,757,190 | 352,118 (Stand-in) |
+| SPCXc | 0x880dB7Dda4407D99508574E680d067D1164B3cFE | 782,779,959 | 356,722 (Stand-in) |
 
-Cold sale gas: tests `test_saleGas_<stock>`, one per pool. setUp does every read, so the seller call is the
-first touch of the pool, fee module, factory and USDC in the transaction. Stand-in transfers included. **[stand-in]**
+Cold sale gas for 1,000 USDC: tests `test_saleGas_<stock>`; see the gas section below for the method and for gas
+at the slice cap. (Stand-in)
 
 ### Charged fee and maximum fee
 
@@ -67,19 +67,19 @@ Test: `ChargedFee.t.sol`.
 
 - The call that returns the charged fee is `pool.fee()`. It is not a view: the pool asks the factory's dynamic
   swap fee module 0xC0ed888AfE87ed1AcF01D9f19bB850159e3ce434. On all 8 pools the fee a 100 USDC sale pays equals
-  `fee()` read in the same block before the sale, to 1 stock unit. **[stand-in]**
+  `fee()` read in the same block before the sale, to 1 stock unit. (Stand-in)
 - The module's rule: fee = min(baseFee + |tick - mean tick over 120 s| x scalingFactor / 1,000,000, feeCap),
   from `dynamicFeeConfig(pool)` and `secondsAgo()` = 120, with the slot0 tick. It matches `fee()` exactly on all
-  8 pools when no swap ran earlier in the block (at the pinned block, and in the block after a sale). It does not
+  8 pools when no swap ran earlier in the block (at the pinned block, and in the block after a sale (Stand-in)). It does not
   hold after a swap earlier in the same block: there `fee()` keeps its value from before the block's first swap.
 - A 20,000 USDC sale leaves the fee unchanged for a later sale in the same block; from the next block on, the
   moved tick raises it. So a push inside the protect transaction cannot raise its fee; a push one block earlier
-  can. **[stand-in]**
+  can. (Stand-in)
 - Maximum fee: 50,000 ppm (5%), both the module's `MAX_FEE_CAP()` and every pool's `feeCap`. This is above the
   2.5% band ceiling. The factory's swap fee manager (0x42255e3C2d0b71a0b006243148fdF1a71d054cE0) controls the fee
   settings.
 
-| Stock | fee() ppm | baseFee ppm | Tick distance from 120 s mean | scalingFactor (ppm per tick x 1e6) | Next-block fee after a 20,000 USDC sale |
+| Stock | fee() ppm | baseFee ppm | Tick distance from 120 s mean | scalingFactor (ppm per tick x 1e6) | Next-block fee after a 20,000 USDC sale (Stand-in) |
 | --- | --- | --- | --- | --- | --- |
 | AAPLc | 216 | 158 | 1 | 58,800,000 | 334 |
 | AMZNc | 326 | 158 | 3 | 56,100,000 | 831 |
@@ -128,21 +128,22 @@ the floor and the sale's own price impact. No stock moves (no stand-in).
 
 Test: `SliceImpact.t.sol`. For each stock, the largest sale (USDC out) whose price impact stays within each
 impact budget. Impact = the sale's average price before the fee against the pool price before the sale. The
-search stops within 100 USDC or 1%. **[stand-in]**
+search stops within 100 USDC or 1%. (Stand-in)
 
 | Stock | fee() ppm | Pool USDC | Largest sale at impact 0.25% / 0.50% / 0.75% / 1.00% / 1.50% (USDC) |
 | --- | --- | --- | --- |
-| AAPLc | 216 | 311,142 | 128,832 / 165,294 / 196,894 / 224,848 / 269,818 |
-| AMZNc | 326 | 355,733 | 99,355 / 150,075 / 182,035 / 204,269 / 236,229 |
-| GOOGLc | 336 | 411,062 | 89,919 / 130,865 / 166,994 / 202,319 / 268,154 |
-| METAc | 295 | 240,610 | 62,502 / 81,300 / 94,928 / 107,147 / 128,764 |
-| MSFTc | 413 | 162,031 | 100,004 / 149,373 / 158,234 / 160,765 / 160,765 |
-| NVDAc | 278 | 652,474 | 80,922 / 127,436 / 164,392 / 197,526 / 257,421 |
-| TSLAc | 281 | 244,770 | 72,188 / 139,595 / 172,104 / 186,446 / 206,525 |
-| SPCXc | 427 | 381,351 | 29,793 / 78,206 / 132,579 / 177,268 / 226,427 |
+| AAPLc | 216 | 311,142 | 128,832 / 165,294 / 196,894 / 224,848 / 269,818 (Stand-in) |
+| AMZNc | 326 | 355,733 | 99,355 / 150,075 / 182,035 / 204,269 / 236,229 (Stand-in) |
+| GOOGLc | 336 | 411,062 | 89,919 / 130,865 / 166,994 / 202,319 / 268,154 (Stand-in) |
+| METAc | 295 | 240,610 | 62,502 / 81,300 / 94,928 / 107,147 / 128,764 (Stand-in) |
+| MSFTc | 413 | 162,031 | 100,004 / 149,373 / 158,234 / 160,765 / 160,765 (Stand-in) |
+| NVDAc | 278 | 652,474 | 80,922 / 127,436 / 164,392 / 197,526 / 257,421 (Stand-in) |
+| TSLAc | 281 | 244,770 | 72,188 / 139,595 / 172,104 / 186,446 / 206,525 (Stand-in) |
+| SPCXc | 427 | 381,351 | 29,793 / 78,206 / 132,579 / 177,268 / 226,427 (Stand-in) |
 
-- MSFTc at 1.00% and 1.50% is limited by the pool's USDC side, not by impact.
-- TSLAc separately: at this block its in-range liquidity (2.36e13) is not the lowest, and its caps are mid-range.
+- MSFTc at 1.00% and 1.50% is limited by the pool's USDC side, not by impact. (Stand-in)
+- TSLAc separately: at this block its in-range liquidity is 2.36e13 (`pool.liquidity()`, logged by
+  `test_sliceImpact_allEightPools_largestSalePerImpactBudget`); METAc's 1.70e13 is the lowest. TSLAc's caps are mid-range.
   The smallest caps at 0.25% to 0.50% are SPCXc and METAc.
 - Caps come from one block; pool liquidity moves.
 
@@ -158,28 +159,57 @@ decisions: band ceiling 2.5%; the TWAP lag term is the steady-fall lag with a 60
 - Impact budget = 2.5% - 0.5% - 0.809% - fee. baseBand = 0.5% + 0.809% + impact budget = 2.5% - fee, so
   baseBand + fee = the ceiling at this block's fee.
 - Slice cap = the largest sale (USDC out) whose impact fits the impact budget; the search stops within 100 USDC
-  or 1%, and the test checks the cap's impact is inside the budget. **[stand-in]**
+  or 1%, and the test checks the cap's impact is inside the budget. (Stand-in)
 
 | Stock | fee() ppm | Impact budget | baseBand | Slice cap (USDC) |
 | --- | --- | --- | --- | --- |
-| AAPLc | 216 | 1.1694% | 2.4784% | 243,079 |
-| AMZNc | 326 | 1.1584% | 2.4674% | 215,385 |
-| GOOGLc | 336 | 1.1574% | 2.4664% | 223,194 |
-| METAc | 295 | 1.1615% | 2.4705% | 113,726 |
-| MSFTc | 413 | 1.1497% | 2.4587% | 160,765 |
-| NVDAc | 278 | 1.1632% | 2.4722% | 217,916 |
-| TSLAc | 281 | 1.1629% | 2.4719% | 193,139 |
-| SPCXc | 427 | 1.1483% | 2.4573% | 195,144 |
+| AAPLc | 216 | 1.1694% | 2.4784% | 243,079 (Stand-in) |
+| AMZNc | 326 | 1.1584% | 2.4674% | 215,385 (Stand-in) |
+| GOOGLc | 336 | 1.1574% | 2.4664% | 223,194 (Stand-in) |
+| METAc | 295 | 1.1615% | 2.4705% | 113,726 (Stand-in) |
+| MSFTc | 413 | 1.1497% | 2.4587% | 160,765 (Stand-in) |
+| NVDAc | 278 | 1.1632% | 2.4722% | 217,916 (Stand-in) |
+| TSLAc | 281 | 1.1629% | 2.4719% | 193,139 (Stand-in) |
+| SPCXc | 427 | 1.1483% | 2.4573% | 195,144 (Stand-in) |
 
-- MSFTc's cap is limited by the pool's USDC side (162,031 USDC), not by impact.
-- TSLAc separately: cap 193,139 USDC, mid-range. The smallest cap is METAc.
+- MSFTc's cap is limited by the pool's USDC side (162,031 USDC), not by impact. (Stand-in)
+- TSLAc separately: cap 193,139 USDC, mid-range. The smallest cap is METAc. (Stand-in)
 - When the live fee is above the fee in this table, baseBand + fee passes the ceiling, the band stops at 2.5%, and
   a sale at the cap may not fill: protect reverts and retries. The highest fees on the replay paths were 4.00%
   (AMZNc) and 1.89% (GOOGLc).
 
-### Gas of one protect-shaped call
+### Gas of a sale and of one protect-shaped call
 
-Test: `ProtectShapeGas.t.sol`. On NVDAc, a holder contract runs on its own loan: Morpho flash loan of 1,000 USDC,
-spoke repay, spoke withdraw of the slice (60 s TWAP less 2.5%), exact-output sale, supply of the unsold stock,
-Morpho repay. Cold execution gas: 669,976 (setUp does every read; add 21,000 and calldata for a transaction). Not included: the guard's
-position-manager calls, rule and price checks, fee and tip transfers, receipt event. **[stand-in]**
+Each gas value is cold: setUp does every read, so the measured call is the first touch of its state in the test's
+transaction. Execution gas only: add 21,000 and calldata for a transaction. The sale size is on every row. A sale
+crosses more ticks as it grows, so gas grows with the sale size. (Stand-in) on every row: the stock transfers are
+the stand-in token's.
+
+Sale alone (`ExactOutputSale.t.sol`; 1,000 USDC: `test_saleGas_<stock>`; at the slice cap:
+`test_capSaleGas_<stock>`):
+
+| Stock | Gas for a 1,000 USDC sale | Slice cap sale (USDC) | Gas at the slice cap |
+| --- | --- | --- | --- |
+| AAPLc | 347,728 (Stand-in) | 243,079 | 1,969,988 (Stand-in) |
+| AMZNc | 505,522 (Stand-in) | 215,385 | 1,802,996 (Stand-in) |
+| GOOGLc | 342,307 (Stand-in) | 223,194 | 1,426,553 (Stand-in) |
+| METAc | 406,610 (Stand-in) | 113,726 | 1,525,867 (Stand-in) |
+| MSFTc | 352,408 (Stand-in) | 160,765 | 2,847,723 (Stand-in) |
+| NVDAc | 347,607 (Stand-in) | 217,916 | 1,444,273 (Stand-in) |
+| TSLAc | 352,118 (Stand-in) | 193,139 | 1,679,892 (Stand-in) |
+| SPCXc | 356,722 (Stand-in) | 195,144 | 1,470,933 (Stand-in) |
+
+Protect-shaped call (`ProtectShapeGas.t.sol`): a holder contract runs on its own loan: Morpho flash loan, spoke
+repay, spoke withdraw of the slice (60 s TWAP less 2.5%), exact-output sale, supply of the unsold stock, Morpho
+repay. Not included: the guard's position-manager calls, rule and price checks, fee and tip transfers, receipt
+event.
+
+| Call | Repay and sale (USDC) | Gas |
+| --- | --- | --- |
+| NVDAc, `test_protectShapedCall_nvdac_gas` | 1,000 | 669,976 (Stand-in) |
+| AAPLc at its slice cap (the largest cap), `test_protectShapedCall_aaplcAtSliceCap_gas` | 243,079 | 2,290,188 (Stand-in) |
+
+- The highest sale gas at a cap is MSFTc (2,847,723), not the largest cap. A protect at the MSFTc cap was not
+  measured; by the AAPLc call less its sale (320,200 gas outside the sale), it is about 3.17 million. This is an
+  estimate, not a measurement.
+- No test ran out of gas; the default test gas limit was enough.

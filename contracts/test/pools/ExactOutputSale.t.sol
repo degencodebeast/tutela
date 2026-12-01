@@ -14,6 +14,7 @@ contract ExactOutputSaleForkTest is PoolFork {
     address internal receiver = makeAddr("receiver");
     ICLPool[8] internal pools;
     uint256[8] internal maxStockIn;
+    uint256[8] internal maxStockInAtCap;
 
     function setUp() public override {
         super.setUp();
@@ -22,6 +23,7 @@ contract ExactOutputSaleForkTest is PoolFork {
         for (uint256 i; i < STOCKS; ++i) {
             pools[i] = _pool(i);
             maxStockIn[i] = _maxStockIn(NEED, _twapTick(pools[i], TWAP_WINDOW), BAND_CEILING_PPM);
+            maxStockInAtCap[i] = _maxStockIn(_sliceCapUsdc(i) * 1e6, _twapTick(pools[i], TWAP_WINDOW), BAND_CEILING_PPM);
         }
     }
 
@@ -80,6 +82,50 @@ contract ExactOutputSaleForkTest is PoolFork {
         _logColdSaleGas(7);
     }
 
+    // Swap gas of a sale at each stock's slice cap, cold as above. The cap sale fits under the band ceiling.
+
+    function test_capSaleGas_aaplc() public {
+        _logColdCapSaleGas(0);
+    }
+
+    function test_capSaleGas_amznc() public {
+        _logColdCapSaleGas(1);
+    }
+
+    function test_capSaleGas_googlc() public {
+        _logColdCapSaleGas(2);
+    }
+
+    function test_capSaleGas_metac() public {
+        _logColdCapSaleGas(3);
+    }
+
+    function test_capSaleGas_msftc() public {
+        _logColdCapSaleGas(4);
+    }
+
+    function test_capSaleGas_nvdac() public {
+        _logColdCapSaleGas(5);
+    }
+
+    function test_capSaleGas_tslac() public {
+        _logColdCapSaleGas(6);
+    }
+
+    function test_capSaleGas_spcxc() public {
+        _logColdCapSaleGas(7);
+    }
+
+    function _logColdCapSaleGas(uint256 i) internal {
+        uint256 need = _sliceCapUsdc(i) * 1e6;
+        uint256 gasBefore = gasleft();
+        uint256 stockIn = seller.sell(pools[i], need, maxStockInAtCap[i]);
+        uint256 gasUsed = gasBefore - gasleft();
+        assertLe(stockIn, maxStockInAtCap[i]);
+        (string memory name,) = _stock(i);
+        console2.log(string.concat(name, " cold sale gas at the slice cap, USDC"), gasUsed, need / 1e6);
+    }
+
     function _logColdSaleGas(uint256 i) internal {
         ICLPool pool = pools[i];
         uint256 maxIn = maxStockIn[i];
@@ -88,7 +134,7 @@ contract ExactOutputSaleForkTest is PoolFork {
         uint256 gasUsed = gasBefore - gasleft();
         assertLe(stockIn, maxIn);
         (string memory name,) = _stock(i);
-        console2.log(string.concat(name, " cold sale gas"), gasUsed);
+        console2.log(string.concat(name, " cold sale gas for 1,000 USDC"), gasUsed);
     }
 
     function test_exactOutputSale_allEightPools_revertsWhenMaxInputBelowCost() public {

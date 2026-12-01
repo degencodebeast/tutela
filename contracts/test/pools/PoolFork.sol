@@ -110,6 +110,19 @@ abstract contract PoolFork is Test {
         return ("SPCXc", 0xb2000000000000000000007b9fcbd005511aCBd5);
     }
 
+    /// Slice cap per stock in USDC (whole units), measured at the pinned block by
+    /// SliceImpact.t.sol test_sliceCap_allEightPools_largestSaleWithinBudgetLeftUnderCeiling.
+    function _sliceCapUsdc(uint256 i) internal pure returns (uint256) {
+        if (i == 0) return 243_079;
+        if (i == 1) return 215_385;
+        if (i == 2) return 223_194;
+        if (i == 3) return 113_726;
+        if (i == 4) return 160_765;
+        if (i == 5) return 217_916;
+        if (i == 6) return 193_139;
+        return 195_144;
+    }
+
     function _pool(uint256 i) internal view returns (ICLPool) {
         (, address token) = _stock(i);
         return ICLPool(CL_FACTORY.getPool(token, USDC, TICK_SPACING));
