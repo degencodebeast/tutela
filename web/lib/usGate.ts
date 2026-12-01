@@ -39,8 +39,9 @@ function normalise(raw: string | null | undefined): string {
 }
 
 /**
- * A region as the two digits of its code. The host's format is not confirmed, so both "43" and "UA-43" are
- * read, in any case. Anything else is "unknown".
+ * A region as the two digits of its code. The host sets only the region part of ISO 3166-2, with no country
+ * prefix (confirmed from the host's docs: country UA, region 43). "UA-43" is also read, as a harmless extra,
+ * in any case. Anything else is "unknown".
  */
 export function normaliseRegion(raw: string | null | undefined): string {
   const match = /^(?:UA-)?(\d{2})$/.exec(raw?.trim().toUpperCase() ?? "");
