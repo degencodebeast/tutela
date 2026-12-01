@@ -88,7 +88,9 @@
 .t-rail .end { position: absolute; top: 58px; font-size: 12px; font-weight: 600; }
 
 .t-cta { display: grid; place-items: center; height: 54px; max-width: 420px; border: 2px solid var(--edge2); background: var(--tagBg); color: var(--tagInk); border-radius: 12px; font-size: 17px; font-weight: 800; text-decoration: none; box-shadow: 0 4px 0 var(--shadow); }
-.tutela a.t-cta:hover { color: var(--tagInk); }
+.tutela a.t-cta, .tutela a.t-cta:hover { color: var(--tagInk); }
+.tutela a.t-link-btn { color: var(--ink); }
+.tutela a.t-link-btn:hover { color: var(--linkHover); }
 
 .t-lower { display: grid; grid-template-columns: var(--cols); gap: var(--gap); padding-top: 40px; align-items: start; }
 .t-rows { display: grid; gap: 12px; }

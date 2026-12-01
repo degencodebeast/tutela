@@ -27,6 +27,9 @@ test("an address typed on the health page shows health factor, liquidation price
   await expect(page.getByTestId("collateral")).toHaveText(/^\$[\d,]+\.\d{2}$/);
   await expect(page.getByTestId("debt")).toHaveText(/^[\d,]+\.\d{2} USDC$/);
   await expect(page.getByRole("link", { name: "Protect this loan" })).toHaveAttribute("href", `/loan/${stagedBorrower}`);
+  const cta = page.getByRole("link", { name: "Protect this loan" });
+  const colors = await cta.evaluate((el) => ({ text: getComputedStyle(el).color, fill: getComputedStyle(el).backgroundColor }));
+  expect(colors.text, "link text must differ from its fill").not.toBe(colors.fill);
   await page.screenshot({ path: "../logs/health-page.png", fullPage: true });
 });
 
