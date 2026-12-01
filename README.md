@@ -3,3 +3,24 @@
 A guard for USDC loans against tokenized stocks on Aave V4 on Base. When a loan falls under its trigger, anyone can call protect: the guard repays part of the loan with a flash loan, sells a capped slice of one chosen stock above a price floor, and puts the unsold stock back into the loan.
 
 Work in progress. Terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr/](docs/adr/).
+
+## Run it on a copy of Base
+
+Everything below runs on a local Anvil copy of Base mainnet at a pinned block: **62,300,000** (2026-11-25 23:46:15 UTC), set in `config/tutela.json`. Anything shown from it is labelled "Replay on a copy of Base".
+
+Tools: Foundry (forge, anvil, cast) with solc 0.8.30, Go 1.26, Node 24.
+
+| Step | Command |
+| --- | --- |
+| Start the fork (reads the fork source from `BASE_RPC_URL`, never prints it) | `./scripts/start-fork.sh` |
+| Build contracts, server and keeper, page | `./scripts/build.sh` |
+| Deploy the current guard to the fork | `./scripts/deploy-fork.sh` |
+| Contract, server and keeper tests | `./scripts/test.sh` |
+| Walking path through the page | `./scripts/page-path.sh` |
+| Stop the fork | `./scripts/stop-fork.sh` |
+
+`./scripts/deploy-fork.sh` has `http://127.0.0.1:8545` written in it and reads no RPC variable, so it cannot reach mainnet.
+
+The shared config in `config/` (guard address, guard ABI, fork or mainnet mode, Builder Code) is read by the server, the page and the keeper. The Builder Code there is a marked test value.
+
+Status: walking skeleton. The guard is a stub that only reads the health factor and emits a stub receipt; the keeper is a stub that calls protect once.
