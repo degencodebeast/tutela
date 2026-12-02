@@ -50,11 +50,13 @@ type StockHolding struct {
 
 // GuardView is what the loan page shows about the guard for one address.
 type GuardView struct {
-	HasLoan       bool
-	HealthFactor  *big.Int
-	DebtUnits     *big.Int // USDC units
-	Rule          Rule
-	Giver, Taker  common.Address
+	HasLoan      bool
+	HealthFactor *big.Int
+	DebtUnits    *big.Int // USDC units
+	Rule         Rule
+	Giver, Taker common.Address
+	// UsdcToken is the USDC token address; repay approves it to the spoke.
+	UsdcToken     common.Address
 	GiverApproved bool
 	TakerApproved bool
 	// Stock figures describe the guarded stock when a rule exists, otherwise they are zero.
@@ -103,6 +105,11 @@ func (r *Reader) readGuard(ctx context.Context, borrower common.Address) (GuardV
 	if v.TakerApproved, err = isPositionManager(ctx, eth, cfg.Spoke, borrower, v.Taker); err != nil {
 		return GuardView{}, err
 	}
+	usdcRes, err := readReserve(ctx, eth, cfg.Spoke, usdcReserve)
+	if err != nil {
+		return GuardView{}, err
+	}
+	v.UsdcToken = usdcRes.Underlying
 	if v.Holdings, err = readHoldings(ctx, eth, cfg.Spoke, borrower); err != nil {
 		return GuardView{}, err
 	}

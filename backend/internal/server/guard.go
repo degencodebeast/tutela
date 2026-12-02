@@ -33,6 +33,8 @@ type guardResponse struct {
 	Spoke         string        `json:"spoke"`
 	Giver         string        `json:"giver"`
 	Taker         string        `json:"taker"`
+	UsdcToken     string        `json:"usdcToken"`
+	ChainID       uint64        `json:"chainId"`
 	Rule          ruleJSON      `json:"rule"`
 	Approvals     approvalsJSON `json:"approvals"`
 	AllowanceLeft string        `json:"allowanceLeft"`
@@ -146,7 +148,7 @@ func toAfterResponse(action string, v loan.AfterView) afterResponse {
 func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardView) guardResponse {
 	resp := guardResponse{
 		Address: borrower.Hex(), Mode: cfg.Mode, HasLoan: v.HasLoan,
-		GuardSetup: cfg.GuardSetup.Hex(), Spoke: cfg.Spoke.Hex(), Giver: v.Giver.Hex(), Taker: v.Taker.Hex(),
+		GuardSetup: cfg.GuardSetup.Hex(), Spoke: cfg.Spoke.Hex(), Giver: v.Giver.Hex(), Taker: v.Taker.Hex(), UsdcToken: v.UsdcToken.Hex(), ChainID: cfg.ChainID,
 		Approvals:     approvalsJSON{Giver: v.GiverApproved, Taker: v.TakerApproved},
 		AllowanceLeft: v.AllowanceLeft.String(), Supplied: v.Supplied.String(), MinSlice: v.MinSlice.String(),
 		DebtUnits: orZero(v.DebtUnits).String(), Holdings: []holdingJSON{},
