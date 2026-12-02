@@ -120,9 +120,12 @@ async function keepHashes(page: Page) {
 
 async function openLoan(page: Page) {
   await installWallet(page, borrower);
+  page.on("pageerror", (e) => console.log(`page error: ${e.message}`));
+  page.on("console", (m) => (m.type() === "error" ? console.log(`console error: ${m.text().slice(0, 300)}`) : undefined));
   await page.goto(`/loan/${borrower}`);
   await expect(page.getByTestId("health-factor")).toBeVisible();
-  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  // The first visit makes the dev server build the page, so the first hydration can take a while.
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
 }
 
 async function connectWallet(page: Page) {
