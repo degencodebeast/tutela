@@ -16,8 +16,7 @@ export default defineConfig({
   globalSetup: "./e2e/warm-up.ts",
   // One worker, and the specs that write to the fork in their own project that starts after the read specs: loan-guard.spec
   // and borrow.spec both send transactions to the one fork, and loan-guard.spec replaces the code of the shared AAPLc token,
-  // so two spec files must never run at the same time. The staged loan accrues interest with wall time, so the read specs
-  // that check its health factor (1.10) run first, before the long write specs.
+  // so two spec files must never run at the same time. The read specs run first, before the long write specs.
   // A spec that must run in parallel gets its own dev account and never shares snapshot, revert or setCode on a shared contract.
   workers: 1,
   timeout: 60_000,

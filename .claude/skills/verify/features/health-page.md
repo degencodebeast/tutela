@@ -15,7 +15,7 @@ Open `/health`, type a loan address in `Base address`, press `Check loan`. No wa
 
 ## Driving it with Playwright
 
-`web/e2e/health.spec.ts`. Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Base address`, button `Check loan`, link `Protect this loan`, `data-testid` `health-factor`, `status`, `stock-row`, `liquidation-price`, `margin-line`, `collateral` and `debt`. Proof: health factor `1.10`, status `Under trigger`, one NVDAc row, margin line `9.0%`, screenshot at `logs/verify/health-page.png`. The same file checks the 390 px fold rule (light and dark) and the focus ring.
+`web/e2e/health.spec.ts`. Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Base address`, button `Check loan`, link `Protect this loan`, `data-testid` `health-factor`, `status`, `stock-row`, `liquidation-price`, `margin-line`, `collateral` and `debt`. Proof: health factor `1.10`, status `Under trigger`, one NVDAc row, margin line about `9.5%` (in the staged range), screenshot at `logs/verify/health-page.png`. The same file checks the 390 px fold rule (light and dark) and the focus ring.
 
 ## Gotchas
 

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { expectStagedHealthFactor, expectStagedMargin } from "./stagedHealth";
 
-// The health page on the local copy of Base. scripts/page-path.sh stages the loan (10 NVDAc, health factor 1.10)
+// The health page on the local copy of Base. scripts/page-path.sh stages the loan (10 NVDAc, health factor about 1.10)
 // and passes its address in STAGED_BORROWER. No wallet is connected anywhere in this file.
 const stagedBorrower = process.env.STAGED_BORROWER ?? "";
 const noLoan = "0x000000000000000000000000000000000000dEaD";
@@ -22,16 +23,13 @@ test("an address typed on the health page shows health factor, liquidation price
     await expect(page).toHaveURL(healthUrl, { timeout: 5000 });
   }).toPass({ timeout: 30_000 });
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
-  await expect(page.getByTestId("health-factor")).toHaveText("1.10");
+  await expectStagedHealthFactor(page.getByTestId("health-factor"));
   await expect(page.getByTestId("status")).toHaveText("Under trigger");
   const row = page.getByTestId("stock-row");
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("NVDAc");
   await expect(row).toContainText("10.00000000");
-  await expect(page.getByTestId("liquidation-price")).toHaveText(/^\$[\d,]+\.\d{2} \(−9\.0%\)$/);
-  await expect(page.getByTestId("margin-line")).toHaveText(
-    "Your loan survives a fall of 9.0% if all your stock collateral falls together.",
-  );
+  await expectStagedMargin(page.getByTestId("liquidation-price"), page.getByTestId("margin-line"));
   await expect(page.getByTestId("collateral")).toHaveText(/^\$[\d,]+\.\d{2}$/);
   await expect(page.getByTestId("debt")).toHaveText(/^[\d,]+\.\d{2} USDC$/);
   await expect(page.getByRole("link", { name: "Protect this loan" })).toHaveAttribute("href", `/loan/${stagedBorrower}`);
@@ -43,7 +41,7 @@ test("an address typed on the health page shows health factor, liquidation price
 
 test("a link with the address loads that loan, and no page lists loans", async ({ page, request }) => {
   await page.goto(`/health/${stagedBorrower}`);
-  await expect(page.getByTestId("health-factor")).toHaveText("1.10");
+  await expectStagedHealthFactor(page.getByTestId("health-factor"));
   await expect(page.getByTestId("stock-row")).toHaveCount(1);
   await expect(page.getByText("We never list or rank loans.")).toBeVisible();
   for (const path of ["/api/health", "/api/loans"]) {
@@ -60,7 +58,7 @@ test("the Protect this loan link opens the loan page for the same address", asyn
   await page.goto(`/health/${stagedBorrower}`);
   await page.getByRole("link", { name: "Protect this loan" }).click();
   await expect(page).toHaveURL(new RegExp(`/loan/${stagedBorrower}$`, "i"));
-  await expect(page.getByTestId("health-factor")).toHaveText("1.10");
+  await expectStagedHealthFactor(page.getByTestId("health-factor"));
 });
 
 test("an address with no loan says so", async ({ page }) => {

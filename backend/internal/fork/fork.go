@@ -33,8 +33,8 @@ var (
 	// BorrowerAccount is Anvil dev account 2; the stage command puts its loan there.
 	BorrowerAccount = common.HexToAddress("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC")
 
-	// StagedHealthFactor puts the staged loan under the default trigger 1.15.
-	StagedHealthFactor = big.NewInt(1.10e18)
+	// StagedHealthFactor puts the staged loan under the default trigger 1.15. Interest accrues with wall time and the page rounds the health factor down, so the target is 1.105: the page shows 1.10 at staging and keeps a value in the page tests range (1.09 to 1.11, web/e2e/stagedHealth.ts) for some minutes after.
+	StagedHealthFactor = big.NewInt(1.105e18)
 
 	hub        = common.HexToAddress("0xa4d5947Eb727A052bae69C593FfC84247EC9864E")
 	nvdac      = common.HexToAddress("0xb20000000000000000000078ee7ce2fE4908108C")

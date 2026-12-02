@@ -93,7 +93,7 @@ test("the loan has no rule: Guard off, the trigger warning, and setup needs the 
   await openLoan(page);
   await expect(page.getByTestId("guard-word")).toHaveText("Guard off", { timeout: 20_000 });
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
-  // The default trigger 1.15 is above the loan's health factor 1.10 (R53).
+  // The default trigger 1.15 is above the loan's health factor, about 1.10 (R53).
   await expect(page.getByTestId("trigger-warning")).toHaveText("Your health factor is already under this trigger. The guard can act right away.");
   // The trigger cannot go under 1.12.
   await setRange(page, "#trigger", 1.05);

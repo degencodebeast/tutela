@@ -45,7 +45,7 @@ The page path is the real user path in a headless Chrome (Playwright):
 
 1. Open `/`, type the staged loan address in the field labelled `Loan address`.
 2. Press the button named `Check loan`.
-3. The page goes to `/loan/<address>`. It shows the label `Replay on a copy of Base`, the health factor (`data-testid="health-factor"`, `1.10`), and the stub receipt (`data-testid="receipt"`, text `Stub receipt`, health factor, a 66-character transaction hash).
+3. The page goes to `/loan/<address>`. It shows the label `Replay on a copy of Base`, the health factor (`data-testid="health-factor"`, a number from 1.09 to 1.11, see `web/e2e/stagedHealth.ts`), and the stub receipt (`data-testid="receipt"`, text `Stub receipt`, health factor, a 66-character transaction hash).
 4. An address with no loan shows `This address has no loan on the spoke.` and the revert reason (`data-testid="revert-reason"`, `NoLoan(`).
 
 To drive a new page, add a spec under `web/e2e/` and keep the same stable handles (labels, roles, `data-testid`). Each feature has its own spec there (see `features/`, one file per feature), and `npm run test:e2e` in `web/` runs them all. `scripts/page-path.sh` calls it.
@@ -54,7 +54,7 @@ Order in one verify session (Q55): deploy the fork once, then `next build`, then
 
 Run time (this machine, fork port 8696): about 96 s for the whole `verify.sh` run before the Playwright change and 95 s and 99 s after it (two runs) (31 page tests: 58.7 s, then 1.1 min).
 
-Parallel writes: `loan-guard.spec` and `borrow.spec` both write to one fork, and `loan-guard.spec` replaces the code of the shared AAPLc token. The config sets `workers: 1` and puts those two specs in a `write` project that depends on the `read` project. So no two spec files ever run at the same time, and the read specs run first. They must run first because the staged loan accrues interest with wall time: its health factor of `1.10` shows as `1.09` a few minutes after staging (observed when the read specs ran last). Rule: a spec that must run in parallel gets its own dev account and never shares snapshot, revert or setCode on a shared contract.
+Parallel writes: `loan-guard.spec` and `borrow.spec` both write to one fork, and `loan-guard.spec` replaces the code of the shared AAPLc token. The config sets `workers: 1` and puts those two specs in a `write` project that depends on the `read` project. So no two spec files ever run at the same time, and the read specs run first. The staged loan is sized to 1.105 and accrues interest with wall time, so its page checks accept one named range (1.09 to 1.11, `web/e2e/stagedHealth.ts`) and do not depend on the order. Rule: a spec that must run in parallel gets its own dev account and never shares snapshot, revert or setCode on a shared contract.
 
 ## Evidence
 

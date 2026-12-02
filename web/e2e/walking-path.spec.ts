@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectReceiptHealthFactorInStagedRange, expectStagedHealthFactor } from "./stagedHealth";
 
 // Seam 3, walking path on the local copy of Base. scripts/page-path.sh stages the loan, runs the keeper stub
 // once and passes the loan address in STAGED_BORROWER.
@@ -24,10 +25,10 @@ test("an address typed on the start page opens its loan link with the health fac
   }).toPass({ timeout: 30_000 });
 
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
-  await expect(page.getByTestId("health-factor")).toHaveText("1.10");
+  await expectStagedHealthFactor(page.getByTestId("health-factor"));
   const receipt = page.getByTestId("receipt").first();
   await expect(receipt).toContainText("Stub receipt");
-  await expect(receipt).toContainText("health factor 1.10");
+  await expectReceiptHealthFactorInStagedRange(receipt);
   await expect(receipt).toContainText(/0x[0-9a-fA-F]{64}/);
   await page.screenshot({ path: "../logs/walking-path.png", fullPage: true });
 });
