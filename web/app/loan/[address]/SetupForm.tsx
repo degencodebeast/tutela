@@ -142,7 +142,7 @@ export function SetupForm({
                 type="button"
                 role="radio"
                 aria-checked={s.reserveId === draft.reserveId}
-                onClick={() => onDraft({ ...draft, reserveId: s.reserveId, allowance: "" })}
+                onClick={() => onDraft({ ...draft, reserveId: s.reserveId })}
               >
                 {s.symbol}
               </button>
