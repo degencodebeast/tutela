@@ -33,6 +33,10 @@ The IP block is best effort. Some traffic from occupied areas may appear as comi
 
 The Terms page states the highest band, fee and tip the guard can ever use. It reads them from [docs/guard-limits.json](docs/guard-limits.json), the one place these numbers live.
 
+## Stated limits
+
+- A price pushed away from its 120-second mean raises the pool's fee. When that fee reaches the 2.5% band ceiling, protect refuses and waits until the fee falls: it fails closed, and the loan is not protected while it waits.
+
 ## Not in this release
 
 - Wallet address sanctions screening.
