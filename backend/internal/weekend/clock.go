@@ -49,8 +49,9 @@ func mustZone(name string) *time.Location {
 // holidays. A full-day closure D pauses the feed from 20:00 the evening before to 20:00 on D, which is the 24/5 session
 // boundary, so it joins a weekend window with no gap. Early closes do not pause the feed.
 //
-// Not modelled: a nightly one-hour pause. A change to 23/5 trading from 2026-12-06 is unconfirmed for these feeds;
-// adding it is a one-table change after a feed read confirms it.
+// Feeds resume at exactly 20:00 on a closure day (checked against Sep to Nov 2026 feed rounds); the start is nominal,
+// since a deviation feed just thins out before it. Not modelled: a nightly one-hour pause. A change to 23/5 trading
+// from 2026-12-06 is unconfirmed for these feeds; adding it is a one-table change after a feed read confirms it.
 const pauseHour = 20
 
 // PauseWindows returns the feed pause windows that overlap [from, to), each as [start, end) in UTC, sorted, with
