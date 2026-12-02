@@ -67,8 +67,23 @@ func RequireAnvil(ctx context.Context, client *rpc.Client) error {
 	return nil
 }
 
-// Send sends one transaction from an Anvil dev account or an impersonated address and waits for a successful receipt.
+// Wait sets how Send polls for a receipt: one poll every Interval, for at most Cap, and never past the caller's deadline.
+type Wait struct {
+	Interval time.Duration
+	Cap      time.Duration
+}
+
+// DefaultWait polls every 100 ms for up to 60 s: a fork under load can take well over 5 s for a borrow.
+var DefaultWait = Wait{Interval: 100 * time.Millisecond, Cap: 60 * time.Second}
+
+// Send sends one transaction from an Anvil dev account or an impersonated address and waits for a successful receipt, with DefaultWait.
 func Send(ctx context.Context, client *rpc.Client, from, to common.Address, data []byte) (common.Hash, error) {
+	return SendWait(ctx, client, from, to, data, DefaultWait)
+}
+
+// SendWait is Send with its own wait. The wait ends at the earlier of the caller's deadline and w.Cap, and a
+// cancelled context ends it at once. A reverted receipt fails at once; a missing receipt fails after the wait.
+func SendWait(ctx context.Context, client *rpc.Client, from, to common.Address, data []byte, w Wait) (common.Hash, error) {
 	if err := RequireAnvil(ctx, client); err != nil {
 		return common.Hash{}, err
 	}
@@ -79,21 +94,29 @@ func Send(ctx context.Context, client *rpc.Client, from, to common.Address, data
 		return common.Hash{}, rpcerr.Safe(err)
 	}
 	eth := ethclient.NewClient(client)
-	for range 50 {
-		receipt, err := eth.TransactionReceipt(ctx, hash)
-		if errors.Is(err, ethereum.NotFound) {
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-		if err != nil {
+	start := time.Now()
+	waitCtx, cancel := context.WithTimeout(ctx, w.Cap)
+	defer cancel()
+	ticker := time.NewTicker(w.Interval)
+	defer ticker.Stop()
+	for {
+		receipt, err := eth.TransactionReceipt(waitCtx, hash)
+		switch {
+		case err == nil:
+			if receipt.Status != types.ReceiptStatusSuccessful {
+				return hash, fmt.Errorf("transaction %s reverted", hash.Hex())
+			}
+			return hash, nil
+		case waitCtx.Err() != nil:
+		case !errors.Is(err, ethereum.NotFound):
 			return hash, rpcerr.Safe(err)
 		}
-		if receipt.Status != types.ReceiptStatusSuccessful {
-			return hash, fmt.Errorf("transaction %s reverted", hash.Hex())
+		select {
+		case <-waitCtx.Done():
+			return hash, fmt.Errorf("no receipt for %s (waited %s): %w", hash.Hex(), time.Since(start).Round(time.Millisecond), waitCtx.Err())
+		case <-ticker.C:
 		}
-		return hash, nil
 	}
-	return hash, fmt.Errorf("no receipt for %s", hash.Hex())
 }
 
 // StageLoan gives the borrower a loan on the fork: 10 NVDAc as collateral (through the fork-only stand-in
