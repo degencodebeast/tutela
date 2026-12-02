@@ -31,7 +31,7 @@ function fakeWallet(opts: { code?: Hex; usdcAllowance?: bigint; signError?: unkn
         case "eth_getCode":
           return opts.code ?? "0x";
         case "eth_getBlockByNumber":
-          return { number: "0x1", timestamp: toHex(1_000_000), hash: word(1), parentHash: word(0), nonce: "0x0", gasLimit: "0x1", gasUsed: "0x0", miner: account, extraData: "0x", transactions: [], uncles: [], difficulty: "0x0", totalDifficulty: "0x0", sha3Uncles: word(0), stateRoot: word(0), receiptsRoot: word(0), transactionsRoot: word(0), logsBloom: "0x", size: "0x1", mixHash: word(0) };
+          return { number: "0x1", timestamp: toHex(1_000_000), hash: word((1)n), parentHash: word((0)n), nonce: "0x0", gasLimit: "0x1", gasUsed: "0x0", miner: account, extraData: "0x", transactions: [], uncles: [], difficulty: "0x0", totalDifficulty: "0x0", sha3Uncles: word((0)n), stateRoot: word((0)n), receiptsRoot: word((0)n), transactionsRoot: word((0)n), logsBloom: "0x", size: "0x1", mixHash: word((0)n) };
         case "eth_call": {
           if (opts.callError) throw new Error("execution reverted");
           const call = p[0] as { data: Hex };
@@ -50,7 +50,7 @@ function fakeWallet(opts: { code?: Hex; usdcAllowance?: bigint; signError?: unkn
           return word(BigInt(sent.length));
         }
         case "eth_getTransactionReceipt":
-          return { status: "0x1", transactionHash: word(1), blockNumber: "0x2", blockHash: word(2), transactionIndex: "0x0", from: account, to: account, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: "0x", type: "0x2", contractAddress: null };
+          return { status: "0x1", transactionHash: word((1)n), blockNumber: "0x2", blockHash: word((2)n), transactionIndex: "0x0", from: account, to: account, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: "0x", type: "0x2", contractAddress: null };
         case "eth_chainId":
           return "0x2105";
         default:
