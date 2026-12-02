@@ -34,7 +34,7 @@ The page host needs the same `TUTELA_CONFIG` value, plus `TUTELA_API_URL` and th
 The page (Vercel) reads no file at run time: the build imports `config/tutela.json`, `config/tutela.mainnet.json` and
 `docs/guard-limits.json` from the repository root, so a missing file stops `next build`. In the Vercel project, set Root
 Directory to `web` and keep "Include source files outside of the Root Directory in the Build Step" on (the default).
-`TUTELA_CONFIG` must be set for the build as well as for run time: the start page is prerendered at build time.
+Every page that reads the config is rendered per request, so run time decides. Set `TUTELA_CONFIG` for the build too, as a second layer.
 `TUTELA_CONFIG` unset means `config/tutela.json`. Set but empty is refused. Do not create it with an empty value.
 `TUTELA_START_CHECK_TIMEOUT` can only shorten the start-check limit. Leave it unset.
 

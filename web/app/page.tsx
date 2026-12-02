@@ -1,6 +1,9 @@
 import { ForkLabel } from "./ForkLabel";
 import { readSharedConfig } from "@/lib/sharedConfig";
 
+// TUTELA_CONFIG picks the config at run time, so this page is rendered per request.
+export const dynamic = "force-dynamic";
+
 export default async function StartPage() {
   // While no guard is deployed, Check loan goes to the health page: there is no loan page to open.
   const { guardDeployed } = await readSharedConfig();
