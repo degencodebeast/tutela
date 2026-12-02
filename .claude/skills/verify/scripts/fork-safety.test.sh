@@ -105,12 +105,12 @@ check "8700 refused" "$(port_rc 8700)" ""
 check "8590 refused (test ports live in 8680 to 8689)" "$(port_rc 8590)" ""
 
 pp() { env -u FORK_PORT ${1+FORK_PORT="$1"} bash -c '. "$1/scripts/fork-port.sh"; fork_page_ports && echo "$TUTELA_WEB_PORT $TUTELA_API_PORT"' _ "$repo" 2>/dev/null; }
-# shared bad-value list (config/fork-port-bad-values.txt): the Solidity fork helper test reads the same file. The empty
+# shared bad-value list (scripts/fork-port-bad-values.txt): the Solidity fork helper test reads the same file. The empty
 # value is not in the list: unset or empty means 8545 for the shell scripts (Q44a); its Solidity case waits on the controller.
 while IFS= read -r v; do
   check "shared bad value '$v' refused by fork_port_check" "$(port_rc "$v")" ""
   check "shared bad value '$v' gives no page ports" "$(pp "$v")" ""
-done < "$repo/config/fork-port-bad-values.txt"
+done < "$repo/scripts/fork-port-bad-values.txt"
 
 # --- page and API ports from the fork port: web 3000 + N, API 8080 + N, N = FORK_PORT - 8600; 8545 keeps 3000 and 8080
 check "page ports for unset (8545)" "$(pp)" "3000 8080"
