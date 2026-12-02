@@ -3,6 +3,8 @@ import { Waitlist } from "../../Waitlist";
 import { AddressForm } from "../AddressForm";
 import { HealthResult } from "../HealthResult";
 import { WeekendPanel } from "../WeekendPanel";
+import { GapPanel } from "../GapPanel";
+import { fetchGaps } from "@/lib/gapApi";
 import { fetchHealth } from "@/lib/healthApi";
 import { isAddress } from "@/lib/loanApi";
 import { fetchWeekend } from "@/lib/weekendApi";
@@ -23,20 +25,35 @@ function Message({ text, retryHref }: { text: string; retryHref?: string }) {
   );
 }
 
+async function Gaps({ held }: { held: string[] }) {
+  const result = await fetchGaps();
+  return <GapPanel gaps={result.kind === "ok" ? result.gaps : null} held={held} />;
+}
+
 async function Body({ address }: { address: string }) {
   if (!isAddress(address)) return <Message text="That is not a Base address. It starts with 0x and has 40 more characters." />;
   const result = await fetchHealth(address);
   if (result.kind === "error") return <Message text={result.message} retryHref={`/health/${address}`} />;
-  if (result.view.kind === "noLoan") return <Message text="This address has no loan on the Aave V4 stock market on Base." />;
+  if (result.view.kind === "noLoan") {
+    return (
+      <>
+        <Message text="This address has no loan on the Aave V4 stock market on Base." />
+        <Gaps held={[]} />
+      </>
+    );
+  }
   const config = await readSharedConfig();
   const weekend = await fetchWeekend(address);
   return (
-    <HealthResult
-      loan={result.view}
-      dataLabel={config.mode === "fork" ? config.forkLabel : null}
-      guardDeployed={config.guardDeployed}
-      weekend={<WeekendPanel result={weekend} />}
-    />
+    <>
+      <HealthResult
+        loan={result.view}
+        dataLabel={config.mode === "fork" ? config.forkLabel : null}
+        guardDeployed={config.guardDeployed}
+        weekend={<WeekendPanel result={weekend} />}
+      />
+      <Gaps held={result.view.stocks.map((s) => s.symbol)} />
+    </>
   );
 }
 

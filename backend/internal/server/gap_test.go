@@ -1,0 +1,50 @@
+package server_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	"tutela/backend/internal/gap"
+	"tutela/backend/internal/server"
+)
+
+type fakeGaps []gap.StockGap
+
+func (f fakeGaps) All() []gap.StockGap { return f }
+
+func TestGapRouteReturnsWorstGapAndDatePerStock(t *testing.T) {
+	src := fakeGaps{
+		{Symbol: "NVDA", Gap: gap.Gap{Percent: -7.126, Date: "2026-10-09", Before: 201.5, After: 187.14}},
+		{Symbol: "TSLA", Gap: gap.Gap{Percent: 4.504, Date: "2026-09-04", Before: 330.1, After: 344.97}},
+	}
+	code, body := get(t, server.New(deployedCfg(), fakeReader{}, server.WithGaps(src)), "/api/gap")
+	if code != http.StatusOK {
+		t.Fatalf("status %d body %s", code, body)
+	}
+	var out struct {
+		Stocks []struct {
+			Symbol, Percent, Direction, Date, Before, After string
+		} `json:"stocks"`
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Stocks) != 2 {
+		t.Fatalf("stocks %+v", out.Stocks)
+	}
+	n, s := out.Stocks[0], out.Stocks[1]
+	if n.Symbol != "NVDA" || n.Percent != "7.13" || n.Direction != "down" || n.Date != "2026-10-09" || n.Before != "201.50" || n.After != "187.14" {
+		t.Fatalf("nvda %+v", n)
+	}
+	if s.Symbol != "TSLA" || s.Percent != "4.50" || s.Direction != "up" || s.Date != "2026-09-04" || s.Before != "330.10" || s.After != "344.97" {
+		t.Fatalf("tsla %+v", s)
+	}
+}
+
+func TestGapRouteNotReadyWithoutASource(t *testing.T) {
+	code, _ := get(t, server.New(deployedCfg(), fakeReader{}), "/api/gap")
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("status %d", code)
+	}
+}

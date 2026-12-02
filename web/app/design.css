@@ -210,3 +210,4 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-wk-note { margin: 0; font-size: 14px; color: var(--ink2); }
 .t-weekend a.t-link-btn { justify-self: start; font-size: 14px; font-weight: 700; color: var(--ink); }
 .t-weekend a.t-link-btn:hover { color: var(--linkHover); }
+.t-gap-title { margin: 0; font-size: 18px; }

@@ -21,7 +21,13 @@ type WeekendSource interface {
 // Option adds an optional part to the API.
 type Option func(*options)
 
-type options struct{ weekend WeekendSource }
+type options struct {
+	weekend WeekendSource
+	gaps    gap.Source
+}
+
+// WithGaps serves GET /api/gap from the given source.
+func WithGaps(g gap.Source) Option { return func(o *options) { o.gaps = g } }
 
 // WithWeekend serves GET /api/weekend/{address}.
 func WithWeekend(w WeekendSource) Option { return func(o *options) { o.weekend = w } }

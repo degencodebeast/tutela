@@ -14,6 +14,13 @@ const ENDPOINTS = {
 
 export type Endpoint = keyof typeof ENDPOINTS;
 
+/** Routes with no address in them. Same rules: a caller picks a name, never a path. */
+const PLAIN_ENDPOINTS = {
+  gap: "/api/gap",
+} as const;
+
+export type PlainEndpoint = keyof typeof PLAIN_ENDPOINTS;
+
 const CALL_TIMEOUT_MS = 10_000;
 
 export function apiBase(env: ApiEnv): string {
@@ -46,6 +53,18 @@ export async function apiRequest(
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("bad address");
   const suffix = query && query.size > 0 ? `?${query}` : "";
   return fetch(`${apiBase(process.env)}${route(address)}${suffix}`, {
+    cache: "no-store",
+    headers: bearerHeaders(process.env),
+    redirect: "error",
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}
+
+/** One call to a Go server route that takes no address. Same bearer, redirect and timeout rules as apiRequest. */
+export async function apiRequestPlain(endpoint: PlainEndpoint, timeoutMs: number = CALL_TIMEOUT_MS): Promise<Response> {
+  const path = Object.hasOwn(PLAIN_ENDPOINTS, endpoint) ? PLAIN_ENDPOINTS[endpoint] : undefined;
+  if (!path) throw new Error("unknown endpoint");
+  return fetch(`${apiBase(process.env)}${path}`, {
     cache: "no-store",
     headers: bearerHeaders(process.env),
     redirect: "error",

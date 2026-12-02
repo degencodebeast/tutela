@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiBase, apiRequest, bearerHeaders } from "./apiClient";
+import { apiBase, apiRequest, apiRequestPlain, bearerHeaders } from "./apiClient";
 import type { Address } from "./loanApi";
 
 afterEach(() => {
@@ -107,5 +107,29 @@ describe("apiBase", () => {
   it("defaults to the local server", () => {
     vi.stubEnv("TUTELA_API_URL", "");
     expect(apiBase({})).toBe("http://127.0.0.1:8080");
+  });
+});
+
+describe("apiRequestPlain", () => {
+  it("calls the gap route with no address, the bearer header, no redirects and a timeout", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok-9");
+    vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await apiRequestPlain("gap");
+    const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0]!;
+    expect(url).toBe("http://api.test:9/api/gap");
+    expect(init.headers).toEqual({ Authorization: "Bearer tok-9" });
+    expect(init.redirect).toBe("error");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+  it("refuses a name that is not on the plain map, and a missing token, without a call", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok-9");
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(apiRequestPlain("admin" as "gap")).rejects.toThrow();
+    vi.stubEnv("TUTELA_API_TOKEN", "");
+    await expect(apiRequestPlain("gap")).rejects.toThrow("TUTELA_API_TOKEN");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -11,6 +11,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"tutela/backend/internal/config"
+	"tutela/backend/internal/gap"
 	"tutela/backend/internal/loan"
 )
 
@@ -89,6 +90,7 @@ func New(cfg config.Config, reader LoanReader, opts ...Option) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, toHealthResponse(cfg, borrower, view))
 	})
+	registerGapRoute(mux, o.gaps)
 	registerGuardRoutes(mux, cfg, reader)
 	if o.weekend != nil {
 		registerWeekendRoute(mux, cfg, o.weekend)
