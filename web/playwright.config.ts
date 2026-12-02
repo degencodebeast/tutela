@@ -7,6 +7,7 @@ const baseUrl = webBaseUrl(process.env.TUTELA_WEB_PORT);
 
 export default defineConfig({
   testDir: "./e2e",
+  globalSetup: "./e2e/warm-up.ts",
   timeout: 60_000,
   use: { baseURL: baseUrl, ...devices["Desktop Chrome"] },
   webServer: {
