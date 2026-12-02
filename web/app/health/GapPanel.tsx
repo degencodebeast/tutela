@@ -2,7 +2,7 @@ import type { StockGap } from "@/lib/gapApi";
 
 /** The worst overnight gap per stock since Sep 1. `gaps` is null when the server could not give them. */
 export function GapPanel({ gaps, held }: { gaps: StockGap[] | null; held: string[] }) {
-  const earliest = gaps && gaps.length > 0 ? gaps.map((g) => g.historyFrom).sort()[0] : "";
+  const earliest = gaps && gaps.length > 0 ? gaps.map((g) => g.historyFrom).sort()[0] ?? "" : "";
   return (
     <section className="t-panel" aria-label="Worst overnight gap">
       <h2 className="t-gap-title">Worst overnight gap since Sep 1</h2>
