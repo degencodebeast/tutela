@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeFunctionData, toHex, type Hex } from "viem";
 import { builderCodeSuffix, endsWithSuffix } from "./builderCode";
-import { checkWallet, describeFailure, guardAbi, isRejection, reasonOf, sendRepay, sendRevoke, sendSetRule, sendSetup, sendTopUp, sendWithdraw, signManagers, signPermit, type Eip1193, type Wallet } from "./flows";
+import { checkWallet, describeFailure, NotReadyError, guardAbi, isRejection, reasonOf, sendRepay, sendRevoke, sendSetRule, sendSetup, sendTopUp, sendWithdraw, signManagers, signPermit, type Eip1193, type Wallet } from "./flows";
 import { parseGuardView } from "./guardView";
 
 const account = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as const;
@@ -24,6 +24,8 @@ type Sent = { to: string; data: Hex };
 function fakeWallet(opts: { clock?: number; code?: Hex; usdcAllowance?: bigint; signError?: unknown; callError?: boolean } = {}) {
   const sent: Sent[] = [];
   const signed: unknown[] = [];
+  // What the wallet reports now. Tests change it in the middle of a flow, as a user switching network would.
+  const live = { chain: "0x2105" as Hex, account: account as string, afterSend: undefined as undefined | (() => void) };
   const word = (n: bigint): Hex => toHex(n, { size: 32 });
   const provider: Eip1193 = {
     async request({ method, params }) {
@@ -48,19 +50,22 @@ function fakeWallet(opts: { clock?: number; code?: Hex; usdcAllowance?: bigint; 
         }
         case "eth_sendTransaction": {
           sent.push(p[0] as Sent);
+          live.afterSend?.();
           return word(BigInt(sent.length));
         }
         case "eth_getTransactionReceipt":
           return { status: "0x1", transactionHash: word(1n), blockNumber: "0x2", blockHash: word(2n), transactionIndex: "0x0", from: account, to: account, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: "0x", type: "0x2", contractAddress: null };
         case "eth_chainId":
-          return "0x2105";
+          return live.chain;
+        case "eth_accounts":
+          return [live.account];
         default:
           throw new Error(`fake wallet: unexpected ${method}`);
       }
     },
   };
   const wallet: Wallet = { provider, account, view, suffix, nowSeconds: () => opts.clock ?? 500 };
-  return { wallet, sent, signed };
+  return { wallet, sent, signed, live };
 }
 
 describe("setup: two signatures and one transaction", () => {
@@ -170,5 +175,48 @@ describe("errors", () => {
     expect(reasonOf(new Error("boom\nstack"))).toBe("boom");
     expect(describeFailure(rejection)).toEqual({ kind: "rejected", text: "You rejected the request in your wallet. Nothing changed." });
     expect(describeFailure(new Error("reverted\nat x"))).toEqual({ kind: "failed", text: "The transaction failed: reverted." });
+  });
+});
+
+describe("a write goes out only on the expected chain and for the owner, checked at that moment", () => {
+  const REFUSAL = "Switch your wallet to Base. Nothing was sent.";
+
+  it("refuses to send after the wallet switched network following the signature (turn off: sign, then send)", async () => {
+    const { wallet, sent, live } = fakeWallet();
+    const permit = await signPermit(wallet, 5, 0n);
+    live.chain = "0x1";
+    await expect(sendRevoke(wallet, permit)).rejects.toThrow(REFUSAL);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses to sign on the wrong network", async () => {
+    const { wallet, signed, live } = fakeWallet();
+    live.chain = "0x1";
+    await expect(signManagers(wallet)).rejects.toThrow(REFUSAL);
+    await expect(signPermit(wallet, 5, 1n)).rejects.toThrow(REFUSAL);
+    expect(signed).toHaveLength(0);
+  });
+
+  it("refuses the repay itself when the network changes between the approval and the repay", async () => {
+    const { wallet, sent, live } = fakeWallet({ usdcAllowance: 0n });
+    live.afterSend = () => {
+      live.chain = "0x1";
+    };
+    await expect(sendRepay(wallet, 100_000_000n)).rejects.toThrow(REFUSAL);
+    expect(sent).toHaveLength(1); // the approval only
+    expect(sent[0]!.to.toLowerCase()).toBe(view.usdcToken.toLowerCase());
+  });
+
+  it("refuses a withdraw when the wallet's account is no longer the loan's owner", async () => {
+    const { wallet, sent, live } = fakeWallet();
+    live.account = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+    await expect(sendWithdraw(wallet, 5, 1n)).rejects.toThrow("Switch your wallet to the account that owns this loan. Nothing was sent.");
+    expect(sent).toHaveLength(0);
+  });
+
+  it("the page text for these refusals is the plain line, never a stack", () => {
+    expect(describeFailure(new NotReadyError(REFUSAL))).toEqual({ kind: "failed", text: REFUSAL });
+    const viemError = Object.assign(new Error("The current chain of the wallet (id: 1) does not match the target chain"), { name: "ChainMismatchError" });
+    expect(describeFailure(viemError)).toEqual({ kind: "failed", text: REFUSAL });
   });
 });

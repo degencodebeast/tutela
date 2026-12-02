@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,6 +43,14 @@ func (stubReader) ReadHealth(_ context.Context, _ common.Address) (loan.HealthVi
 	return loan.HealthView{}, nil
 }
 
+func (stubReader) ReadGuard(_ context.Context, _ common.Address) (loan.GuardView, error) {
+	return loan.GuardView{}, nil
+}
+
+func (stubReader) ReadAfter(_ context.Context, _ common.Address, _ string, _ int, _ *big.Int) (loan.AfterView, error) {
+	return loan.AfterView{}, nil
+}
+
 func TestAccessLogOffWhenNoLogFunction(t *testing.T) {
 	lines, _ := capture()
 	h := chain(t, nil)
@@ -78,5 +87,19 @@ func TestAccessLogRecordsRoutePatternAndStatusNeverAnAddress(t *testing.T) {
 		if strings.Contains(low, "dead") || strings.Contains(l, "SECRETVALUE") || strings.Contains(l, "secretquery") {
 			t.Errorf("log line carries an address, a header value or a query: %q", l)
 		}
+	}
+}
+
+func TestAccessLogNamesTheGuardAndAfterRoutesByPattern(t *testing.T) {
+	lines, logf := capture()
+	h := chain(t, logf)
+	for _, path := range []string{"/api/guard/" + someAddress, "/api/after/" + someAddress + "?action=withdraw&reserve=5&amount=1"} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set(secretName, secretValue)
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	want := []string{"api GET /api/guard/:address 200", "api GET /api/after/:address 200"}
+	if len(*lines) != 2 || (*lines)[0] != want[0] || (*lines)[1] != want[1] {
+		t.Fatalf("log lines = %q, want %q", *lines, want)
 	}
 }

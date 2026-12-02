@@ -7,7 +7,8 @@ import { createPublicClient, createWalletClient, encodeFunctionData, http, parse
 // signs on Anvil. scripts/page-path.sh stages a second loan (Anvil dev account 3) in STAGED_GUARD_BORROWER,
 // so these tests never change the loan the walking path reads. The tests run in order and build on each other.
 // The fork of this ticket: page-path.sh exports its address from FORK_PORT.
-const RPC = process.env.TUTELA_RPC_URL ?? "http://127.0.0.1:8545";
+const RPC = process.env.TUTELA_RPC_URL ?? "";
+if (!RPC) throw new Error("TUTELA_RPC_URL is not set: run this spec through scripts/page-path.sh (it sets the fork address from FORK_PORT)");
 const borrower = (process.env.STAGED_GUARD_BORROWER ?? "") as Address;
 const CONSENT =
   "I confirm I am not a US person, am eligible under my local law, and understand the guard sells part of my stock to repay my loan.";
@@ -36,6 +37,9 @@ async function installWallet(page: Page, account: string) {
         rejectNext: false,
         failNext: false,
         chain: null as string | null,
+        // A network switch that happens right after the next signature or transaction, as a user switching in the wallet would.
+        chainAfterSign: null as string | null,
+        chainAfterSend: null as string | null,
         signed: 0,
         hashes: [] as string[],
         accounts: false, // like a real wallet: no account is shared until the user connects
@@ -68,7 +72,12 @@ async function installWallet(page: Page, account: string) {
                 throw Object.assign(new Error("User rejected the request."), { code: 4001 });
               }
               state.signed += 1;
-              return forward(method, p);
+              const signature = await forward(method, p);
+              if (state.chainAfterSign) {
+                state.chain = state.chainAfterSign;
+                state.chainAfterSign = null;
+              }
+              return signature;
             case "eth_sendTransaction": {
               if (state.rejectNext) {
                 state.rejectNext = false;
@@ -82,6 +91,10 @@ async function installWallet(page: Page, account: string) {
               const tx = { gas: "0x2dc6c0", ...(p[0] as object) };
               const hash = (await forward(method, [tx])) as string;
               state.hashes.push(hash);
+              if (state.chainAfterSend) {
+                state.chain = state.chainAfterSend;
+                state.chainAfterSend = null;
+              }
               return hash;
             }
             default:
@@ -100,7 +113,7 @@ async function installWallet(page: Page, account: string) {
   );
 }
 
-type WalletState = { rejectNext: boolean; failNext: boolean; chain: string | null; signed: number; hashes: string[]; emit: (event: string) => void };
+type WalletState = { rejectNext: boolean; failNext: boolean; chain: string | null; chainAfterSign: string | null; chainAfterSend: string | null; signed: number; hashes: string[]; emit: (event: string) => void };
 const wallet = (page: Page) => page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet);
 const setWallet = (page: Page, patch: Partial<WalletState>) =>
   page.evaluate((p) => void Object.assign((window as unknown as { __wallet: WalletState }).__wallet, p), patch);
@@ -323,6 +336,42 @@ test("turn guard off: one signature and one transaction", async ({ page }) => {
   await keepHashes(page);
 });
 
+test("a network switch in the middle of a flow sends nothing more: setup Send and turn off (sign, then send)", async ({ page }) => {
+  const REFUSAL = "Switch your wallet to Base. Nothing was sent.";
+  await openLoan(page);
+  await connectWallet(page);
+  await page.getByLabel(CONSENT).check();
+  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
+  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
+  await expect(page.getByTestId("flow-text")).toHaveText("Send 1 transaction to turn the guard on.");
+  // The wallet moves to another network without telling the page; the Send button still looks live.
+  await setWallet(page, { chain: "0x1" });
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("flow-text")).toHaveText(REFUSAL);
+  expect((await wallet(page)).hashes).toHaveLength(0);
+  await setWallet(page, { chain: null });
+  await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
+  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is on.");
+  expect((await wallet(page)).hashes).toHaveLength(1);
+
+  // Turn off: the network changes right after the signature, before the transaction.
+  await page.getByRole("button", { name: "Turn guard off" }).click();
+  await setWallet(page, { chainAfterSign: "0x1" });
+  await page.getByRole("button", { name: "Turn guard off" }).last().click();
+  await expect(page.getByTestId("flow-text")).toHaveText(REFUSAL);
+  expect((await wallet(page)).hashes).toHaveLength(1);
+  await setWallet(page, { chain: null });
+  await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.");
+  await keepHashes(page);
+});
+
 test("error states: wallet rejected, transaction failed, wrong network", async ({ page }) => {
   await openLoan(page);
   await connectWallet(page);
@@ -419,6 +468,29 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await expect(page.getByTestId("withdraw-blocked")).toBeVisible({ timeout: 10_000 });
   await expect(withdrawButton).toBeDisabled();
   await expect(page.getByTestId("money-message")).not.toContainText("Withdraw done: 9");
+
+  // The network changes while the last re-read is still on its way: nothing is sent and the page does not say done.
+  delayMs = 2500;
+  await page.locator("#money-amount").fill("0.5");
+  await expect(withdrawButton).toBeEnabled({ timeout: 15_000 });
+  const sentBefore = (await wallet(page)).hashes.length;
+  await withdrawButton.click();
+  await setWallet(page, { chain: "0x1" });
+  await expect(page.getByTestId("money-message")).toHaveText("Switch your wallet to Base. Nothing was sent.", { timeout: 15_000 });
+  expect((await wallet(page)).hashes).toHaveLength(sentBefore);
+
+  // Repay: the network changes between the approval and the repay. The approval went out, the repay did not.
+  await setWallet(page, { chain: null });
+  await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
+  delayMs = 0;
+  await page.getByRole("tab", { name: "Repay" }).click();
+  await page.locator("#money-amount").fill("10");
+  await expect(page.getByRole("button", { name: "Repay", exact: true })).toBeEnabled({ timeout: 15_000 });
+  await setWallet(page, { chainAfterSend: "0x1" });
+  await page.getByRole("button", { name: "Repay", exact: true }).click();
+  await expect(page.getByTestId("money-message")).toHaveText("Switch your wallet to Base. Nothing was sent.", { timeout: 15_000 });
+  expect((await wallet(page)).hashes).toHaveLength(sentBefore + 1);
+  await expect(page.getByTestId("money-message")).not.toContainText("Repay done");
   await keepHashes(page);
 });
 

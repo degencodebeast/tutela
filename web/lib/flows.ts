@@ -3,6 +3,7 @@ import {
   createPublicClient,
   createWalletClient,
   custom,
+  defineChain,
   encodeFunctionData,
   getAddress,
   hexToBigInt,
@@ -58,9 +59,36 @@ const erc20Abi = parseAbi([
   "function balanceOf(address owner) view returns (uint256)",
 ]);
 
+/** The chain the page expects. Every write passes it, so viem asks the wallet for its chain and refuses on a mismatch. */
+function expectedChain(w: Wallet) {
+  return defineChain({ id: w.view.chainId, name: "Base", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [] } } });
+}
+
 function clients(w: Wallet): { pub: PublicClient; wallet: WalletClient } {
   const transport = custom(w.provider);
-  return { pub: createPublicClient({ transport }), wallet: createWalletClient({ account: w.account, transport }) };
+  return { pub: createPublicClient({ transport }), wallet: createWalletClient({ account: w.account, chain: expectedChain(w), transport }) };
+}
+
+/** A write was refused before it reached the wallet. Nothing was sent or signed. */
+export class NotReadyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotReadyError";
+  }
+}
+
+/**
+ * Right before a signature or a transaction: ask the wallet for its chain and its account now, and refuse unless
+ * the chain is the expected one and the account owns the loan. The screen's own state can be old by the time a
+ * flow reaches this point (an awaited read, a signature, a receipt), so it is never trusted here.
+ */
+async function assertReady(w: Wallet): Promise<void> {
+  const chain = Number(hexToBigInt((await w.provider.request({ method: "eth_chainId" })) as Hex));
+  if (chain !== w.view.chainId) throw new NotReadyError("Switch your wallet to Base. Nothing was sent.");
+  const accounts = (await w.provider.request({ method: "eth_accounts" })) as string[];
+  if ((accounts[0] ?? "").toLowerCase() !== w.account.toLowerCase()) {
+    throw new NotReadyError("Switch your wallet to the account that owns this loan. Nothing was sent.");
+  }
 }
 
 /** User code 4001 (EIP-1193) or "rejected" in the message: the user declined in the wallet. */
@@ -81,6 +109,11 @@ export type Failure = { kind: "rejected" | "failed"; text: string };
 
 /** The screen text for a failed wallet call. A rejection changed nothing; any other failure shows its short reason. */
 export function describeFailure(err: unknown): Failure {
+  if (err instanceof NotReadyError) return { kind: "failed", text: err.message };
+  // viem refused a send because the wallet is on another chain (viem/actions/wallet/sendTransaction: assertCurrentChain).
+  if ((err as { name?: unknown } | null)?.name === "ChainMismatchError") {
+    return { kind: "failed", text: "Switch your wallet to Base. Nothing was sent." };
+  }
   if (isRejection(err)) return { kind: "rejected", text: "You rejected the request in your wallet. Nothing changed." };
   return { kind: "failed", text: `The transaction failed: ${reasonOf(err)}.` };
 }
@@ -136,6 +169,7 @@ export async function signManagers(w: Wallet): Promise<SignedManagers> {
   const td = managersTypedData({
     chainId: w.view.chainId, spoke: w.view.spoke, user: w.account, giver: w.view.giver, taker: w.view.taker, nonce, deadline: await deadline(pub, w),
   });
+  await assertReady(w);
   const signature = await wallet.signTypedData({ account: w.account, ...td });
   return { managers: td.message, signature };
 }
@@ -153,6 +187,7 @@ export async function signPermit(w: Wallet, reserveId: number, amount: bigint): 
     chainId: w.view.chainId, taker: w.view.taker, spoke: w.view.spoke, reserveId: BigInt(reserveId), owner: w.account,
     spender: w.view.guardSetup, amount, nonce, deadline: await deadline(pub, w),
   });
+  await assertReady(w);
   const signature = await wallet.signTypedData({ account: w.account, ...td });
   return { permit: td.message, signature };
 }
@@ -161,7 +196,8 @@ export async function signPermit(w: Wallet, reserveId: number, amount: bigint): 
 
 async function send(w: Wallet, to: Address, data: Hex): Promise<Hex> {
   const { pub, wallet } = clients(w);
-  const hash = await wallet.sendTransaction({ account: w.account, chain: null, to, data, dataSuffix: w.suffix });
+  await assertReady(w);
+  const hash = await wallet.sendTransaction({ account: w.account, chain: expectedChain(w), to, data, dataSuffix: w.suffix });
   const receipt = await pub.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("The transaction failed on the chain.");
   return hash;
