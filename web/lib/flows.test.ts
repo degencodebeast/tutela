@@ -20,7 +20,7 @@ const view = parseGuardView({
 type Sent = { to: string; data: Hex };
 
 /** A wallet that answers like a chain at time 1,000,000 with nonce 3 on key 0, and records what it was asked. */
-function fakeWallet(opts: { code?: Hex; usdcAllowance?: bigint; signError?: unknown; callError?: boolean } = {}) {
+function fakeWallet(opts: { clock?: number; code?: Hex; usdcAllowance?: bigint; signError?: unknown; callError?: boolean } = {}) {
   const sent: Sent[] = [];
   const signed: unknown[] = [];
   const word = (n: bigint): Hex => toHex(n, { size: 32 });
@@ -58,7 +58,7 @@ function fakeWallet(opts: { code?: Hex; usdcAllowance?: bigint; signError?: unkn
       }
     },
   };
-  const wallet: Wallet = { provider, account, view, suffix };
+  const wallet: Wallet = { provider, account, view, suffix, nowSeconds: () => opts.clock ?? 500 };
   return { wallet, sent, signed };
 }
 
@@ -88,6 +88,15 @@ describe("setup: two signatures and one transaction", () => {
     expect(p.reserveId).toBe(5n);
     expect(trigger).toBe(1_150_000_000_000_000_000n);
     expect(target).toBe(1_250_000_000_000_000_000n);
+  });
+});
+
+describe("deadline", () => {
+  it("is the later of the chain time and this computer's time, plus 30 minutes", async () => {
+    const late = fakeWallet({ clock: 5_000_000 });
+    expect((await signManagers(late.wallet)).managers.deadline).toBe(5_000_000n + 1800n);
+    const early = fakeWallet({ clock: 5 });
+    expect((await signPermit(early.wallet, 5, 1n)).permit.deadline).toBe(1_000_000n + 1800n);
   });
 });
 

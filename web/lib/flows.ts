@@ -24,6 +24,8 @@ export type Wallet = {
   account: Address;
   view: GuardView;
   suffix: Hex;
+  /** Seconds since the epoch on this computer; tests replace it. */
+  nowSeconds?: () => number;
 };
 
 /** Seconds a signature stays valid. The page asks for a short deadline; the guard sets no maximum. */
@@ -111,9 +113,15 @@ export async function checkWallet(w: Wallet): Promise<WalletCheck> {
 
 // ---- signatures ---------------------------------------------------------------------------------------------
 
-async function deadline(pub: PublicClient): Promise<bigint> {
-  // The chain's own clock, so a copy of Base that runs behind real time still accepts the signature.
-  return (await pub.getBlock()).timestamp + DEADLINE_SECONDS;
+/**
+ * The later of the chain's last block time and this computer's clock, plus the window. On Base the two agree. On
+ * a local copy of Base the last block is old, but the next block takes the real time, so the chain's time alone
+ * would give a deadline that has already passed (Aave then refuses the signature as invalid).
+ */
+async function deadline(pub: PublicClient, w: Wallet): Promise<bigint> {
+  const block = (await pub.getBlock()).timestamp;
+  const now = BigInt(Math.floor((w.nowSeconds ?? (() => Date.now() / 1000))()));
+  return (block > now ? block : now) + DEADLINE_SECONDS;
 }
 
 export type SignedManagers = {
@@ -126,7 +134,7 @@ export async function signManagers(w: Wallet): Promise<SignedManagers> {
   const { pub, wallet } = clients(w);
   const nonce = await pub.readContract({ address: w.view.spoke, abi: spokeAbi, functionName: "nonces", args: [w.account, NONCE_KEY] });
   const td = managersTypedData({
-    chainId: w.view.chainId, spoke: w.view.spoke, user: w.account, giver: w.view.giver, taker: w.view.taker, nonce, deadline: await deadline(pub),
+    chainId: w.view.chainId, spoke: w.view.spoke, user: w.account, giver: w.view.giver, taker: w.view.taker, nonce, deadline: await deadline(pub, w),
   });
   const signature = await wallet.signTypedData({ account: w.account, ...td });
   return { managers: td.message, signature };
@@ -143,7 +151,7 @@ export async function signPermit(w: Wallet, reserveId: number, amount: bigint): 
   const nonce = await pub.readContract({ address: w.view.taker, abi: takerAbi, functionName: "nonces", args: [w.account, NONCE_KEY] });
   const td = withdrawPermitTypedData({
     chainId: w.view.chainId, taker: w.view.taker, spoke: w.view.spoke, reserveId: BigInt(reserveId), owner: w.account,
-    spender: w.view.guardSetup, amount, nonce, deadline: await deadline(pub),
+    spender: w.view.guardSetup, amount, nonce, deadline: await deadline(pub, w),
   });
   const signature = await wallet.signTypedData({ account: w.account, ...td });
   return { permit: td.message, signature };
