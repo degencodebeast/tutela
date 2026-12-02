@@ -49,6 +49,7 @@ for d in A B; do
   grep -q ":$other" "$tmp/$d/logs/server.log" && bad "run $d log names the other API port" || ok "run $d log never names the other API port"
   n="$(grep -c ' api GET /api/loan/:address ' "$tmp/$d/logs/server.log")"
   [ "$n" -ge 2 ] && ok "run $d API served $n loan requests" || bad "run $d API served $n loan requests, wanted at least 2"
+  if grep " api " "$tmp/$d/logs/server.log" | grep -q "0x"; then bad "run $d: an API log line carries an address"; else ok "run $d: no API log line carries an address"; fi
   nonok="$(grep ' api ' "$tmp/$d/logs/server.log" | grep -vc ' 200$')"
   [ "$nonok" = 0 ] && ok "run $d: every API request is a 200 (none refused for a wrong secret)" || bad "run $d: $nonok API request(s) not 200"
 done
