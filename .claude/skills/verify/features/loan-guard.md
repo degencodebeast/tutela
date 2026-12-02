@@ -1,0 +1,24 @@
+# Loan guard
+
+## Sub-features
+
+- Setup: guarded stock, trigger, target, allowance, consent box, wallet check, two signatures, one transaction.
+- Warning when the trigger is above the health factor now.
+- Change rule (one transaction), top up (one signature, one transaction), turn guard off (one signature, one transaction).
+- Guard status in a fixed order: Guard off, Stopped from your wallet, Guard cannot act (approvals removed), Not enough stock, Allowance too low, a market cause, Guard on.
+- Repay, withdraw (blocked when the health factor after is under 1.40) and supply.
+- Error states: wallet rejected, transaction failed, wrong network.
+
+## How to get to it (user POV)
+
+Open `/loan/<address>` for a loan on the fork, press `Connect wallet`, fill the form and press `Turn guard on`.
+
+## Driving it with Playwright
+
+`web/e2e/loan-guard.spec.ts`, run by `./.claude/skills/verify/scripts/verify.sh`. The page gets a wallet from `window.ethereum`; the spec installs one that signs and sends on Anvil for the staged loan on Anvil dev account 3 (`STAGED_GUARD_BORROWER`). Handles: `data-testid` `guard-word`, `guard-plate`, `guard-banner`, `guard-message`, `flow-text`, `plate-*`, `health-after-value`, `withdraw-blocked`, `wrong-network`. Proof: each write sent by the page ends with the Builder Code suffix, read back from the chain. Screenshot: `logs/verify/loan-guard.png`.
+
+## Gotchas
+
+- Every Anvil dev account carries an EIP-7702 delegation on Base, so Aave refuses its signatures. The spec clears the code of its borrower on the fork (`anvil_setCode`).
+- The spec sets up the second stock (AAPLc) with the fork-only stand-in token, as the stage command does for NVDAc.
+- Run `rm -rf web/.next` before the verify run if `npm run build` ran in the same folder: a production build in `.next` makes the dev server reload the page in a loop.

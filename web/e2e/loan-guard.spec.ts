@@ -333,7 +333,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   expect(before).toBeLessThan(1.4);
 
   await page.getByRole("tab", { name: "Withdraw" }).click();
-  await page.getByRole("radio", { name: "NVDAc" }).click();
+  await page.getByRole("region", { name: "Repay, withdraw and supply" }).getByRole("radio", { name: "NVDAc" }).click();
   await page.locator("#money-amount").fill("1");
   await expect(page.getByTestId("withdraw-blocked")).toHaveText("This would take your health factor under 1.4. Withdraw less.");
   await expect(page.getByRole("button", { name: "Withdraw stock" })).toBeDisabled();
@@ -346,7 +346,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await expect.poll(async () => Number(await page.getByTestId("health-factor").innerText())).toBeGreaterThan(1.4);
 
   await page.getByRole("tab", { name: "Withdraw" }).click();
-  await page.getByRole("radio", { name: "NVDAc" }).click();
+  await page.getByRole("region", { name: "Repay, withdraw and supply" }).getByRole("radio", { name: "NVDAc" }).click();
   await page.locator("#money-amount").fill("1");
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–");
   await expect(page.getByTestId("withdraw-blocked")).toHaveCount(0);
