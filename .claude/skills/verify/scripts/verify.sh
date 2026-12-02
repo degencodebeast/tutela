@@ -68,7 +68,7 @@ if run "$EVD/fork.log" ./scripts/start-fork.sh; then green; sed 's/^/  /' "$EVD/
 step "guard deploy on the fork"
 if run "$EVD/deploy.log" ./scripts/deploy-fork.sh; then green; tail -1 "$EVD/deploy.log" | sed 's/^/  /'; else red "see $EVD/deploy.log"; finish; fi
 
-rm -f logs/walking-path.png logs/health-page.png logs/loan-guard.png logs/borrow.png logs/borrow-guard.png logs/region-page.png logs/terms-page.png "$EVD/page-path.png" "$EVD/health-page.png" "$EVD/loan-guard.png" "$EVD/borrow.png" "$EVD/borrow-guard.png" "$EVD/region-page.png" "$EVD/terms-page.png"
+rm -f logs/walking-path.png logs/health-page.png logs/loan-guard.png logs/borrow.png logs/borrow-guard.png logs/region-page.png logs/terms-page.png logs/waitlist-light.png logs/waitlist-dark.png "$EVD/page-path.png" "$EVD/health-page.png" "$EVD/loan-guard.png" "$EVD/borrow.png" "$EVD/borrow-guard.png" "$EVD/region-page.png" "$EVD/terms-page.png"
 step "page path (stage, protect, page)"
 if run "$EVD/page-path.log" ./scripts/page-path.sh; then
   green; grep -E "Staged loan|passed" "$EVD/page-path.log" | sed 's/^/  /'
@@ -95,6 +95,8 @@ if [ -s logs/health-page.png ]; then cp logs/health-page.png "$EVD/health-page.p
 if [ -s logs/loan-guard.png ]; then cp logs/loan-guard.png "$EVD/loan-guard.png"; echo "  $EVD/loan-guard.png"; fi
 if [ -s logs/borrow.png ]; then cp logs/borrow.png "$EVD/borrow.png"; echo "  $EVD/borrow.png"; fi
 if [ -s logs/borrow-guard.png ]; then cp logs/borrow-guard.png "$EVD/borrow-guard.png"; echo "  $EVD/borrow-guard.png"; fi
+if [ -s logs/waitlist-light.png ]; then cp logs/waitlist-light.png "$EVD/waitlist-light.png"; echo "  $EVD/waitlist-light.png"; fi
+if [ -s logs/waitlist-dark.png ]; then cp logs/waitlist-dark.png "$EVD/waitlist-dark.png"; echo "  $EVD/waitlist-dark.png"; fi
 if [ -s logs/region-page.png ]; then cp logs/region-page.png "$EVD/region-page.png"; echo "  $EVD/region-page.png"; else red "no region screenshot"; fi
 if [ -s logs/terms-page.png ]; then cp logs/terms-page.png "$EVD/terms-page.png"; echo "  $EVD/terms-page.png"; else red "no terms screenshot"; fi
 
