@@ -2,6 +2,7 @@ package gap_test
 
 import (
 	"testing"
+	"time"
 
 	"tutela/backend/internal/gap"
 )
@@ -12,7 +13,9 @@ const h = int64(3600)
 const day1 = int64(1788220800)
 
 // Windows: day1+10h to day1+16h, and day1+30h to day1+50h.
-var windows = []gap.Window{{Start: day1 + 10*h, End: day1 + 16*h}, {Start: day1 + 30*h, End: day1 + 50*h}}
+func at(unix int64) time.Time { return time.Unix(unix, 0).UTC() }
+
+var windows = [][2]time.Time{{at(day1 + 10*h), at(day1 + 16*h)}, {at(day1 + 30*h), at(day1 + 50*h)}}
 
 func TestWorstTakesLargestMoveAcrossAPauseWindow(t *testing.T) {
 	ups := []gap.Update{
@@ -23,7 +26,7 @@ func TestWorstTakesLargestMoveAcrossAPauseWindow(t *testing.T) {
 		{Time: day1 + 29*h, Price: 90}, // last before window 2
 		{Time: day1 + 52*h, Price: 72}, // first after window 2: -20%
 	}
-	g, ok := gap.Worst(ups, gap.PauseWindows(windows))
+	g, ok := gap.Worst(ups, gap.AcrossPauses(windows))
 	if !ok {
 		t.Fatal("no gap")
 	}
@@ -36,7 +39,7 @@ func TestWorstTakesLargestMoveAcrossAPauseWindow(t *testing.T) {
 }
 
 func TestPauseWindowEndIsInclusiveForTheNextUpdateAndStartIsExclusiveForTheLast(t *testing.T) {
-	w := gap.PauseWindows([]gap.Window{{Start: day1 + 10*h, End: day1 + 16*h}})
+	w := gap.AcrossPauses([][2]time.Time{{at(day1 + 10*h), at(day1 + 16*h)}})
 	// the update at the start itself is not "before" the window
 	if w(gap.Update{Time: day1 + 10*h}, gap.Update{Time: day1 + 16*h}) {
 		t.Fatal("update at window start counted as before it")
@@ -52,7 +55,7 @@ func TestPauseWindowEndIsInclusiveForTheNextUpdateAndStartIsExclusiveForTheLast(
 
 func TestWorstRiseKeepsItsSign(t *testing.T) {
 	ups := []gap.Update{{Time: day1 + 9*h, Price: 50}, {Time: day1 + 17*h, Price: 60}}
-	g, ok := gap.Worst(ups, gap.PauseWindows(windows))
+	g, ok := gap.Worst(ups, gap.AcrossPauses(windows))
 	if !ok || g.Percent < 19.9 || g.Percent > 20.1 {
 		t.Fatalf("gap %+v ok %v", g, ok)
 	}
@@ -60,10 +63,10 @@ func TestWorstRiseKeepsItsSign(t *testing.T) {
 
 func TestWorstNoWindowCrossedGivesNoGap(t *testing.T) {
 	ups := []gap.Update{{Time: day1, Price: 50}, {Time: day1 + 1*h, Price: 60}}
-	if _, ok := gap.Worst(ups, gap.PauseWindows(windows)); ok {
+	if _, ok := gap.Worst(ups, gap.AcrossPauses(windows)); ok {
 		t.Fatal("expected no gap")
 	}
-	if _, ok := gap.Worst(nil, gap.PauseWindows(windows)); ok {
+	if _, ok := gap.Worst(nil, gap.AcrossPauses(windows)); ok {
 		t.Fatal("expected no gap for empty input")
 	}
 }

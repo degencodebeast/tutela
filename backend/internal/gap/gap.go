@@ -1,7 +1,10 @@
 // Package gap finds the worst overnight gap per stock in a list of feed updates.
 package gap
 
-import "math"
+import (
+	"math"
+	"time"
+)
 
 // Update is one feed update: a unix time in seconds and a price.
 type Update struct {
@@ -12,15 +15,12 @@ type Update struct {
 // Rule says whether the step from prev to next crosses a market break (a night, weekend or holiday).
 type Rule func(prev, next Update) bool
 
-// Window is a scheduled feed pause: unix seconds, start inclusive and end exclusive.
-type Window struct{ Start, End int64 }
-
-// PauseWindows counts a step as a break when the update before it came before a window start and the update after
-// it came at or after that window's end.
-func PauseWindows(windows []Window) Rule {
+// AcrossPauses counts a step as a gap when the update before it came before a pause window start and the update
+// after it came at or after that window's end. The windows come from the weekend package ([start, end) each).
+func AcrossPauses(windows [][2]time.Time) Rule {
 	return func(prev, next Update) bool {
 		for _, w := range windows {
-			if prev.Time < w.Start && next.Time >= w.End {
+			if prev.Time < w[0].Unix() && next.Time >= w[1].Unix() {
 				return true
 			}
 		}

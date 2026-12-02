@@ -11,7 +11,6 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"tutela/backend/internal/config"
-	"tutela/backend/internal/gap"
 	"tutela/backend/internal/loan"
 )
 
