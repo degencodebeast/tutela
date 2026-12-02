@@ -24,7 +24,7 @@ const someAddress = "0x00000000000000000000000000000000000dEaD1"
 
 func chain(t *testing.T, logf func(string, ...any)) http.Handler {
 	t.Helper()
-	inner := New(config.Config{}, stubReader{})
+	inner := New(config.Config{Guard: common.Address{0xAA}}, stubReader{}) // a guard is deployed, so the loan route reads
 	guarded, err := RequireSecret(secretName, secretValue, inner)
 	if err != nil {
 		t.Fatal(err)
