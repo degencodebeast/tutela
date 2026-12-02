@@ -17,9 +17,23 @@ const CLOSED_COUNTRIES: ReadonlySet<string> = new Set([
 
 /**
  * Closed Ukrainian regions (Q43): Crimea 43, Sevastopol 40, Donetsk 14, Luhansk 09. They count only when the
- * country is UA. The rest of Ukraine stays open, but a UA visitor whose region cannot be read is closed too (Q43).
+ * country is UA. The rest of Ukraine stays open, but a UA visitor whose region is not a known code is closed too (Q43).
  */
 const CLOSED_UA_REGIONS: ReadonlySet<string> = new Set(["43", "40", "14", "09"]);
+
+/**
+ * ISO 3166-2:UA, 27 codes, per en.wikipedia.org/wiki/ISO_3166-2:UA (revision 1385934436, 2026-11-16); recheck against ISO before mainnet.
+ * For country UA only these are valid regions. Any other UA value is unconfirmed and closed (Q43).
+ */
+export const UA_REGIONS: readonly string[] = [
+  "05", "07", "09", "12", "14", "18", "21", "23", "26", "30", "32", "35", "40", "43",
+  "46", "48", "51", "53", "56", "59", "61", "63", "65", "68", "71", "74", "77",
+];
+const UA_REGION_SET: ReadonlySet<string> = new Set(UA_REGIONS);
+
+export function isKnownUaRegion(region: string): boolean {
+  return UA_REGION_SET.has(region);
+}
 
 /** The header the host sets for the visitor's region. Not in the shared config: it is used only here. */
 export const REGION_HEADER = "x-vercel-ip-country-region";
@@ -41,12 +55,11 @@ function normalise(raw: string | null | undefined): string {
 /**
  * A region code: 1 to 3 letters or digits after trim and upper-case (Q43). The host sets only the region part
  * of ISO 3166-2, with no country prefix (confirmed: country UA, region 43). A leading "UA-" is stripped, so
- * "UA-43" also reads as 43. Anything else is "unknown". A padded number such as "043" is also "unknown": it
- * is not a code the host sends, and it would otherwise slip past the closed list.
+ * "UA-43" also reads as 43. Anything else is "unknown". For UA the code must also be on UA_REGIONS.
  */
 export function normaliseRegion(raw: string | null | undefined): string {
   const code = (raw?.trim().toUpperCase() ?? "").replace(/^UA-/, "");
-  return /^[A-Z0-9]{1,3}$/.test(code) && !/^0\d{2}$/.test(code) ? code : UNKNOWN_REGION;
+  return /^[A-Z0-9]{1,3}$/.test(code) ? code : UNKNOWN_REGION;
 }
 
 /** The visitor's region, with the same trust rule as the country: the host header on Vercel only. */
@@ -72,7 +85,7 @@ export function decideGate(
 ): { allowed: boolean } {
   if (!BLOCKED_ACTIONS.has(action)) return { allowed: true };
   if (country === UNKNOWN_COUNTRY || CLOSED_COUNTRIES.has(country)) return { allowed: false };
-  if (country === "UA") return { allowed: region !== UNKNOWN_REGION && !CLOSED_UA_REGIONS.has(region) };
+  if (country === "UA") return { allowed: isKnownUaRegion(region) && !CLOSED_UA_REGIONS.has(region) };
   return { allowed: true };
 }
 

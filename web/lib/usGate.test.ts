@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   decideGate,
   gateResponse,
+  isKnownUaRegion,
   normaliseRegion,
   REGION_HEADER,
   resolveCountry,
   resolveRegion,
+  UA_REGIONS,
   type GateAction,
 } from "./usGate";
 
@@ -114,27 +116,34 @@ describe("sanctioned countries and regions", () => {
       expect(decideGate("site", "UA", normaliseRegion(r)).allowed).toBe(false);
     }
   });
-  it("keeps other valid Ukrainian regions open", () => {
-    for (const r of ["30", "46", "UA-46", "ua-30"]) {
+  it("keeps the Ukrainian regions off the closed list open", () => {
+    for (const r of ["30", "46", "UA-46", "ua-30", "05", "77"]) {
       expect(decideGate("site", "UA", normaliseRegion(r)).allowed).toBe(true);
     }
   });
-  it("closes UA with a missing, empty or malformed region", () => {
-    for (const r of ["", "   ", "<x>", "043", "43,40", "UA-", "ABCD", null, undefined]) {
+  it("closes UA for any value that is not one of the 27 ISO codes", () => {
+    for (const r of ["043", "4", "00", "99", "kv", "", "   ", "<x>", "43,40", "UA-", "ABCD", null, undefined]) {
       expect(decideGate("site", "UA", normaliseRegion(r)).allowed).toBe(false);
     }
     expect(decideGate("site", "UA").allowed).toBe(false);
+  });
+  it("accepts each of the 27 codes as known", () => {
+    expect(UA_REGIONS).toHaveLength(27);
+    for (const r of UA_REGIONS) expect(isKnownUaRegion(r)).toBe(true);
+    expect(isKnownUaRegion("043")).toBe(false);
   });
   it("reads a region of 1 to 3 letters or digits, after trim, upper-case and a UA- prefix", () => {
     expect(normaliseRegion(" ua-43 ")).toBe("43");
     expect(normaliseRegion("kv")).toBe("KV");
     expect(normaliseRegion("4")).toBe("4");
+    expect(normaliseRegion("043")).toBe("043");
   });
   it("does not close non-UA visitors for a closed code, a missing or a junk region", () => {
     expect(decideGate("site", "DE", "43").allowed).toBe(true);
     expect(decideGate("site", "DE").allowed).toBe(true);
     expect(decideGate("site", "DE", normaliseRegion("<x>")).allowed).toBe(true);
     expect(decideGate("site", "PL", normaliseRegion("")).allowed).toBe(true);
+    expect(decideGate("site", "PL", normaliseRegion("043")).allowed).toBe(true);
   });
   it("does not close the same region code in another country", () => {
     expect(decideGate("site", "DE", "43").allowed).toBe(true);

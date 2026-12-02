@@ -1,4 +1,12 @@
-import { decideGate, resolveCountry, resolveRegion, UNKNOWN_COUNTRY, UNKNOWN_REGION, type GateEnv } from "./usGate";
+import {
+  decideGate,
+  isKnownUaRegion,
+  REGION_HEADER,
+  resolveCountry,
+  resolveRegion,
+  UNKNOWN_COUNTRY,
+  type GateEnv,
+} from "./usGate";
 
 /**
  * Paths a blocked visitor can still load (Q43): exact matches only, no prefix. Both are plain HTML with inline
@@ -14,15 +22,22 @@ export type BlockReason = "unconfirmed" | "region-unconfirmed" | "closed";
 
 function reasonFor(country: string, region: string): BlockReason {
   if (country === UNKNOWN_COUNTRY) return "unconfirmed";
-  if (country === "UA" && region === UNKNOWN_REGION) return "region-unconfirmed";
+  if (country === "UA" && !isKnownUaRegion(region)) return "region-unconfirmed";
   return "closed";
 }
 
-export type SiteDecision = { kind: "allow" } | { kind: "page"; reason: BlockReason } | { kind: "deny" };
+export type SiteDecision = { kind: "allow" } | { kind: "page"; reason: BlockReason; log?: string }
+  | { kind: "deny"; log?: string };
 
 /** Routes that are not pages get a 403; pages get the region page. */
 function isNonPage(pathname: string): boolean {
   return pathname === "/api" || pathname.startsWith("/api/") || pathname.startsWith("/_next/");
+}
+
+/** The log line for a blocked UA request: the raw region only, escaped so a header value cannot forge a line. */
+function uaLog(headers: Headers, env: GateEnv): string {
+  const raw = (env.VERCEL === "1" ? headers.get(REGION_HEADER) : env.TUTELA_DEV_REGION) ?? "";
+  return `blocked UA region ${JSON.stringify(raw.slice(0, 32))}`;
 }
 
 /**
@@ -40,6 +55,7 @@ export function decideSite(input: {
   const country = resolveCountry(headers, env, headerName);
   const region = resolveRegion(headers, env);
   if (decideGate("site", country, region).allowed) return { kind: "allow" };
-  if (isNonPage(pathname)) return { kind: "deny" };
-  return { kind: "page", reason: reasonFor(country, region) };
+  const log = country === "UA" ? uaLog(headers, env) : undefined;
+  if (isNonPage(pathname)) return { kind: "deny", log };
+  return { kind: "page", reason: reasonFor(country, region), log };
 }

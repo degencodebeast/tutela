@@ -16,6 +16,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
     decision = { kind: "deny" } as const;
   }
   if (decision.kind === "allow") return NextResponse.next();
+  if (decision.log) console.warn(decision.log);
   if (decision.kind === "page") return htmlResponse(regionPageHtml(decision.reason), 451);
   return new Response("Tutela is not available in your region", { status: 403 });
 }

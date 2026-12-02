@@ -119,7 +119,7 @@ describe("sanctioned places", () => {
     expect(decide("/", { [HEADER]: "UA", [regionHeader]: "30" }, onVercel)).toBe("allow");
   });
   it("blocks UA with a missing, empty or malformed region, with the region text", () => {
-    for (const r of [undefined, "", "<x>", "043", "43,40", "junk"]) {
+    for (const r of [undefined, "", "<x>", "043", "4", "00", "99", "kv", "43,40", "junk"]) {
       const headers: Record<string, string> = { [HEADER]: "UA" };
       if (r !== undefined) headers[regionHeader] = r;
       expect(decide("/", headers, onVercel)).toBe("page");
@@ -142,5 +142,32 @@ describe("sanctioned places", () => {
     expect(decide("/", { [HEADER]: "UA", [regionHeader]: "43" }, env)).toBe("allow");
     expect(reason({ [regionHeader]: "30" }, { TUTELA_DEV_COUNTRY: "UA" })).toBe("region-unconfirmed");
     expect(decide("/", {}, { TUTELA_DEV_COUNTRY: "UA", TUTELA_DEV_REGION: "UA-43" })).toBe("page");
+  });
+});
+
+describe("the log line for a blocked UA request", () => {
+  const regionHeader = "x-vercel-ip-country-region";
+  function logOf(headers: Record<string, string>, pathname = "/") {
+    const d = decideSite({ pathname, headers: new Headers(headers), env: onVercel, headerName: HEADER });
+    return d.kind === "allow" ? undefined : d.log;
+  }
+  it("holds only the raw region, escaped", () => {
+    expect(logOf({ [HEADER]: "UA", [regionHeader]: "043" })).toBe('blocked UA region "043"');
+    expect(logOf({ [HEADER]: "UA", [regionHeader]: "43" }, "/api/gate")).toBe('blocked UA region "43"');
+    expect(logOf({ [HEADER]: "UA" })).toBe('blocked UA region ""');
+  });
+  it("cannot be forged by the header value", () => {
+    const line = logOf({ [HEADER]: "UA", [regionHeader]: 'x"\u0001\t y\\' }) ?? "";
+    expect(line).toBe('blocked UA region ' + JSON.stringify('x"\u0001\t y\\'));
+    expect(line).not.toMatch(/[\u0000-\u001f]/);
+  });
+  it("cuts a long value", () => {
+    const line = logOf({ [HEADER]: "UA", [regionHeader]: "A".repeat(500) }) ?? "";
+    expect(line.length).toBeLessThan(100);
+  });
+  it("is absent for other countries, and for allowed UA requests", () => {
+    expect(logOf({ [HEADER]: "US", [regionHeader]: "43" })).toBeUndefined();
+    expect(logOf({ [HEADER]: "DE" })).toBeUndefined();
+    expect(logOf({ [HEADER]: "UA", [regionHeader]: "30" })).toBeUndefined();
   });
 });
