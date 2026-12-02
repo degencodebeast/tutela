@@ -1,4 +1,3 @@
-import path from "node:path";
 import type { ReactNode } from "react";
 import { renderToReadableStream } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
@@ -15,18 +14,16 @@ async function renderToStaticMarkup(node: ReactNode): Promise<string> {
   return new Response(stream).text();
 }
 
-const repoRoot = path.join(import.meta.dirname, "..", "..");
-const saved = { root: process.env.TUTELA_ROOT, config: process.env.TUTELA_CONFIG };
+const saved = { config: process.env.TUTELA_CONFIG };
 
 afterEach(() => {
-  for (const [key, value] of [["TUTELA_ROOT", saved.root], ["TUTELA_CONFIG", saved.config]] as const) {
+  for (const [key, value] of [["TUTELA_CONFIG", saved.config]] as const) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
 });
 
 function useConfig(file: "config/tutela.json" | "config/tutela.mainnet.json") {
-  process.env.TUTELA_ROOT = repoRoot;
   process.env.TUTELA_CONFIG = file;
 }
 

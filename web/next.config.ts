@@ -12,11 +12,17 @@ function commonAncestor(a: string, b: string): string {
 }
 
 const webDir = import.meta.dirname;
-// node_modules may be a link to a shared install (git worktrees); Turbopack must see both folders.
+// The page imports config/ and docs/ JSON from the repository root, so the root is the folder above web/.
+// node_modules may be a link to a shared install (git worktrees); the root must also hold that folder.
+const repoDir = path.dirname(webDir);
 const modulesDir = path.dirname(realpathSync(path.join(webDir, "node_modules")));
+const root = commonAncestor(repoDir, modulesDir);
 
+// Both options carry the same folder: the bundler resolves the imports above web/ inside it, and the
+// output trace (what a Vercel build ships) starts from it too.
 const nextConfig: NextConfig = {
-  turbopack: { root: commonAncestor(webDir, modulesDir) },
+  turbopack: { root },
+  outputFileTracingRoot: root,
 };
 
 export default nextConfig;

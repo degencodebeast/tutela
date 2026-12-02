@@ -1,5 +1,6 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+// The build imports both files, so a missing file stops `next build`, never a request. Imports are bundled; nothing is read by path.
+import forkFile from "../../config/tutela.json";
+import mainnetFile from "../../config/tutela.mainnet.json";
 
 export type Mode = "fork" | "mainnet";
 
@@ -30,18 +31,18 @@ export type SharedConfig = {
   builderCode: { value: string; isTestValue: boolean };
 };
 
-export function repoRoot(): string {
-  return process.env.TUTELA_ROOT ?? path.join(process.cwd(), "..");
-}
-
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
 }
 
-/** Reads the shared config file that TUTELA_CONFIG picks (default config/tutela.json), the config the server, page and keeper share. Server side only. */
-export async function readSharedConfig(): Promise<SharedConfig> {
-  const file = selectConfigPath(process.env);
-  const raw: unknown = JSON.parse(await readFile(path.join(repoRoot(), file), "utf8"));
+/** Both shared config files, keyed by the repository path that TUTELA_CONFIG names. */
+export const CONFIGS = {
+  "config/tutela.json": forkFile,
+  "config/tutela.mainnet.json": mainnetFile,
+} satisfies Record<(typeof CONFIG_PATHS)[number], unknown>;
+
+/** Checks one config file's shape and turns it into what the page needs. */
+export function parseSharedConfig(raw: unknown, file: string): SharedConfig {
   if (!isRecord(raw) || !isRecord(raw.builderCode)) throw new Error(`${file} has the wrong shape`);
   const { mode } = raw;
   if (mode !== "fork" && mode !== "mainnet") throw new Error(`unknown mode ${String(mode)}`);
@@ -60,4 +61,10 @@ export async function readSharedConfig(): Promise<SharedConfig> {
   const guardDeployed = typeof raw.deployment === "string" && raw.deployment !== "";
   if (mode === "fork" && !guardDeployed) throw new Error(`${file} needs a deployment in fork mode`);
   return { mode, forkLabel, guardDeployed, countryHeader, builderCode: { value, isTestValue } };
+}
+
+/** The shared config that TUTELA_CONFIG picks (default config/tutela.json), the config the server, page and keeper share. Server side only. */
+export async function readSharedConfig(env: Record<string, string | undefined> = process.env): Promise<SharedConfig> {
+  const file = selectConfigPath(env);
+  return parseSharedConfig(CONFIGS[file], file);
 }
