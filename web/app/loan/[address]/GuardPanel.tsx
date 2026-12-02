@@ -115,6 +115,9 @@ function providerOrNull(): Eip1193 | null {
  */
 export function GuardPanel({ view, suffix }: { view: GuardView; suffix: Hex }) {
   const router = useRouter();
+  // True once the page is interactive; the page tests wait for it before they click.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const [provider, setProvider] = useState<Eip1193 | null>(null);
   const [conn, setConn] = useState<Connection | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
@@ -393,7 +396,7 @@ export function GuardPanel({ view, suffix }: { view: GuardView; suffix: Hex }) {
 
   return (
     <>
-      <section className="t-panel" aria-label="Health and guard">
+      <section className="t-panel" aria-label="Health and guard" data-hydrated={hydrated}>
         <span className="screw tl" aria-hidden="true" />
         <span className="screw tr" aria-hidden="true" />
         <span className="screw bl" aria-hidden="true" />

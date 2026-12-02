@@ -122,6 +122,7 @@ async function openLoan(page: Page) {
   await installWallet(page, borrower);
   await page.goto(`/loan/${borrower}`);
   await expect(page.getByTestId("health-factor")).toBeVisible();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
 }
 
 async function connectWallet(page: Page) {
