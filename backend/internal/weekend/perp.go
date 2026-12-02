@@ -40,7 +40,7 @@ func PerpURL(fork bool, override string) string {
 // API from a browser and many page loads make one call.
 type PerpClient struct {
 	baseURL string
-	http    *http.Client
+	http    *http.Client // its Timeout is perpCallTimeout
 	now     func() time.Time
 
 	mu      sync.Mutex

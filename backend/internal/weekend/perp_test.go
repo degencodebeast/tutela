@@ -153,3 +153,22 @@ func TestParsePrice_refusesExponentAndHugeText(t *testing.T) {
 		t.Error("156.26 refused")
 	}
 }
+
+func TestPerpMarks_aSilentServerEndsAtTheTimeout(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer srv.Close()
+	defer close(release)
+	c := NewPerpClient(srv.URL)
+	if c.http.Timeout != perpCallTimeout || perpCallTimeout > 10*time.Second {
+		t.Fatalf("timeout = %v, want the named %v", c.http.Timeout, perpCallTimeout)
+	}
+	c.http.Timeout = 100 * time.Millisecond // same client, shorter limit, so the test is fast
+	start := time.Now()
+	if _, err := c.Marks(context.Background()); err == nil {
+		t.Fatal("a silent server must be an error")
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Errorf("the call took %v", time.Since(start))
+	}
+}
