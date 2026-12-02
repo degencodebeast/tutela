@@ -19,11 +19,20 @@ done
 [ "$A" != "$B" ] || { echo "the two fork ports must differ"; exit 1; }
 WA=$((3000 + 10#$A - 8600)) WB=$((3000 + 10#$B - 8600)) IA=$((8080 + 10#$A - 8600)) IB=$((8080 + 10#$B - 8600))
 tmp="$(mktemp -d)"
-cleanup() { trap '' INT TERM; rm -rf "$tmp"; }
+fail=0
+. "$here/page-isolation-lib.sh"
+# A failing or interrupted run keeps the logs of both runs in logs/ of this checkout (never deleted); a pass cleans up.
+cleanup() {
+  local rc=$?
+  trap '' INT TERM
+  if { [ "$fail" != 0 ] || [ "$rc" != 0 ]; } && { [ -f "$tmp/A/logs/run.log" ] || [ -f "$tmp/B/logs/run.log" ]; }; then
+    mkdir -p "$repo/logs" && keep_failed_logs "$tmp" "$repo/logs"
+  fi
+  rm -rf "$tmp"
+}
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-fail=0
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
 for p in $A $B $WA $WB $IA $IB $((IA + 620)) $((IB + 620)); do
@@ -59,8 +68,7 @@ for d in A B; do
   w="$(grep -c ' api GET /api/weekend/:address ' "$tmp/$d/logs/server.log")"
   [ "$w" -ge 1 ] && ok "run $d API served $w weekend request(s)" || bad "run $d API served no weekend request"
   if grep " api " "$tmp/$d/logs/server.log" | grep -q "0x"; then bad "run $d: an API log line carries an address"; else ok "run $d: no API log line carries an address"; fi
-  nonok="$(grep ' api ' "$tmp/$d/logs/server.log" | grep -vc ' 200$')"
-  [ "$nonok" = 0 ] && ok "run $d: every API request is a 200 (none refused for a wrong secret)" || bad "run $d: $nonok API request(s) not 200"
+  check_run_requests "$d" "$tmp/$d"
 done
 # each run has its own perp stub on 127.0.0.1, on 8700 + N (the API port plus 620), and it logged that address
 for d in A B; do

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Test: a failing isolation run keeps its logs and names each non-200 request. No fork: it feeds the helpers a
+# stubbed server log with one 500 and one 401, then a clean log.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/page-isolation-lib.sh"
+fail=0; out=""
+ok() { out+="ok: $1"$'\n'; }
+bad() { out+="FAIL: $1"$'\n'; }
+t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+mkdir -p "$t/A/logs" "$t/B/logs" "$t/kept"
+printf '%s\n' '2026-12-03T00:00:00Z api GET /api/loan/:address 200' \
+  '2026-12-03T00:00:01Z api GET /api/weekend/:address 500' \
+  '2026-12-03T00:00:02Z api POST /api/protect/:address 401' > "$t/A/logs/server.log"
+printf '%s\n' '2026-12-03T00:00:00Z api GET /api/loan/:address 200' > "$t/B/logs/server.log"
+echo "perp stub log" > "$t/A/logs/perpstub.log"; echo "web log" > "$t/B/logs/web.log"
+
+check_run_requests A "$t/A"; check_run_requests B "$t/B"
+printf '%s' "$out" | grep -q 'FAIL: run A: 2 API request(s) not 200: run A GET /api/weekend/:address 500;run A POST /api/protect/:address 401;' && echo "ok: failure line names method, path and status of each non-200 request" || { echo "FAIL: failure line: $out"; fail=1; }
+printf '%s' "$out" | grep -q 'ok: run B: every API request is a 200' && echo "ok: a clean run passes" || { echo "FAIL: clean run: $out"; fail=1; }
+
+msg="$(keep_failed_logs "$t" "$t/kept")"
+dest="${msg##* in }"
+[ -d "$dest" ] && echo "ok: kept folder exists and is printed" || { echo "FAIL: kept folder missing: $msg"; fail=1; }
+for f in A/server.log A/perpstub.log A/non-200-requests.txt B/server.log B/web.log; do
+  [ -s "$dest/$f" ] && echo "ok: kept $f" || { echo "FAIL: kept folder lacks $f"; fail=1; }
+done
+exit $fail
