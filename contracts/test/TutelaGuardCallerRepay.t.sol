@@ -56,6 +56,33 @@ contract TutelaGuardCallerRepayForkTest is FloorFork {
         assertEq(_repayOfProtect(7_890e6), 3_456e6, "repay = the cap");
     }
 
+    /// previewProtect takes the same amount and runs the same plan as protect (Q62a), so the preview's repay is the
+    /// repay that protect makes, at either side of the min.
+    function test_previewWithTheCallerAmount_matchesWhatProtectRepays() public {
+        _guardedNvdacBesideFallingAaplc(TEST_SLICE_CAP);
+        assertEq(guard.previewProtect(borrower, false, 2_468e6).repay, _repayOfProtect(2_468e6), "under the computed");
+        assertEq(
+            guard.previewProtect(borrower, false, 9_876_000e6).repay, _repayOfProtect(9_876_000e6), "over the computed"
+        );
+        assertEq(guard.previewProtect(borrower, false, 2_468e6).repay, 2_468e6, "the caller amount");
+    }
+
+    /// A zero amount, or one under the minimum repay, refuses with the existing RepayBelowMinimum (Q62a), both in
+    /// protect and in its preview.
+    function test_zeroOrUnderTheMinimumAmount_refusesWithRepayBelowMinimum() public {
+        _guardedNvdacBesideFallingAaplc(TEST_SLICE_CAP);
+        uint256 minimum = guard.MIN_REPAY();
+        uint256[2] memory amounts = [uint256(0), minimum - 1];
+        for (uint256 i; i < amounts.length; i++) {
+            bytes memory refusal = abi.encodeWithSelector(TutelaGuard.RepayBelowMinimum.selector, amounts[i], minimum);
+            vm.expectRevert(refusal);
+            guard.previewProtect(borrower, false, amounts[i]);
+            vm.expectRevert(refusal);
+            vm.prank(keeper);
+            guard.protect(borrower, false, amounts[i]);
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /// At the cap the pool asks for more stock than the floor allows; with the smaller caller amount the sale fills at

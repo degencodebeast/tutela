@@ -319,9 +319,11 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         _emitReceipt(plan, healthFactorAfter);
     }
 
-    /// The protect that would run now, or its revert.
-    function previewProtect(address borrower, bool zeroTip) external view returns (Plan memory) {
-        return _plan(borrower, zeroTip, type(uint256).max);
+    /// The protect that would run now with the same arguments, or its revert. It runs the same plan as protect, so
+    /// the repay, floor and slice agree. It cannot see Oversell: that check runs in the swap callback, against what
+    /// the pool really asks; only a simulated protect shows it.
+    function previewProtect(address borrower, bool zeroTip, uint256 maxRepay) external view returns (Plan memory) {
+        return _plan(borrower, zeroTip, maxRepay);
     }
 
     /// Morpho's flash-loan callback. Only Morpho, and only inside protect.

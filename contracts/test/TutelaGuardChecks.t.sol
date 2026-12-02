@@ -51,14 +51,14 @@ contract TutelaGuardChecksForkTest is GuardFork {
         _borrowTo(1.5e18);
         _pause(NVDAC);
         vm.expectRevert(abi.encodeWithSignature("RuleOff()"));
-        guard.previewProtect(borrower, false);
+        guard.previewProtect(borrower, false, type(uint256).max);
     }
 
     // ---------------------------------------------------------------- helpers
 
     function _expectRefusal(bytes memory reason) internal {
         vm.expectRevert(reason);
-        guard.previewProtect(borrower, false);
+        guard.previewProtect(borrower, false, type(uint256).max);
         vm.expectRevert(reason);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);

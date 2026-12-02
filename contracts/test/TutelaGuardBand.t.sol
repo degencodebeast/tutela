@@ -49,14 +49,14 @@ contract TutelaGuardBandForkTest is FloorFork {
             uint256 stock = stocks[i];
             _guardedLoanUnderTrigger(stock);
             assertEq(guard.effectiveBand(stock), 25_000 - _pinnedFeePpm(stock), "pinned: the ceiling less the fee");
-            TutelaGuard.Plan memory pinned = guard.previewProtect(borrower, false);
+            TutelaGuard.Plan memory pinned = guard.previewProtect(borrower, false, type(uint256).max);
             assertEq(pinned.floorPrice, _floorAt(pinned, CEILING_PPM), "floor 2.5% under the reference");
 
             vm.warp(block.timestamp + 200);
             vm.roll(block.number + 100);
             assertEq(IChargedFeePool(guard.pool(stock)).fee(), BASE_FEE_PPM, "the pool charges its base fee");
             assertEq(guard.effectiveBand(stock), 25_000 - BASE_FEE_PPM, "calm: the ceiling less the base fee");
-            TutelaGuard.Plan memory calm = guard.previewProtect(borrower, false);
+            TutelaGuard.Plan memory calm = guard.previewProtect(borrower, false, type(uint256).max);
             assertEq(calm.floorPrice, _floorAt(calm, CEILING_PPM), "floor still 2.5% under the reference");
             vm.prank(keeper);
             guard.protect(borrower, false, type(uint256).max);
@@ -71,7 +71,7 @@ contract TutelaGuardBandForkTest is FloorFork {
     function testFuzz_band_followsTheFee_andRefusesAtTheCeiling(uint24 feePpm) public {
         feePpm = uint24(bound(feePpm, 0, 50_000));
         _guardedLoanUnderTrigger(NVDAC);
-        uint256 floorBefore = guard.previewProtect(borrower, false).floorPrice;
+        uint256 floorBefore = guard.previewProtect(borrower, false, type(uint256).max).floorPrice;
         vm.mockCall(FEE_MODULE, abi.encodePacked(MODULE_FEE_READ), abi.encode(feePpm));
         uint256 reported = IChargedFeePool(guard.pool(NVDAC)).fee();
         // The pool reports the module's fee as it is, except 0, for which it reports its own default.
@@ -81,10 +81,10 @@ contract TutelaGuardBandForkTest is FloorFork {
             vm.expectRevert(refusal);
             guard.effectiveBand(NVDAC);
             vm.expectRevert(refusal);
-            guard.previewProtect(borrower, false);
+            guard.previewProtect(borrower, false, type(uint256).max);
         } else {
             assertEq(guard.effectiveBand(NVDAC), 25_000 - reported, "the ceiling less the fee");
-            assertEq(guard.previewProtect(borrower, false).floorPrice, floorBefore, "the fee does not move the floor");
+            assertEq(guard.previewProtect(borrower, false, type(uint256).max).floorPrice, floorBefore, "the fee does not move the floor");
         }
     }
 
@@ -93,10 +93,10 @@ contract TutelaGuardBandForkTest is FloorFork {
         _guardedLoanUnderTrigger(NVDAC);
         vm.mockCall(FEE_MODULE, abi.encodePacked(MODULE_FEE_READ), abi.encode(uint24(24_999)));
         assertEq(guard.effectiveBand(NVDAC), 1, "1 ppm left");
-        guard.previewProtect(borrower, false);
+        guard.previewProtect(borrower, false, type(uint256).max);
         vm.mockCall(FEE_MODULE, abi.encodePacked(MODULE_FEE_READ), abi.encode(uint24(25_000)));
         vm.expectRevert(abi.encodeWithSelector(TutelaGuard.FeeAtCeiling.selector, NVDAC, 25_000));
-        guard.previewProtect(borrower, false);
+        guard.previewProtect(borrower, false, type(uint256).max);
     }
 
     /// A real fee spike: the pool jumps 16% up; 61 s later the TWAP has caught up but the fee module's 120 s mean
@@ -114,7 +114,7 @@ contract TutelaGuardBandForkTest is FloorFork {
         assertGt(fee, 40_000, "the pool charges over 4%");
         bytes memory refusal = abi.encodeWithSelector(TutelaGuard.FeeAtCeiling.selector, NVDAC, fee);
         vm.expectRevert(refusal);
-        guard.previewProtect(borrower, false);
+        guard.previewProtect(borrower, false, type(uint256).max);
         vm.expectRevert(refusal);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
@@ -134,7 +134,7 @@ contract TutelaGuardBandForkTest is FloorFork {
     /// history) unchanged. Only the effective band narrows; the floor, the slice and the repay stay the same.
     function test_feeRise_movesOnlyTheEffectiveBand_notTheFloor() public {
         _guardedNvdacBesideFallingAaplc(1_000e6);
-        TutelaGuard.Plan memory before = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory before = guard.previewProtect(borrower, false, type(uint256).max);
         uint256 bandBefore = guard.effectiveBand(NVDAC);
         assertEq(bandBefore, 25_000 - 278, "pinned band");
         address pool = guard.pool(NVDAC);
@@ -150,7 +150,7 @@ contract TutelaGuardBandForkTest is FloorFork {
         uint256 fee = IChargedFeePool(pool).fee();
         assertGt(fee, 10_000, "the fee rose over 1%");
 
-        TutelaGuard.Plan memory risen = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory risen = guard.previewProtect(borrower, false, type(uint256).max);
         assertEq(guard.effectiveBand(NVDAC), 25_000 - fee, "the band narrowed by the fee");
         assertLt(guard.effectiveBand(NVDAC), bandBefore, "narrower than before");
         assertEq(risen.twapPrice, before.twapPrice, "TWAP held");
@@ -199,10 +199,10 @@ contract TutelaGuardBandForkTest is FloorFork {
         _guardedNvdacBesideFallingAaplc(1_000e6);
         vm.expectCall(guard.pool(NVDAC), abi.encodeWithSignature("fee()"));
         (bool ok, bytes memory result) =
-            address(guard).staticcall(abi.encodeCall(TutelaGuard.previewProtect, (borrower, false)));
+            address(guard).staticcall(abi.encodeCall(TutelaGuard.previewProtect, (borrower, false, type(uint256).max)));
         assertTrue(ok, "previewProtect runs under staticcall");
         TutelaGuard.Plan memory viaStatic = abi.decode(result, (TutelaGuard.Plan));
-        TutelaGuard.Plan memory plain = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plain = guard.previewProtect(borrower, false, type(uint256).max);
         assertEq(keccak256(abi.encode(viaStatic)), keccak256(abi.encode(plain)), "same plan");
         (ok, result) = address(guard).staticcall(abi.encodeCall(TutelaGuard.effectiveBand, (NVDAC)));
         assertTrue(ok, "effectiveBand runs under staticcall");
@@ -253,7 +253,7 @@ contract TutelaGuardBandForkTest is FloorFork {
         uint256 fee = IChargedFeePool(guard.pool(NVDAC)).fee();
         assertGt(fee, 15_000, "fee over 1.5%");
         assertLt(fee, 22_000, "fee under 2.2%");
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         assertEq(plan.repay, 200_000e6, "the cap sets the repay");
         vm.expectPartialRevert(TutelaGuard.Oversell.selector);
         vm.prank(keeper);
@@ -261,7 +261,7 @@ contract TutelaGuardBandForkTest is FloorFork {
 
         vm.revertToState(snapshot);
         _bigNvdacLoanAfterARise(20_000e6);
-        plan = guard.previewProtect(borrower, false);
+        plan = guard.previewProtect(borrower, false, type(uint256).max);
         assertEq(plan.repay, 20_000e6, "the smaller cap sets the repay");
         vm.recordLogs();
         vm.prank(keeper);

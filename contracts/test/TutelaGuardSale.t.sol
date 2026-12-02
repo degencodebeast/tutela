@@ -88,7 +88,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         uint256 suppliedBefore = LOAN.getUserSuppliedAssets(NVDAC, borrower);
         uint256 debtBefore = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
 
@@ -172,7 +172,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
             _openLoan(NVDAC, amounts[i], 1.5e18);
             _setup(NVDAC, type(uint256).max);
             _priceFallsTo(NVDAC, 1.1e18);
-            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
 
             // Stock units for the need: need (6 decimals) x 1e8 x 1e18 / (floor price x 1e6).
             uint256 stockTimesFloor = plan.need * 1e8 * 1e18;
@@ -199,7 +199,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
             uint256 poolUsdcBefore = _usdcOf(pool);
             uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
 
-            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
             vm.prank(keeper);
             guard.protect(borrower, false, type(uint256).max);
 
@@ -247,7 +247,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         vm.prank(MORPHO);
         assertTrue(IERC20(USDC).transfer(address(guard), 0.5e6), "stray USDC on the guard");
         uint256 feeRecipientBefore = _usdcOf(feeRecipient);
-        assertEq(guard.previewProtect(borrower, false).fee, 0, "no fee planned");
+        assertEq(guard.previewProtect(borrower, false, type(uint256).max).fee, 0, "no fee planned");
 
         vm.recordLogs();
         vm.prank(keeper);
@@ -323,7 +323,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
     function test_tip_isTheCeiling_onALargeRepay() public {
         _guardedNvdacBesideFallingAaplc(100_000e6);
-        assertGt(guard.previewProtect(borrower, false).repay, 25_000e6, "a repay above 25,000 USDC");
+        assertGt(guard.previewProtect(borrower, false, type(uint256).max).repay, 25_000e6, "a repay above 25,000 USDC");
         assertEq(_tipPaid(false), 25e6, "0.1% of the repay is above 25 USDC, held to the 25 USDC ceiling");
     }
 
@@ -338,7 +338,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _borrowExactly(20e6);
         _setup(NVDAC, 1e8);
         _priceFallsTo(NVDAC, 1.14e18);
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         assertLt(plan.repay, 5e6, "a repay under 5 USDC");
         uint256 tip = _tipPaid(false);
         assertLt(tip, 0.1e6, "under the minimum tip");
@@ -380,14 +380,14 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _poolFollowsOracle(NVDAC);
         uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
 
-        TutelaGuard.Plan memory toTarget = guard.previewProtect(borrower, true);
+        TutelaGuard.Plan memory toTarget = guard.previewProtect(borrower, true, type(uint256).max);
         assertApproxEqRel(toTarget.twapPrice, toTarget.oraclePrice, 0.001e18, "the TWAP followed the oracle");
         assertLt(toTarget.repay, 19e6, "under the cap: the repay to target");
         assertLt(liveDebt - toTarget.repay, 5e6, "the repay to target would leave under $5");
 
         guard = _deployGuard(_caps(TEST_SLICE_CAP));
         _setup(NVDAC, type(uint256).max);
-        assertEq(guard.previewProtect(borrower, true).repay, liveDebt, "repays the live debt");
+        assertEq(guard.previewProtect(borrower, true, type(uint256).max).repay, liveDebt, "repays the live debt");
         uint256 keeperBefore = _usdcOf(keeper);
         vm.prank(keeper);
         guard.protect(borrower, true, type(uint256).max);
@@ -407,7 +407,11 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _priceFallsTo(NVDAC, 0.85e18);
         _poolFollowsOracle(NVDAC);
         uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
-        assertEq(guard.previewProtect(borrower, true).repay, liveDebt, "with no caller limit the dust rule repays all");
+        assertEq(
+            guard.previewProtect(borrower, true, type(uint256).max).repay,
+            liveDebt,
+            "with no caller limit the dust rule repays all"
+        );
 
         vm.prank(keeper);
         guard.protect(borrower, true, 12.34e6);
@@ -415,6 +419,41 @@ contract TutelaGuardSaleForkTest is GuardFork {
         assertApproxEqAbs(
             LOAN.getUserTotalDebt(USDC_RESERVE, borrower), liveDebt - 12.34e6, 1, "repaid only the caller amount"
         );
+        _assertGuardHoldsNothing(NVDAC);
+    }
+
+    /// The caller's amount is a hard ceiling over the dust rule even where it leaves less than the minimum repay
+    /// (Q62a): on the $20 debt the guard's own plan repays it all, a caller amount $3.21 under that repays only the
+    /// caller amount. Nothing is stranded: when the loan falls under the trigger again, the next protect repays the
+    /// small debt in full through the full-debt exception of the minimum repay.
+    function test_dustRule_callerAmountJustUnderTheFullRepay_leavesASmallDebt_thatTheNextProtectClears() public {
+        uint256 price = ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
+        _supply(NVDAC, 30e8 * 1e8 / price);
+        _borrowExactly(20e6);
+        _setup(NVDAC, type(uint256).max);
+        _priceFallsTo(NVDAC, 0.85e18);
+        _poolFollowsOracle(NVDAC);
+        uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        uint256 toTarget = guard.previewProtect(borrower, true, liveDebt - 5e6).repay;
+        assertEq(guard.previewProtect(borrower, true, type(uint256).max).repay, liveDebt, "the dust rule repays all");
+        uint256 maxRepay = liveDebt - 3.21e6;
+        assertGt(maxRepay, toTarget, "the caller amount is over the repay to target: only the dust rule is cut");
+        assertEq(guard.previewProtect(borrower, true, maxRepay).repay, maxRepay, "preview: the caller amount");
+
+        vm.prank(keeper);
+        guard.protect(borrower, true, maxRepay);
+        uint256 leftover = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        // The spoke rounds the repaid debt shares down, so up to 1 unit (1e-6 USDC) more debt can stay.
+        assertApproxEqAbs(leftover, 3.21e6, 1, "repaid only the caller amount");
+        assertLt(leftover, guard.MIN_REPAY(), "the debt left is under the minimum repay");
+
+        _priceFallsTo(NVDAC, 0.9e18);
+        _poolFollowsOracle(NVDAC);
+        TutelaGuard.Plan memory clear = guard.previewProtect(borrower, true, 7.77e6);
+        assertEq(clear.repay, leftover, "the full-debt exception: repay equals the live debt");
+        vm.prank(keeper);
+        guard.protect(borrower, true, 7.77e6);
+        assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), 0, "the next protect cleared the small debt");
         _assertGuardHoldsNothing(NVDAC);
     }
 
@@ -431,7 +470,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _setup(NVDAC, type(uint256).max);
 
         assertEq(guard.sliceCap(NVDAC), liveDebt, "the cap is exactly the live debt");
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true, type(uint256).max);
         assertEq(plan.repay, liveDebt, "repays the live debt at the cap");
         vm.prank(keeper);
         guard.protect(borrower, true, type(uint256).max);
@@ -465,7 +504,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
             abi.encode(cumulatives, new uint160[](2))
         );
 
-        uint256 got = guard.previewProtect(borrower, false).twapPrice;
+        uint256 got = guard.previewProtect(borrower, false, type(uint256).max).twapPrice;
 
         (uint256 low, uint256 high) = _usdcPerStockBounds(-tick);
         assertLe(high - low, high / 1e30 + 2, "the reference brackets the exact price within a few wei");
@@ -752,7 +791,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
     /// the oracle price equal to the TWAP.
     function _nvdacOracleAtTwapTimes(uint256 bps) internal returns (uint256 twapEquivalent) {
         uint256 usdcPrice = ISpokeOracle(LOAN.ORACLE()).getReservePrice(USDC_RESERVE);
-        twapEquivalent = guard.previewProtect(borrower, false).twapPrice * usdcPrice / 1e18;
+        twapEquivalent = guard.previewProtect(borrower, false, type(uint256).max).twapPrice * usdcPrice / 1e18;
         _mockNvdacOracle(twapEquivalent * bps / 10_000);
     }
 

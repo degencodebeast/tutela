@@ -47,7 +47,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _setup(NVDAC, 100e8);
         _priceFallsTo(NVDAC, 1.1e18);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
 
@@ -82,7 +82,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
                 if (c == 0) hfAtTheFall = hf;
                 assertEq(hf, hfAtTheFall, "the same loan at the same price in every case");
 
-                TutelaGuard.Plan memory plan = guard.previewProtect(borrower, zeroTip);
+                TutelaGuard.Plan memory plan = guard.previewProtect(borrower, zeroTip, type(uint256).max);
                 assertLt(plan.repay, TEST_SLICE_CAP, "the target binds, not the cap");
                 assertEq(plan.fee, plan.repay * fee / 10_000, "fee at the lowered rate");
                 vm.prank(keeper);
@@ -114,7 +114,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _setup(NVDAC, 5e8);
         _priceFallsTo(NVDAC, 1.1e18);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         assertEq(plan.repay, _repayLimitFor(5e8, plan.floorPrice, 10 + 200), "the limit with fee + 2% tip");
         assertLe(plan.slice, 5e8, "the slice fits the allowance");
         vm.prank(keeper);
@@ -130,7 +130,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         uint256 allowance = 50e8 * 1e8 / ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
         _topUp(NVDAC, allowance);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         assertLe(plan.slice, allowance, "the slice fits the allowance");
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
@@ -142,7 +142,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _setup(NVDAC, 5e8);
         _priceFallsTo(NVDAC, 1.1e18);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true, type(uint256).max);
         assertEq(plan.repay, _repayLimitFor(5e8, plan.floorPrice, 10), "repay = the allowance limit with the fee");
         assertLe(plan.slice, 5e8, "the slice fits the allowance");
         assertGe(plan.slice + 5, 5e8, "the allowance binds");
@@ -160,7 +160,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _setup(NVDAC, type(uint256).max);
         _priceFallsTo(AAPLC, 1.1e18);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true, type(uint256).max);
         assertEq(plan.repay, _repayLimitFor(2e8, plan.floorPrice, 10), "repay = the balance limit with the fee");
         assertLe(plan.slice, 2e8, "the slice fits the supplied stock");
         assertGe(plan.slice + 5, 2e8, "the supplied stock binds");
@@ -175,17 +175,17 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _openLoan(NVDAC, 100e8, 1.5e18);
         _setup(NVDAC, 5e8);
         _priceFallsTo(NVDAC, 1.1e18);
-        TutelaGuard.Plan memory atTen = guard.previewProtect(borrower, true);
+        TutelaGuard.Plan memory atTen = guard.previewProtect(borrower, true, type(uint256).max);
 
         vm.prank(deployer);
         guard.lowerFee(5);
-        TutelaGuard.Plan memory atFive = guard.previewProtect(borrower, true);
+        TutelaGuard.Plan memory atFive = guard.previewProtect(borrower, true, type(uint256).max);
         assertEq(atFive.repay, _repayLimitFor(5e8, atFive.floorPrice, 5), "the limit at 5 bps");
         assertGt(atFive.repay, atTen.repay, "a lower fee, a larger repay");
 
         vm.prank(deployer);
         guard.lowerFee(0);
-        TutelaGuard.Plan memory atZero = guard.previewProtect(borrower, true);
+        TutelaGuard.Plan memory atZero = guard.previewProtect(borrower, true, type(uint256).max);
         assertEq(atZero.repay, _repayLimitFor(5e8, atZero.floorPrice, 0), "the limit at 0");
         assertGt(atZero.repay, atFive.repay, "no fee, the largest repay");
         assertLe(atZero.slice, 5e8, "the slice fits the allowance");
@@ -199,8 +199,8 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _setup(NVDAC, 100e8);
         _priceFallsTo(NVDAC, 1.1e18);
 
-        TutelaGuard.Plan memory withTip = guard.previewProtect(borrower, false);
-        TutelaGuard.Plan memory zeroTip = guard.previewProtect(borrower, true);
+        TutelaGuard.Plan memory withTip = guard.previewProtect(borrower, false, type(uint256).max);
+        TutelaGuard.Plan memory zeroTip = guard.previewProtect(borrower, true, type(uint256).max);
         // Without the tip each repay unit withdraws less stock, so reaching the target takes a smaller repay.
         assertLt(zeroTip.repay, withTip.repay, "smaller repay");
         assertLt(zeroTip.slice, withTip.slice, "smaller slice");
@@ -237,7 +237,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _priceFallsTo(SPCXC, 1.1e18);
         uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
 
@@ -265,7 +265,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertGt(newKey, 0, "nonzero latest key");
         _priceFallsTo(NVDAC, 1.12e18);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
 
@@ -305,7 +305,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         uint256 hf = LOAN.getUserAccountData(borrower).healthFactor;
         uint256 steps;
         while (hf < 1.15e18) {
-            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
             assertLe(plan.repay, 1_000e6, "never above the cap");
             vm.prank(keeper);
             guard.protect(borrower, false, type(uint256).max);
@@ -324,12 +324,12 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _openLoan(NVDAC, 100e8, 1.5e18);
         _setup(NVDAC, 100e8);
         _priceFallsTo(NVDAC, 1.1e18);
-        uint256 fullSlice = guard.previewProtect(borrower, false).slice;
+        uint256 fullSlice = guard.previewProtect(borrower, false, type(uint256).max).slice;
         uint256 allowance = fullSlice - 1;
         _topUp(NVDAC, allowance);
         uint256 supplied = LOAN.getUserSuppliedAssets(NVDAC, borrower);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
 
@@ -344,10 +344,10 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _openLoan(NVDAC, 100e8, 1.5e18);
         _setup(NVDAC, 100e8);
         _priceFallsTo(NVDAC, 1.1e18);
-        uint256 fullSlice = guard.previewProtect(borrower, false).slice;
+        uint256 fullSlice = guard.previewProtect(borrower, false, type(uint256).max).slice;
         for (uint256 allowance = fullSlice / 2; allowance < fullSlice / 2 + 40; allowance++) {
             _topUp(NVDAC, allowance);
-            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
             assertLe(plan.slice, allowance, "fits");
         }
     }
@@ -360,7 +360,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _setup(NVDAC, 100e8);
         _priceFallsTo(AAPLC, 1.1e18);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
 
@@ -375,7 +375,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _setup(NVDAC, type(uint256).max);
         _priceFallsTo(NVDAC, 1.1e18);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
 
@@ -390,7 +390,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _topUp(NVDAC, type(uint256).max);
         _priceFallsTo(NVDAC, 1.1e18);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
 
@@ -419,7 +419,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         spoke.addDynamicReserveConfig(AAPLC, cfg);
 
         vm.expectPartialRevert(TutelaGuard.HealthNotRaised.selector);
-        guard.previewProtect(borrower, false);
+        guard.previewProtect(borrower, false, type(uint256).max);
         vm.expectPartialRevert(TutelaGuard.HealthNotRaised.selector);
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
@@ -447,7 +447,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _setup(NVDAC, 1e8);
         _priceFallsTo(NVDAC, 1.14e18);
 
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
         assertLt(plan.repay, 5e6, "under the set minimum");
         vm.prank(keeper);
         guard.protect(borrower, false, type(uint256).max);
@@ -549,7 +549,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         uint256 hf = LOAN.getUserAccountData(borrower).healthFactor;
         for (uint256 step; step < 40 && hf < 1.15e18; step++) {
-            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, type(uint256).max);
             uint256 allowanceBefore = _allowanceLeft(NVDAC);
             uint256 suppliedBefore = LOAN.getUserSuppliedAssets(NVDAC, borrower);
             vm.prank(keeper);
