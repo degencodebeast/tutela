@@ -44,6 +44,16 @@ describe("apiRequest", () => {
       expect(init.signal).toBeInstanceOf(AbortSignal);
     }
   });
+  it("calls the guard and after routes, with the query only on the after route", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok-123");
+    vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await apiRequest("guard", address);
+    await apiRequest("after", address, undefined, new URLSearchParams({ action: "withdraw", reserve: "5", amount: "7" }));
+    const urls = (fetchMock.mock.calls as unknown as [string, RequestInit][]).map(([url]) => url);
+    expect(urls).toEqual([`http://api.test:9/api/guard/${address}`, `http://api.test:9/api/after/${address}?action=withdraw&reserve=5&amount=7`]);
+  });
   it("refuses an endpoint name or an address that is not on the fixed map", async () => {
     vi.stubEnv("TUTELA_API_TOKEN", "tok-123");
     const fetchMock = vi.fn(async () => new Response("{}"));

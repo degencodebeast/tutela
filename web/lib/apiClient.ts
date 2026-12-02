@@ -6,6 +6,8 @@ export type ApiEnv = Readonly<Record<string, string | undefined>>;
 const ENDPOINTS = {
   health: (address: Address) => `/api/health/${address}`,
   loan: (address: Address) => `/api/loan/${address}`,
+  guard: (address: Address) => `/api/guard/${address}`,
+  after: (address: Address) => `/api/after/${address}`,
 } as const;
 
 export type Endpoint = keyof typeof ENDPOINTS;
@@ -31,11 +33,17 @@ export function bearerHeaders(env: ApiEnv): Record<string, string> {
  * One call to the Go server. The path comes from the fixed map, the address must be well formed, a redirect is an
  * error (the token never follows one) and a silent server ends the call after the timeout.
  */
-export async function apiRequest(endpoint: Endpoint, address: Address, timeoutMs: number = CALL_TIMEOUT_MS): Promise<Response> {
+export async function apiRequest(
+  endpoint: Endpoint,
+  address: Address,
+  timeoutMs: number = CALL_TIMEOUT_MS,
+  query?: URLSearchParams,
+): Promise<Response> {
   const route = Object.hasOwn(ENDPOINTS, endpoint) ? ENDPOINTS[endpoint] : undefined;
   if (!route) throw new Error("unknown endpoint");
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("bad address");
-  return fetch(`${apiBase(process.env)}${route(address)}`, {
+  const suffix = query && query.size > 0 ? `?${query}` : "";
+  return fetch(`${apiBase(process.env)}${route(address)}${suffix}`, {
     cache: "no-store",
     headers: bearerHeaders(process.env),
     redirect: "error",

@@ -47,4 +47,6 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
+. scripts/mem-floor.sh
+wait_for_memory   # the production build in the next step is a heavy job
 cd web && npm run --silent test:e2e

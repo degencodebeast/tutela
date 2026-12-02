@@ -11,9 +11,11 @@ export default defineConfig({
   timeout: 60_000,
   use: { baseURL: baseUrl, ...devices["Desktop Chrome"] },
   webServer: {
-    command: `npx next dev --hostname 127.0.0.1 --port ${port}`,
+    // A production build, served by `next start`: no page is compiled while a test runs, so nothing rebuilds when a
+    // file under config/ changes (a fork deploy rewrites config/abi). The build runs after the fork deploy.
+    command: `npx next build && npx next start --hostname 127.0.0.1 --port ${port}`,
     url: `${baseUrl}/region`,
     reuseExistingServer: false,
-    timeout: 120_000,
+    timeout: 300_000,
   },
 });

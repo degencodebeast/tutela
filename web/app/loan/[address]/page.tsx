@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
 import { ForkLabel } from "../../ForkLabel";
 import { SiteHeader } from "../../SiteHeader";
+import { NotDeployed } from "../NotDeployed";
 import { GuardPanel } from "./GuardPanel";
 import { builderCodeSuffix } from "@/lib/builderCode";
 import { limitsSummary } from "@/lib/guardLimits";
-import { readLimits } from "@/lib/termsConfig";
-import { repoRoot } from "@/lib/sharedConfig";
+import { guardLimits } from "@/lib/termsConfig";
 import { fetchGuard } from "@/lib/guardApi";
 import { fetchLoan, isAddress, type ProtectCheck, type Receipt } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
@@ -83,7 +83,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
         <GuardPanel
           view={guard.view}
           suffix={builderCodeSuffix(config.builderCode.value)}
-          limitsText={limitsSummary(await readLimits(repoRoot()))}
+          limitsText={limitsSummary(guardLimits())}
         />
       )}
       <ProtectCheckLine check={result.view.protectCheck} />
@@ -93,6 +93,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
 }
 
 export default async function LoanPage({ params }: { params: Promise<{ address: string }> }) {
+  if (!(await readSharedConfig()).guardDeployed) return <NotDeployed />;
   const { address } = await params;
   if (!isAddress(address)) notFound();
   return (
