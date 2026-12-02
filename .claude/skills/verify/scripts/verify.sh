@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verify the page path end to end on a local Anvil fork of Base mainnet at the pinned block.
-# Waits for the memory floor, starts the fork on FORK_PORT (8545 when unset, else 8600 to 8699), deploys, drives the page,
+# Waits for the memory guard, starts the fork on FORK_PORT (8545 when unset, else 8600 to 8699), deploys, drives the page,
 # scans this skill, tears down. A busy fork port is refused and left alone.
 # Exit 0 = every step green. Evidence stays in logs/verify/ after teardown.
 # Needs BASE_RPC_URL in the environment (the fork source; never printed).
@@ -50,8 +50,8 @@ mkdir -p "$EVD"
 step "fork port"
 if fork_port_check; then green; echo "  port $FORK_PORT"; else red "FORK_PORT is not allowed"; finish; fi
 
-step "memory floor"
-if wait_for_memory; then green; else red "memory floor check failed"; finish; fi
+step "memory guard"
+if wait_for_memory; then green; else red "memory guard check failed"; finish; fi
 
 step "fork source set"
 if [ -n "${BASE_RPC_URL:-}" ]; then green; else red "BASE_RPC_URL not set"; finish; fi

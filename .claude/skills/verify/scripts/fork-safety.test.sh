@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test: the memory floor waits on memory only (fake vm_stat on PATH), REHEARSAL.lock has one owner, a timeout failure
+# Test: the memory guard waits on memory only (fake memory_pressure on PATH), REHEARSAL.lock has one owner, a timeout failure
 # reruns once before it counts, and the shared port rule. No fork, no network.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -11,40 +11,46 @@ ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', wanted '$3')"; fi; }
 
-# --- memory floor. Fake vm_stat: page size 16384 bytes; free + inactive pages come from a file, so a test can change them.
+# --- memory guard. Fake memory_pressure on PATH: the percentage comes from a file, so a test can change it.
 mkdir -p "$tmp/fakebin"
-cat > "$tmp/fakebin/vm_stat" <<'FAKE'
+cat > "$tmp/fakebin/memory_pressure" <<'FAKE'
 #!/bin/sh
-read free inactive < "$VM_PAGES"
-echo "Mach Virtual Memory Statistics: (page size of 16384 bytes)"
-echo "Pages free:                               $free."
-echo "Pages active:                             999999."
-echo "Pages inactive:                           $inactive."
+cat "$MP_OUT"
 FAKE
-chmod +x "$tmp/fakebin/vm_stat"
-export VM_PAGES="$tmp/pages"
-# 16384-byte pages: 64 pages = 1 MB. 60000 free + 60000 inactive = 120000 pages = 1875 MB (below 2048).
-echo "60000 60000" > "$VM_PAGES"
-(PATH="$tmp/fakebin:$PATH"; . "$repo/scripts/mem-floor.sh"; mem_available_mb) > "$tmp/mb"
-check "free plus inactive pages counted, active ignored" "$(cat "$tmp/mb")" 1875
-# default floor is 2048: below it the wait loop reports and sleeps; raise the memory during the wait and it returns.
-echo "60000 60000" > "$VM_PAGES"
-( sleep 2; echo "70000 70000" > "$VM_PAGES" ) &
-s=$SECONDS
-out="$(PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" 2>&1)"; rc=$?
-check "below the floor: waits, then continues when memory frees" "$rc" 0
-echo "$out" | grep -q "floor 2048 MB" && ok "wait line names the floor" || bad "wait line missing: $out"
+chmod +x "$tmp/fakebin/memory_pressure"
+export MP_OUT="$tmp/mp"
+mp() { printf 'The system has 17179869184 (1048576 pages with a page size of 16384).\nSystem-wide memory free percentage: %s%%\n' "$1" > "$MP_OUT"; }
+guard() { PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 "$@" bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo"; }
+mp 42; (PATH="$tmp/fakebin:$PATH"; . "$repo/scripts/mem-floor.sh"; mem_free_pct) > "$tmp/pct"
+check "free percentage read from memory_pressure" "$(cat "$tmp/pct")" 42
+# 30% starts at once
+mp 30; s=$SECONDS; guard >/dev/null 2>&1; rc=$?
+check "30% starts" "$rc" 0
+[ $((SECONDS - s)) -lt 3 ] && ok "30%: no wait" || bad "30%: waited"
+# 29% waits (and says so); it starts when the memory frees
+mp 29; ( sleep 2; mp 35 ) & mpid=$!
+s=$SECONDS; out="$(guard 2>&1)"; rc=$?
+check "29% waits, then continues when memory frees" "$rc" 0
+wait "$mpid"
+echo "$out" | grep -q "29% free, the job needs 30%" && ok "wait line names both numbers" || bad "wait line missing: $out"
 [ $((SECONDS - s)) -ge 2 ] && ok "it did wait" || bad "it did not wait"
-# above the floor: no wait at once
-s=$SECONDS
-PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=30 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1
-[ $((SECONDS - s)) -lt 5 ] && ok "above the floor: no wait" || bad "waited above the floor"
-# the floor is one named setting
-PATH="$tmp/fakebin:$PATH" HEAVY_MEM_FLOOR_MB=4096 HEAVY_MEM_POLL_SECS=1 timeout 4 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1; rc=$?
-check "raised floor (4096 MB) keeps waiting" "$rc" 124
-PATH="$tmp/fakebin:$PATH" HEAVY_MEM_FLOOR_MB=abc bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1; rc=$?
-check "floor that is not a number is refused" "$rc" 1
-grep -q 'HEAVY_MEM_FLOOR_MB' "$repo/scripts/with-fork.sh" "$repo/.claude/skills/verify/scripts/verify.sh" && bad "floor value repeated outside mem-floor.sh" || ok "floor is named only in mem-floor.sh"
+mp 29; timeout 3 env PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1
+check "29% keeps waiting while memory stays low" "$?" 124
+# unreadable output fails closed, with a clear message
+echo "garbage" > "$MP_OUT"
+out="$(timeout 3 env PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" 2>&1)"; rc=$?
+check "unreadable output waits (fail closed)" "$rc" 124
+echo "$out" | grep -q "cannot read the free percentage" && ok "clear message for unreadable output" || bad "unreadable message missing: $out"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/fakebin/memory_pressure"
+timeout 3 env PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1
+check "failing memory_pressure waits (fail closed)" "$?" 124
+# the setting is one named value, and a bad value is refused
+printf '#!/bin/sh\ncat "$MP_OUT"\n' > "$tmp/fakebin/memory_pressure"; mp 50
+HEAVY_MEM_FREE_PCT=60 timeout 3 env PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1
+check "raised setting (60%) keeps waiting at 50%" "$?" 124
+HEAVY_MEM_FREE_PCT=abc PATH="$tmp/fakebin:$PATH" bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1
+check "setting that is not a number is refused" "$?" 1
+grep -q 'HEAVY_MEM_FREE_PCT' "$repo/scripts/with-fork.sh" "$repo/.claude/skills/verify/scripts/verify.sh" && bad "setting repeated outside mem-floor.sh" || ok "setting is named only in mem-floor.sh"
 
 # --- REHEARSAL.lock: single owner, no waiting
 r="$tmp/repo"; mkdir -p "$r/scripts"; git -C "$r" init -q

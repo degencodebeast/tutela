@@ -4,7 +4,8 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../../.." && pwd)"
 real_stop="$repo/scripts/stop-fork.sh"
-export HEAVY_MEM_FLOOR_MB=0   # the memory floor has its own test below
+export HEAVY_MEM_FREE_PCT=0   # the memory guard has its own test below
+export FORK_PORT=8688         # a spare port: another job may hold 8545
 tmp="$(mktemp -d)"
 fail=0
 trap 'rm -rf "$tmp"' EXIT
@@ -118,12 +119,12 @@ done
 
 # 14. Below the memory floor the run waits (and says so), and a signal during the wait leaves nothing behind.
 mkdir -p "$tmp/lowmem"
-printf '#!/bin/sh\necho "Mach Virtual Memory Statistics: (page size of 16384 bytes)"\necho "Pages free: 100."\necho "Pages inactive: 100."\n' > "$tmp/lowmem/vm_stat"; chmod +x "$tmp/lowmem/vm_stat"
+printf '#!/bin/sh\necho "System-wide memory free percentage: 5%%"\n' > "$tmp/lowmem/memory_pressure"; chmod +x "$tmp/lowmem/memory_pressure"
 r="$(new_repo lowmem 'touch logs/started; exit 0')"
-(cd "$r" && exec env PATH="$tmp/lowmem:$PATH" HEAVY_MEM_FLOOR_MB=2048 HEAVY_MEM_POLL_SECS=1 BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh >"$tmp/low.out" 2>&1) &
+(cd "$r" && exec env PATH="$tmp/lowmem:$PATH" HEAVY_MEM_FREE_PCT=30 HEAVY_MEM_POLL_SECS=1 BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh >"$tmp/low.out" 2>&1) &
 vpid=$!
 sleep 3; kill -TERM "$vpid" 2>/dev/null; wait "$vpid" 2>/dev/null; rc=$?
-if grep -q "floor 2048 MB" "$tmp/low.out" && [ ! -e "$r/logs/started" ] && [ "$rc" = 143 ]; then ok "low memory: waits, starts nothing, stops on TERM"; else bad "low memory run wrong (rc $rc)"; fi
+if grep -q "5% free, the job needs 30%" "$tmp/low.out" && [ ! -e "$r/logs/started" ] && [ "$rc" = 143 ]; then ok "low memory: waits, starts nothing, stops on TERM"; else bad "low memory run wrong (rc $rc)"; fi
 
 # 15. No script in the repository takes HEAVY.lock any more.
 if grep -rIl 'HEAVY\.lock\|VERIFY_LOCK' "$repo/scripts" "$here" 2>/dev/null | grep -v 'verify.test.sh' | grep -q .; then bad "HEAVY.lock still named in a script"; else ok "HEAVY.lock gone from the scripts"; fi

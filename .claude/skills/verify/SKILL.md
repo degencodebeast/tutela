@@ -20,7 +20,7 @@ Exit 0 and a final `verify: PASS` mean every step is green. The script wraps the
 
 | Step | Wraps |
 |---|---|
-| fork port and memory floor | `scripts/fork-port.sh` rule, then wait for `HEAVY_MEM_FLOOR_MB` (see Isolation) |
+| fork port and memory guard | `scripts/fork-port.sh` rule, then wait for `HEAVY_MEM_FREE_PCT` (see Isolation) |
 | fork start | `scripts/start-fork.sh` |
 | guard deploy | `scripts/deploy-fork.sh` |
 | page path | `scripts/page-path.sh` (stages a loan, runs the keeper once, starts the server, runs `web/e2e/walking-path.spec.ts`) |
@@ -60,7 +60,7 @@ Proof standards: use the real page path (typed address, button), not a direct AP
 
 ## Isolation
 
-Each ticket forks on its own port: `FORK_PORT` unset means 8545 (main checkout and rehearsal), otherwise 8600 to 8699 (`scripts/fork-port.sh`). There is no global lock. `verify.sh` waits until the memory floor is free (`HEAVY_MEM_FLOOR_MB` in `scripts/mem-floor.sh`, 2048 MB from `vm_stat`: free plus inactive pages), then refuses a busy port and never stops a fork it did not start. Never run two verify runs on one port. `REHEARSAL.lock` (`scripts/rehearsal-lock.sh`) is only for rehearsal 22 and the final gate run.
+Each ticket forks on its own port: `FORK_PORT` unset means 8545 (main checkout and rehearsal), otherwise 8600 to 8699 (`scripts/fork-port.sh`). There is no global lock. `verify.sh` waits until the memory guard is free (`HEAVY_MEM_FREE_PCT` in `scripts/mem-floor.sh`: 30% or more "System-wide memory free percentage" from `memory_pressure`, fail closed), then refuses a busy port and never stops a fork it did not start. Never run two verify runs on one port. `REHEARSAL.lock` (`scripts/rehearsal-lock.sh`) is only for rehearsal 22 and the final gate run.
 
 ## Cleanup
 
@@ -68,4 +68,4 @@ Automatic on exit. After a crash, run `./scripts/stop-fork.sh` (it kills only th
 
 ## Scan
 
-`scripts/scan.sh` checks the skill folder for keys, provider RPC URLs, workspace paths and private names. Exit 0 and `scan: 0 hits` pass. Private names are read at run time from the git-excluded commit hook file (`PATTERN='...'` line); if that file is missing the scan fails. `scripts/scan.test.sh` proves the scanner finds each kind of leak, `scripts/start-fork.test.sh` proves the fork source stays out of the process arguments (alias in `foundry.toml`), and `scripts/verify.test.sh` proves the port, memory floor, teardown and evidence rules with fake fork scripts, `scripts/with-fork.test.sh` proves the fork wrapper, and `scripts/fork-safety.test.sh` proves the memory floor, `REHEARSAL.lock` and the timeout rerun.
+`scripts/scan.sh` checks the skill folder for keys, provider RPC URLs, workspace paths and private names. Exit 0 and `scan: 0 hits` pass. Private names are read at run time from the git-excluded commit hook file (`PATTERN='...'` line); if that file is missing the scan fails. `scripts/scan.test.sh` proves the scanner finds each kind of leak, `scripts/start-fork.test.sh` proves the fork source stays out of the process arguments (alias in `foundry.toml`), and `scripts/verify.test.sh` proves the port, memory guard, teardown and evidence rules with fake fork scripts, `scripts/with-fork.test.sh` proves the fork wrapper, and `scripts/fork-safety.test.sh` proves the memory guard, `REHEARSAL.lock` and the timeout rerun.

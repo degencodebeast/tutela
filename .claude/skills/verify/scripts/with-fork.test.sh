@@ -5,7 +5,7 @@
 # Ports 8680 to 8684 are local anvil ports (the fork port rule allows only 8545 and 8600 to 8699). No network.
 # Prints no process arguments and no URL. Runs in the foreground or as a background job.
 set -uo pipefail
-export HEAVY_MEM_FLOOR_MB=0   # the memory floor is tested in fork-safety.test.sh
+export HEAVY_MEM_FREE_PCT=0   # the memory guard is tested in fork-safety.test.sh
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../../.." && pwd)"
 tmp="$(mktemp -d)"

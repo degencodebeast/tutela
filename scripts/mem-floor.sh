@@ -1,33 +1,31 @@
-# Memory floor for a heavy job (a fork session, a fuzz or invariant run, a full build or the verify skill).
+# Memory guard for a heavy job (a fork session, a fuzz or invariant run, a full build or the verify skill).
 # Source this file and call wait_for_memory before the job starts. It waits on memory only, never on another job.
 #
-# HEAVY_MEM_FLOOR_MB is the one setting for the floor; the controller raises it here (or in the environment).
-# Available memory is free pages plus inactive pages from vm_stat. Free pages alone read low on macOS, because the
-# system keeps memory in use as cache on purpose; inactive pages hold cache that the system gives back without swapping.
-HEAVY_MEM_FLOOR_MB="${HEAVY_MEM_FLOOR_MB:-2048}"
+# HEAVY_MEM_FREE_PCT is the one setting; the controller raises it here (or in the environment). The job starts only when
+# `memory_pressure` reports "System-wide memory free percentage" at this value or more. macOS adds and removes swap on
+# demand, so swap is not a usable trigger. If the output cannot be read, the guard fails closed: it waits and says why.
+HEAVY_MEM_FREE_PCT="${HEAVY_MEM_FREE_PCT:-30}"
 
-mem_available_mb() {
-  vm_stat | awk '
-    /page size of/ { for (i = 1; i <= NF; i++) if ($i == "of") size = $(i + 1) }
-    /^Pages free:/ { gsub(/\./, "", $3); free = $3 }
-    /^Pages inactive:/ { gsub(/\./, "", $3); inactive = $3 }
-    END { printf "%d\n", (free + inactive) * size / 1048576 }'
+# Prints the free percentage as a whole number, or nothing when it cannot be read.
+mem_free_pct() {
+  memory_pressure 2>/dev/null | sed -n 's/^System-wide memory free percentage: *\([0-9][0-9]*\)%.*/\1/p' | head -n 1
 }
 
 wait_for_memory() {
-  if ! [[ "$HEAVY_MEM_FLOOR_MB" =~ ^[0-9]+$ ]]; then
-    echo "HEAVY_MEM_FLOOR_MB must be a whole number of megabytes." >&2
+  if ! [[ "$HEAVY_MEM_FREE_PCT" =~ ^[0-9]+$ ]]; then
+    echo "HEAVY_MEM_FREE_PCT must be a whole number (percent)." >&2
     return 1
   fi
-  if ! command -v vm_stat >/dev/null 2>&1; then
-    echo "vm_stat not found: memory floor not checked." >&2
-    return 0
-  fi
-  local avail
+  local pct
   while :; do
-    avail="$(mem_available_mb)"
-    [ "$avail" -ge "$HEAVY_MEM_FLOOR_MB" ] && return 0
-    echo "memory: ${avail} MB free or inactive, floor ${HEAVY_MEM_FLOOR_MB} MB; checking again in ${HEAVY_MEM_POLL_SECS:-60} s" >&2
+    pct="$(mem_free_pct)"
+    if [ -z "$pct" ]; then
+      echo "memory: cannot read the free percentage from memory_pressure; waiting ${HEAVY_MEM_POLL_SECS:-60} s and checking again" >&2
+    elif [ "$pct" -ge "$HEAVY_MEM_FREE_PCT" ]; then
+      return 0
+    else
+      echo "memory: ${pct}% free, the job needs ${HEAVY_MEM_FREE_PCT}%; checking again in ${HEAVY_MEM_POLL_SECS:-60} s" >&2
+    fi
     sleep "${HEAVY_MEM_POLL_SECS:-60}"
   done
 }
