@@ -11,7 +11,7 @@ ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
 
 run() { # mode expect-url ; FORK_PORT comes from the caller's environment
-  EXPECT_MODE="$1" EXPECT_URL="$2" forge test --match-path contracts/test/fork/ForkPortEnv.t.sol > logs/solidity-port.log 2>&1
+  EXPECT_MODE="$1" EXPECT_URL="$2" forge test -j 1 --match-path contracts/test/fork/ForkPortEnv.t.sol > logs/solidity-port.log 2>&1
 }
 mkdir -p logs
 ( unset FORK_PORT; run accept "http://127.0.0.1:8545" ) && ok "unset gives 8545" || bad "unset did not give 8545"
