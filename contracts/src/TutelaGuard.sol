@@ -10,6 +10,7 @@ import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/Reentrancy
 import {ISpokePermits, ITakerPermits, SetUserPositionManagers, WithdrawPermit} from "./AavePermits.sol";
 import {ICLPool} from "./AerodromeCL.sol";
 import {IGiver, IHubDrawnIndex, IMorphoFlashLoan, ISpokeLoan, ISpokeOracle, ITakerWithdraw} from "./AaveV4Money.sol";
+import {CollateralChecks} from "./CollateralChecks.sol";
 
 /// @notice The Tutela guard: holds each borrower's rule. Not upgradable. It never holds borrow rights and
 /// holds no tokens after any call.
@@ -380,6 +381,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     function _plan(address borrower, bool zeroTip) private view returns (Plan memory plan) {
         Rule memory rule = _rules[borrower];
         if (!rule.active) revert RuleOff();
+        CollateralChecks.check(_loan(), borrower, rule.guardedStock);
         plan.borrower = borrower;
         plan.stock = rule.guardedStock;
         plan.healthFactorBefore = _loan().getUserAccountData(borrower).healthFactor;
