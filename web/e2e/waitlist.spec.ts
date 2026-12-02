@@ -26,6 +26,15 @@ test("start page: no section when the link is empty; with a link, a plain new-ta
   await expect(section).toContainText("The form opens on Tally, which stores your answers.");
   await expect(page.locator("iframe, script[src*='tally']")).toHaveCount(0);
   expect(tallyRequests).toEqual([]);
+
+  // The start page has no dark theme: the wrapper that carries the tokens must not paint a dark block behind the section.
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const wrapper = await page.locator(".t-inline").evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(wrapper, `wrapper background in ${scheme}`).toBe("rgba(0, 0, 0, 0)");
+  }
+  await section.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "../logs/waitlist-start-dark.png", fullPage: true });
 });
 
 test("health page: the section sits below the result, in light and dark", async ({ page }) => {

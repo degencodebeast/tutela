@@ -21,6 +21,8 @@ describe("parseWaitlistUrl", () => {
       "https://www.tally.so/r/abc123",
       "https://user@tally.so/r/abc123",
       "https://tally.so:8443/r/abc123",
+      "https://tallyxso/r/abc123",
+      "https://tally-so/r/abc123",
     ]) {
       expect(() => parseWaitlistUrl(bad, "config/tutela.json"), bad).toThrow("waitlistUrl");
     }
