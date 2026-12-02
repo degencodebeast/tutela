@@ -46,6 +46,8 @@ type StockHolding struct {
 	Symbol    string
 	Decimals  uint8
 	Supplied  *big.Int
+	// Underlying is the token address; supply and withdraw use it.
+	Underlying common.Address
 }
 
 // GuardView is what the loan page shows about the guard for one address.
@@ -110,7 +112,7 @@ func (r *Reader) readGuard(ctx context.Context, borrower common.Address) (GuardV
 		return GuardView{}, err
 	}
 	v.UsdcToken = usdcRes.Underlying
-	if v.Holdings, err = readHoldings(ctx, eth, cfg.Spoke, borrower); err != nil {
+	if v.Holdings, err = readHoldings(ctx, eth, cfg.Spoke, borrower, guardedStockOf(v.Rule)); err != nil {
 		return GuardView{}, err
 	}
 	if v.DebtUnits, err = readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserTotalDebt", big.NewInt(usdcReserve), borrower); err != nil {
@@ -291,7 +293,15 @@ func readRule(ctx context.Context, eth *ethclient.Client, a abi.ABI, guard, borr
 	return Rule{Trigger: raw.Trigger, Target: raw.Target, GuardedStock: int(raw.GuardedStock.Int64()), Active: raw.Active}, nil
 }
 
-func readHoldings(ctx context.Context, eth *ethclient.Client, spoke, user common.Address) ([]StockHolding, error) {
+// guardedStockOf is the reserve of an active rule, or -1: the guarded stock is listed even with nothing supplied.
+func guardedStockOf(r Rule) int {
+	if r.Active {
+		return r.GuardedStock
+	}
+	return -1
+}
+
+func readHoldings(ctx context.Context, eth *ethclient.Client, spoke, user common.Address, alsoList int) ([]StockHolding, error) {
 	var out []StockHolding
 	for id, symbol := range reserveSymbols {
 		if id == usdcReserve {
@@ -301,14 +311,14 @@ func readHoldings(ctx context.Context, eth *ethclient.Client, spoke, user common
 		if err != nil {
 			return nil, err
 		}
-		if supplied.Sign() == 0 {
+		if supplied.Sign() == 0 && id != alsoList {
 			continue
 		}
 		res, err := readReserve(ctx, eth, spoke, id)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, StockHolding{ReserveID: id, Symbol: symbol, Decimals: res.Decimals, Supplied: supplied})
+		out = append(out, StockHolding{ReserveID: id, Symbol: symbol, Decimals: res.Decimals, Supplied: supplied, Underlying: res.Underlying})
 	}
 	sortHoldings(out)
 	return out, nil

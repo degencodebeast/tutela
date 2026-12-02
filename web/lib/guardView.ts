@@ -1,0 +1,152 @@
+import type { Address } from "viem";
+import { defaultAllowance } from "./ruleInput";
+
+export type StatusKind =
+  | "off"
+  | "stopped"
+  | "approvalsRemoved"
+  | "notEnoughStock"
+  | "allowanceTooLow"
+  | "stockPaused"
+  | "pricesTooOld"
+  | "stuck"
+  | "on";
+
+const STATUS_KINDS: readonly StatusKind[] = [
+  "off", "stopped", "approvalsRemoved", "notEnoughStock", "allowanceTooLow", "stockPaused", "pricesTooOld", "stuck", "on",
+];
+
+export type Holding = { reserveId: number; symbol: string; decimals: number; supplied: bigint; underlying: Address };
+
+export type GuardView = {
+  address: Address;
+  mode: string;
+  label: string | null;
+  hasLoan: boolean;
+  /** Health factor, rounded down to two decimals; null when the address has no loan. */
+  healthFactor: string | null;
+  chainId: number;
+  guardSetup: Address;
+  spoke: Address;
+  giver: Address;
+  taker: Address;
+  usdcToken: Address;
+  rule: { active: boolean; trigger: string; target: string; stockReserveId: number; stockSymbol: string };
+  approvals: { giver: boolean; taker: boolean };
+  allowanceLeft: bigint;
+  supplied: bigint;
+  minSlice: bigint;
+  debtUnits: bigint;
+  holdings: Holding[];
+  status: { kind: StatusKind; stock?: string };
+  stuckReason: string | null;
+};
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null;
+}
+
+function str(v: unknown, what: string): string {
+  if (typeof v !== "string") throw new Error(`bad ${what} in server response`);
+  return v;
+}
+
+function addr(v: unknown, what: string): Address {
+  const s = str(v, what);
+  if (!/^0x[0-9a-fA-F]{40}$/.test(s)) throw new Error(`bad ${what} in server response`);
+  return s as Address;
+}
+
+function units(v: unknown, what: string): bigint {
+  const s = str(v, what);
+  if (!/^\d+$/.test(s)) throw new Error(`bad ${what} in server response`);
+  return BigInt(s);
+}
+
+function num(v: unknown, what: string): number {
+  if (typeof v !== "number" || !Number.isInteger(v)) throw new Error(`bad ${what} in server response`);
+  return v;
+}
+
+/** Parses the Go server's /api/guard response at the boundary. */
+export function parseGuardView(raw: unknown): GuardView {
+  if (!isRecord(raw) || !isRecord(raw.rule) || !isRecord(raw.approvals) || !isRecord(raw.status) || !Array.isArray(raw.holdings)) {
+    throw new Error("bad server response");
+  }
+  const kind = raw.status.kind;
+  if (typeof kind !== "string" || !STATUS_KINDS.includes(kind as StatusKind)) throw new Error("bad status in server response");
+  if (typeof raw.hasLoan !== "boolean" || typeof raw.rule.active !== "boolean") throw new Error("bad server response");
+  if (typeof raw.approvals.giver !== "boolean" || typeof raw.approvals.taker !== "boolean") throw new Error("bad approvals");
+  return {
+    address: addr(raw.address, "address"),
+    mode: str(raw.mode, "mode"),
+    label: typeof raw.label === "string" ? raw.label : null,
+    hasLoan: raw.hasLoan,
+    healthFactor: typeof raw.healthFactor === "string" ? raw.healthFactor : null,
+    chainId: num(raw.chainId, "chainId"),
+    guardSetup: addr(raw.guardSetup, "guardSetup"),
+    spoke: addr(raw.spoke, "spoke"),
+    giver: addr(raw.giver, "giver"),
+    taker: addr(raw.taker, "taker"),
+    usdcToken: addr(raw.usdcToken, "usdcToken"),
+    rule: {
+      active: raw.rule.active,
+      trigger: str(raw.rule.trigger, "trigger"),
+      target: str(raw.rule.target, "target"),
+      stockReserveId: num(raw.rule.stockReserveId, "stockReserveId"),
+      stockSymbol: str(raw.rule.stockSymbol, "stockSymbol"),
+    },
+    approvals: { giver: raw.approvals.giver, taker: raw.approvals.taker },
+    allowanceLeft: units(raw.allowanceLeft, "allowanceLeft"),
+    supplied: units(raw.supplied, "supplied"),
+    minSlice: units(raw.minSlice, "minSlice"),
+    debtUnits: units(raw.debtUnits, "debtUnits"),
+    holdings: raw.holdings.map((h): Holding => {
+      if (!isRecord(h)) throw new Error("bad holding in server response");
+      return { reserveId: num(h.reserveId, "reserveId"), symbol: str(h.symbol, "symbol"), decimals: num(h.decimals, "decimals"), supplied: units(h.supplied, "supplied"), underlying: addr(h.underlying, "underlying") };
+    }),
+    status: { kind: kind as StatusKind, ...(typeof raw.status.stock === "string" ? { stock: raw.status.stock } : {}) },
+    stuckReason: typeof raw.stuckReason === "string" ? raw.stuckReason : null,
+  };
+}
+
+/** The button a banner offers. The page decides what each one does. */
+export type BannerAction = "turnOnAgain" | "leaveOff" | "offAndOn" | "supplyMore" | "changeStock" | "topUp";
+
+export type Banner = { text: string; actions: BannerAction[] };
+
+/** The one banner for a status (ticket 17 wording). "Top up" shows only when the allowance is the cause. */
+export function bannerFor(v: GuardView): Banner | null {
+  const stock = v.rule.stockSymbol;
+  switch (v.status.kind) {
+    case "on":
+    case "off":
+      return null;
+    case "stopped":
+      return { text: "The guard is stopped: its allowance on Aave is 0. Turn it on again or leave it off.", actions: ["turnOnAgain", "leaveOff"] };
+    case "approvalsRemoved": {
+      const after = `${defaultAllowance(v.supplied, v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8)} ${stock}`;
+      return {
+        text: `The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger ${v.rule.trigger} and target ${v.rule.target} stay. Allowance after: ${after}.`,
+        actions: ["offAndOn"],
+      };
+    }
+    case "notEnoughStock":
+      return { text: `Not enough ${stock} left for the next rescue. Supply more ${stock} or choose another guarded stock.`, actions: ["supplyMore", "changeStock"] };
+    case "allowanceTooLow":
+      return { text: "The allowance is too low for the next rescue. Top it up to keep the guard working.", actions: ["topUp"] };
+    case "stockPaused":
+      return { text: `Aave paused ${v.status.stock ?? stock}. The guard is waiting.`, actions: [] };
+    case "pricesTooOld":
+      return {
+        text: `The price of ${v.status.stock ?? stock} is over 25 hours old, so the guard cannot act. On weekends this lasts until the Sunday 20:00 ET reopen.`,
+        actions: [],
+      };
+    case "stuck":
+      return { text: `The guard tried to protect this loan and could not: ${v.stuckReason ?? "unknown reason"}. It will try again.`, actions: [] };
+    default: {
+      const _exhaustive: never = v.status.kind;
+      return _exhaustive;
+    }
+  }
+}

@@ -62,10 +62,11 @@ type approvalsJSON struct {
 }
 
 type holdingJSON struct {
-	ReserveID int    `json:"reserveId"`
-	Symbol    string `json:"symbol"`
-	Decimals  int    `json:"decimals"`
-	Supplied  string `json:"supplied"`
+	ReserveID  int    `json:"reserveId"`
+	Symbol     string `json:"symbol"`
+	Decimals   int    `json:"decimals"`
+	Supplied   string `json:"supplied"`
+	Underlying string `json:"underlying"`
 }
 
 type statusJSON struct {
@@ -167,7 +168,7 @@ func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardVie
 		StockID: v.Rule.GuardedStock, StockSymbol: loan.ReserveSymbol(v.Rule.GuardedStock),
 	}
 	for _, h := range v.Holdings {
-		resp.Holdings = append(resp.Holdings, holdingJSON{ReserveID: h.ReserveID, Symbol: h.Symbol, Decimals: int(h.Decimals), Supplied: h.Supplied.String()})
+		resp.Holdings = append(resp.Holdings, holdingJSON{ReserveID: h.ReserveID, Symbol: h.Symbol, Decimals: int(h.Decimals), Supplied: h.Supplied.String(), Underlying: h.Underlying.Hex()})
 	}
 	return resp
 }

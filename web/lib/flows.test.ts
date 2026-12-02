@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import { decodeFunctionData, toHex, type Hex } from "viem";
+import { builderCodeSuffix, endsWithSuffix } from "./builderCode";
+import { checkWallet, guardAbi, isRejection, reasonOf, sendRepay, sendRevoke, sendSetRule, sendSetup, sendTopUp, sendWithdraw, signManagers, signPermit, type Eip1193, type Wallet } from "./flows";
+import { parseGuardView } from "./guardView";
+
+const account = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as const;
+const suffix = builderCodeSuffix("bc_tutela_test");
+
+const view = parseGuardView({
+  address: account, mode: "fork", label: "Replay on a copy of Base", hasLoan: true, healthFactor: "1.20", chainId: 8453,
+  guardSetup: "0x361bB3AB969F78934f25F9F2C9954efcBcb8F73F", spoke: "0x17905Db0e4A3514467539956c084180616AE7B8D",
+  giver: "0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08", taker: "0x8481204E528735aF2F3391AD98f36E757A56D695",
+  usdcToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  rule: { active: false, trigger: "0.00", target: "0.00", stockReserveId: 0, stockSymbol: "AAPLc" },
+  approvals: { giver: false, taker: false }, allowanceLeft: "0", supplied: "0", minSlice: "0", debtUnits: "1000000000", holdings: [],
+  status: { kind: "off" },
+});
+
+type Sent = { to: string; data: Hex };
+
+/** A wallet that answers like a chain at time 1,000,000 with nonce 3 on key 0, and records what it was asked. */
+function fakeWallet(opts: { code?: Hex; usdcAllowance?: bigint; signError?: unknown; callError?: boolean } = {}) {
+  const sent: Sent[] = [];
+  const signed: unknown[] = [];
+  const word = (n: bigint): Hex => toHex(n, { size: 32 });
+  const provider: Eip1193 = {
+    async request({ method, params }) {
+      const p = (params ?? []) as unknown[];
+      switch (method) {
+        case "eth_getCode":
+          return opts.code ?? "0x";
+        case "eth_getBlockByNumber":
+          return { number: "0x1", timestamp: toHex(1_000_000), hash: word(1), parentHash: word(0), nonce: "0x0", gasLimit: "0x1", gasUsed: "0x0", miner: account, extraData: "0x", transactions: [], uncles: [], difficulty: "0x0", totalDifficulty: "0x0", sha3Uncles: word(0), stateRoot: word(0), receiptsRoot: word(0), transactionsRoot: word(0), logsBloom: "0x", size: "0x1", mixHash: word(0) };
+        case "eth_call": {
+          if (opts.callError) throw new Error("execution reverted");
+          const call = p[0] as { data: Hex };
+          if (call.data.startsWith("0x1626ba7e")) return `0x${"ff".repeat(32)}`;
+          if (call.data.startsWith("0xdd62ed3e")) return word(opts.usdcAllowance ?? 0n); // allowance
+          if (call.data.startsWith("0x70a08231")) return word(5n * 10n ** 9n); // balanceOf
+          return word(3n); // nonces(owner, key)
+        }
+        case "eth_signTypedData_v4": {
+          if (opts.signError) throw opts.signError;
+          signed.push(JSON.parse(p[1] as string));
+          return `0x${"ab".repeat(65)}`;
+        }
+        case "eth_sendTransaction": {
+          sent.push(p[0] as Sent);
+          return word(BigInt(sent.length));
+        }
+        case "eth_getTransactionReceipt":
+          return { status: "0x1", transactionHash: word(1), blockNumber: "0x2", blockHash: word(2), transactionIndex: "0x0", from: account, to: account, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: "0x", type: "0x2", contractAddress: null };
+        case "eth_chainId":
+          return "0x2105";
+        default:
+          throw new Error(`fake wallet: unexpected ${method}`);
+      }
+    },
+  };
+  const wallet: Wallet = { provider, account, view, suffix };
+  return { wallet, sent, signed };
+}
+
+describe("setup: two signatures and one transaction", () => {
+  it("signs the managers then the permit on nonce key 0, and sends one setup call that ends with the Builder Code", async () => {
+    const { wallet, sent, signed } = fakeWallet();
+    const managers = await signManagers(wallet);
+    const permit = await signPermit(wallet, 5, 10n * 10n ** 8n);
+    await sendSetup(wallet, { managers, permit, trigger: 1_150_000_000_000_000_000n, target: 1_250_000_000_000_000_000n });
+
+    expect(signed).toHaveLength(2);
+    expect(sent).toHaveLength(1);
+    const tx = sent[0]!;
+    expect(tx.to.toLowerCase()).toBe(view.guardSetup.toLowerCase());
+    expect(endsWithSuffix(tx.data, suffix)).toBe(true);
+
+    const decoded = decodeFunctionData({ abi: guardAbi, data: tx.data });
+    expect(decoded.functionName).toBe("setup");
+    const [m, , p, , trigger, target] = decoded.args as readonly [{ nonce: bigint; deadline: bigint; onBehalfOf: string; updates: readonly { positionManager: string }[] }, Hex, { spender: string; amount: bigint; reserveId: bigint; nonce: bigint; owner: string }, Hex, bigint, bigint];
+    expect(m.nonce).toBe(3n);
+    expect(m.deadline).toBe(1_000_000n + 1800n);
+    expect(m.onBehalfOf).toBe(account);
+    expect(m.updates.map((u) => u.positionManager.toLowerCase())).toEqual([view.giver.toLowerCase(), view.taker.toLowerCase()]);
+    expect(p.spender.toLowerCase()).toBe(view.guardSetup.toLowerCase());
+    expect(p.owner).toBe(account);
+    expect(p.amount).toBe(10n * 10n ** 8n);
+    expect(p.reserveId).toBe(5n);
+    expect(trigger).toBe(1_150_000_000_000_000_000n);
+    expect(target).toBe(1_250_000_000_000_000_000n);
+  });
+});
+
+describe("top-up, revoke and change rule", () => {
+  it("top-up sends one permit; revoke sends the same permit with amount 0; both end with the suffix", async () => {
+    const { wallet, sent } = fakeWallet();
+    await sendTopUp(wallet, await signPermit(wallet, 5, 7n * 10n ** 8n));
+    await sendRevoke(wallet, await signPermit(wallet, 5, 0n));
+    expect(sent).toHaveLength(2);
+    for (const tx of sent) expect(endsWithSuffix(tx.data, suffix)).toBe(true);
+    const topUp = decodeFunctionData({ abi: guardAbi, data: sent[0]!.data });
+    const revoke = decodeFunctionData({ abi: guardAbi, data: sent[1]!.data });
+    expect(topUp.functionName).toBe("topUp");
+    expect((topUp.args![0] as { amount: bigint }).amount).toBe(7n * 10n ** 8n);
+    expect(revoke.functionName).toBe("revoke");
+    expect((revoke.args![0] as { amount: bigint }).amount).toBe(0n);
+  });
+  it("change rule is one call with no signature", async () => {
+    const { wallet, sent, signed } = fakeWallet();
+    await sendSetRule(wallet, 1_200_000_000_000_000_000n, 1_300_000_000_000_000_000n);
+    expect(signed).toHaveLength(0);
+    expect(sent).toHaveLength(1);
+    expect(endsWithSuffix(sent[0]!.data, suffix)).toBe(true);
+  });
+});
+
+describe("repay and withdraw", () => {
+  it("repay approves USDC to the spoke first when the allowance is short, and both writes end with the suffix", async () => {
+    const { wallet, sent } = fakeWallet({ usdcAllowance: 0n });
+    await sendRepay(wallet, 100_000_000n);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.to.toLowerCase()).toBe(view.usdcToken.toLowerCase());
+    expect(sent[1]!.to.toLowerCase()).toBe(view.spoke.toLowerCase());
+    for (const tx of sent) expect(endsWithSuffix(tx.data, suffix)).toBe(true);
+  });
+  it("repay skips the approval when the allowance is enough", async () => {
+    const { wallet, sent } = fakeWallet({ usdcAllowance: 10n ** 12n });
+    await sendRepay(wallet, 100_000_000n);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to.toLowerCase()).toBe(view.spoke.toLowerCase());
+  });
+  it("withdraw is one write to the spoke that ends with the suffix", async () => {
+    const { wallet, sent } = fakeWallet();
+    await sendWithdraw(wallet, 5, 400_000n);
+    expect(sent).toHaveLength(1);
+    expect(endsWithSuffix(sent[0]!.data, suffix)).toBe(true);
+  });
+});
+
+describe("wallet check (story 49)", () => {
+  it("passes a plain wallet", async () => {
+    expect(await checkWallet(fakeWallet().wallet)).toEqual({ ok: true, kind: "plain" });
+  });
+  it("passes a smart wallet that answers EIP-1271", async () => {
+    expect(await checkWallet(fakeWallet({ code: "0x6001" }).wallet)).toEqual({ ok: true, kind: "smart" });
+  });
+  it("fails a smart wallet that does not answer, with the reason", async () => {
+    const r = await checkWallet(fakeWallet({ code: "0x6001", callError: true }).wallet);
+    expect(r).toMatchObject({ ok: false });
+    if (!r.ok) expect(r.reason).toContain("EIP-1271");
+  });
+});
+
+describe("errors", () => {
+  it("tells a rejection in the wallet from a failure", async () => {
+    const rejection = Object.assign(new Error("User rejected the request."), { code: 4001 });
+    const { wallet } = fakeWallet({ signError: rejection });
+    await expect(signManagers(wallet)).rejects.toSatisfy(isRejection);
+    expect(isRejection(new Error("execution reverted"))).toBe(false);
+    expect(reasonOf(new Error("boom\nstack"))).toBe("boom");
+  });
+});

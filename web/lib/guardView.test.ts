@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { bannerFor, parseGuardView, type GuardView } from "./guardView";
+
+const body = {
+  address: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC", mode: "fork", label: "Replay on a copy of Base", hasLoan: true,
+  healthFactor: "1.10", guardSetup: "0x361bB3AB969F78934f25F9F2C9954efcBcb8F73F", spoke: "0x17905Db0e4A3514467539956c084180616AE7B8D",
+  giver: "0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08", taker: "0x8481204E528735aF2F3391AD98f36E757A56D695",
+  usdcToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chainId: 8453,
+  rule: { active: true, trigger: "1.15", target: "1.25", triggerWad: "1150000000000000000", targetWad: "1250000000000000000", stockReserveId: 5, stockSymbol: "NVDAc" },
+  approvals: { giver: true, taker: true }, allowanceLeft: "1000000000", supplied: "1000000000", minSlice: "2617949", debtUnits: "1000000000",
+  holdings: [{ reserveId: 5, symbol: "NVDAc", decimals: 8, supplied: "1000000000", underlying: "0xb20000000000000000000078ee7ce2fE4908108C" }],
+  status: { kind: "on" },
+};
+
+describe("parseGuardView", () => {
+  it("reads the server answer into bigint amounts", () => {
+    const v = parseGuardView(body);
+    expect(v.rule.active).toBe(true);
+    expect(v.rule.trigger).toBe("1.15");
+    expect(v.allowanceLeft).toBe(1_000_000_000n);
+    expect(v.minSlice).toBe(2_617_949n);
+    expect(v.holdings[0]).toMatchObject({ symbol: "NVDAc", decimals: 8, supplied: 1_000_000_000n });
+    expect(v.status).toEqual({ kind: "on" });
+  });
+  it("throws on a body with the wrong shape", () => {
+    expect(() => parseGuardView({})).toThrow();
+    expect(() => parseGuardView({ ...body, status: { kind: "bogus" } })).toThrow();
+    expect(() => parseGuardView({ ...body, allowanceLeft: "x" })).toThrow();
+  });
+});
+
+const view = (over: Partial<Record<string, unknown>>): GuardView => parseGuardView({ ...body, ...over });
+
+describe("bannerFor (one banner per status, the ticket's wording)", () => {
+  it("has no banner when the guard is on or off", () => {
+    expect(bannerFor(view({}))).toBeNull();
+    expect(bannerFor(view({ status: { kind: "off" } }))).toBeNull();
+  });
+  it("stopped from your wallet offers Turn it on again", () => {
+    const b = bannerFor(view({ status: { kind: "stopped" }, allowanceLeft: "0" }));
+    expect(b?.text).toBe("The guard is stopped: its allowance on Aave is 0. Turn it on again or leave it off.");
+    expect(b?.actions).toEqual(["turnOnAgain", "leaveOff"]);
+  });
+  it("approvals removed names the old trigger and target and the default allowance after", () => {
+    const b = bannerFor(view({ status: { kind: "approvalsRemoved" }, approvals: { giver: false, taker: true } }));
+    expect(b?.text).toBe(
+      "The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.15 and target 1.25 stay. Allowance after: 10 NVDAc.",
+    );
+    expect(b?.actions).toEqual(["offAndOn"]);
+  });
+  it("not enough stock offers Supply more or Change guarded stock", () => {
+    const b = bannerFor(view({ status: { kind: "notEnoughStock" } }));
+    expect(b?.text).toBe("Not enough NVDAc left for the next rescue. Supply more NVDAc or choose another guarded stock.");
+    expect(b?.actions).toEqual(["supplyMore", "changeStock"]);
+  });
+  it("allowance too low is the only status that offers Top up", () => {
+    const b = bannerFor(view({ status: { kind: "allowanceTooLow" } }));
+    expect(b?.text).toBe("The allowance is too low for the next rescue. Top it up to keep the guard working.");
+    expect(b?.actions).toEqual(["topUp"]);
+    for (const kind of ["on", "off", "stopped", "approvalsRemoved", "notEnoughStock", "stockPaused", "pricesTooOld", "stuck"]) {
+      expect(bannerFor(view({ status: { kind } }))?.actions ?? []).not.toContain("topUp");
+    }
+  });
+  it("market causes have a banner and no action", () => {
+    expect(bannerFor(view({ status: { kind: "stockPaused", stock: "NVDAc" } }))).toMatchObject({ text: "Aave paused NVDAc. The guard is waiting.", actions: [] });
+    expect(bannerFor(view({ status: { kind: "pricesTooOld", stock: "NVDAc" } }))?.text).toContain("over 25 hours old");
+    expect(bannerFor(view({ status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)" }))?.text).toContain("RepayBelowMinimum(repay=1)");
+  });
+});
