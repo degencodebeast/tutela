@@ -157,3 +157,15 @@ func TestSend_nonAnvilNode_refuses(t *testing.T) {
 		t.Fatalf("want the non-Anvil refusal, got %v", err)
 	}
 }
+
+func TestSendWait_zeroInterval_usesDefaultAndDoesNotPanic(t *testing.T) {
+	client := fakeNode(t, "anvil/v1", 0, "0x1")
+	if _, err := fork.SendWait(context.Background(), client, sender, receiver, nil, fork.Wait{Cap: 200 * time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	client = fakeNode(t, "anvil/v1", time.Hour, "0x1")
+	_, err := fork.SendWait(context.Background(), client, sender, receiver, nil, fork.Wait{Interval: -1, Cap: 150 * time.Millisecond})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want a deadline error, got %v", err)
+	}
+}

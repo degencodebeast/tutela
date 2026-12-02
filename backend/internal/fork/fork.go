@@ -84,6 +84,9 @@ func Send(ctx context.Context, client *rpc.Client, from, to common.Address, data
 // SendWait is Send with its own wait. The wait ends at the earlier of the caller's deadline and w.Cap, and a
 // cancelled context ends it at once. A reverted receipt fails at once; a missing receipt fails after the wait.
 func SendWait(ctx context.Context, client *rpc.Client, from, to common.Address, data []byte, w Wait) (common.Hash, error) {
+	if w.Interval <= 0 {
+		w.Interval = DefaultWait.Interval
+	}
 	if err := RequireAnvil(ctx, client); err != nil {
 		return common.Hash{}, err
 	}
