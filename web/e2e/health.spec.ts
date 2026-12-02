@@ -59,7 +59,8 @@ test("a link with the address loads that loan, and no page lists loans", async (
 test("the Protect this loan link opens the loan page for the same address", async ({ page }) => {
   await page.goto(`/health/${stagedBorrower}`);
   await page.getByRole("link", { name: "Protect this loan" }).click();
-  await expect(page).toHaveURL(new RegExp(`/loan/${stagedBorrower}$`, "i"));
+  // The first visit to the loan page makes the dev server build it, which takes longer than the default 5 s.
+  await expect(page).toHaveURL(new RegExp(`/loan/${stagedBorrower}$`, "i"), { timeout: 45_000 });
   await expect(page.getByTestId("health-factor")).toHaveText("1.10");
 });
 
