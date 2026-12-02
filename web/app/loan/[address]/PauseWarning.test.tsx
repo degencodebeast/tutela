@@ -14,18 +14,18 @@ const warning: WeekendWarning = {
   asOf: "2026-12-04T20:00:00Z",
   pauseStart: "2026-12-05T01:00:00Z",
   pauseEnd: "2026-12-07T01:00:00Z",
-  healthFactorNow: "1.41",
+  healthFactorNow: "1.14",
   healthFactorAtEstimate: null,
   stress: { percent: "12.5", window: "test window", healthFactorStressed: "1.19" },
 };
-const rule = { active: true, trigger: "1.20", target: "1.30", stockReserveId: 1, stockSymbol: "NVDAc" };
+const rule = { active: true, trigger: "1.12", target: "1.30", stockReserveId: 1, stockSymbol: "NVDAc" };
 const bounds = { minTrigger: 112, maxTrigger: 135, minTargetGap: 5, maxTarget: 160 };
 
 describe("PauseWarning", () => {
   it("states the estimate and the trigger and offers the button", async () => {
     const out = await html(<PauseWarning warning={warning} rule={rule} bounds={bounds} walletReady formOpen={false} onRaise={() => {}} />);
     expect(out).toContain("it would be 1.19");
-    expect(out).toContain("trigger is 1.20");
+    expect(out).toContain("trigger is 1.12");
     expect(out).toContain("a liquidator can act before the guard");
     expect(out).toContain("Raise my trigger");
     expect(out).not.toMatch(/disabled/);

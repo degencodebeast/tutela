@@ -1,5 +1,5 @@
 import type { GuardView } from "@/lib/guardView";
-import { NO_RAISE_TEXT, raiseTriggerPrefill, warningBase, warningText, type WeekendWarning } from "@/lib/weekendWarning";
+import { NO_RAISE_TEXT, raiseTriggerPrefill, warningText, type WeekendWarning } from "@/lib/weekendWarning";
 
 /** The warning inside the pause window, with one button that raises the borrower's own trigger. Shown only for a live rule. */
 export function PauseWarning(props: {
@@ -11,7 +11,7 @@ export function PauseWarning(props: {
   onRaise: (trigger: number, target: number) => void;
 }) {
   // The button exists only before the pause, while prices are live; during the pause the text stands alone.
-  const prefill = props.warning.paused ? ({ kind: "none" } as const) : raiseTriggerPrefill(warningBase(props.warning) ?? "", props.rule, props.bounds);
+  const prefill = props.warning.paused ? ({ kind: "none" } as const) : raiseTriggerPrefill(props.warning, props.rule, props.bounds);
   return (
     <div className="t-banner" role="status" data-testid="weekend-warning">
       <p>{warningText(props.warning, props.rule.trigger)}</p>

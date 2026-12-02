@@ -103,8 +103,6 @@ func main() {
 		Perp:  weekend.NewPerpClient(weekend.PerpURL(fork, os.Getenv("TUTELA_PERP_API_URL"))),
 		Chain: ethclient.NewClient(client),
 		Now:   now,
-		// Fork only, until the reopen study's result is the source: no source on mainnet means no warning before the pause.
-		StressMove: weekend.TestMoveFromEnv(fork),
 	}
 	gapResult, err := gap.Embedded()
 	if err != nil {
@@ -114,6 +112,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("start failed: gap history: %v", err)
 	}
+	// The warning before a pause stresses the loan with the largest reopen fall of the same committed result.
+	weekendLine.StressMove = weekend.StressFromResult(gapResult)
 	api := server.New(cfg, reader, server.WithWeekend(weekendLine), server.WithGaps(gapSource))
 	if cfg.Mode == config.ModeMainnet {
 		// A live chain can stall (a pinned or frozen node): then the API says "Not ready" and never shows stale data.

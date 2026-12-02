@@ -36,7 +36,7 @@ import {
   toWad,
 } from "@/lib/ruleInput";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
-import { raiseEffectText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
+import { afterSetRuleText, raiseEffectText, stressReachesTrigger, stressStillReachesText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
 import { PauseWarning } from "./PauseWarning";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
@@ -282,7 +282,8 @@ export function GuardPanel({
     setStep({ kind: "flow", flow: "changeRule", phase: "working" });
     try {
       await sendSetRule(wallet, toWad(ruleDraft.trigger), toWad(ruleDraft.target));
-      done(`The rule is now trigger ${(ruleDraft.trigger / 100).toFixed(2)}, target ${(ruleDraft.target / 100).toFixed(2)}.`);
+      const after = afterSetRuleText(ruleDraft);
+      done(`The rule is now trigger ${(ruleDraft.trigger / 100).toFixed(2)}, target ${(ruleDraft.target / 100).toFixed(2)}.${after ? ` ${after}` : ""}`);
     } catch (err) {
       fail("changeRule", err);
     }
@@ -436,6 +437,11 @@ export function GuardPanel({
           limitsText={limitsText}
           restart={afterOff.current === "restart"}
           actions={{ startSetup, signFirst, signSecond, sendSetupTx, turnOff, topUp, changeRule }}
+          stressNote={
+            fromRaise && warning?.stress && stressReachesTrigger(ruleDraft.target, rule.trigger, warning.stress.percent)
+              ? stressStillReachesText({ stressPercent: warning.stress.percent, currentTrigger: rule.trigger, target: ruleDraft.target })
+              : null
+          }
           effect={
             fromRaise
               ? raiseEffectText({ stock: rule.stockSymbol, trigger: ruleDraft.trigger, target: ruleDraft.target, healthFactorNow: view.healthFactor, feePercent })
@@ -536,6 +542,8 @@ function FlowPanel(props: {
   actions: Actions;
   /** What the new rule does, shown in the change-rule form when the warning's button opened it. */
   effect: string | null;
+  /** Shown under the effect line when the stress still reaches the current trigger at the draft target. */
+  stressNote: string | null;
   onBack: () => void;
 }) {
   const { flow, view, draft, actions } = props;
@@ -645,6 +653,11 @@ function FlowPanel(props: {
         {props.effect !== null && check.ok ? (
           <p className="note" data-testid="raise-effect">
             {props.effect}
+          </p>
+        ) : null}
+        {props.effect !== null && check.ok && props.stressNote !== null ? (
+          <p className="note" data-testid="raise-stress-note">
+            {props.stressNote}
           </p>
         ) : null}
         <div className="t-actions">

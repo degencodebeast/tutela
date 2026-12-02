@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"log"
+	"math/big"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -104,7 +106,7 @@ func toWeekendResponse(cfg config.Config, borrower common.Address, v weekend.Vie
 		resp.AsOf = &a
 	}
 	if v.HealthFactorStressed != nil && v.Stress != nil {
-		hf, pct, win := loan.FormatHealthFactor(v.HealthFactorStressed), v.Stress.Percent.FloatString(1), v.Stress.Window
+		hf, pct, win := loan.FormatHealthFactor(v.HealthFactorStressed), stressPercentText(v.Stress.Percent), v.Stress.Window
 		resp.HealthFactorStressed, resp.StressPercent, resp.StressWindow = &hf, &pct, &win
 	}
 	if v.HealthFactorNow != nil {
@@ -128,4 +130,11 @@ func toWeekendResponse(cfg config.Config, borrower common.Address, v weekend.Vie
 		resp.Stocks = append(resp.Stocks, row)
 	}
 	return resp
+}
+
+// stressPercentText is the percent with two decimals and no trailing zeros: 2.62, 12.5, 3.
+func stressPercentText(p *big.Rat) string {
+	t := p.FloatString(2)
+	t = strings.TrimRight(t, "0")
+	return strings.TrimSuffix(t, ".")
 }

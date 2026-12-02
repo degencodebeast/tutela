@@ -4,6 +4,7 @@ import (
 	"math/big"
 	"testing"
 
+	"tutela/backend/internal/gap"
 	"tutela/backend/internal/loan"
 )
 
@@ -42,4 +43,36 @@ func wad(s string) *big.Int {
 	r, _ := new(big.Rat).SetString(s)
 	r.Mul(r, big.NewRat(1e18, 1))
 	return new(big.Int).Quo(r.Num(), r.Denom())
+}
+
+func TestStressFromResult_isTheLargestFallOfTheCommittedResultAsAPositivePercent(t *testing.T) {
+	res := gap.Result{
+		Window:      gap.ResultWindow{Text: "test window text"},
+		Largest:     gap.ResultLargest{Symbol: "AAA", Percent: "2.80"},
+		LargestFall: gap.ResultLargest{Symbol: "BBB", Percent: "-2.62"},
+	}
+	move, ok := StressFromResult(res)()
+	if !ok || move.Percent.Cmp(rat("2.62")) != 0 || move.Window != "test window text" {
+		t.Errorf("move = %+v, ok = %v", move, ok)
+	}
+}
+
+func TestStressFromResult_noFallOrBadNumberGivesNoMove(t *testing.T) {
+	for _, pct := range []string{"", "0.00", "1.5", "not a number", "-100", "-150"} {
+		res := gap.Result{Window: gap.ResultWindow{Text: "w"}, LargestFall: gap.ResultLargest{Percent: pct}}
+		if _, ok := StressFromResult(res)(); ok {
+			t.Errorf("fall %q gave a move", pct)
+		}
+	}
+}
+
+func TestStressFromResult_theEmbeddedResultGivesTheLargestFall(t *testing.T) {
+	res, err := gap.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	move, ok := StressFromResult(res)()
+	if !ok || "-"+move.Percent.FloatString(2) != res.LargestFall.Percent || move.Window != res.Window.Text {
+		t.Errorf("move %+v for fall %+v", move, res.LargestFall)
+	}
 }

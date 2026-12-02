@@ -2,8 +2,8 @@ package weekend
 
 import (
 	"math/big"
-	"os"
 
+	"tutela/backend/internal/gap"
 	"tutela/backend/internal/health"
 	"tutela/backend/internal/loan"
 )
@@ -15,8 +15,8 @@ type Move struct {
 	Window  string
 }
 
-// MoveSource gives the stress move, or false when there is none. The real source is the committed result of the reopen
-// study; until it lands, no source means no stressed health factor and no warning before the pause.
+// MoveSource gives the stress move, or false when there is none. The real source is StressFromResult; no source
+// means no stressed health factor and no warning before the pause.
 type MoveSource func() (Move, bool)
 
 // Stress is the loan's health factor (WAD) with every stock collateral reserve priced lower by percent, each reserve
@@ -38,23 +38,14 @@ func Stress(in loan.Inputs, percent *big.Rat) *big.Int {
 	return wad.Div(wad, hf.Denom())
 }
 
-// TestMoveFromEnv is a fork-only stand-in for the real source, so a page run can show the warning: "12.5:test window"
-// gives 12.5 percent over a window named "test window". Mainnet ignores it, and so does a missing or bad value.
-func TestMoveFromEnv(fork bool) MoveSource {
-	raw := os.Getenv("TUTELA_STRESS_MOVE")
-	if !fork || raw == "" {
-		return nil
+// StressFromResult is the source of the warning: the largest reopen fall of any of the 8 stocks in the committed gap
+// result (a rise does not hurt a loan), as a positive percent, with the result's window text. No fall, or a number
+// that is not a percent between 0 and 100, gives no move.
+func StressFromResult(r gap.Result) MoveSource {
+	pct, ok := new(big.Rat).SetString(r.LargestFall.Percent)
+	if !ok || pct.Sign() >= 0 || pct.Cmp(big.NewRat(-100, 1)) <= 0 {
+		return func() (Move, bool) { return Move{}, false }
 	}
-	pct, window := raw, ""
-	for i := range raw {
-		if raw[i] == ':' {
-			pct, window = raw[:i], raw[i+1:]
-			break
-		}
-	}
-	r, ok := new(big.Rat).SetString(pct)
-	if !ok || r.Sign() <= 0 || r.Cmp(big.NewRat(100, 1)) >= 0 {
-		return nil
-	}
-	return func() (Move, bool) { return Move{Percent: r, Window: window}, true }
+	move := Move{Percent: pct.Neg(pct), Window: r.Window.Text}
+	return func() (Move, bool) { return move, true }
 }

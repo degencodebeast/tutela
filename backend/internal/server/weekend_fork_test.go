@@ -112,8 +112,8 @@ func TestWeekendRoute_stagedLoanOnFork_fridayWindowGivesTheStressWhileLive(t *te
 	}
 }
 
-// With a move of 0 the per-reserve stress gives the spoke's own health factor for the staged loan (to a millionth). A move above 0 is
-// compared with the spoke only when the spoke's oracle can be priced lower on the fork (not done yet).
+// With a move of 0 the per-reserve stress gives the spoke's own health factor for the staged loan (to a millionth). Moves above 0
+// are compared with the spoke in contracts/test/fork/StressSpoke.t.sol, through weekend/testdata/stress-cases.json.
 func TestStress_zeroMoveEqualsTheSpokesHealthFactorOnFork(t *testing.T) {
 	client, cfg := forktest.Setup(t)
 	borrower, err := fork.StageLoan(context.Background(), client, forktest.RepoRoot(), cfg, forktest.FreshAddress(t), fork.StagedHealthFactor)

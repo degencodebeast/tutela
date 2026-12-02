@@ -61,9 +61,6 @@ export TUTELA_PERP_API_URL="http://127.0.0.1:${TUTELA_PERP_STUB_PORT}"
 # staged loan's NVDAc takes the Chainlink price and the other 7 stocks take the perp price.
 # TUTELA_VERIFY_NOW picks another fixed clock for one run (fork only; the server ignores TUTELA_NOW on mainnet).
 export TUTELA_NOW="${TUTELA_VERIFY_NOW:-2026-11-26T17:00:00Z}"
-# Fork only: a stand-in for the reopen stress move (1 percent over a named window), so the warning before a pause shows.
-# It is a test value, not a measured one; the server ignores it outside fork mode.
-export TUTELA_STRESS_MOVE="1:test window"
 
 backend/bin/server > logs/server.log 2>&1 &
 SERVER_PID=$!

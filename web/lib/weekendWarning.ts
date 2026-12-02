@@ -71,32 +71,45 @@ export function warningApplies(w: WeekendWarning, trigger: string): boolean {
   return bh !== null && th !== null && bh < th;
 }
 
-/** The prefilled trigger sits this far above the number the warning is about, in hundredths. */
+/** The prefilled trigger sits this far above the live health factor, in hundredths. */
 const PREFILL_MARGIN = 5;
-/** The prefilled target sits this far above the prefilled trigger, in hundredths. */
+/** The prefilled target is at least this far above the prefilled trigger, in hundredths. */
 const TARGET_ABOVE_TRIGGER = 10;
 
 export type RaisePrefill = { kind: "raise"; trigger: number; target: number } | { kind: "none" };
 
+/** A percent text with up to two decimals ("2.62", "12.5", "3") in hundredths of a percent; null when it is not one. */
+function percentToBps(text: string): number | null {
+  return parseHundredths(text);
+}
+
 /**
- * The values the "Raise my trigger" button fills in: the trigger is the lower of the estimate plus 0.05 and the
- * contract's largest trigger. The target is the new trigger plus 0.10, at most the largest target. "none" when the new trigger would not be above the current
- * one (the button would lower or keep it), or the values fail the contract's bounds.
+ * The values the "Raise my trigger" button fills in. Trigger: the live health factor plus 0.05, at most the contract's
+ * largest trigger. Target: the new trigger plus 0.10, or the smallest target that leaves the stressed health factor
+ * (the target lowered by the stress) at or above the borrower's current trigger, whichever is higher, at most the
+ * contract's largest target. "none" when the new trigger would not be above the current trigger or the live health
+ * factor, or the values fail the contract's bounds. The stress formula treats all collateral as stock; USDC collateral
+ * makes it cautious.
  */
-export function raiseTriggerPrefill(
-  healthFactorAtEstimate: string,
-  rule: { trigger: string; target: string },
-  bounds: RuleBounds,
-): RaisePrefill {
-  const est = parseHundredths(healthFactorAtEstimate);
+export function raiseTriggerPrefill(w: WeekendWarning, rule: { trigger: string }, bounds: RuleBounds): RaisePrefill {
+  const live = parseHundredths(w.healthFactorNow);
   const current = parseHundredths(rule.trigger);
-  if (est === null || current === null) return { kind: "none" };
-  const trigger = Math.min(est + PREFILL_MARGIN, bounds.maxTrigger);
-  if (trigger <= current) return { kind: "none" };
-  // The target is the new trigger plus 0.10, capped at the largest target (checked against the contract's bounds below).
-  const target = Math.min(trigger + TARGET_ABOVE_TRIGGER, bounds.maxTarget);
+  const stress = w.stress === null ? null : percentToBps(w.stress.percent);
+  if (live === null || current === null || stress === null || stress >= 10_000) return { kind: "none" };
+  const trigger = Math.min(live + PREFILL_MARGIN, bounds.maxTrigger);
+  if (trigger <= current || trigger <= live) return { kind: "none" };
+  // ceil2(current / (1 - stress)) in integers: current * 10000 / (10000 - stress), rounded up to a hundredth.
+  const reach = Math.ceil((current * 10_000) / (10_000 - stress));
+  const target = Math.min(Math.max(trigger + TARGET_ABOVE_TRIGGER, reach), bounds.maxTarget);
   if (!checkRule(trigger, target, bounds).ok) return { kind: "none" };
   return { kind: "raise", trigger, target };
+}
+
+/** True when a fall of the stress, applied at the health factor the target gives, still takes it under the current trigger. */
+export function stressReachesTrigger(target: number, currentTrigger: string, stressPercent: string): boolean {
+  const current = parseHundredths(currentTrigger);
+  const stress = percentToBps(stressPercent);
+  return current !== null && stress !== null && target * (10_000 - stress) < current * 10_000;
 }
 
 const ET = "America/New_York";
@@ -118,7 +131,7 @@ export function warningText(w: WeekendWarning, trigger: string): string {
   if (w.paused || s === null) {
     return `Aave's stock prices are paused until ${etText(w.pauseEnd)}. On weekend perp prices, your health factor would be about ${w.healthFactorAtEstimate ?? "unknown"}. This is an estimate, not Aave's number. Your trigger is ${trigger}. Aave's health factor does not change until the reopen, so the guard waits for it. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. Past moves do not limit future ones.`;
   }
-  const text = `Aave's stock prices pause at ${etText(w.pauseStart)} and resume at ${etText(w.pauseEnd)}. Your health factor at ${etText(w.asOf)} is ${w.healthFactorNow}. If your stocks reopened ${s.percent}% lower (the largest reopen move of any of the 8 stocks, ${s.window}), it would be ${s.healthFactorStressed}. Your trigger is ${trigger}. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. A higher trigger makes the guard act while prices are still live. Past moves do not limit future ones.`;
+  const text = `Aave's stock prices pause at ${etText(w.pauseStart)} and resume at ${etText(w.pauseEnd)}. Your health factor at ${etText(w.asOf)} is ${w.healthFactorNow}. If your stocks reopened ${s.percent}% lower (the largest reopen fall of any of the 8 stocks, ${s.window}), it would be ${s.healthFactorStressed}. Your trigger is ${trigger}. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. A higher trigger makes the guard act while prices are still live. Past moves do not limit future ones.`;
   const stressed = parseHundredths(s.healthFactorStressed);
   return stressed !== null && stressed < 100 ? `${text} After that fall, this loan could be liquidated at the reopen.` : text;
 }
@@ -135,4 +148,18 @@ export function raiseEffectText(o: { stock: string; trigger: number; target: num
     return `This trigger is above your health factor now, so the guard will sell part of your ${o.stock} right away, for a fee of ${o.feePercent}% plus the sale price impact. The amount depends on the market at that moment. The sale aims at your new target ${formatHundredths(o.target)}.`;
   }
   return `The guard will act if your health factor falls below ${formatHundredths(o.trigger)} while prices are live.`;
+}
+
+/** Shown with the effect line when the target at the contract's limit still leaves the stress reaching the old trigger. */
+export function stressStillReachesText(o: { stressPercent: string; currentTrigger: string; target: number }): string {
+  return `At target ${formatHundredths(o.target)}, a fall of ${o.stressPercent}% could still take your health factor under your current trigger ${o.currentTrigger}.`;
+}
+
+/**
+ * The line shown after the new rule is confirmed: the real amount protect would sell now, or the receipt if protect already
+ * ran. It waits on the contract's previewProtect that takes the caller's amount (a later ticket), so today it shows nothing.
+ * This is the one place to fill in.
+ */
+export function afterSetRuleText(_rule: { trigger: number; target: number }): string | null {
+  return null;
 }

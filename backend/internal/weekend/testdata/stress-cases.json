@@ -1,0 +1,89 @@
+{
+  "cases": [
+    {
+      "name": "NVDAc only",
+      "stocks": [
+        {
+          "reserve": 5,
+          "symbol": "NVDAc",
+          "amount": "1000000000",
+          "priceE8": "14991560217",
+          "factorBps": 7000
+        }
+      ],
+      "usdcAmount": "0",
+      "usdcPriceE8": "99987442",
+      "usdcFactorBps": 0,
+      "borrow": "900000000",
+      "movesBps": [
+        0,
+        262,
+        1250
+      ],
+      "expectedHf": [
+        "1166156685056509396",
+        "1135603379883556888",
+        "1020387099356381618"
+      ]
+    },
+    {
+      "name": "two stocks",
+      "stocks": [
+        {
+          "reserve": 0,
+          "symbol": "AAPLc",
+          "amount": "500000000",
+          "priceE8": "35508359116",
+          "factorBps": 7800
+        },
+        {
+          "reserve": 5,
+          "symbol": "NVDAc",
+          "amount": "500000000",
+          "priceE8": "14991560217",
+          "factorBps": 7000
+        }
+      ],
+      "usdcAmount": "0",
+      "usdcPriceE8": "99987442",
+      "usdcFactorBps": 0,
+      "borrow": "700000000",
+      "movesBps": [
+        0,
+        262,
+        1250
+      ],
+      "expectedHf": [
+        "2728243488701596860",
+        "2656763509272923065",
+        "2387213052542281116"
+      ]
+    },
+    {
+      "name": "stock and USDC collateral",
+      "stocks": [
+        {
+          "reserve": 5,
+          "symbol": "NVDAc",
+          "amount": "1000000000",
+          "priceE8": "14991560217",
+          "factorBps": 7000
+        }
+      ],
+      "usdcAmount": "500000000",
+      "usdcPriceE8": "99987442",
+      "usdcFactorBps": 0,
+      "borrow": "1000000000",
+      "movesBps": [
+        0,
+        262,
+        1250
+      ],
+      "expectedHf": [
+        "1049541016550858456",
+        "1022043041895201199",
+        "918348389420743456"
+      ]
+    }
+  ]
+}

@@ -187,7 +187,7 @@ test("change rule is one transaction with no signature; Top up is not offered wh
 // from the page's own text and the expected prefill is computed from them.
 const BANNED = /safe|guarantee|insur|protected/i;
 // A verify run with its own fixed clock (a Friday, TUTELA_VERIFY_NOW) is before the pause: the warning is about the stress,
-// page-path.sh gives the server a test move of 1%. On the default clock the feeds are paused and it is about the perp estimate.
+// the stress is the largest reopen fall of the committed gap history (the server reads it; the test reads the same file). On the default clock the feeds are paused and it is about the perp estimate.
 const beforePause = Boolean(process.env.TUTELA_VERIFY_NOW);
 const ruleReader = parseAbi(["function ruleOf(address borrower) view returns ((uint256 trigger, uint256 target, uint256 guardedStock, bool active))"]);
 
@@ -218,8 +218,9 @@ test("the warning with a trigger the button would not raise: the server's number
   expect(text).toContain("a liquidator can act before the guard");
   expect(text).not.toMatch(BANNED);
   if (beforePause) {
-    expect(text).toMatch(/^Aave's stock prices pause at \w+ \d\d:\d\d ET and resume at \w+ \d\d:\d\d ET\. Your health factor at \w+ \d\d:\d\d ET is \d\.\d\d\. If your stocks reopened 1\.0% lower \(the largest reopen move of any of the 8 stocks, test window\), it would be \d\.\d\d\./);
+    expect(text).toMatch(/^Aave's stock prices pause at \w+ \d\d:\d\d ET and resume at \w+ \d\d:\d\d ET\. Your health factor at \w+ \d\d:\d\d ET is \d\.\d\d\. If your stocks reopened \d+(\.\d+)?% lower \(the largest reopen fall of any of the 8 stocks, [^)]+\), it would be \d\.\d\d\./);
     expect(text).toContain("A higher trigger makes the guard act while prices are still live.");
+    // The largest reopen fall leaves the loan (about 1.10) above 1.00: no liquidation line.
     expect(text).not.toContain("could be liquidated at the reopen");
   } else {
     expect(text).toMatch(/^Aave's stock prices are paused until \w+ \d\d:\d\d ET\. On weekend perp prices, your health factor would be about \d\.\d\d\. This is an estimate, not Aave's number\./);
@@ -249,9 +250,16 @@ test("Raise my trigger: disabled with no wallet, prefilled, states its effect, e
   const warning = page.getByTestId("weekend-warning");
   await expect(warning).toBeVisible({ timeout: 20_000 });
   expect(await warning.innerText()).not.toMatch(BANNED);
-  const estimate = Number((/it would be (\d\.\d{2})\./.exec(await warning.innerText()) ?? [])[1]);
-  expect(estimate).toBeGreaterThan(0);
-  const expected = Math.min(Math.round(estimate * 100) + 5, 135);
+  const warningText = await warning.innerText();
+  const live = Number((/Your health factor at [^.]+? is (\d\.\d{2})\./.exec(warningText) ?? [])[1]);
+  expect(live).toBeGreaterThan(0);
+  const stressPercent = Number((/reopened (\d+(?:\.\d+)?)% lower/.exec(warningText) ?? [])[1]);
+  const gapFile = JSON.parse(readFileSync(path.join(process.cwd(), "..", "backend", "internal", "gap", "gap-history.json"), "utf8")) as { largestFall: { percent: string } };
+  expect(stressPercent).toBe(-Number(gapFile.largestFall.percent));
+  // Q67c: the trigger is the live health factor plus 0.05 (at most 1.35); the target is the trigger plus 0.10 or the
+  // smallest target that keeps the stressed health factor at the old trigger 1.12, whichever is higher (at most 1.60).
+  const expected = Math.min(Math.round(live * 100) + 5, 135);
+  const expectedTarget = Math.min(Math.max(expected + 10, Math.ceil((112 * 10000) / (10000 - Math.round(stressPercent * 100)))), 160);
   expect(expected).toBeGreaterThan(112);
   // The wallet is not connected after the reload: the button is there but cannot be pressed.
   await expect(page.getByTestId("raise-trigger")).toBeDisabled();
@@ -262,13 +270,14 @@ test("Raise my trigger: disabled with no wallet, prefilled, states its effect, e
   // Both values are shown in the change-rule form and the borrower can edit them.
   await expect(page.getByTestId("trigger-value")).toHaveText((expected / 100).toFixed(2));
   const targetShown = Number(await page.getByTestId("target-value").innerText());
-  // The target is the new trigger plus 0.10, at most 1.60.
-  expect(targetShown).toBeCloseTo(Math.min((expected + 10) / 100, 1.6), 5);
+  expect(targetShown).toBeCloseTo(expectedTarget / 100, 5);
   // The new trigger is above the health factor now (about 1.10): the effect is stated before signing, with no amount.
   const effect = page.getByTestId("raise-effect");
   await expect(effect).toContainText("This trigger is above your health factor now, so the guard will sell part of your NVDAc right away, for a fee of");
   await expect(effect).toContainText("plus the sale price impact. The amount depends on the market at that moment.");
   await expect(effect).toContainText(`The sale aims at your new target ${targetShown.toFixed(2)}.`);
+  // At this target the stress does not reach the old trigger, so there is no extra line.
+  await expect(page.getByTestId("raise-stress-note")).toHaveCount(0);
   await setRange(page, "#trigger", (expected - 1) / 100);
   await expect(page.getByTestId("trigger-value")).toHaveText(((expected - 1) / 100).toFixed(2));
   await setRange(page, "#trigger", expected / 100);
