@@ -47,12 +47,14 @@ export function BorrowPanel({
   stocks,
   costRows,
   limitsText,
+  feePercent,
 }: {
   view: GuardView;
   suffix: Hex;
   stocks: StockReserve[];
   costRows: CostRow[];
   limitsText: string;
+  feePercent: string;
 }) {
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
@@ -288,7 +290,7 @@ export function BorrowPanel({
       {borrowed && view.hasLoan ? (
         <section aria-label="Turn the guard on" data-testid="guard-setup-offer">
           <p className="t-note">Your loan is open. Turn the guard on for it below, or skip this and come back from the loan page.</p>
-          <GuardPanel view={view} suffix={suffix} limitsText={limitsText} />
+          <GuardPanel view={view} suffix={suffix} limitsText={limitsText} feePercent={feePercent} />
         </section>
       ) : null}
     </>

@@ -7,7 +7,7 @@ import { builderCodeSuffix } from "@/lib/builderCode";
 import { fetchBorrowInfo } from "@/lib/borrowApi";
 import { costRows } from "@/lib/borrowCost";
 import { fetchGuard } from "@/lib/guardApi";
-import { limitsSummary } from "@/lib/guardLimits";
+import { limitsSummary, percent } from "@/lib/guardLimits";
 import { isAddress } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
 import { guardLimits } from "@/lib/termsConfig";
@@ -38,6 +38,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
         stocks={info.info.stocks}
         costRows={costRows({ aprPercent: info.info.aprPercent, limits })}
         limitsText={limitsSummary(limits)}
+        feePercent={percent(limits.feeBps)}
       />
     </>
   );

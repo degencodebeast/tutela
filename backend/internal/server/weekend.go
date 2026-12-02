@@ -52,9 +52,16 @@ type weekendResponse struct {
 	HasLoan bool        `json:"hasLoan"`
 	// WarningWindow is true from 24 h before a feed pause starts until it ends; PauseStart and PauseEnd (RFC 3339
 	// UTC) are that pause's times from the feed pause calendar, null outside the window.
-	WarningWindow          bool               `json:"warningWindow"`
-	PauseStart             *string            `json:"pauseStart"`
-	PauseEnd               *string            `json:"pauseEnd"`
+	WarningWindow bool    `json:"warningWindow"`
+	PauseStart    *string `json:"pauseStart"`
+	PauseEnd      *string `json:"pauseEnd"`
+	// AsOf is the server clock (RFC 3339 UTC), set in the window. HealthFactorStressed is the health factor with every
+	// stock collateral reserve priced lower by StressPercent (the largest reopen move of any of the 8 stocks, over
+	// StressWindow), set before the pause starts when a move is known.
+	AsOf                   *string            `json:"asOf"`
+	HealthFactorStressed   *string            `json:"healthFactorStressed"`
+	StressPercent          *string            `json:"stressPercent"`
+	StressWindow           *string            `json:"stressWindow"`
 	HealthFactor           *string            `json:"healthFactor"`
 	HealthFactorAtEstimate *string            `json:"healthFactorAtEstimate"`
 	Stocks                 []weekendStockJSON `json:"stocks"`
@@ -91,6 +98,14 @@ func toWeekendResponse(cfg config.Config, borrower common.Address, v weekend.Vie
 	if v.PauseEnd != nil {
 		e := v.PauseEnd.UTC().Format(time.RFC3339)
 		resp.PauseEnd = &e
+	}
+	if v.WarningWindow {
+		a := v.Now.UTC().Format(time.RFC3339)
+		resp.AsOf = &a
+	}
+	if v.HealthFactorStressed != nil && v.Stress != nil {
+		hf, pct, win := loan.FormatHealthFactor(v.HealthFactorStressed), v.Stress.Percent.FloatString(1), v.Stress.Window
+		resp.HealthFactorStressed, resp.StressPercent, resp.StressWindow = &hf, &pct, &win
 	}
 	if v.HealthFactorNow != nil {
 		hf := loan.FormatHealthFactor(v.HealthFactorNow)

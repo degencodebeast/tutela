@@ -4,7 +4,7 @@ import { SiteHeader } from "../../SiteHeader";
 import { NotDeployed } from "../NotDeployed";
 import { GuardPanel } from "./GuardPanel";
 import { builderCodeSuffix } from "@/lib/builderCode";
-import { limitsSummary } from "@/lib/guardLimits";
+import { limitsSummary, percent } from "@/lib/guardLimits";
 import { guardLimits } from "@/lib/termsConfig";
 import { fetchGuard } from "@/lib/guardApi";
 import { fetchWeekendWarning } from "@/lib/weekendApi";
@@ -85,6 +85,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
           view={guard.view}
           suffix={builderCodeSuffix(config.builderCode.value)}
           limitsText={limitsSummary(guardLimits())}
+          feePercent={percent(guardLimits().feeBps)}
           warning={warning}
         />
       )}

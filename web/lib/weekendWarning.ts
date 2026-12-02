@@ -1,10 +1,26 @@
-import { checkRule, parseHundredths, type RuleBounds } from "./ruleInput";
+import { checkRule, formatHundredths, parseHundredths, triggerAboveHealth, type RuleBounds } from "./ruleInput";
 
-/** What the loan page needs for the Friday warning: the next pause's times and the health factor at the weekend estimate. */
-export type WeekendWarning = { paused: boolean; pauseStart: string; pauseEnd: string; healthFactorAtEstimate: string };
+/** The reopen stress: the loan's health factor with every stock collateral reserve lower by `percent`, as the server computed it. */
+export type Stress = { percent: string; window: string; healthFactorStressed: string };
 
-/** The estimate is warned about when it is under the trigger plus this, in hundredths. */
-const WARN_MARGIN = 5;
+/**
+ * What the loan page needs for the warning, all from the server: the pause's times, the server clock, the health factor
+ * now, and the number the warning is about. Before the pause that is the stress; during it, the perp estimate.
+ */
+export type WeekendWarning = {
+  paused: boolean;
+  asOf: string;
+  pauseStart: string;
+  pauseEnd: string;
+  healthFactorNow: string;
+  healthFactorAtEstimate: string | null;
+  stress: Stress | null;
+};
+
+/** The health factor the warning compares with the trigger, or null when the server gave none. */
+export function warningBase(w: WeekendWarning): string | null {
+  return w.paused ? w.healthFactorAtEstimate : (w.stress?.healthFactorStressed ?? null);
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
@@ -16,27 +32,47 @@ function timeText(v: Record<string, unknown>, key: string): string {
   return value;
 }
 
+function strOrNull(v: Record<string, unknown>, key: string): string | null {
+  const value = v[key];
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") throw new Error(`bad server response: ${key}`);
+  return value;
+}
+
 /**
  * Reads the warning data from the server's /api/weekend answer. The server decides the window (from 24 h before a
- * feed pause until it ends): the page computes no calendar. Null outside the window, with no loan or with no estimate.
+ * feed pause until it ends): the page computes no calendar. Null outside the window, with no loan, or with no number to warn about.
  */
 export function parseWeekendWarning(raw: unknown): WeekendWarning | null {
   if (!isRecord(raw) || typeof raw.hasLoan !== "boolean" || typeof raw.warningWindow !== "boolean") throw new Error("bad server response");
   if (!raw.warningWindow || !raw.hasLoan) return null;
-  const pauseStart = timeText(raw, "pauseStart");
-  const pauseEnd = timeText(raw, "pauseEnd");
-  const estimate = raw.healthFactorAtEstimate;
-  if (estimate === null || estimate === undefined) return null;
-  if (typeof estimate !== "string") throw new Error("bad server response: healthFactorAtEstimate");
-  return { paused: raw.state === "paused", pauseStart, pauseEnd, healthFactorAtEstimate: estimate };
+  const healthFactorNow = strOrNull(raw, "healthFactor");
+  if (healthFactorNow === null) throw new Error("bad server response: healthFactor");
+  const stressed = strOrNull(raw, "healthFactorStressed");
+  const percent = strOrNull(raw, "stressPercent");
+  const window = strOrNull(raw, "stressWindow");
+  const w: WeekendWarning = {
+    paused: raw.state === "paused",
+    asOf: timeText(raw, "asOf"),
+    pauseStart: timeText(raw, "pauseStart"),
+    pauseEnd: timeText(raw, "pauseEnd"),
+    healthFactorNow,
+    healthFactorAtEstimate: strOrNull(raw, "healthFactorAtEstimate"),
+    stress: stressed !== null && percent !== null && window !== null ? { percent, window, healthFactorStressed: stressed } : null,
+  };
+  return warningBase(w) === null ? null : w;
 }
 
-/** True when the health factor at the estimate is under the trigger plus 0.05 (both as shown, two decimals). */
-export function warningApplies(healthFactorAtEstimate: string, trigger: string): boolean {
-  const est = parseHundredths(healthFactorAtEstimate);
-  const trig = parseHundredths(trigger);
-  return est !== null && trig !== null && est < trig + WARN_MARGIN;
+/** True when the health factor the warning is about is under the trigger (both as shown, two decimals). */
+export function warningApplies(w: WeekendWarning, trigger: string): boolean {
+  const base = warningBase(w);
+  const bh = base === null ? null : parseHundredths(base);
+  const th = parseHundredths(trigger);
+  return bh !== null && th !== null && bh < th;
 }
+
+/** The prefilled trigger sits this far above the number the warning is about, in hundredths. */
+const PREFILL_MARGIN = 5;
 
 export type RaisePrefill = { kind: "raise"; trigger: number; target: number } | { kind: "none" };
 
@@ -55,7 +91,7 @@ export function raiseTriggerPrefill(
   const current = parseHundredths(rule.trigger);
   const currentTarget = parseHundredths(rule.target);
   if (est === null || current === null || currentTarget === null) return { kind: "none" };
-  const trigger = Math.min(est + WARN_MARGIN, bounds.maxTrigger);
+  const trigger = Math.min(est + PREFILL_MARGIN, bounds.maxTrigger);
   if (trigger <= current) return { kind: "none" };
   const target = Math.max(currentTarget, trigger + bounds.minTargetGap);
   if (!checkRule(trigger, target, bounds).ok) return { kind: "none" };
@@ -64,7 +100,7 @@ export function raiseTriggerPrefill(
 
 const ET = "America/New_York";
 
-/** "Friday 20:00 ET" for a time from the server; the calendar itself stays on the server. */
+/** A time from the server written in New York time, with its weekday. The calendar stays on the server. */
 export function etText(iso: string): string {
   const d = new Date(iso);
   const day = new Intl.DateTimeFormat("en-US", { timeZone: ET, weekday: "long" }).format(d);
@@ -72,10 +108,30 @@ export function etText(iso: string): string {
   return `${day} ${time} ET`;
 }
 
-/** The warning's words. Numbers as the page shows them. Never says safe, guaranteed or insured. */
+/**
+ * The warning's words (ticket text, word for word before the pause). Every number and time comes from the server. The
+ * in-pause variant is a separate text: two sentences of the first one are untrue while the prices are frozen.
+ */
 export function warningText(w: WeekendWarning, trigger: string): string {
-  const pause = w.paused
-    ? `Aave's stock prices are paused until ${etText(w.pauseEnd)}.`
-    : `Aave's stock prices pause on ${etText(w.pauseStart)} and resume on ${etText(w.pauseEnd)}.`;
-  return `${pause} At the weekend estimate your health factor is ${w.healthFactorAtEstimate}. Your trigger is ${trigger}. The guard cannot act inside the price jump when the market reopens.`;
+  if (w.paused || w.stress === null) {
+    return `Aave's stock prices are paused until ${etText(w.pauseEnd)}. Your health factor at ${etText(w.asOf)} is ${w.healthFactorNow}. At the weekend estimate it is ${w.healthFactorAtEstimate ?? "not known"}. Your trigger is ${trigger}. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. Past moves do not limit future ones.`;
+  }
+  const s = w.stress;
+  const text = `Aave's stock prices pause at ${etText(w.pauseStart)} and resume at ${etText(w.pauseEnd)}. Your health factor at ${etText(w.asOf)} is ${w.healthFactorNow}. If your stocks reopened ${s.percent}% lower (the largest reopen move of any of the 8 stocks, ${s.window}), it would be ${s.healthFactorStressed}. Your trigger is ${trigger}. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. A higher trigger makes the guard act while prices are still live. Past moves do not limit future ones.`;
+  const stressed = parseHundredths(s.healthFactorStressed);
+  return stressed !== null && stressed < 100 ? `${text} After that fall, this loan could be liquidated at the reopen.` : text;
+}
+
+/** The line under the raise button when it cannot raise the trigger. */
+export const NO_RAISE_TEXT = "Your current trigger is already above the estimate used here, so this button would not raise it.";
+
+/**
+ * What the new rule does, before the borrower signs. Above the health factor now, protect can run at once; the sale
+ * size follows the target, so the target is shown. No amount: it depends on the market at that moment.
+ */
+export function raiseEffectText(o: { stock: string; trigger: number; target: number; healthFactorNow: string | null; feePercent: string }): string {
+  if (triggerAboveHealth(o.trigger, o.healthFactorNow)) {
+    return `This trigger is above your health factor now, so the guard will sell part of your ${o.stock} right away, for a fee of ${o.feePercent}% plus the sale price impact. The amount depends on the market at that moment. The sale aims at your new target ${formatHundredths(o.target)}.`;
+  }
+  return `The guard will act if your health factor falls below ${formatHundredths(o.trigger)} while prices are live.`;
 }

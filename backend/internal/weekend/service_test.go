@@ -169,7 +169,10 @@ func TestService_perpTimeoutOrErrorFallsToChainlinkOrNone(t *testing.T) {
 }
 
 // The warning window: from 24 h before a feed pause starts until the pause ends. Friday 19:59 EST is
-// 2026-12-05T00:59Z, Thursday 19:59 EST is 2026-12-04T00:59Z.
+// 2026-12-05T00:59Z, Thursday 19:59 EST is 2026-12-04T00:59Z. Before the pause the view carries the stressed health
+// factor and no perp call is made; during the pause it carries the perp estimate.
+func stressTen() (Move, bool) { return Move{Percent: rat("12.5"), Window: "test window"}, true }
+
 func TestService_warningWindowOpens24hBeforeThePause(t *testing.T) {
 	cases := []struct {
 		name, now string
@@ -185,7 +188,7 @@ func TestService_warningWindowOpens24hBeforeThePause(t *testing.T) {
 	}
 	for _, c := range cases {
 		perp := &fakePerp{marks: map[string]Quote{"NVDA": q("173.70", 0)}}
-		s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: perp, Chain: goodChain(), Now: clockAt(t, c.now)}
+		s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: perp, Chain: goodChain(), Now: clockAt(t, c.now), StressMove: stressTen}
 		v, err := s.Read(context.Background(), common.Address{})
 		if err != nil {
 			t.Fatal(err)
@@ -193,30 +196,46 @@ func TestService_warningWindowOpens24hBeforeThePause(t *testing.T) {
 		if v.State != c.state || v.WarningWindow != c.window {
 			t.Errorf("%s: state %s window %v", c.name, v.State, v.WarningWindow)
 		}
-		if c.window != (v.HealthFactorAtEstimate != nil) || c.window != (v.PauseStart != nil && v.PauseEnd != nil) {
-			t.Errorf("%s: estimate %v, pause %v to %v", c.name, v.HealthFactorAtEstimate, v.PauseStart, v.PauseEnd)
+		if c.window != (v.PauseStart != nil && v.PauseEnd != nil) {
+			t.Errorf("%s: pause %v to %v", c.name, v.PauseStart, v.PauseEnd)
 		}
-		if !c.window && perp.calls != 0 {
-			t.Errorf("%s: %d perp calls outside the window", c.name, perp.calls)
+		beforePause := c.window && c.state == StateLive
+		if beforePause != (v.HealthFactorStressed != nil) || (c.state == StatePaused) != (v.HealthFactorAtEstimate != nil) {
+			t.Errorf("%s: stressed %v, estimate %v", c.name, v.HealthFactorStressed, v.HealthFactorAtEstimate)
+		}
+		if c.state == StateLive && perp.calls != 0 {
+			t.Errorf("%s: %d perp calls while the feeds are live", c.name, perp.calls)
 		}
 	}
 }
 
-func TestService_warningWindowGivesTheCalendarsPauseTimes(t *testing.T) {
-	s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: &fakePerp{marks: map[string]Quote{"NVDA": q("173.70", 0)}}, Chain: goodChain(), Now: clockAt(t, "2026-12-05T00:00:00Z")}
+func TestService_beforeThePauseTheStressIsTheMoveOnEveryHeldStock(t *testing.T) {
+	// 10 NVDAc at 180, factor 70%, debt 1000: 12.5% lower gives 1102.5 / 1000.
+	s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: &fakePerp{}, Chain: goodChain(), Now: clockAt(t, "2026-12-05T00:00:00Z"), StressMove: stressTen}
 	v, err := s.Read(context.Background(), common.Address{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !v.PauseStart.Equal(at(t, "2026-12-05T01:00:00Z")) || !v.PauseEnd.Equal(at(t, "2026-12-07T01:00:00Z")) {
-		t.Errorf("pause %v to %v", v.PauseStart, v.PauseEnd)
+	if v.HealthFactorStressed.Cmp(wad("1.1025")) != 0 || v.Stress == nil || v.Stress.Window != "test window" || v.Stress.Percent.Cmp(rat("12.5")) != 0 {
+		t.Errorf("stressed %v, move %+v", v.HealthFactorStressed, v.Stress)
+	}
+	if !v.PauseStart.Equal(at(t, "2026-12-05T01:00:00Z")) || !v.PauseEnd.Equal(at(t, "2026-12-07T01:00:00Z")) || !v.Now.Equal(at(t, "2026-12-05T00:00:00Z")) {
+		t.Errorf("times: %v %v %v", v.PauseStart, v.PauseEnd, v.Now)
 	}
 }
 
-func TestService_warningWindowWithNoLoanHasNoEstimate(t *testing.T) {
-	s := Service{Loans: fakeLoans{}, Perp: &fakePerp{}, Chain: goodChain(), Now: clockAt(t, "2026-12-05T00:00:00Z")}
+func TestService_noStressSourceMeansNoStressBeforeThePause(t *testing.T) {
+	s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: &fakePerp{}, Chain: goodChain(), Now: clockAt(t, "2026-12-05T00:00:00Z")}
 	v, err := s.Read(context.Background(), common.Address{})
-	if err != nil || v.HasLoan || v.HealthFactorAtEstimate != nil {
+	if err != nil || v.HealthFactorStressed != nil || v.Stress != nil || !v.WarningWindow {
+		t.Errorf("%+v, %v", v, err)
+	}
+}
+
+func TestService_warningWindowWithNoLoanHasNoEstimateOrStress(t *testing.T) {
+	s := Service{Loans: fakeLoans{}, Perp: &fakePerp{}, Chain: goodChain(), Now: clockAt(t, "2026-12-05T00:00:00Z"), StressMove: stressTen}
+	v, err := s.Read(context.Background(), common.Address{})
+	if err != nil || v.HasLoan || v.HealthFactorAtEstimate != nil || v.HealthFactorStressed != nil {
 		t.Errorf("%+v, %v", v, err)
 	}
 }

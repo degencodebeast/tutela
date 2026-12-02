@@ -103,6 +103,8 @@ func main() {
 		Perp:  weekend.NewPerpClient(weekend.PerpURL(fork, os.Getenv("TUTELA_PERP_API_URL"))),
 		Chain: ethclient.NewClient(client),
 		Now:   now,
+		// Fork only, until the reopen study's result is the source: no source on mainnet means no warning before the pause.
+		StressMove: weekend.TestMoveFromEnv(fork),
 	}
 	gapResult, err := gap.Embedded()
 	if err != nil {

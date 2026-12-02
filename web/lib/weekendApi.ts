@@ -16,7 +16,7 @@ export async function fetchWeekend(address: Address): Promise<WeekendResult> {
   }
 }
 
-/** Reads the Friday warning data through the Go server. Null on any failure: the loan page works without the warning. */
+/** Reads the pause warning data through the Go server. Null on any failure: the loan page works without the warning. */
 export async function fetchWeekendWarning(address: Address): Promise<WeekendWarning | null> {
   try {
     const res = await apiRequest("weekend", address);

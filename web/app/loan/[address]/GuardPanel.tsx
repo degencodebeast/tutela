@@ -36,8 +36,8 @@ import {
   toWad,
 } from "@/lib/ruleInput";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
-import { warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
-import { FridayWarning } from "./FridayWarning";
+import { raiseEffectText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
+import { PauseWarning } from "./PauseWarning";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
 
@@ -112,11 +112,14 @@ export function GuardPanel({
   view,
   suffix,
   limitsText,
+  feePercent,
   warning = null,
 }: {
   view: GuardView;
   suffix: Hex;
   limitsText: string;
+  /** The guard's fee cap in percent, from the same limits as the Terms page. */
+  feePercent: string;
   warning?: WeekendWarning | null;
 }) {
   const router = useRouter();
@@ -132,6 +135,8 @@ export function GuardPanel({
   const [topUpText, setTopUpText] = useState("");
   const [ruleDraft, setRuleDraft] = useState({ trigger: DEFAULT_TRIGGER, target: DEFAULT_TARGET });
   const [dismissed, setDismissed] = useState(false);
+  // True while the change-rule form was opened by the warning's button: it then states what the new rule does.
+  const [fromRaise, setFromRaise] = useState(false);
   const [moneyTab, setMoneyTab] = useState<MoneyTab>("repay");
   const signed = useRef<{ managers?: SignedManagers; permit?: SignedPermit }>({});
   const afterOff = useRef<"restart" | null>(null);
@@ -260,12 +265,14 @@ export function GuardPanel({
 
   // ---- change rule (one transaction, no signature) ------------------------------------------------------------
   function openChangeRule() {
+    setFromRaise(false);
     setRuleDraft({ trigger: parseHundredths(rule.trigger) ?? DEFAULT_TRIGGER, target: parseHundredths(rule.target) ?? DEFAULT_TARGET });
     setStep({ kind: "flow", flow: "changeRule", phase: "form" });
   }
 
-  // The Friday warning's button opens the same change-rule form with the prefilled values; the borrower can edit both.
+  // The warning's button opens the same change-rule form with the prefilled values; the borrower can edit both.
   function openRaiseTrigger(trigger: number, target: number) {
+    setFromRaise(true);
     setRuleDraft({ trigger, target });
     setStep({ kind: "flow", flow: "changeRule", phase: "form" });
   }
@@ -396,8 +403,8 @@ export function GuardPanel({
         </div>
       ) : null}
 
-      {warning && view.status.kind === "on" && warningApplies(warning.healthFactorAtEstimate, rule.trigger) ? (
-        <FridayWarning
+      {warning && view.status.kind === "on" && warningApplies(warning, rule.trigger) ? (
+        <PauseWarning
           warning={warning}
           rule={rule}
           bounds={view.bounds}
@@ -429,6 +436,11 @@ export function GuardPanel({
           limitsText={limitsText}
           restart={afterOff.current === "restart"}
           actions={{ startSetup, signFirst, signSecond, sendSetupTx, turnOff, topUp, changeRule }}
+          effect={
+            fromRaise
+              ? raiseEffectText({ stock: rule.stockSymbol, trigger: ruleDraft.trigger, target: ruleDraft.target, healthFactorNow: view.healthFactor, feePercent })
+              : null
+          }
           onBack={() => {
             afterOff.current = null;
             setStep(IDLE);
@@ -522,6 +534,8 @@ function FlowPanel(props: {
   restart: boolean;
   limitsText: string;
   actions: Actions;
+  /** What the new rule does, shown in the change-rule form when the warning's button opened it. */
+  effect: string | null;
   onBack: () => void;
 }) {
   const { flow, view, draft, actions } = props;
@@ -628,6 +642,11 @@ function FlowPanel(props: {
           allowance={formatUnits(view.allowanceLeft, view.holdings.find((h) => h.reserveId === view.rule.stockReserveId)?.decimals ?? 8)}
           symbol={view.rule.stockSymbol}
         />
+        {props.effect !== null && check.ok ? (
+          <p className="note" data-testid="raise-effect">
+            {props.effect}
+          </p>
+        ) : null}
         <div className="t-actions">
           <button type="button" className="t-cta-btn" disabled={!check.ok || !props.walletReady} onClick={actions.changeRule}>
             Change rule

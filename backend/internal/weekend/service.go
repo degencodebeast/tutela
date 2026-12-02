@@ -24,13 +24,17 @@ const (
 // WarningLead is how long before a feed pause starts the warning window opens.
 const WarningLead = 24 * time.Hour
 
-// View is the weekend line answer for one address. Stocks and HealthFactorAtEstimate are set only inside the warning
-// window (from WarningLead before a pause starts until it ends) and when the address has a loan. PauseStart and
-// PauseEnd are that pause's times from the feed pause calendar, set exactly when WarningWindow is true.
+// View is the weekend line answer for one address. Stocks and HealthFactorAtEstimate are set only while the feeds are
+// paused and the address has a loan. Inside the warning window (from WarningLead before a pause starts until it ends)
+// PauseStart and PauseEnd are that pause's times from the feed pause calendar, Now is the server clock, and before the
+// pause starts HealthFactorStressed and Stress are set when a stress move is known.
 type View struct {
 	State                  State
 	WarningWindow          bool
 	PauseStart, PauseEnd   *time.Time
+	Now                    time.Time
+	HealthFactorStressed   *big.Int
+	Stress                 *Move
 	HasLoan                bool
 	HealthFactorNow        *big.Int // Aave's own health factor, at its frozen prices (WAD)
 	Stocks                 []StockEstimate
@@ -53,6 +57,8 @@ type Service struct {
 	Perp  PerpPrices
 	Chain Caller
 	Now   func() time.Time
+	// StressMove is the reopen stress source; nil means none (no warning before the pause).
+	StressMove MoveSource
 }
 
 // ClockFrom is the clock. A fork-mode server may be told a fixed time (the verify skill and the tests need a pause
@@ -88,11 +94,19 @@ func (s Service) Read(ctx context.Context, borrower common.Address) (View, error
 	if err != nil {
 		return View{}, err
 	}
-	view := View{State: state, WarningWindow: true, PauseStart: &start, PauseEnd: &end, HasLoan: in.HasLoan}
+	view := View{State: state, WarningWindow: true, PauseStart: &start, PauseEnd: &end, Now: now, HasLoan: in.HasLoan}
 	if !in.HasLoan {
 		return view, nil
 	}
 	view.HealthFactorNow = in.HealthFactor
+	if state == StateLive {
+		if s.StressMove != nil {
+			if move, ok := s.StressMove(); ok {
+				view.HealthFactorStressed, view.Stress = Stress(in, move.Percent), &move
+			}
+		}
+		return view, nil
+	}
 	marks, err := s.Perp.Marks(ctx)
 	if err != nil {
 		log.Printf("weekend: perp prices failed: %v", err)

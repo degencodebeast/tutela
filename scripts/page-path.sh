@@ -47,10 +47,8 @@ backend/bin/keeper -borrower "$STAGED_BORROWER"
 # The weekend line fetches perp prices on the server side. No run calls the real API: a local stub serves the recorded
 # answer on 127.0.0.1, and the server, in fork mode only, takes its address and a fixed paused-feed clock (the feeds are
 # closed on any day the run happens). The stub refuses a busy port itself.
-# The default run leaves NVDA out so the held NVDAc shows the Chainlink price. A run with its own fixed clock (a Friday for
-# the warning) is days past the Chainlink feeds' last update, so there the stub serves NVDA too: the recorded mark is the estimate.
+# The default run leaves NVDA out so the held NVDAc shows the Chainlink price.
 PERP_OMIT=NVDA
-[ -n "${TUTELA_VERIFY_NOW:-}" ] && PERP_OMIT=""
 backend/bin/perpstub -fixture backend/internal/weekend/testdata/metaAndAssetCtxs.json -port "$TUTELA_PERP_STUB_PORT" -omit "$PERP_OMIT" > logs/perpstub.log 2>&1 &
 STUB_PID=$!
 for _ in $(seq 1 30); do
@@ -65,6 +63,9 @@ export TUTELA_PERP_API_URL="http://127.0.0.1:${TUTELA_PERP_STUB_PORT}"
 # staged loan's NVDAc takes the Chainlink price and the other 7 stocks take the perp price.
 # TUTELA_VERIFY_NOW picks another fixed clock for one run (fork only; the server ignores TUTELA_NOW on mainnet).
 export TUTELA_NOW="${TUTELA_VERIFY_NOW:-2026-11-26T17:00:00Z}"
+# Fork only: a stand-in for the reopen stress move (12.5 percent over a named window), so the warning before a pause shows.
+# It is a test value, not a measured one; the server ignores it outside fork mode.
+export TUTELA_STRESS_MOVE="12.5:test window"
 
 backend/bin/server > logs/server.log 2>&1 &
 SERVER_PID=$!

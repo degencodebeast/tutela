@@ -1,8 +1,8 @@
 import type { GuardView } from "@/lib/guardView";
-import { raiseTriggerPrefill, warningText, type WeekendWarning } from "@/lib/weekendWarning";
+import { NO_RAISE_TEXT, raiseTriggerPrefill, warningBase, warningText, type WeekendWarning } from "@/lib/weekendWarning";
 
-/** The warning before a feed pause, with one button that raises the borrower's own trigger. Shown only for a live rule. */
-export function FridayWarning(props: {
+/** The warning inside the pause window, with one button that raises the borrower's own trigger. Shown only for a live rule. */
+export function PauseWarning(props: {
   warning: WeekendWarning;
   rule: GuardView["rule"];
   bounds: GuardView["bounds"];
@@ -10,7 +10,7 @@ export function FridayWarning(props: {
   formOpen: boolean;
   onRaise: (trigger: number, target: number) => void;
 }) {
-  const prefill = raiseTriggerPrefill(props.warning.healthFactorAtEstimate, props.rule, props.bounds);
+  const prefill = raiseTriggerPrefill(warningBase(props.warning) ?? "", props.rule, props.bounds);
   return (
     <div className="t-banner" role="status" data-testid="weekend-warning">
       <p>{warningText(props.warning, props.rule.trigger)}</p>
@@ -25,7 +25,7 @@ export function FridayWarning(props: {
         </button>
       ) : (
         <p data-testid="raise-trigger-none">
-          Your trigger is already at or above the level this button would set. Repaying or supplying more stock is the other way to raise your health factor.
+          {NO_RAISE_TEXT}
         </p>
       )}
     </div>
