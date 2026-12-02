@@ -1,6 +1,8 @@
 import {
   concatHex,
   createPublicClient,
+  BaseError,
+  ChainMismatchError,
   createWalletClient,
   custom,
   defineChain,
@@ -64,9 +66,15 @@ function expectedChain(w: Wallet) {
   return defineChain({ id: w.view.chainId, name: "Base", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [] } } });
 }
 
+/** Base makes a block about every 2 s, so a receipt is looked for every second, not every 4 s (viem's default). */
+const POLLING_INTERVAL_MS = 1000;
+
 function clients(w: Wallet): { pub: PublicClient; wallet: WalletClient } {
   const transport = custom(w.provider);
-  return { pub: createPublicClient({ transport }), wallet: createWalletClient({ account: w.account, chain: expectedChain(w), transport }) };
+  return {
+    pub: createPublicClient({ transport, pollingInterval: POLLING_INTERVAL_MS }),
+    wallet: createWalletClient({ account: w.account, chain: expectedChain(w), transport, pollingInterval: POLLING_INTERVAL_MS }),
+  };
 }
 
 /** A write was refused before it reached the wallet. Nothing was sent or signed. */
@@ -97,6 +105,11 @@ export function isRejection(err: unknown): boolean {
   return e?.code === 4001 || e?.cause?.code === 4001 || (typeof e?.message === "string" && /user rejected|user denied|rejected the request/i.test(e.message));
 }
 
+/** The reason as one sentence with exactly one full stop at the end. */
+export function sentence(reason: string): string {
+  return `${reason.replace(/[.\s]+$/, "")}.`;
+}
+
 /** A short, readable reason for a failed wallet call. Never the full viem trace. */
 export function reasonOf(err: unknown): string {
   const e = err as { shortMessage?: unknown; message?: unknown } | null;
@@ -110,12 +123,13 @@ export type Failure = { kind: "rejected" | "failed"; text: string };
 /** The screen text for a failed wallet call. A rejection changed nothing; any other failure shows its short reason. */
 export function describeFailure(err: unknown): Failure {
   if (err instanceof NotReadyError) return { kind: "failed", text: err.message };
-  // viem refused a send because the wallet is on another chain (viem/actions/wallet/sendTransaction: assertCurrentChain).
-  if ((err as { name?: unknown } | null)?.name === "ChainMismatchError") {
+  // viem refused a send because the wallet is on another chain (sendTransaction: assertCurrentChain). The error
+  // arrives wrapped (TransactionExecutionError), so walk its causes.
+  if (err instanceof BaseError && err.walk((e) => e instanceof ChainMismatchError) !== null) {
     return { kind: "failed", text: "Switch your wallet to Base. Nothing was sent." };
   }
   if (isRejection(err)) return { kind: "rejected", text: "You rejected the request in your wallet. Nothing changed." };
-  return { kind: "failed", text: `The transaction failed: ${reasonOf(err)}.` };
+  return { kind: "failed", text: `The transaction failed: ${sentence(reasonOf(err))}` };
 }
 
 // ---- wallet check (story 49) -------------------------------------------------------------------------------

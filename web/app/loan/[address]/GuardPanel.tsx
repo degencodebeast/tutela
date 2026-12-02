@@ -8,6 +8,7 @@ import {
   connect,
   describeFailure,
   reasonOf,
+  sentence,
   sendRevoke,
   sendSetRule,
   sendSetup,
@@ -180,7 +181,7 @@ export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suff
       setProvider(p);
       setConn(await connect(p));
     } catch (err) {
-      setConnectError(describeFailure(err).kind === "rejected" ? "You rejected the connection in your wallet. Nothing changed." : `Could not connect: ${reasonOf(err)}.`);
+      setConnectError(describeFailure(err).kind === "rejected" ? "You rejected the connection in your wallet. Nothing changed." : `Could not connect: ${sentence(reasonOf(err))}`);
     }
   }
 
@@ -190,7 +191,7 @@ export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suff
       await switchChain(provider, view.chainId);
       setConn(await connect(provider));
     } catch (err) {
-      setConnectError(`Could not switch the network: ${reasonOf(err)}.`);
+      setConnectError(`Could not switch the network: ${sentence(reasonOf(err))}`);
     }
   }
 
@@ -597,7 +598,7 @@ function FlowPanel(props: {
       text = "Checking that your wallet can sign the two permissions";
       break;
     case "checkFail":
-      text = `Your wallet cannot sign the two permissions: ${flow.detail ?? "unknown reason"}.`;
+      text = `Your wallet cannot sign the two permissions: ${sentence(flow.detail ?? "unknown reason")}`;
       button = { label: "Try again", on: actions.startSetup, disabled: !props.walletReady };
       break;
     case "sig1":

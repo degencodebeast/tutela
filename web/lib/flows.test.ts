@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeFunctionData, toHex, type Hex } from "viem";
+import { ChainMismatchError, decodeFunctionData, toHex, type Hex } from "viem";
 import { builderCodeSuffix, endsWithSuffix } from "./builderCode";
 import { checkWallet, describeFailure, NotReadyError, guardAbi, isRejection, reasonOf, sendRepay, sendRevoke, sendSetRule, sendSetup, sendTopUp, sendWithdraw, signManagers, signPermit, type Eip1193, type Wallet } from "./flows";
 import { parseGuardView } from "./guardView";
@@ -21,10 +21,12 @@ const view = parseGuardView({
 type Sent = { to: string; data: Hex };
 
 /** A wallet that answers like a chain at time 1,000,000 with nonce 3 on key 0, and records what it was asked. */
-function fakeWallet(opts: { clock?: number; code?: Hex; usdcAllowance?: bigint; signError?: unknown; callError?: boolean } = {}) {
+function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex; usdcAllowance?: bigint; signError?: unknown; callError?: boolean } = {}) {
   const sent: Sent[] = [];
   const signed: unknown[] = [];
   // What the wallet reports now. Tests change it in the middle of a flow, as a user switching network would.
+  let missing = opts.missingReceipts ?? 0;
+  let blocks = 0;
   const live = { chain: "0x2105" as Hex, account: account as string, afterSend: undefined as undefined | (() => void) };
   const word = (n: bigint): Hex => toHex(n, { size: 32 });
   const provider: Eip1193 = {
@@ -54,7 +56,15 @@ function fakeWallet(opts: { clock?: number; code?: Hex; usdcAllowance?: bigint; 
           return word(BigInt(sent.length));
         }
         case "eth_getTransactionReceipt":
+          if (missing > 0) {
+            missing -= 1;
+            return null;
+          }
           return { status: "0x1", transactionHash: word(1n), blockNumber: "0x2", blockHash: word(2n), transactionIndex: "0x0", from: account, to: account, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: "0x", type: "0x2", contractAddress: null };
+        case "eth_blockNumber":
+          return toHex(2 + blocks++); // a new block on every poll, as Base makes one every 2 s
+        case "eth_getTransactionByHash":
+          return { hash: word(1n), nonce: "0x1", blockHash: null, blockNumber: null, transactionIndex: null, from: account, to: account, value: "0x0", gas: "0x1", input: "0x", type: "0x2", gasPrice: "0x1", maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x1", chainId: "0x2105", v: "0x0", r: word(1n), s: word(1n), yParity: "0x0", accessList: [] };
         case "eth_chainId":
           return live.chain;
         case "eth_accounts":
@@ -216,7 +226,16 @@ describe("a write goes out only on the expected chain and for the owner, checked
 
   it("the page text for these refusals is the plain line, never a stack", () => {
     expect(describeFailure(new NotReadyError(REFUSAL))).toEqual({ kind: "failed", text: REFUSAL });
-    const viemError = Object.assign(new Error("The current chain of the wallet (id: 1) does not match the target chain"), { name: "ChainMismatchError" });
-    expect(describeFailure(viemError)).toEqual({ kind: "failed", text: REFUSAL });
+    const mismatch = new ChainMismatchError({ chain: { id: 8453, name: "Base" } as never, currentChainId: 1 });
+    expect(describeFailure(mismatch)).toEqual({ kind: "failed", text: REFUSAL });
+  });
+});
+
+describe("receipt polling follows the chain's block time (Base makes a block every 2 s)", () => {
+  it("finds the receipt within about a second after it appears, not after viem's 4 s default", async () => {
+    const { wallet } = fakeWallet({ missingReceipts: 2 });
+    const started = Date.now();
+    await sendWithdraw(wallet, 5, 1n);
+    expect(Date.now() - started).toBeLessThan(2500);
   });
 });
