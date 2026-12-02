@@ -11,7 +11,7 @@ export function GapPanel({ data, held }: { data: GapData | null; held: string[] 
       ) : (
         <div className="t-rows">
           {data.gaps.map((g) => {
-            const isHeld = held.includes(g.symbol);
+            const isHeld = held.some((h) => h.replace(/c$/, "") === g.symbol);
             return (
               <div className="t-row" key={g.symbol} data-testid="gap-row" data-held={isHeld ? "true" : undefined}>
                 <strong className="t-sym">{g.symbol}</strong>

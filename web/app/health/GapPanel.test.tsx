@@ -36,7 +36,7 @@ describe("GapPanel", () => {
     expect(html).toContain("A past gap does not cap a future one.");
   });
   it("marks only the held stocks", async () => {
-    const html = await render(<GapPanel data={{ window: WINDOW, gaps }} held={["TSLA"]} />);
+    const html = await render(<GapPanel data={{ window: WINDOW, gaps }} held={["TSLAc"]} />);
     expect(html.match(/data-held="true"/g)).toHaveLength(1);
     expect(html).toMatch(/TSLA[\s\S]*you hold/);
   });
