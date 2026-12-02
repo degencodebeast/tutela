@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"math/big"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -18,6 +20,12 @@ import (
 type GuardReader interface {
 	ReadGuard(ctx context.Context, borrower common.Address) (loan.GuardView, error)
 	ReadAfter(ctx context.Context, borrower common.Address, action string, reserveID int, amount *big.Int) (loan.AfterView, error)
+	// ReadBorrowAfter is the health factor after an optional deposit and a USDC borrow.
+	ReadBorrowAfter(ctx context.Context, borrower common.Address, amount *big.Int, deposit *loan.Deposit) (loan.AfterView, error)
+	// ReadBorrowRate is Aave's variable yearly rate on USDC debt, in RAY.
+	ReadBorrowRate(ctx context.Context) (*big.Int, error)
+	// ReadStockReserves lists the stocks the borrow screen may take as a deposit.
+	ReadStockReserves(ctx context.Context) ([]loan.StockReserve, error)
 }
 
 // pageLimitWad is the safe page limit for borrow and withdraw (spec 4.7): a page rule, not a contract rule.
@@ -121,13 +129,25 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 		}
 		q := r.URL.Query()
 		action := q.Get("action")
-		reserve, errReserve := strconv.Atoi(q.Get("reserve"))
-		amount, okAmount := new(big.Int).SetString(q.Get("amount"), 10)
-		if (action != loan.ActionWithdraw && action != loan.ActionRepay) || errReserve != nil || reserve < 0 || !okAmount || amount.Sign() < 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad action, reserve or amount"})
-			return
+		var view loan.AfterView
+		var err error
+		if action == loan.ActionBorrow {
+			amount, deposit, ok := parseBorrow(q)
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad borrow or deposit"})
+				return
+			}
+			view, err = reader.ReadBorrowAfter(r.Context(), borrower, amount, deposit)
+		} else {
+			reserve, errReserve := strconv.Atoi(q.Get("reserve"))
+			amount, okAmount := new(big.Int).SetString(q.Get("amount"), 10)
+			if (action != loan.ActionWithdraw && action != loan.ActionRepay) || errReserve != nil || reserve < 0 || !okAmount || amount.Sign() < 0 ||
+				q.Has("depositReserve") || q.Has("depositAmount") {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad action, reserve or amount"})
+				return
+			}
+			view, err = reader.ReadAfter(r.Context(), borrower, action, reserve, amount)
 		}
-		view, err := reader.ReadAfter(r.Context(), borrower, action, reserve, amount)
 		if err != nil {
 			log.Printf("after read failed for %s: %v", borrower.Hex(), err)
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
@@ -135,6 +155,84 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 		}
 		writeJSON(w, http.StatusOK, toAfterResponse(action, view))
 	})
+	mux.HandleFunc("GET /api/borrow/{address}", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := addressParam(w, r); !ok {
+			return
+		}
+		rate, err := reader.ReadBorrowRate(r.Context())
+		if err != nil || rate == nil {
+			log.Printf("borrow rate read failed: %v", err)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			return
+		}
+		reserves, err := reader.ReadStockReserves(r.Context())
+		if err != nil {
+			log.Printf("stock reserves read failed: %v", err)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			return
+		}
+		resp := borrowInfoResponse{DrawnRateRay: rate.String(), AprPercent: aprPercent(rate), Stocks: []stockReserveJSON{}}
+		for _, s := range reserves {
+			resp.Stocks = append(resp.Stocks, stockReserveJSON{ReserveID: s.ReserveID, Symbol: s.Symbol, Decimals: int(s.Decimals), Underlying: s.Underlying.Hex()})
+		}
+		writeJSON(w, http.StatusOK, resp)
+	})
+}
+
+// borrowInfoResponse is what the borrow screen reads once: Aave's USDC borrow rate and the stocks it may deposit.
+type borrowInfoResponse struct {
+	DrawnRateRay string             `json:"drawnRateRay"`
+	AprPercent   string             `json:"aprPercent"`
+	Stocks       []stockReserveJSON `json:"stocks"`
+}
+
+type stockReserveJSON struct {
+	ReserveID  int    `json:"reserveId"`
+	Symbol     string `json:"symbol"`
+	Decimals   int    `json:"decimals"`
+	Underlying string `json:"underlying"`
+}
+
+// aprPercent shows a yearly rate in RAY (1e27) as a percent with two decimals, rounded down.
+func aprPercent(ray *big.Int) string {
+	hundredths := new(big.Int).Div(ray, new(big.Int).Exp(big.NewInt(10), big.NewInt(23), nil))
+	whole, frac := new(big.Int).DivMod(hundredths, big.NewInt(100), new(big.Int))
+	return whole.String() + "." + fmt.Sprintf("%02d", frac.Int64())
+}
+
+// maxAmount is the largest amount the page may ask about: Aave keeps balances in 120-bit shares.
+var maxAmount = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 120), big.NewInt(1))
+
+func positiveAmount(raw string) (*big.Int, bool) {
+	v, ok := new(big.Int).SetString(raw, 10)
+	if !ok || v.Sign() <= 0 || v.Cmp(maxAmount) > 0 {
+		return nil, false
+	}
+	return v, true
+}
+
+// parseBorrow reads a borrow question: reserve 7 (USDC), a positive bounded amount, and either both deposit
+// values (a configured stock reserve and a positive bounded amount) or neither.
+func parseBorrow(q url.Values) (*big.Int, *loan.Deposit, bool) {
+	if q.Get("reserve") != strconv.Itoa(loan.USDCReserve) {
+		return nil, nil, false
+	}
+	amount, ok := positiveAmount(q.Get("amount"))
+	if !ok {
+		return nil, nil, false
+	}
+	if !q.Has("depositReserve") && !q.Has("depositAmount") {
+		return amount, nil, true
+	}
+	id, err := strconv.Atoi(q.Get("depositReserve"))
+	if err != nil || !loan.IsStockReserve(id) {
+		return nil, nil, false
+	}
+	dep, ok := positiveAmount(q.Get("depositAmount"))
+	if !ok {
+		return nil, nil, false
+	}
+	return amount, &loan.Deposit{ReserveID: id, Amount: dep}, true
 }
 
 func addressParam(w http.ResponseWriter, r *http.Request) (common.Address, bool) {
@@ -148,17 +246,19 @@ func addressParam(w http.ResponseWriter, r *http.Request) (common.Address, bool)
 
 func toAfterResponse(action string, v loan.AfterView) afterResponse {
 	resp := afterResponse{HasLoan: v.HasLoan, Allowed: true}
-	if !v.HasLoan {
+	if !v.HasLoan && v.After == nil {
 		return resp
 	}
-	resp.Now = loan.FormatHealthFactor(v.Now)
+	if v.Now != nil {
+		resp.Now = loan.FormatHealthFactor(v.Now)
+	}
 	if v.After == nil {
 		return resp
 	}
 	after := loan.FormatHealthFactor(v.After)
 	resp.After = &after
-	// Only a withdraw has the page limit; a repay raises the health factor.
-	if action == loan.ActionWithdraw && v.After.Cmp(pageLimitWad) < 0 {
+	// Borrow and withdraw have the page limit; a repay raises the health factor.
+	if (action == loan.ActionWithdraw || action == loan.ActionBorrow) && v.After.Cmp(pageLimitWad) < 0 {
 		resp.Allowed = false
 	}
 	return resp

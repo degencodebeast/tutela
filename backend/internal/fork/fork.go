@@ -159,6 +159,40 @@ func StageLoan(ctx context.Context, client *rpc.Client, root string, cfg config.
 	return borrower, nil
 }
 
+// StageWallet gives the account stand-in NVDAc in its wallet and gas money, with no loan and no deposit: the
+// start of a new borrower. The hub is minted the stand-in too, because it checks its token balance against its
+// own books. Stock is the amount in token units. Anvil only, like StageLoan.
+func StageWallet(ctx context.Context, client *rpc.Client, root string, cfg config.Config, account common.Address, stock *big.Int) error {
+	if cfg.Mode != config.ModeFork {
+		return errors.New("staging runs only in fork mode")
+	}
+	if err := RequireAnvil(ctx, client); err != nil {
+		return err
+	}
+	code, err := standInCode(root)
+	if err != nil {
+		return err
+	}
+	if err := client.CallContext(ctx, nil, "anvil_setCode", nvdac, hexutil.Bytes(code)); err != nil {
+		return fmt.Errorf("set stand-in token code: %w", rpcerr.Safe(err))
+	}
+	if err := client.CallContext(ctx, nil, "anvil_setBalance", account, hexutil.EncodeBig(big.NewInt(1e18))); err != nil {
+		return fmt.Errorf("fund account gas: %w", rpcerr.Safe(err))
+	}
+	if err := client.CallContext(ctx, nil, "anvil_impersonateAccount", account); err != nil {
+		return fmt.Errorf("impersonate account: %w", rpcerr.Safe(err))
+	}
+	for _, m := range []struct {
+		to     common.Address
+		amount *big.Int
+	}{{hub, big.NewInt(1e18)}, {account, stock}} {
+		if err := send(ctx, client, account, nvdac, tokenABI, "mint", m.to, m.amount); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func send(ctx context.Context, client *rpc.Client, from, to common.Address, a abi.ABI, method string, args ...any) error {
 	data, err := a.Pack(method, args...)
 	if err != nil {

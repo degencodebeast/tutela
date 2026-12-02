@@ -103,3 +103,11 @@ func TestAccessLogNamesTheGuardAndAfterRoutesByPattern(t *testing.T) {
 		t.Fatalf("log lines = %q, want %q", *lines, want)
 	}
 }
+
+func (stubReader) ReadBorrowAfter(context.Context, common.Address, *big.Int, *loan.Deposit) (loan.AfterView, error) {
+	return loan.AfterView{}, nil
+}
+
+func (stubReader) ReadBorrowRate(context.Context) (*big.Int, error) { return new(big.Int), nil }
+
+func (stubReader) ReadStockReserves(context.Context) ([]loan.StockReserve, error) { return nil, nil }

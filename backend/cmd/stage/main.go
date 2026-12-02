@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math/big"
 	"os"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -22,6 +23,7 @@ import (
 func main() {
 	// A second page test needs its own loan, so it never changes the loan of the walking path.
 	borrowerFlag := flag.String("borrower", fork.BorrowerAccount.Hex(), "address to stage (an Anvil dev account, so the page test can sign for it)")
+	walletStock := flag.String("wallet-stock", "", "stage a new borrower instead of a loan: this many NVDAc units (8 decimals) in the wallet, no deposit, no debt")
 	flag.Parse()
 	if !common.IsHexAddress(*borrowerFlag) {
 		log.Fatal("borrower is not an address")
@@ -44,6 +46,18 @@ func main() {
 	}
 	if err := loan.RequireGuard(ctx, ethclient.NewClient(client), cfg); err != nil {
 		log.Fatal(err)
+	}
+	if *walletStock != "" {
+		units, ok := new(big.Int).SetString(*walletStock, 10)
+		if !ok || units.Sign() <= 0 {
+			log.Fatal("wallet-stock is not a positive whole number")
+		}
+		account := common.HexToAddress(*borrowerFlag)
+		if err := fork.StageWallet(ctx, client, config.Root(), cfg, account, units); err != nil {
+			log.Fatalf("stage wallet: %v", err)
+		}
+		fmt.Fprintln(stdout, account.Hex())
+		return
 	}
 	borrower, err := fork.StageLoan(ctx, client, config.Root(), cfg, common.HexToAddress(*borrowerFlag), fork.StagedHealthFactor)
 	if err != nil {

@@ -145,3 +145,47 @@ func TestRepay_lowersTheDebtAndStopsAtZero(t *testing.T) {
 		t.Fatalf("units %s", got.Units)
 	}
 }
+
+// Borrow adds to the debt. Distinct amounts: a swap between debt and amount fails.
+func TestBorrow_addsToTheDebt(t *testing.T) {
+	d := health.Borrow(debt(300_000_000), big.NewInt(25_000_000))
+	if d.Units.Cmp(big.NewInt(325_000_000)) != 0 {
+		t.Errorf("debt = %s, want 325000000", d.Units)
+	}
+}
+
+func TestBorrow_doesNotChangeTheInput(t *testing.T) {
+	in := debt(300_000_000)
+	health.Borrow(in, big.NewInt(1))
+	if in.Units.Cmp(big.NewInt(300_000_000)) != 0 {
+		t.Errorf("input changed to %s", in.Units)
+	}
+}
+
+// Supply adds to a reserve the loan already holds.
+func TestSupply_addsToAnExistingStock(t *testing.T) {
+	coll := []health.Collateral{stock("NVDAc", 2e8, 180, 7000)}
+	after := health.Supply(coll, stock("NVDAc", 3e8, 180, 7000))
+	if len(after) != 1 || after[0].Amount.Cmp(big.NewInt(5e8)) != 0 {
+		t.Fatalf("after = %+v", after)
+	}
+	if coll[0].Amount.Cmp(big.NewInt(2e8)) != 0 {
+		t.Errorf("input changed to %s", coll[0].Amount)
+	}
+}
+
+// A new reserve is appended with the factor the caller gives it.
+func TestSupply_aNewStockIsAppended(t *testing.T) {
+	coll := []health.Collateral{stock("NVDAc", 2e8, 180, 7000)}
+	after := health.Supply(coll, stock("TSLAc", 4e8, 250, 6500))
+	if len(after) != 2 || after[1].Symbol != "TSLAc" || after[1].Amount.Cmp(big.NewInt(4e8)) != 0 {
+		t.Fatalf("after = %+v", after)
+	}
+}
+
+// 10 NVDAc at $180, factor 70%: weighted $1,260. A new loan of $900 gives HF 1.4 exactly.
+func TestHealthFactor_afterDepositAndBorrow_isExactlyTheLimit(t *testing.T) {
+	coll := health.Supply(nil, stock("NVDAc", 10e8, 180, 7000))
+	d := health.Borrow(health.Debt{Units: big.NewInt(0), Decimals: 6, PriceE8: big.NewInt(1e8)}, big.NewInt(900_000_000))
+	eq(t, "hf", health.HealthFactor(coll, d), "7/5")
+}

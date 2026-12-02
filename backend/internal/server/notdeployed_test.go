@@ -99,3 +99,16 @@ type notDeployedReader struct{ fakeReader }
 func (notDeployedReader) Read(context.Context, common.Address) (loan.View, error) {
 	return loan.View{}, loan.ErrGuardNotDeployed
 }
+
+func (f failingReader) ReadBorrowAfter(context.Context, common.Address, *big.Int, *loan.Deposit) (loan.AfterView, error) {
+	f.t.Error("the after route read the chain while no guard is deployed")
+	return loan.AfterView{}, errors.New("must not be called")
+}
+
+func (f failingReader) ReadBorrowRate(context.Context) (*big.Int, error) {
+	return nil, errors.New("not used")
+}
+
+func (f failingReader) ReadStockReserves(context.Context) ([]loan.StockReserve, error) {
+	return nil, nil
+}

@@ -149,3 +149,27 @@ func Repay(debt Debt, amount *big.Int) Debt {
 	debt.Units = left
 	return debt
 }
+
+// Borrow returns the debt with amount units added.
+func Borrow(debt Debt, amount *big.Int) Debt {
+	debt.Units = new(big.Int).Add(debt.Units, amount)
+	return debt
+}
+
+// Supply returns a copy of the collateral with add.Amount units added to the reserve of the same symbol. A reserve
+// the loan does not hold yet is appended as add is given (its price and collateral factor).
+func Supply(collateral []Collateral, add Collateral) []Collateral {
+	out := make([]Collateral, 0, len(collateral)+1)
+	found := false
+	for _, c := range collateral {
+		if c.Symbol == add.Symbol {
+			c.Amount = new(big.Int).Add(c.Amount, add.Amount)
+			found = true
+		}
+		out = append(out, c)
+	}
+	if !found {
+		out = append(out, add)
+	}
+	return out
+}

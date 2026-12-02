@@ -167,3 +167,13 @@ func TestRoutes_noListOrRankingRoute(t *testing.T) {
 		}
 	}
 }
+
+func (f fakeReader) ReadBorrowAfter(context.Context, common.Address, *big.Int, *loan.Deposit) (loan.AfterView, error) {
+	return loan.AfterView{}, errors.New("not used")
+}
+
+func (f fakeReader) ReadBorrowRate(context.Context) (*big.Int, error) {
+	return nil, errors.New("not used")
+}
+
+func (f fakeReader) ReadStockReserves(context.Context) ([]loan.StockReserve, error) { return nil, nil }

@@ -16,8 +16,10 @@ import (
 	"tutela/backend/internal/rpcerr"
 )
 
-// usdcReserve is the borrowed reserve; other reserves are collateral (spec 4.1). Stock tokens have 8 decimals.
-const usdcReserve = 7
+// USDCReserve is the borrowed reserve; other reserves are collateral (spec 4.1). Stock tokens have 8 decimals.
+const USDCReserve = 7
+
+const usdcReserve = USDCReserve
 
 // reserveSymbols are the reserve ids on the Coinbase Stocks spoke (spec 4.1).
 var reserveSymbols = map[int]string{0: "AAPLc", 1: "AMZNc", 2: "GOOGLc", 3: "METAc", 4: "MSFTc", 5: "NVDAc", 6: "TSLAc", 7: "USDC", 8: "SPCXc"}
