@@ -157,6 +157,13 @@ async function asBorrower(to: Address, data: Hex) {
 
 test.describe.configure({ mode: "serial" });
 
+// Every Anvil dev account carries an EIP-7702 delegation on Base (public keys, taken over long ago), so Aave
+// would check its signatures through the delegate, which refuses them. A page test needs a plain wallet, so the
+// borrower's code is cleared on the fork. (FORK_FACTS, Aave.)
+test.beforeAll(async () => {
+  await rpc("anvil_setCode", [borrower, "0x"]);
+});
+
 test("the loan has no rule: Guard off, the trigger warning, and setup needs the consent box", async ({ page }) => {
   expect(borrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
   await openLoan(page);
