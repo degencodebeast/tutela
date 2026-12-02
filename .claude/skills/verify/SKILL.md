@@ -24,6 +24,7 @@ Exit 0 and a final `verify: PASS` mean every step is green. The script wraps the
 | fork start | `scripts/start-fork.sh` |
 | guard deploy | `scripts/deploy-fork.sh` |
 | page path | `scripts/page-path.sh` (stages a loan, runs the keeper once, starts the API server, then Playwright, which runs `next build` and `next start` on the worktree's web port before any test; the page tests only read the built app) |
+| gap history | by default, `go test ./internal/gap -run TestEmbeddedResultHasAllEightStocksAndAFall` (no network) and the line "gap history bytes: skipped (set GAP_MAINNET_CHECK=1 for the mainnet read)". With `GAP_MAINNET_CHECK=1`: `go run ./cmd/gaphistory -check` against Base mainnet, read only, about 11 min, pass = same bytes (see `features/overnight-gap.md`) |
 | region block | `next start` only on the same build (`TUTELA_START_ONLY=1`, `TUTELA_DEV_COUNTRY=US`), then the US cases of `web/e2e/site-block.spec.ts` (no case may skip) |
 | screenshot | copies the screenshots from `logs/` to `logs/verify/` |
 | skill scan | `scripts/scan.sh` |

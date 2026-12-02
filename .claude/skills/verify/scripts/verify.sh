@@ -89,12 +89,19 @@ else
   else red "see $EVD/region.log"; tail -15 "$EVD/region.log"; fi
 fi
 
-# A mainnet READ (eth_getLogs and eth_call on Base, no write, no key): rebuild the gap history over the pinned window and
-# compare the bytes with the committed result. The same bytes are a PASS. The fork is not used for this step.
-step "gap history bytes (mainnet read)"
-if run "$EVD/gaphistory.log" env TUTELA_ROOT="$PWD" bash -c 'cd backend && go run ./cmd/gaphistory -range-size "${GAP_RANGE_SIZE:-5000}" -check internal/gap/gap-history.json'; then
-  green; grep -E "^(largest|SAME)" "$EVD/gaphistory.log" | sed 's/^/  /'
-else red "see $EVD/gaphistory.log"; tail -5 "$EVD/gaphistory.log"; fi
+# The gap history mainnet read (eth_getLogs and eth_call on Base, no write, no key, about 11 min) runs only when
+# GAP_MAINNET_CHECK=1: it rebuilds the history over the pinned window and compares the bytes with the committed result.
+# Without it this step only checks that the embedded file parses and holds 8 stocks (no network).
+if [ "${GAP_MAINNET_CHECK:-}" = 1 ]; then
+  step "gap history bytes (mainnet read)"
+  if run "$EVD/gaphistory.log" env TUTELA_ROOT="$PWD" bash -c 'cd backend && go run ./cmd/gaphistory -range-size "${GAP_RANGE_SIZE:-5000}" -check internal/gap/gap-history.json'; then
+    green; grep -E "^(largest|SAME)" "$EVD/gaphistory.log" | sed 's/^/  /'
+  else red "see $EVD/gaphistory.log"; tail -5 "$EVD/gaphistory.log"; fi
+else
+  echo "gap history bytes: skipped (set GAP_MAINNET_CHECK=1 for the mainnet read)"
+  step "gap history file parses"
+  if run "$EVD/gaphistory.log" bash -c 'cd backend && go test -count=1 ./internal/gap -run TestEmbeddedResultHasAllEightStocksAndAFall'; then green; else red "see $EVD/gaphistory.log"; tail -5 "$EVD/gaphistory.log"; fi
+fi
 
 step "screenshot saved"
 if [ -s logs/walking-path.png ]; then cp logs/walking-path.png "$EVD/page-path.png"; green; echo "  $EVD/page-path.png"; else red "no screenshot"; fi

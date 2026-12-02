@@ -19,7 +19,7 @@ Open `/health/<address>` for any address. Read the panel below the health panel.
 
 `web/e2e/gap.spec.ts` (read project). Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: region "Worst overnight gap", `data-testid` `gap-row` (8), `gap-percent`, `gap-date`, `data-held`. Proof: the 8 rows equal the committed result file row by row, the window line and the "past gap" line are shown, one stock is marked on the staged loan (`NVDA`), none on an address with no loan, screenshot `logs/verify/gap-page.png`.
 
-The verify run also has a step "gap history bytes (mainnet read)": it reruns `go run ./cmd/gaphistory -check backend/internal/gap/gap-history.json` against Base mainnet (read only, about 10 min) and passes only when the rebuilt bytes equal the committed file. `GAP_RANGE_SIZE` sets the block range of each log call (default 5000; 20000 is refused with HTTP 413).
+The verify run has a step for the gap history file. By default it prints "gap history bytes: skipped (set GAP_MAINNET_CHECK=1 for the mainnet read)" and only checks, with no network, that the embedded file parses and holds 8 stocks. With `GAP_MAINNET_CHECK=1` it instead reruns `go run ./cmd/gaphistory -check backend/internal/gap/gap-history.json` against Base mainnet (read only, about 11 min) and passes only when the rebuilt bytes equal the committed file. Run it for ticket 19's own Verify and after any change under `backend/cmd/gaphistory`, `backend/internal/gaphistory` or `backend/internal/gap`. `GAP_RANGE_SIZE` sets the block range of each log call (default 5000; 20000 is refused with HTTP 413).
 
 ## Gotchas
 
