@@ -3,7 +3,7 @@ import { ageText, estimateText, heldWithoutEstimate, parseWeekendView, WEEKEND_L
 
 const closed = {
   address: "0x00000000000000000000000000000000000000a1",
-  state: "closed",
+  state: "paused",
   hasLoan: true,
   healthFactor: "2.01",
   healthFactorAtEstimate: "1.95",
@@ -15,20 +15,20 @@ const closed = {
 };
 
 describe("parseWeekendView", () => {
-  it("reads a closed market with its stocks and the health factor at the estimate", () => {
+  it("reads paused feeds with its stocks and the health factor at the estimate", () => {
     const v = parseWeekendView(closed);
-    expect(v).toMatchObject({ kind: "closed", healthFactorAtEstimate: "1.95" });
-    if (v.kind !== "closed") throw new Error("kind");
+    expect(v).toMatchObject({ kind: "paused", healthFactorAtEstimate: "1.95" });
+    if (v.kind !== "paused") throw new Error("kind");
     expect(v.stocks.map((s) => s.symbol)).toEqual(["NVDAc", "TSLAc", "AAPLc"]);
   });
-  it("reads the open market and the other states without stocks", () => {
-    expect(parseWeekendView({ ...closed, state: "open", stocks: [] }).kind).toBe("open");
+  it("reads live feeds and the other states without stocks", () => {
+    expect(parseWeekendView({ ...closed, state: "live", stocks: [] }).kind).toBe("live");
     expect(parseWeekendView({ ...closed, state: "no-calendar", stocks: [] }).kind).toBe("noCalendar");
     expect(parseWeekendView({ ...closed, hasLoan: false, stocks: [] }).kind).toBe("none");
   });
   it("keeps a missing health factor at the estimate as null", () => {
     const v = parseWeekendView({ ...closed, healthFactorAtEstimate: null });
-    expect(v.kind === "closed" && v.healthFactorAtEstimate).toBeNull();
+    expect(v.kind === "paused" && v.healthFactorAtEstimate).toBeNull();
   });
   it("refuses an answer of the wrong shape", () => {
     expect(() => parseWeekendView(null)).toThrow();
@@ -41,7 +41,7 @@ describe("parseWeekendView", () => {
 describe("estimateText", () => {
   it("shows a price with its signed change, using a real minus sign for a fall", () => {
     const v = parseWeekendView(closed);
-    if (v.kind !== "closed") throw new Error("kind");
+    if (v.kind !== "paused") throw new Error("kind");
     const [nvda, tsla, aapl] = v.stocks;
     expect(estimateText(nvda!)).toBe("$173.70 (−3.5%)");
     expect(estimateText(tsla!)).toBe("$422.39 (+3.0%)");
@@ -58,7 +58,7 @@ describe("labels", () => {
 describe("held, age and the stocks without an estimate", () => {
   it("reads the held flag and the age", () => {
     const v = parseWeekendView(closed);
-    if (v.kind !== "closed") throw new Error("kind");
+    if (v.kind !== "paused") throw new Error("kind");
     expect(v.stocks.map((s) => [s.held, s.ageSeconds])).toEqual([
       [true, 7],
       [false, 4000],
@@ -77,7 +77,7 @@ describe("held, age and the stocks without an estimate", () => {
   });
   it("names the held stocks with no estimate, and only those", () => {
     const v = parseWeekendView(closed);
-    if (v.kind !== "closed") throw new Error("kind");
+    if (v.kind !== "paused") throw new Error("kind");
     expect(heldWithoutEstimate(v.stocks)).toEqual(["AAPLc"]);
   });
 });

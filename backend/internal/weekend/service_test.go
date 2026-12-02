@@ -40,14 +40,14 @@ func clockAt(t *testing.T, s string) func() time.Time {
 
 const saturday, wednesday = "2026-12-05T17:00:00Z", "2026-12-02T15:00:00Z"
 
-func TestService_closedMarketBuildsTheLine(t *testing.T) {
+func TestService_pausedFeedsBuildTheLine(t *testing.T) {
 	perp := &fakePerp{marks: map[string]Quote{"NVDA": q("173.70", 0)}}
 	s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: perp, Chain: goodChain(), Now: clockAt(t, saturday)}
 	v, err := s.Read(context.Background(), common.Address{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.State != StateClosed || !v.HasLoan || len(v.Stocks) != 8 || byName(v.Stocks)["NVDAc"].Source != SourcePerp {
+	if v.State != StatePaused || !v.HasLoan || len(v.Stocks) != 8 || byName(v.Stocks)["NVDAc"].Source != SourcePerp {
 		t.Fatalf("view = %+v", v)
 	}
 	if loan.FormatHealthFactor(v.HealthFactorNow) != "2.00" {
@@ -55,15 +55,20 @@ func TestService_closedMarketBuildsTheLine(t *testing.T) {
 	}
 }
 
-func TestService_openMarketMakesNoPriceCalls(t *testing.T) {
-	perp := &fakePerp{}
-	s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: perp, Chain: goodChain(), Now: clockAt(t, wednesday)}
-	v, err := s.Read(context.Background(), common.Address{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v.State != StateOpen || len(v.Stocks) != 0 || perp.calls != 0 {
-		t.Fatalf("view = %+v, perp calls = %d", v, perp.calls)
+// tuesdayNight is Tue Dec 1 23:00 EST: the US market is closed but the 24/5 feeds are live, so the page does not say frozen.
+const tuesdayNight = "2026-12-02T04:00:00Z"
+
+func TestService_liveFeedsMakeNoPriceCalls(t *testing.T) {
+	for _, now := range []string{wednesday, tuesdayNight} {
+		perp := &fakePerp{}
+		s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: perp, Chain: goodChain(), Now: clockAt(t, now)}
+		v, err := s.Read(context.Background(), common.Address{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.State != StateLive || len(v.Stocks) != 0 || perp.calls != 0 {
+			t.Fatalf("%s: view = %+v, perp calls = %d", now, v, perp.calls)
+		}
 	}
 }
 
@@ -109,7 +114,7 @@ func TestService_noCalendarAndNoLoanAndLoanReadError(t *testing.T) {
 		t.Errorf("no calendar: %+v, %v", v, err)
 	}
 	s = Service{Loans: fakeLoans{}, Perp: &fakePerp{}, Chain: goodChain(), Now: clockAt(t, saturday)}
-	if v, err := s.Read(context.Background(), common.Address{}); err != nil || v.HasLoan || v.State != StateClosed {
+	if v, err := s.Read(context.Background(), common.Address{}); err != nil || v.HasLoan || v.State != StatePaused {
 		t.Errorf("no loan: %+v, %v", v, err)
 	}
 	s = Service{Loans: fakeLoans{err: errors.New("chain")}, Perp: &fakePerp{}, Chain: goodChain(), Now: clockAt(t, saturday)}

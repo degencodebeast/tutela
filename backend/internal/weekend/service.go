@@ -12,17 +12,17 @@ import (
 	"tutela/backend/internal/loan"
 )
 
-// State is the market state the page shows.
+// State is the feed state the page shows.
 type State string
 
 const (
-	StateOpen       State = "open"
-	StateClosed     State = "closed"
+	StateLive       State = "live"
+	StatePaused     State = "paused"
 	StateNoCalendar State = "no-calendar"
 )
 
-// View is the weekend line answer for one address. Stocks and HealthFactorAtEstimate are set only when the market
-// is closed and the address has a loan.
+// View is the weekend line answer for one address. Stocks and HealthFactorAtEstimate are set only when the feeds
+// are paused and the address has a loan.
 type View struct {
 	State                  State
 	HasLoan                bool
@@ -49,8 +49,8 @@ type Service struct {
 	Now   func() time.Time
 }
 
-// ClockFrom is the clock. A fork-mode server may be told a fixed time (the verify skill and the tests need a closed
-// market on any day); a mainnet server always uses the real time.
+// ClockFrom is the clock. A fork-mode server may be told a fixed time (the verify skill and the tests need a pause
+// on any day); a mainnet server always uses the real time.
 func ClockFrom(fork bool, override string) (func() time.Time, error) {
 	if !fork || override == "" {
 		return time.Now, nil
@@ -63,18 +63,18 @@ func ClockFrom(fork bool, override string) (func() time.Time, error) {
 }
 
 func (s Service) Read(ctx context.Context, borrower common.Address) (View, error) {
-	open, err := MarketOpen(s.Now())
+	paused, err := Paused(s.Now())
 	if err != nil {
 		return View{State: StateNoCalendar}, nil
 	}
-	if open {
-		return View{State: StateOpen}, nil
+	if !paused {
+		return View{State: StateLive}, nil
 	}
 	in, err := s.Loans.ReadInputs(ctx, borrower)
 	if err != nil {
 		return View{}, err
 	}
-	view := View{State: StateClosed, HasLoan: in.HasLoan}
+	view := View{State: StatePaused, HasLoan: in.HasLoan}
 	if !in.HasLoan {
 		return view, nil
 	}

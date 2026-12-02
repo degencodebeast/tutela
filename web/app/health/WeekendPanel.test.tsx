@@ -13,7 +13,7 @@ async function html(node: ReactNode): Promise<string> {
 const closed: WeekendResult = {
   kind: "ok",
   view: {
-    kind: "closed",
+    kind: "paused",
     healthFactor: "2.01",
     healthFactorAtEstimate: "1.95",
     stocks: [
@@ -26,6 +26,7 @@ const closed: WeekendResult = {
 describe("WeekendPanel", () => {
   it("shows both labels, each stock's frozen price and estimate, and the health factor at the estimate", async () => {
     const out = await html(<WeekendPanel result={closed} />);
+    expect(out).toContain("The US market is closed. Aave&#x27;s stock prices are frozen.");
     expect(out).toContain("estimate from perps, not a stock trade");
     expect(out).toContain("the perp price lags on large moves");
     expect(out).toContain("$1,180.00");
@@ -38,21 +39,23 @@ describe("WeekendPanel", () => {
     expect(out).toContain('href="#margin-line"');
   });
   it("names the held stocks with no estimate, and does not name a stock the loan does not hold", async () => {
-    if (closed.kind !== "ok" || closed.view.kind !== "closed") throw new Error("fixture");
+    if (closed.kind !== "ok" || closed.view.kind !== "paused") throw new Error("fixture");
     const unheld = { symbol: "TSLAc", aavePriceUsd: "400.00", estimatePriceUsd: null, source: "none" as const, changePercent: null, held: false, ageSeconds: null };
     const out = await html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, stocks: [...closed.view.stocks, unheld] } }} />);
     expect(out).toContain("No weekend estimate for AAPLc. The health factor at the estimate keeps its Aave price.");
     expect(out).not.toContain("No weekend estimate for AAPLc, TSLAc");
   });
   it("shows no health factor at the estimate when the server sends none", async () => {
-    if (closed.kind !== "ok" || closed.view.kind !== "closed") throw new Error("fixture");
+    if (closed.kind !== "ok" || closed.view.kind !== "paused") throw new Error("fixture");
     const out = await html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, healthFactorAtEstimate: null } }} />);
     expect(out).not.toContain("Health factor at the estimate");
     expect(out).toContain("estimate from perps, not a stock trade");
   });
-  it("says the market is open and shows no estimate or label", async () => {
-    const out = await html(<WeekendPanel result={{ kind: "ok", view: { kind: "open" } }} />);
-    expect(out).toContain("The US market is open. Aave prices are live.");
+  it("says the stock prices are live, never frozen, and shows no estimate or label", async () => {
+    const out = await html(<WeekendPanel result={{ kind: "ok", view: { kind: "live" } }} />);
+    expect(out).toContain("Aave&#x27;s stock prices are live.");
+    expect(out).not.toContain("frozen");
+    expect(out).not.toContain("US market");
     expect(out).not.toContain("estimate from perps");
   });
   it("shows one plain line when the read failed, and nothing for an address with no loan", async () => {

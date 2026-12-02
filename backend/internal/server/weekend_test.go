@@ -55,9 +55,9 @@ func weekendHandler(f fakeWeekend) http.Handler {
 
 const someAddr = "/api/weekend/0x000000000000000000000000000000000000dEaD"
 
-func TestWeekendRoute_closedMarketWithTwoStocks(t *testing.T) {
+func TestWeekendRoute_pausedFeedsWithTwoStocks(t *testing.T) {
 	view := weekend.View{
-		State: weekend.StateClosed, HasLoan: true,
+		State: weekend.StatePaused, HasLoan: true,
 		HealthFactorNow:        rat2wad("2.0100"),
 		HealthFactorAtEstimate: rat2wad("1.9584"),
 		Stocks: []weekend.StockEstimate{
@@ -73,7 +73,7 @@ func TestWeekendRoute_closedMarketWithTwoStocks(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.State != "closed" || !r.HasLoan || r.Mode != "fork" || r.Label != "Replay on a copy of Base" || strings.ToLower(r.Address) != "0x000000000000000000000000000000000000dead" {
+	if r.State != "paused" || !r.HasLoan || r.Mode != "fork" || r.Label != "Replay on a copy of Base" || strings.ToLower(r.Address) != "0x000000000000000000000000000000000000dead" {
 		t.Errorf("header fields: %+v", r)
 	}
 	if r.HealthFactor == nil || *r.HealthFactor != "2.01" || r.HealthFactorAtEstimate == nil || *r.HealthFactorAtEstimate != "1.95" {
@@ -92,7 +92,7 @@ func TestWeekendRoute_closedMarketWithTwoStocks(t *testing.T) {
 }
 
 func TestWeekendRoute_openMarketAndNoLoanCarryNoStocks(t *testing.T) {
-	for _, v := range []weekend.View{{State: weekend.StateOpen}, {State: weekend.StateClosed}, {State: weekend.StateNoCalendar}} {
+	for _, v := range []weekend.View{{State: weekend.StateLive}, {State: weekend.StatePaused}, {State: weekend.StateNoCalendar}} {
 		code, body := get(t, weekendHandler(fakeWeekend{view: v}), someAddr)
 		var r weekendJSON
 		if code != http.StatusOK || json.Unmarshal([]byte(body), &r) != nil || r.State != string(v.State) || len(r.Stocks) != 0 || r.HealthFactorAtEstimate != nil {

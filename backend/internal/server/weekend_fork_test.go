@@ -56,7 +56,7 @@ func TestWeekendRoute_stagedLoanOnFork_usesPerpEstimate(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.State != "closed" || !r.HasLoan || len(r.Stocks) != 8 {
+	if r.State != "paused" || !r.HasLoan || len(r.Stocks) != 8 {
 		t.Fatalf("response wrong: %s", body)
 	}
 	held := 0

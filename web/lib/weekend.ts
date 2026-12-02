@@ -21,9 +21,9 @@ export type WeekendStock = {
 
 export type WeekendView =
   | { kind: "none" }
-  | { kind: "open" }
+  | { kind: "live" }
   | { kind: "noCalendar" }
-  | { kind: "closed"; healthFactor: string; healthFactorAtEstimate: string | null; stocks: WeekendStock[] };
+  | { kind: "paused"; healthFactor: string; healthFactorAtEstimate: string | null; stocks: WeekendStock[] };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
@@ -68,13 +68,13 @@ function parseStock(v: unknown): WeekendStock {
 export function parseWeekendView(raw: unknown): WeekendView {
   if (!isRecord(raw) || typeof raw.hasLoan !== "boolean") throw new Error("bad server response");
   const state = str(raw, "state");
-  if (state === "open") return { kind: "open" };
+  if (state === "live") return { kind: "live" };
   if (state === "no-calendar") return { kind: "noCalendar" };
-  if (state !== "closed") throw new Error("bad server response: state");
+  if (state !== "paused") throw new Error("bad server response: state");
   if (!raw.hasLoan) return { kind: "none" };
   if (!Array.isArray(raw.stocks)) throw new Error("bad server response: stocks");
   return {
-    kind: "closed",
+    kind: "paused",
     healthFactor: str(raw, "healthFactor"),
     healthFactorAtEstimate: strOrNull(raw, "healthFactorAtEstimate"),
     stocks: raw.stocks.map(parseStock),

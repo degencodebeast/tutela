@@ -2,21 +2,37 @@ import { expect, test } from "@playwright/test";
 import { healthFactorInStagedRange } from "./stagedHealth";
 
 // The weekend line on the health page of the local copy of Base. scripts/page-path.sh starts the API server with a fixed
-// clock (Thanksgiving 2026, market closed, the Chainlink feeds about 17.5 h old) and a local stub for the perp price API
-// (the recorded answer of 2026-12-02, with NVDA left out), so no outside call is made and the market is closed on any day the
-// run happens. The staged loan holds 10 NVDAc: with NVDA missing from the perp answer its estimate is the Chainlink 24/7
+// clock (Thanksgiving 2026, feeds paused, the Chainlink feeds about 17.5 h old) and a local stub for the perp price API
+// (the recorded answer of 2026-12-02, with NVDA left out), so no outside call is made and the feeds are paused on any day the
+// run happens. With TUTELA_VERIFY_NOW set to a weekday night the panel is the one live line instead (see the last test). The staged loan holds 10 NVDAc: with NVDA missing from the perp answer its estimate is the Chainlink 24/7
 // price, and the other 7 stocks take the recorded perp mark.
 const stagedBorrower = process.env.STAGED_BORROWER ?? "";
 const noLoan = "0x000000000000000000000000000000000000dEaD";
 const ALL = ["AAPLc", "AMZNc", "GOOGLc", "METAc", "MSFTc", "NVDAc", "TSLAc", "SPCXc"];
 const RECORDED_TSLA_MARK = "$422.39";
+// TUTELA_VERIFY_NOW is a second fixed clock for one verify run (a weekday night, feeds live). The tests that need the
+// default paused clock skip then, and the live test runs.
+const liveClock = Boolean(process.env.TUTELA_VERIFY_NOW);
 
-test("the weekend panel lists all 8 stocks with both labels, the frozen price, the estimate and its age", async ({ page }) => {
+test("on a weekday night the panel says the stock prices are live and shows no frozen text or rows", async ({ page }) => {
+  test.skip(!liveClock, "needs TUTELA_VERIFY_NOW on a weekday night");
   expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
   await page.goto(`/health/${stagedBorrower}`);
   const panel = page.getByTestId("weekend-panel");
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText("The US market is closed.");
+  await expect(panel).toHaveText("Aave's stock prices are live.");
+  await expect(panel).not.toContainText("frozen");
+  await expect(panel.getByTestId("weekend-row")).toHaveCount(0);
+  await page.screenshot({ path: "../logs/weekend-live-page.png", fullPage: true });
+});
+
+test("the weekend panel lists all 8 stocks with both labels, the frozen price, the estimate and its age", async ({ page }) => {
+  test.skip(liveClock, "needs the paused default clock");
+  expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
+  await page.goto(`/health/${stagedBorrower}`);
+  const panel = page.getByTestId("weekend-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText("The US market is closed. Aave's stock prices are frozen.");
   await expect(panel.getByText("estimate from perps, not a stock trade", { exact: true })).toBeVisible();
   await expect(panel.getByText("the perp price lags on large moves", { exact: true })).toBeVisible();
   const rows = panel.getByTestId("weekend-row");
@@ -40,6 +56,7 @@ test("the weekend panel lists all 8 stocks with both labels, the frozen price, t
 });
 
 test("the stub leaves NVDA out, so the held NVDAc shows the Chainlink 24/7 price with its age", async ({ page }) => {
+  test.skip(liveClock, "needs the paused default clock");
   await page.goto(`/health/${stagedBorrower}`);
   const nvda = page.getByTestId("weekend-row").filter({ hasText: "NVDAc" });
   await expect(nvda).toContainText("in your loan");
@@ -55,6 +72,7 @@ test("the stub leaves NVDA out, so the held NVDAc shows the Chainlink 24/7 price
 });
 
 test("the health factor at the estimate follows the held stock's estimate: it moves the way the price moves", async ({ page }) => {
+  test.skip(liveClock, "needs the paused default clock");
   await page.goto(`/health/${stagedBorrower}`);
   const live = Number((await page.getByTestId("health-factor").textContent()) ?? "NaN");
   expect(healthFactorInStagedRange(live.toFixed(2))).toBe(true);

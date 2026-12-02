@@ -28,7 +28,7 @@ function WeekendRow({ stock }: { stock: WeekendStock }) {
 }
 
 /**
- * The weekend line for one loan, from the market-hours clock on the server. While the US market is open it says so
+ * The weekend line for one loan, from the feed pause calendar on the server. While the feeds are live it says so
  * and shows no estimate. A failed read shows one plain line: the health page stays whole without it.
  */
 export function WeekendPanel({ result }: { result: WeekendResult }) {
@@ -43,10 +43,10 @@ export function WeekendPanel({ result }: { result: WeekendResult }) {
   switch (view.kind) {
     case "none":
       return null;
-    case "open":
+    case "live":
       return (
         <section className="t-weekend" aria-label="Weekend" data-testid="weekend-panel">
-          <p className="t-wk-line">The US market is open. Aave prices are live.</p>
+          <p className="t-wk-line">Aave&apos;s stock prices are live.</p>
         </section>
       );
     case "noCalendar":
@@ -55,7 +55,7 @@ export function WeekendPanel({ result }: { result: WeekendResult }) {
           <p className="t-wk-line">The weekend line has no market calendar for this date.</p>
         </section>
       );
-    case "closed":
+    case "paused":
       return (
         <section className="t-weekend" aria-label="Weekend" data-testid="weekend-panel">
           <p className="t-wk-line">The US market is closed. Aave&apos;s stock prices are frozen.</p>
