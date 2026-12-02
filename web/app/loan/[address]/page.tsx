@@ -7,6 +7,7 @@ import { builderCodeSuffix } from "@/lib/builderCode";
 import { limitsSummary } from "@/lib/guardLimits";
 import { guardLimits } from "@/lib/termsConfig";
 import { fetchGuard } from "@/lib/guardApi";
+import { fetchWeekendWarning } from "@/lib/weekendApi";
 import { fetchLoan, isAddress, type ProtectCheck, type Receipt } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
 
@@ -50,7 +51,7 @@ function Receipts({ receipts }: { receipts: Receipt[] }) {
 }
 
 async function Body({ address }: { address: `0x${string}` & { readonly __brand: "Address" } }) {
-  const [result, guard, config] = await Promise.all([fetchLoan(address), fetchGuard(address), readSharedConfig()]);
+  const [result, guard, config, warning] = await Promise.all([fetchLoan(address), fetchGuard(address), readSharedConfig(), fetchWeekendWarning(address)]);
 
   if (result.kind === "error") {
     return (
@@ -84,6 +85,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
           view={guard.view}
           suffix={builderCodeSuffix(config.builderCode.value)}
           limitsText={limitsSummary(guardLimits())}
+          warning={warning}
         />
       )}
       <ProtectCheckLine check={result.view.protectCheck} />

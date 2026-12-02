@@ -36,6 +36,9 @@ type weekendJSON struct {
 	Label                  string  `json:"label"`
 	State                  string  `json:"state"`
 	HasLoan                bool    `json:"hasLoan"`
+	WarningWindow          bool    `json:"warningWindow"`
+	PauseStart             *string `json:"pauseStart"`
+	PauseEnd               *string `json:"pauseEnd"`
 	HealthFactor           *string `json:"healthFactor"`
 	HealthFactorAtEstimate *string `json:"healthFactorAtEstimate"`
 	Stocks                 []struct {
@@ -101,6 +104,32 @@ func TestWeekendRoute_openMarketAndNoLoanCarryNoStocks(t *testing.T) {
 		if !strings.Contains(body, `"stocks":[]`) {
 			t.Errorf("stocks must be an empty list, got %s", body)
 		}
+	}
+}
+
+func TestWeekendRoute_warningWindowCarriesThePauseTimesAndTheEstimate(t *testing.T) {
+	start := time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC)
+	view := weekend.View{State: weekend.StateLive, WarningWindow: true, PauseStart: &start, PauseEnd: &end, HasLoan: true,
+		HealthFactorNow: rat2wad("1.4100"), HealthFactorAtEstimate: rat2wad("1.2300")}
+	code, body := get(t, weekendHandler(fakeWeekend{view: view}), someAddr)
+	var r weekendJSON
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &r) != nil {
+		t.Fatalf("%d %s", code, body)
+	}
+	if r.State != "live" || !r.WarningWindow || r.PauseStart == nil || *r.PauseStart != "2026-12-05T01:00:00Z" || r.PauseEnd == nil || *r.PauseEnd != "2026-12-07T01:00:00Z" {
+		t.Errorf("window: %+v", r)
+	}
+	if r.HealthFactor == nil || *r.HealthFactor != "1.41" || r.HealthFactorAtEstimate == nil || *r.HealthFactorAtEstimate != "1.23" {
+		t.Errorf("health: %v %v", r.HealthFactor, r.HealthFactorAtEstimate)
+	}
+}
+
+func TestWeekendRoute_outsideTheWindowHasNoPauseTimes(t *testing.T) {
+	code, body := get(t, weekendHandler(fakeWeekend{view: weekend.View{State: weekend.StateLive}}), someAddr)
+	var r weekendJSON
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &r) != nil || r.WarningWindow || r.PauseStart != nil || r.PauseEnd != nil {
+		t.Errorf("%d %s", code, body)
 	}
 }
 

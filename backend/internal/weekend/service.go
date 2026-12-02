@@ -21,10 +21,16 @@ const (
 	StateNoCalendar State = "no-calendar"
 )
 
-// View is the weekend line answer for one address. Stocks and HealthFactorAtEstimate are set only when the feeds
-// are paused and the address has a loan.
+// WarningLead is how long before a feed pause starts the warning window opens.
+const WarningLead = 24 * time.Hour
+
+// View is the weekend line answer for one address. Stocks and HealthFactorAtEstimate are set only inside the warning
+// window (from WarningLead before a pause starts until it ends) and when the address has a loan. PauseStart and
+// PauseEnd are that pause's times from the feed pause calendar, set exactly when WarningWindow is true.
 type View struct {
 	State                  State
+	WarningWindow          bool
+	PauseStart, PauseEnd   *time.Time
 	HasLoan                bool
 	HealthFactorNow        *big.Int // Aave's own health factor, at its frozen prices (WAD)
 	Stocks                 []StockEstimate
@@ -63,18 +69,26 @@ func ClockFrom(fork bool, override string) (func() time.Time, error) {
 }
 
 func (s Service) Read(ctx context.Context, borrower common.Address) (View, error) {
-	paused, err := Paused(s.Now())
+	now := s.Now()
+	// The window is the calendar's pause that overlaps [now, now + lead]; the extra nanosecond makes the opening
+	// moment (exactly lead before the start) part of the window.
+	windows, err := PauseWindows(now, now.Add(WarningLead+time.Nanosecond))
 	if err != nil {
 		return View{State: StateNoCalendar}, nil
 	}
-	if !paused {
+	if len(windows) == 0 {
 		return View{State: StateLive}, nil
+	}
+	start, end := windows[0][0], windows[0][1]
+	state := StateLive
+	if !start.After(now) {
+		state = StatePaused
 	}
 	in, err := s.Loans.ReadInputs(ctx, borrower)
 	if err != nil {
 		return View{}, err
 	}
-	view := View{State: StatePaused, HasLoan: in.HasLoan}
+	view := View{State: state, WarningWindow: true, PauseStart: &start, PauseEnd: &end, HasLoan: in.HasLoan}
 	if !in.HasLoan {
 		return view, nil
 	}
@@ -86,7 +100,7 @@ func (s Service) Read(ctx context.Context, borrower common.Address) (View, error
 	}
 	var feeds map[string]Quote
 	if needsFeed(in, marks) {
-		feeds = FeedPrices(ctx, s.Chain, s.Now())
+		feeds = FeedPrices(ctx, s.Chain, now)
 	}
 	est := Build(in, marks, feeds)
 	view.Stocks, view.HealthFactorAtEstimate = est.Stocks, est.HealthFactorAtEstimate

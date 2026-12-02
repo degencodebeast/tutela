@@ -36,6 +36,8 @@ import {
   toWad,
 } from "@/lib/ruleInput";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
+import { warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
+import { FridayWarning } from "./FridayWarning";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
 
@@ -106,7 +108,17 @@ function initialDraft(view: GuardView): SetupDraft {
  * Every write goes through lib/flows.ts, which appends the Builder Code suffix (`suffix`, from the shared config).
  * Nothing here looks live unless it is: a button that cannot run is disabled and says why.
  */
-export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suffix: Hex; limitsText: string }) {
+export function GuardPanel({
+  view,
+  suffix,
+  limitsText,
+  warning = null,
+}: {
+  view: GuardView;
+  suffix: Hex;
+  limitsText: string;
+  warning?: WeekendWarning | null;
+}) {
   const router = useRouter();
   // True once the page is interactive; the page tests wait for it before they click.
   const [hydrated, setHydrated] = useState(false);
@@ -252,6 +264,12 @@ export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suff
     setStep({ kind: "flow", flow: "changeRule", phase: "form" });
   }
 
+  // The Friday warning's button opens the same change-rule form with the prefilled values; the borrower can edit both.
+  function openRaiseTrigger(trigger: number, target: number) {
+    setRuleDraft({ trigger, target });
+    setStep({ kind: "flow", flow: "changeRule", phase: "form" });
+  }
+
   async function changeRule() {
     if (!wallet) return;
     setStep({ kind: "flow", flow: "changeRule", phase: "working" });
@@ -376,6 +394,17 @@ export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suff
             </button>
           ))}
         </div>
+      ) : null}
+
+      {warning && view.status.kind === "on" && warningApplies(warning.healthFactorAtEstimate, rule.trigger) ? (
+        <FridayWarning
+          warning={warning}
+          rule={rule}
+          bounds={view.bounds}
+          walletReady={walletReady}
+          formOpen={flow?.flow === "changeRule"}
+          onRaise={openRaiseTrigger}
+        />
       ) : null}
 
       {message ? (

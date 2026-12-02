@@ -1,3 +1,4 @@
+import { parseWeekendWarning, type WeekendWarning } from "./weekendWarning";
 import { parseWeekendView, type WeekendView } from "./weekend";
 import type { Address } from "./loanApi";
 import { apiRequest } from "./apiClient";
@@ -12,5 +13,16 @@ export async function fetchWeekend(address: Address): Promise<WeekendResult> {
     return { kind: "ok", view: parseWeekendView(await res.json()) };
   } catch {
     return { kind: "error", message: "The weekend line could not be read right now." };
+  }
+}
+
+/** Reads the Friday warning data through the Go server. Null on any failure: the loan page works without the warning. */
+export async function fetchWeekendWarning(address: Address): Promise<WeekendWarning | null> {
+  try {
+    const res = await apiRequest("weekend", address);
+    if (!res.ok) return null;
+    return parseWeekendWarning(await res.json());
+  } catch {
+    return null;
   }
 }

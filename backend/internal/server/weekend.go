@@ -45,11 +45,16 @@ type weekendStockJSON struct {
 }
 
 type weekendResponse struct {
-	Address                string             `json:"address"`
-	Mode                   config.Mode        `json:"mode"`
-	Label                  string             `json:"label,omitempty"`
-	State                  string             `json:"state"`
-	HasLoan                bool               `json:"hasLoan"`
+	Address string      `json:"address"`
+	Mode    config.Mode `json:"mode"`
+	Label   string      `json:"label,omitempty"`
+	State   string      `json:"state"`
+	HasLoan bool        `json:"hasLoan"`
+	// WarningWindow is true from 24 h before a feed pause starts until it ends; PauseStart and PauseEnd (RFC 3339
+	// UTC) are that pause's times from the feed pause calendar, null outside the window.
+	WarningWindow          bool               `json:"warningWindow"`
+	PauseStart             *string            `json:"pauseStart"`
+	PauseEnd               *string            `json:"pauseEnd"`
 	HealthFactor           *string            `json:"healthFactor"`
 	HealthFactorAtEstimate *string            `json:"healthFactorAtEstimate"`
 	Stocks                 []weekendStockJSON `json:"stocks"`
@@ -77,6 +82,15 @@ func toWeekendResponse(cfg config.Config, borrower common.Address, v weekend.Vie
 	resp := weekendResponse{Address: borrower.Hex(), Mode: cfg.Mode, State: string(v.State), HasLoan: v.HasLoan, Stocks: []weekendStockJSON{}}
 	if cfg.Mode == config.ModeFork {
 		resp.Label = cfg.ForkLabel
+	}
+	resp.WarningWindow = v.WarningWindow
+	if v.PauseStart != nil {
+		s := v.PauseStart.UTC().Format(time.RFC3339)
+		resp.PauseStart = &s
+	}
+	if v.PauseEnd != nil {
+		e := v.PauseEnd.UTC().Format(time.RFC3339)
+		resp.PauseEnd = &e
 	}
 	if v.HealthFactorNow != nil {
 		hf := loan.FormatHealthFactor(v.HealthFactorNow)

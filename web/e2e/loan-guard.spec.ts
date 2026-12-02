@@ -182,6 +182,86 @@ test("change rule is one transaction with no signature; Top up is not offered wh
   await keepHashes(page);
 });
 
+// The warning before a feed pause (the clock is the server's fixed one: Thanksgiving by default, or TUTELA_VERIFY_NOW).
+// The loan is at about 1.10 and the weekend estimate is Aave's price or the recorded perp mark, so the numbers come
+// from the page's own text and the expected prefill is computed from them.
+const BANNED = /safe|guarantee|insur/i;
+const ruleReader = parseAbi(["function ruleOf(address borrower) view returns ((uint256 trigger, uint256 target, uint256 guardedStock, bool active))"]);
+
+async function storedTrigger(): Promise<number> {
+  const guardSetup = (JSON.parse(readFileSync(path.join(process.cwd(), "..", "config", "deployments", "fork.json"), "utf8")) as { guardSetup: Address }).guardSetup;
+  const rule = await rpcClient.readContract({ address: guardSetup, abi: ruleReader, functionName: "ruleOf", args: [borrower] });
+  return Math.round(Number(rule.trigger / 10n ** 16n));
+}
+
+async function setRuleTrigger(page: Page, trigger: number, target?: number) {
+  await page.getByRole("button", { name: "Change rule" }).click();
+  await setRange(page, "#trigger", trigger);
+  if (target !== undefined) await setRange(page, "#target", target);
+  await page.getByRole("region", { name: "Change the rule" }).getByRole("button", { name: "Change rule" }).click();
+  await expect(page.getByTestId("plate-trigger")).toHaveText(trigger.toFixed(2), { timeout: 20_000 });
+}
+
+test("the warning with a trigger the button would not raise: text with both numbers, no button, no banned word", async ({ page }) => {
+  await openLoan(page);
+  await connectWallet(page);
+  // A trigger well above the estimate plus 0.05, so the button would not raise it on either clock.
+  await setRuleTrigger(page, 1.3);
+  await keepHashes(page);
+  const warning = page.getByTestId("weekend-warning");
+  await expect(warning).toBeVisible({ timeout: 20_000 });
+  const text = await warning.innerText();
+  expect(text).toMatch(/health factor is \d\.\d{2}\. Your trigger is 1\.30\. The guard cannot act inside the price jump when the market reopens\./);
+  expect(text).not.toMatch(BANNED);
+  await expect(page.getByTestId("raise-trigger")).toHaveCount(0);
+  await expect(page.getByTestId("raise-trigger-none")).toContainText("Your trigger is already at or above the level this button would set.");
+  await page.screenshot({ path: "../logs/weekend-warning-none.png", fullPage: true });
+});
+
+test("Raise my trigger: disabled with no wallet, prefilled, editable, one setRule transaction that raises the stored trigger", async ({ page }) => {
+  await openLoan(page);
+  await connectWallet(page);
+  await setRuleTrigger(page, 1.12);
+  await keepHashes(page);
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
+  const warning = page.getByTestId("weekend-warning");
+  await expect(warning).toBeVisible({ timeout: 20_000 });
+  expect(await warning.innerText()).not.toMatch(BANNED);
+  const estimate = Number((/health factor is (\d\.\d{2})\./.exec(await warning.innerText()) ?? [])[1]);
+  expect(estimate).toBeGreaterThan(0);
+  const expected = Math.min(Math.round(estimate * 100) + 5, 135);
+  expect(expected).toBeGreaterThan(112);
+  // The wallet is not connected after the reload: the button is there but cannot be pressed.
+  await expect(page.getByTestId("raise-trigger")).toBeDisabled();
+  await connectWallet(page);
+  await expect(page.getByTestId("raise-trigger")).toBeEnabled();
+  await page.screenshot({ path: "../logs/weekend-warning.png", fullPage: true });
+  await page.getByTestId("raise-trigger").click();
+  // Both values are shown in the change-rule form and the borrower can edit them.
+  await expect(page.getByTestId("trigger-value")).toHaveText((expected / 100).toFixed(2));
+  const targetShown = Number(await page.getByTestId("target-value").innerText());
+  expect(targetShown).toBeGreaterThanOrEqual((expected + 5) / 100);
+  expect(targetShown).toBeLessThanOrEqual(1.6);
+  await setRange(page, "#trigger", (expected - 1) / 100);
+  await expect(page.getByTestId("trigger-value")).toHaveText(((expected - 1) / 100).toFixed(2));
+  await setRange(page, "#trigger", expected / 100);
+  const before = (await wallet(page)).hashes.length;
+  await page.getByRole("region", { name: "Change the rule" }).getByRole("button", { name: "Change rule" }).click();
+  await expect(page.getByTestId("guard-message")).toContainText(`trigger ${(expected / 100).toFixed(2)}`, { timeout: 20_000 });
+  await expect(page.getByTestId("plate-trigger")).toHaveText((expected / 100).toFixed(2), { timeout: 20_000 });
+  const state = await wallet(page);
+  expect(state.signed).toBe(0);
+  expect(state.hashes).toHaveLength(before + 1);
+  expect(await storedTrigger()).toBe(expected);
+  await page.screenshot({ path: "../logs/weekend-warning-confirmed.png", fullPage: true });
+  await keepHashes(page);
+  // Put the rule back for the next tests.
+  await setRuleTrigger(page, 1.2, 1.25);
+  expect(await storedTrigger()).toBe(120);
+  await keepHashes(page);
+});
+
 test("fork case 1: approvals removed shows its own status and Turn off and on again restores the guard", async ({ page }) => {
   // The borrower removes the Giver's approval on Aave, outside Tutela.
   await asBorrower(spoke, encodeFunctionData({ abi: parseAbi(["function setUserPositionManager(address positionManager, bool approve)"]), functionName: "setUserPositionManager", args: [giver, false] }));
@@ -233,6 +313,9 @@ test("turn guard off: one signature and one transaction", async ({ page }) => {
   await page.getByRole("button", { name: "Turn guard off" }).last().click();
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard off", { timeout: 20_000 });
+  // No live rule: no weekend warning and no button.
+  await expect(page.getByTestId("weekend-warning")).toHaveCount(0);
+  await expect(page.getByTestId("raise-trigger")).toHaveCount(0);
   const state = await wallet(page);
   expect(state.signed).toBe(1);
   expect(state.hashes).toHaveLength(1);
