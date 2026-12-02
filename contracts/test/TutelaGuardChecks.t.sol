@@ -61,7 +61,7 @@ contract TutelaGuardChecksForkTest is GuardFork {
         guard.previewProtect(borrower, false);
         vm.expectRevert(reason);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
     }
 
     /// NVDAc loan at 1.5 with the guard on (trigger 1.15), then the NVDAc price falls to health factor 1.1.

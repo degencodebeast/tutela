@@ -74,6 +74,23 @@ abstract contract FloorFork is GuardFork {
         vm.roll(block.number + 75);
     }
 
+    /// The worst measured steady fall (FORK_FACTS.md: GOOGLc, 8.09% in 300 s), replayed on `stock` in 60 steps of
+    /// 5 s with the oracle and the pool falling together. The pool must already sit at its oracle price.
+    function _steadyFall(uint256 stock) internal {
+        ISpokeOracle oracle = ISpokeOracle(LOAN.ORACLE());
+        uint256 start = oracle.getReservePrice(stock);
+        uint256 poolStart = _spot(stock);
+        for (uint256 step = 1; step <= 60; step++) {
+            uint256 left = 1e6 - 80_900 * step / 60;
+            vm.warp(block.timestamp + 5);
+            vm.roll(block.number + 2);
+            vm.mockCall(
+                address(oracle), abi.encodeCall(ISpokeOracle.getReservePrice, (stock)), abi.encode(start * left / 1e6)
+            );
+            mover.moveTo(_pool(stock), _sqrtPriceFor(poolStart * left / 1e6));
+        }
+    }
+
     /// A loan of `stock` alone, guarded, under the trigger by its oracle price.
     function _guardedLoanUnderTrigger(uint256 stock) internal {
         uint256 price = ISpokeOracle(LOAN.ORACLE()).getReservePrice(stock);
@@ -96,7 +113,7 @@ abstract contract FloorFork is GuardFork {
         uint256 snapshot = vm.snapshotState();
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         (, sold) = _saleOfReceipt();
         vm.revertToState(snapshot);
     }
@@ -105,7 +122,7 @@ abstract contract FloorFork is GuardFork {
         uint256 snapshot = vm.snapshotState();
         mover.moveTo(_pool(NVDAC), _sqrtPriceFor(usdcPerStock));
         vm.prank(keeper);
-        try guard.protect(borrower, false) {
+        try guard.protect(borrower, false, type(uint256).max) {
             ok = true;
         } catch {}
         vm.revertToState(snapshot);

@@ -59,7 +59,7 @@ contract TutelaGuardBandForkTest is FloorFork {
             TutelaGuard.Plan memory calm = guard.previewProtect(borrower, false);
             assertEq(calm.floorPrice, _floorAt(calm, CEILING_PPM), "floor still 2.5% under the reference");
             vm.prank(keeper);
-            guard.protect(borrower, false);
+            guard.protect(borrower, false, type(uint256).max);
             vm.revertToState(snapshot);
             vm.clearMockedCalls();
         }
@@ -117,7 +117,7 @@ contract TutelaGuardBandForkTest is FloorFork {
         guard.previewProtect(borrower, false);
         vm.expectRevert(refusal);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debt, "debt unchanged");
         assertEq(LOAN.getUserSuppliedAssets(NVDAC, borrower), supplied, "stock unchanged");
 
@@ -125,7 +125,7 @@ contract TutelaGuardBandForkTest is FloorFork {
         vm.roll(block.number + 60);
         assertEq(IChargedFeePool(guard.pool(NVDAC)).fee(), BASE_FEE_PPM, "the fee is back at its base");
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertLt(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debt, "sells once the fee falls");
     }
 
@@ -170,7 +170,7 @@ contract TutelaGuardBandForkTest is FloorFork {
         _guardedNvdacBesideFallingAaplc(50e6);
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         uint256[12] memory f = _receiptFields();
         (uint256 repay, uint256 withdrawn, uint256 sold, uint256 resupplied) = (f[0], f[1], f[2], f[3]);
         (uint256 usdcReceived, uint256 oraclePrice, uint256 twapPrice, uint256 floorPrice) = (f[4], f[5], f[6], f[7]);
@@ -229,7 +229,7 @@ contract TutelaGuardBandForkTest is FloorFork {
 
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         (uint256 usdcReceived, uint256 stockSold) = _saleOfReceipt();
 
         assertGt(usdcReceived, 45_000e6, "a 45,000 USDC repay and more");
@@ -257,7 +257,7 @@ contract TutelaGuardBandForkTest is FloorFork {
         assertEq(plan.repay, 200_000e6, "the cap sets the repay");
         vm.expectPartialRevert(TutelaGuard.Oversell.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         vm.revertToState(snapshot);
         _bigNvdacLoanAfterARise(20_000e6);
@@ -265,7 +265,7 @@ contract TutelaGuardBandForkTest is FloorFork {
         assertEq(plan.repay, 20_000e6, "the smaller cap sets the repay");
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         (uint256 usdcReceived, uint256 stockSold) = _saleOfReceipt();
         uint256 referencePrice = Math.max(plan.oraclePrice, plan.twapPrice);
         uint256 salePrice = usdcReceived * 1e8 * 1e18 / (stockSold * 1e6);

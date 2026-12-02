@@ -303,8 +303,10 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// caller, and any USDC left by rounding to the borrower. The guard holds nothing after. Reverts unless the
     /// health factor rises.
     /// @param zeroTip The caller asks for no tip.
-    function protect(address borrower, bool zeroTip) external nonReentrant {
-        Plan memory plan = _plan(borrower, zeroTip);
+    /// @param maxRepay The most USDC the caller wants repaid (6 decimals). The repay is the smaller of this and the
+    /// guard's own computed repay, also after the dust rule; the cap, floor and band stay the guard's.
+    function protect(address borrower, bool zeroTip, uint256 maxRepay) external nonReentrant {
+        Plan memory plan = _plan(borrower, zeroTip, maxRepay);
         morpho.flashLoan(address(usdc), plan.repay, abi.encode(plan));
         if (plan.fee != 0) usdc.safeTransfer(feeRecipient, plan.fee);
         if (plan.tip != 0) usdc.safeTransfer(msg.sender, plan.tip);
@@ -319,7 +321,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
 
     /// The protect that would run now, or its revert.
     function previewProtect(address borrower, bool zeroTip) external view returns (Plan memory) {
-        return _plan(borrower, zeroTip);
+        return _plan(borrower, zeroTip, type(uint256).max);
     }
 
     /// Morpho's flash-loan callback. Only Morpho, and only inside protect.
@@ -387,7 +389,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
 
     /// Spec 4.4 order: limits sized with the tip at its maximum share (or 0 on request); repay with the dust
     /// rule; minimum repay; need; slice rounded up.
-    function _plan(address borrower, bool zeroTip) private view returns (Plan memory plan) {
+    function _plan(address borrower, bool zeroTip, uint256 maxRepay) private view returns (Plan memory plan) {
         Rule memory rule = _rules[borrower];
         if (!rule.active) revert RuleOff();
         CollateralChecks.check(_loan(), borrower, rule.guardedStock);
@@ -416,6 +418,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         ) {
             repay = reads.liveDebt;
         }
+        // The caller's amount is a hard ceiling, also over the dust rule.
+        repay = Math.min(repay, maxRepay);
         if (repay == 0 || (repay < minimumRepay && repay != toTarget && repay != reads.liveDebt)) {
             revert RepayBelowMinimum(repay, minimumRepay);
         }

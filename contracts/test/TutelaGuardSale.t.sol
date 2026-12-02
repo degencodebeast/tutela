@@ -90,7 +90,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         assertEq(poolUsdcBefore - _usdcOf(pool), plan.need, "the pool paid exactly the need");
         uint256 sold = stock.balanceOf(pool) - poolStockBefore;
@@ -114,7 +114,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
         vm.expectPartialRevert(TutelaGuard.Oversell.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debt, "debt unchanged");
         assertEq(LOAN.getUserSuppliedAssets(NVDAC, borrower), supplied, "stock unchanged");
@@ -141,14 +141,14 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _mockNvdacOracle(high);
         vm.expectPartialRevert(TutelaGuard.Oversell.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         _mockNvdacOracle(low);
         uint256 feeBefore = _usdcOf(feeRecipient);
         uint256 keeperBefore = _usdcOf(keeper);
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         GuardReceipt memory r = _receipt();
 
         assertEq(r.repay, 50e6, "the slice cap set the repay");
@@ -201,7 +201,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
             TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
             vm.prank(keeper);
-            guard.protect(borrower, false);
+            guard.protect(borrower, false, type(uint256).max);
 
             assertEq(poolUsdcBefore - _usdcOf(pool), plan.need, "the pool paid exactly the need");
             assertGt(LOAN.getUserAccountData(borrower).healthFactor, hfBefore, "health factor rises");
@@ -222,7 +222,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         (address[] memory to, uint256[] memory amount, uint256 n) = _payoutsAfterTheSale(vm.getRecordedLogs());
 
         assertEq(n, 4, "four payouts after the sale");
@@ -251,7 +251,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         (address[] memory to, uint256[] memory amount, uint256 n) = _payoutsAfterTheSale(vm.getRecordedLogs());
 
         assertEq(n, 3, "three payouts after the sale");
@@ -271,7 +271,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         guard.lowerFee(5);
         uint256 before = _usdcOf(feeRecipient);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertEq(_usdcOf(feeRecipient) - before, 0.5e6, "0.05% of 1,000 USDC");
     }
 
@@ -310,7 +310,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _guardedNvdacBesideFallingAaplc(5_999_999);
         uint256 before = _usdcOf(feeRecipient);
         vm.prank(keeper);
-        guard.protect(borrower, true);
+        guard.protect(borrower, true, type(uint256).max);
         assertEq(_usdcOf(feeRecipient) - before, 5_999, "0.1% of 5.999999 USDC, rounded down");
     }
 
@@ -359,7 +359,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _priceFallsTo(NVDAC, 1.14e18);
         uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertGe(LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, "at or above the target");
         assertGt(LOAN.getUserAccountData(borrower).healthFactor, hfBefore, "rises");
         _assertGuardHoldsNothing(NVDAC);
@@ -390,10 +390,31 @@ contract TutelaGuardSaleForkTest is GuardFork {
         assertEq(guard.previewProtect(borrower, true).repay, liveDebt, "repays the live debt");
         uint256 keeperBefore = _usdcOf(keeper);
         vm.prank(keeper);
-        guard.protect(borrower, true);
+        guard.protect(borrower, true, type(uint256).max);
 
         assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), 0, "debt repaid in full");
         assertEq(_usdcOf(keeper), keeperBefore, "zero tip");
+        _assertGuardHoldsNothing(NVDAC);
+    }
+
+    /// The caller's amount is a hard ceiling over the dust rule: where the dust rule would repay the whole $20 debt,
+    /// a caller amount of $12.34 repays $12.34 and leaves the rest of the debt.
+    function test_dustRule_callerAmountUnderTheLiveDebt_repaysOnlyTheCallerAmount() public {
+        uint256 price = ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
+        _supply(NVDAC, 30e8 * 1e8 / price);
+        _borrowExactly(20e6);
+        _setup(NVDAC, type(uint256).max);
+        _priceFallsTo(NVDAC, 0.85e18);
+        _poolFollowsOracle(NVDAC);
+        uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        assertEq(guard.previewProtect(borrower, true).repay, liveDebt, "with no caller limit the dust rule repays all");
+
+        vm.prank(keeper);
+        guard.protect(borrower, true, 12.34e6);
+        // The spoke rounds the repaid debt shares down, so up to 1 unit (1e-6 USDC) more debt can stay.
+        assertApproxEqAbs(
+            LOAN.getUserTotalDebt(USDC_RESERVE, borrower), liveDebt - 12.34e6, 1, "repaid only the caller amount"
+        );
         _assertGuardHoldsNothing(NVDAC);
     }
 
@@ -413,7 +434,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true);
         assertEq(plan.repay, liveDebt, "repays the live debt at the cap");
         vm.prank(keeper);
-        guard.protect(borrower, true);
+        guard.protect(borrower, true, type(uint256).max);
         assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), 0, "debt repaid in full");
         _assertGuardHoldsNothing(NVDAC);
     }
@@ -482,7 +503,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         GuardReceipt memory r = _receipt();
 
         assertEq(r.borrower, borrower, "borrower");
@@ -518,7 +539,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         uint256 keeperBefore = _usdcOf(keeper);
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         GuardReceipt memory r = _receipt();
         assertEq(r.fee, 0.05e6, "fee field");
         assertEq(r.tip, 0.1e6, "tip field");
@@ -555,7 +576,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _hostileGuardedLoan(ReentrantStockToken.Reentry.Protect);
         vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
     }
 
     /// R12 (gate round 3 proof): a hostile token calls the Morpho callback while protect runs (the reentrancy
@@ -564,7 +585,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _hostileGuardedLoan(ReentrantStockToken.Reentry.MorphoCallback);
         vm.expectRevert(TutelaGuard.NotMorpho.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
     }
 
     /// R12 (gate round 3 proof): a hostile token calls the swap callback while a sale is in progress: only the
@@ -573,7 +594,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _hostileGuardedLoan(ReentrantStockToken.Reentry.SwapCallback);
         vm.expectRevert(TutelaGuard.NotThePool.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
     }
 
     /// A loan with AAPLc and NVDAc, NVDAc guarded: protect never withdraws or sells AAPLc.
@@ -585,7 +606,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         uint256 nvdacSupplied = LOAN.getUserSuppliedAssets(NVDAC, borrower);
 
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         assertEq(LOAN.getUserSuppliedAssets(AAPLC, borrower), aaplcSupplied, "AAPLc untouched");
         assertEq(_usdcOf(aaplcPool), aaplcPoolUsdc, "AAPLc pool untouched");
@@ -666,7 +687,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _priceFallsTo(NVDAC, 1.1e18);
         uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
         vm.prank(keeper);
-        _callWith(address(guard), abi.encodeCall(TutelaGuard.protect, (borrower, false)), code);
+        _callWith(address(guard), abi.encodeCall(TutelaGuard.protect, (borrower, false, type(uint256).max)), code);
         assertGt(LOAN.getUserAccountData(borrower).healthFactor, hfBefore, "guard protect accepted");
     }
 
@@ -743,7 +764,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         uint256 snapshot = vm.snapshotState();
         _mockNvdacOracle(price);
         vm.prank(keeper);
-        try guard.protect(borrower, false) {
+        try guard.protect(borrower, false, type(uint256).max) {
             ok = true;
         } catch {}
         vm.revertToState(snapshot);
@@ -752,7 +773,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
     function _tipPaid(bool zeroTip) internal returns (uint256) {
         uint256 before = _usdcOf(keeper);
         vm.prank(keeper);
-        guard.protect(borrower, zeroTip);
+        guard.protect(borrower, zeroTip, type(uint256).max);
         return _usdcOf(keeper) - before;
     }
 

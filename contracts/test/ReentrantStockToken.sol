@@ -38,7 +38,7 @@ contract ReentrantStockToken {
 
     function transfer(address to, uint256 amount) external returns (bool) {
         if (msg.sender == address(guard)) {
-            if (reentry == Reentry.Protect) guard.protect(victim, false);
+            if (reentry == Reentry.Protect) guard.protect(victim, false, type(uint256).max);
             else if (reentry == Reentry.MorphoCallback) guard.onMorphoFlashLoan(1e6, "");
             else guard.uniswapV3SwapCallback(0, 1, abi.encode(uint256(1)));
         }

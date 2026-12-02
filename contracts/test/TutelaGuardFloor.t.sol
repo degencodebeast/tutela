@@ -39,7 +39,7 @@ contract TutelaGuardFloorForkTest is FloorFork {
 
         vm.expectPartialRevert(TutelaGuard.Oversell.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debt, "nothing changed");
     }
 
@@ -87,7 +87,7 @@ contract TutelaGuardFloorForkTest is FloorFork {
         mover.moveTo(_pool(NVDAC), _sqrtPriceFor(high));
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         (uint256 usdcReceived, uint256 stockSold) = _saleOfReceipt();
 
         uint256 salePrice = usdcReceived * 1e8 * 1e18 / (stockSold * 1e6);
@@ -121,7 +121,7 @@ contract TutelaGuardFloorForkTest is FloorFork {
         assertEq(plan.floorPrice, _floorAt(plan, CEILING_PPM), "the floor follows the pool, not the oracle");
         vm.recordLogs();
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         (uint256 usdcReceived, uint256 stockSold) = _saleOfReceipt();
         uint256 salePrice = usdcReceived * 1e8 * 1e18 / (stockSold * 1e6);
         assertGe(salePrice, plan.floorPrice, "at or above the floor");
@@ -148,7 +148,7 @@ contract TutelaGuardFloorForkTest is FloorFork {
         assertLt(IFeeRead(guard.pool(NVDAC)).fee(), 25_000, "reopen block: the fee is still under the ceiling");
         vm.expectPartialRevert(TutelaGuard.Oversell.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         uint256[3] memory waits = [uint256(30), 31, 29];
         for (uint256 i; i < waits.length; i++) {
@@ -157,13 +157,13 @@ contract TutelaGuardFloorForkTest is FloorFork {
             assertGe(fee, 25_000, "the jump holds the fee at or over the ceiling");
             vm.expectRevert(abi.encodeWithSelector(TutelaGuard.FeeAtCeiling.selector, NVDAC, fee));
             vm.prank(keeper);
-            guard.protect(borrower, false);
+            guard.protect(borrower, false, type(uint256).max);
         }
 
         _after(31);
         uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
         assertGt(hfAfter, 1.2e18, "restored to about the target");
         assertGt(hfAfter, hfBefore, "health factor rose");
@@ -192,14 +192,14 @@ contract TutelaGuardFloorForkTest is FloorFork {
             assertGt(plan.twapPrice * 1000, _spot(NVDAC) * 1015, "the TWAP lags the pool");
             vm.expectPartialRevert(TutelaGuard.Oversell.selector);
             vm.prank(keeper);
-            guard.protect(borrower, false);
+            guard.protect(borrower, false, type(uint256).max);
         }
 
         _after(31);
         assertGt(guard.effectiveBand(NVDAC), 0, "the fee still leaves room");
         uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertGt(LOAN.getUserAccountData(borrower).healthFactor, hfBefore, "sells once the window has passed");
     }
 
@@ -227,7 +227,7 @@ contract TutelaGuardFloorForkTest is FloorFork {
         uint256 left = LOAN.getUserSuppliedAssets(NVDAC, borrower);
         vm.expectPartialRevert(TutelaGuard.HealthAboveTrigger.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debt, "debt unchanged");
         assertEq(LOAN.getUserSuppliedAssets(NVDAC, borrower), left, "stock unchanged");
     }
@@ -239,7 +239,7 @@ contract TutelaGuardFloorForkTest is FloorFork {
         _priceFallsTo(NVDAC, 1.1e18);
         _feedAt(feed, ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC));
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertGt(LOAN.getUserAccountData(borrower).healthFactor, 1.249e18, "protected to the target on Friday");
 
         vm.warp(block.timestamp + 49 hours);
@@ -251,7 +251,7 @@ contract TutelaGuardFloorForkTest is FloorFork {
         vm.warp(block.timestamp + 150);
         vm.roll(block.number + 75);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertGt(LOAN.getUserAccountData(borrower).healthFactor, hfAtReopen, "sold again after the TWAP caught up");
     }
 
@@ -283,7 +283,7 @@ contract TutelaGuardFloorForkTest is FloorFork {
             assertEq(plan.floorPrice, _floorAt(plan, CEILING_PPM), "band at the ceiling at the pinned fee");
             vm.recordLogs();
             vm.prank(keeper);
-            guard.protect(borrower, false);
+            guard.protect(borrower, false, type(uint256).max);
             (uint256 usdcReceived, uint256 stockSold) = _saleOfReceipt();
             assertGe(usdcReceived * 1e8 * 1e18 / (stockSold * 1e6), plan.floorPrice, "sold at or above the floor");
             vm.revertToState(snapshot);
@@ -325,7 +325,7 @@ contract TutelaGuardFloorForkTest is FloorFork {
         assertGt(lagPpm, 8_090 / 2, "the TWAP lags the falling pool");
         assertLt(lagPpm, 8_090 + 5_000, "TWAP lag inside the lag terms of baseBand (0.809% + 0.5%)");
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertGt(LOAN.getUserAccountData(borrower).healthFactor, 1.2e18, "sold during the fall");
     }
 }

@@ -49,7 +49,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
         assertApproxEqAbs(hfAfter, 1.25e18, TARGET_TOLERANCE, "lands at the target");
@@ -86,7 +86,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
                 assertLt(plan.repay, TEST_SLICE_CAP, "the target binds, not the cap");
                 assertEq(plan.fee, plan.repay * fee / 10_000, "fee at the lowered rate");
                 vm.prank(keeper);
-                guard.protect(borrower, zeroTip);
+                guard.protect(borrower, zeroTip, type(uint256).max);
                 uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
                 assertApproxEqAbs(hfAfter, 1.25e18, FEE_TARGET_TOLERANCE, "lands at the target");
                 vm.revertToState(snapshot);
@@ -118,7 +118,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertEq(plan.repay, _repayLimitFor(5e8, plan.floorPrice, 10 + 200), "the limit with fee + 2% tip");
         assertLe(plan.slice, 5e8, "the slice fits the allowance");
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertEq(5e8 - _allowanceLeft(NVDAC), plan.slice, "withdrew the slice");
     }
 
@@ -133,7 +133,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
         assertLe(plan.slice, allowance, "the slice fits the allowance");
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertEq(allowance - _allowanceLeft(NVDAC), plan.slice, "withdrew the slice");
     }
 
@@ -147,7 +147,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertLe(plan.slice, 5e8, "the slice fits the allowance");
         assertGe(plan.slice + 5, 5e8, "the allowance binds");
         vm.prank(keeper);
-        guard.protect(borrower, true);
+        guard.protect(borrower, true, type(uint256).max);
         assertLe(5e8 - _allowanceLeft(NVDAC), 5e8, "withdrew within the allowance");
         assertEq(5e8 - _allowanceLeft(NVDAC), plan.slice, "withdrew the slice");
     }
@@ -165,7 +165,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertLe(plan.slice, 2e8, "the slice fits the supplied stock");
         assertGe(plan.slice + 5, 2e8, "the supplied stock binds");
         vm.prank(keeper);
-        guard.protect(borrower, true);
+        guard.protect(borrower, true, type(uint256).max);
         assertEq(LOAN.getUserSuppliedAssets(NVDAC, borrower), 2e8 - plan.slice, "withdrew the slice");
     }
 
@@ -190,7 +190,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertGt(atZero.repay, atFive.repay, "no fee, the largest repay");
         assertLe(atZero.slice, 5e8, "the slice fits the allowance");
         vm.prank(keeper);
-        guard.protect(borrower, true);
+        guard.protect(borrower, true, type(uint256).max);
         assertEq(5e8 - _allowanceLeft(NVDAC), atZero.slice, "withdrew the slice");
     }
 
@@ -207,7 +207,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertEq(zeroTip.need, zeroTip.repay + zeroTip.repay / 1000, "need = repay + 0.1% fee, no tip");
 
         vm.prank(keeper);
-        guard.protect(borrower, true);
+        guard.protect(borrower, true, type(uint256).max);
         assertApproxEqAbs(LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, TARGET_TOLERANCE, "at target");
     }
 
@@ -239,7 +239,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
         assertApproxEqRel(
@@ -267,7 +267,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         assertEq(spoke.getUserPosition(NVDAC, borrower).dynamicConfigKey, newKey, "withdraw moved the borrower");
         uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
@@ -287,7 +287,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
 
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
         assertGt(FloorPriceSaleGuard(address(guard)).lastStockSold(), 0, "sold");
@@ -308,7 +308,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
             TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
             assertLe(plan.repay, 1_000e6, "never above the cap");
             vm.prank(keeper);
-            guard.protect(borrower, false);
+            guard.protect(borrower, false, type(uint256).max);
             uint256 next = LOAN.getUserAccountData(borrower).healthFactor;
             assertGt(next, hf, "each slice raises the health factor");
             hf = next;
@@ -317,7 +317,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertGt(steps, 2, "took several slices");
         // Above the trigger protect is refused; the last slices keep going only while under it.
         vm.expectRevert(abi.encodeWithSelector(TutelaGuard.HealthAboveTrigger.selector, hf, 1.15e18));
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
     }
 
     function test_protect_allowanceJustUnderTheNeed_withdrawsWithinTheAllowance() public {
@@ -331,7 +331,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         assertLe(plan.slice, allowance, "slice inside the allowance");
         assertEq(supplied - LOAN.getUserSuppliedAssets(NVDAC, borrower), plan.slice, "withdrew the slice");
@@ -362,7 +362,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         assertLe(plan.slice, 2e8, "slice inside the supplied stock");
         assertGt(LOAN.getUserAccountData(borrower).healthFactor, 1.1e18, "health factor rises");
@@ -377,7 +377,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
         assertApproxEqAbs(hfAfter, 1.25e18, TARGET_TOLERANCE, "lands at the target");
@@ -392,7 +392,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
 
         uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
         assertApproxEqAbs(hfAfter, 1.25e18, TARGET_TOLERANCE, "lands at the target");
@@ -422,7 +422,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         guard.previewProtect(borrower, false);
         vm.expectPartialRevert(TutelaGuard.HealthNotRaised.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
     }
 
     // ---------------------------------------------------------------- minimum repay and dust (R3, R39)
@@ -437,7 +437,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         vm.expectPartialRevert(TutelaGuard.RepayBelowMinimum.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
     }
 
     /// A $20 loan just under the trigger: the repay to target is under $5 and is still allowed.
@@ -450,7 +450,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
         assertLt(plan.repay, 5e6, "under the set minimum");
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertApproxEqAbs(LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, TARGET_TOLERANCE, "at target");
     }
 
@@ -465,7 +465,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         vm.expectRevert(abi.encodeWithSelector(TutelaGuard.StockOff.selector, NVDAC));
         vm.prank(keeper);
-        guard.protect(borrower, true);
+        guard.protect(borrower, true, type(uint256).max);
     }
 
     // ---------------------------------------------------------------- below 1 (R8)
@@ -478,7 +478,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertLt(LOAN.getUserAccountData(borrower).healthFactor, 1e18, "under 1");
 
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertApproxEqAbs(LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, TARGET_TOLERANCE, "at target");
     }
 
@@ -495,7 +495,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
         vm.expectRevert(IAaveSpoke.HealthFactorBelowThreshold.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
         assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debt, "debt unchanged");
         assertEq(LOAN.getUserSuppliedAssets(NVDAC, borrower), supplied, "stock unchanged");
         assertEq(_allowanceLeft(NVDAC), allowance, "allowance unchanged");
@@ -508,7 +508,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         _priceFallsTo(NVDAC, 1.1e18);
         vm.expectRevert(TutelaGuard.RuleOff.selector);
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
     }
 
     function test_protect_healthFactorAtOrAboveTheTrigger_reverts() public {
@@ -517,7 +517,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         uint256 hf = LOAN.getUserAccountData(borrower).healthFactor;
         vm.expectRevert(abi.encodeWithSelector(TutelaGuard.HealthAboveTrigger.selector, hf, 1.15e18));
         vm.prank(keeper);
-        guard.protect(borrower, false);
+        guard.protect(borrower, false, type(uint256).max);
     }
 
     function test_morphoCallback_fromAStranger_reverts() public {
@@ -553,7 +553,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
             uint256 allowanceBefore = _allowanceLeft(NVDAC);
             uint256 suppliedBefore = LOAN.getUserSuppliedAssets(NVDAC, borrower);
             vm.prank(keeper);
-            guard.protect(borrower, false);
+            guard.protect(borrower, false, type(uint256).max);
             uint256 next = LOAN.getUserAccountData(borrower).healthFactor;
 
             assertGt(next, hf, "health factor rises");
