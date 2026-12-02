@@ -248,10 +248,9 @@ func formatArg(name string, v any) string {
 	}
 }
 
-// FormatHealthFactor shows a WAD health factor with two decimals, rounded half up.
+// FormatHealthFactor shows a WAD health factor with two decimals, rounded down so the page never shows a safer value than the real one.
 func FormatHealthFactor(wad *big.Int) string {
-	hundredths := new(big.Int).Add(wad, big.NewInt(5e15))
-	hundredths.Div(hundredths, big.NewInt(1e16))
+	hundredths := new(big.Int).Div(wad, big.NewInt(1e16))
 	whole, frac := new(big.Int).DivMod(hundredths, big.NewInt(100), new(big.Int))
 	return fmt.Sprintf("%s.%02d", whole, frac.Int64())
 }
