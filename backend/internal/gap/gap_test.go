@@ -98,3 +98,28 @@ func TestWorstFallIgnoresRisesAndNeedsARealFall(t *testing.T) {
 		t.Fatal("a rise counted as a fall")
 	}
 }
+
+func TestWorstSeesAPauseEvenWhenAnUpdateIsStampedInsideTheWindow(t *testing.T) {
+	// Window 1 is day1+10h to day1+16h. An update exactly at the window start, and one inside it, must not hide the pause.
+	atStart := []gap.Update{{Time: day1 + 9*h, Price: 100}, {Time: day1 + 10*h, Price: 100}, {Time: day1 + 16*h, Price: 90}}
+	g, ok := gap.Worst(atStart, gap.AcrossPauses(windows))
+	if !ok || g.Before != 100 || g.After != 90 || g.Percent > -9.9 || g.Percent < -10.1 {
+		t.Fatalf("update at the window start: %+v ok %v", g, ok)
+	}
+	inside := []gap.Update{{Time: day1 + 9*h, Price: 100}, {Time: day1 + 12*h, Price: 97}, {Time: day1 + 17*h, Price: 85}}
+	g, ok = gap.Worst(inside, gap.AcrossPauses(windows))
+	if !ok || g.Before != 100 || g.After != 85 || g.Percent > -14.9 || g.Percent < -15.1 {
+		t.Fatalf("update inside the window: %+v ok %v", g, ok)
+	}
+}
+
+func TestWorstSkipsAWindowWithNoUpdateOnOneSide(t *testing.T) {
+	onlyAfter := []gap.Update{{Time: day1 + 17*h, Price: 85}}
+	if _, ok := gap.Worst(onlyAfter, gap.AcrossPauses(windows)); ok {
+		t.Fatal("a window with no update before it gave a gap")
+	}
+	onlyBefore := []gap.Update{{Time: day1 + 9*h, Price: 85}, {Time: day1 + 12*h, Price: 80}}
+	if _, ok := gap.Worst(onlyBefore, gap.AcrossPauses(windows)); ok {
+		t.Fatal("a window with no update after it gave a gap")
+	}
+}
