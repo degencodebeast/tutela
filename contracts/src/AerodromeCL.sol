@@ -7,6 +7,9 @@ pragma solidity 0.8.30;
 interface ICLPool {
     function token0() external view returns (address);
     function token1() external view returns (address);
+    /// The fee the next swap in this block charges, in ppm. The pool does not declare it view, but it only reads:
+    /// it asks the factory's dynamic swap fee module by staticcall, so a view call works (FORK_FACTS.md, Pools).
+    function fee() external view returns (uint24);
     /// Tick cumulatives at each `secondsAgos`; the mean tick over a window is their difference over its length.
     function observe(uint32[] calldata secondsAgos)
         external

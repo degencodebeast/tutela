@@ -94,7 +94,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// The tip is never above this share of the repay (X; start 2%). The allowance and balance limits size the
     /// tip at this share, so the full withdrawal always fits inside them.
     uint256 public constant TIP_MAX_BPS = 200;
-    /// The effective band never exceeds this.
+    /// The sale never takes more than this share of the market value: the pool's fee and the sale's price impact
+    /// together. The floor sits this far under the reference price.
     uint256 public constant BAND_CEILING_BPS = 250;
     /// Tip = min(max(share x repay, minimum tip), ceiling, TIP_MAX_BPS x repay); starting values (QUESTIONS Q24).
     uint256 public constant TIP_SHARE_BPS = 10;
@@ -105,10 +106,10 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// The set minimum repay (start $5). The minimum repay of one protect is the lower of this and the live debt.
     uint256 public constant MIN_REPAY = 5e6;
 
-    /// PLACEHOLDER until the floor and the real effective band replace it: the slice is sized with the band
-    /// ceiling at the Aave oracle price.
-    uint256 private constant PLACEHOLDER_BAND_BPS = BAND_CEILING_BPS;
     uint256 private constant BPS = 10_000;
+    /// Pool fees are in ppm; the band ceiling in ppm is BAND_CEILING_BPS x 100.
+    uint256 private constant PPM = 1_000_000;
+    uint256 private constant BAND_CEILING_PPM = BAND_CEILING_BPS * (PPM / BPS);
     uint256 private constant RAY = 1e27;
     /// The swap's price limit for a stock-to-USDC sale (token1 in): the pool's highest price, so the swap never
     /// stops early on price. The floor is enforced by the maximum stock input instead.
@@ -187,6 +188,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// The pool asked for more stock than the floor allows.
     error Oversell(uint256 stockIn, uint256 maxStockIn);
     error SaleShort(uint256 received, uint256 need);
+    /// The pool's fee leaves no room under the band ceiling: protect waits until it falls.
+    error FeeAtCeiling(uint256 reserveId, uint256 feePpm);
 
     /// @param pools_ Per reserve id, the stock's USDC pool (USDC token0, the stock token1); 0 for the USDC reserve.
     /// @param sliceCaps_ Slice cap per reserve id, in USDC; the USDC reserve's entry must be 0.
@@ -219,6 +222,12 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
 
     function pool(uint256 reserveId) external view returns (address) {
         return _pools[reserveId];
+    }
+
+    /// The effective band of the stock's pool, in ppm: the band ceiling less the pool's fee now, the room the
+    /// sale has for price impact. Reverts FeeAtCeiling when the fee is at or above the ceiling.
+    function effectiveBand(uint256 reserveId) external view returns (uint256) {
+        return _effectiveBand(reserveId);
     }
 
     function ruleOf(address borrower) external view returns (Rule memory) {
@@ -468,15 +477,25 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         }
     }
 
-    /// The floor: max(oracle, TWAP) x (1 - band), rounded up, in USDC per whole stock with 18 decimals. A push
-    /// of the pool's price inside this transaction cannot move the TWAP. The band is PLACEHOLDER_BAND_BPS until
-    /// the effective band replaces it.
+    /// The floor: max(oracle, TWAP) x (1 - band ceiling), rounded up, in USDC per whole stock with 18 decimals. The
+    /// sale's maximum stock input is the need at this price, so the pool's fee and the sale's price impact together
+    /// can take at most the band ceiling; a worse fill reverts. A fee at or above the ceiling refuses first. A push
+    /// of the pool's price inside this transaction cannot move the TWAP.
     /// Every price here rounds up, so the floor never rounds in the borrower's disfavour.
     function _readFloor(LoanReads memory reads, uint256 stock) private view {
+        _effectiveBand(stock);
         reads.oraclePrice = Math.mulDiv(reads.stockPrice, 1e18, reads.usdcPrice, Math.Rounding.Ceil);
         reads.twapPrice = _twapPrice(ICLPool(_pools[stock]), reads.stockUnit, reads.usdcUnit);
         uint256 referencePrice = Math.max(reads.oraclePrice, reads.twapPrice);
-        reads.floorPrice = Math.mulDiv(referencePrice, BPS - PLACEHOLDER_BAND_BPS, BPS, Math.Rounding.Ceil);
+        reads.floorPrice = Math.mulDiv(referencePrice, PPM - BAND_CEILING_PPM, PPM, Math.Rounding.Ceil);
+    }
+
+    /// The band ceiling less the pool's fee now, in ppm. The fee is the one the next swap in this block charges.
+    function _effectiveBand(uint256 stock) private view returns (uint256) {
+        if (stock > LAST_STOCK_RESERVE || stock == USDC_RESERVE) revert NotAStock(stock);
+        uint256 feePpm = ICLPool(_pools[stock]).fee();
+        if (feePpm >= BAND_CEILING_PPM) revert FeeAtCeiling(stock, feePpm);
+        return BAND_CEILING_PPM - feePpm;
     }
 
     /// The pool's mean price over the TWAP window, in USDC per whole stock with 18 decimals. The pool's tick
