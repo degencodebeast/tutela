@@ -217,3 +217,14 @@ event.
   equals the slice cap, the USDC debt falls by the repay (to 1 unit), the health factor rises and no unsold stock
   stays in the holder. The highest gas is the MSFTc call (3,161,648), not the largest cap. (Stand-in)
 - No test ran out of gas; the default test gas limit was enough.
+
+## Page and wallet
+
+Owner: the loan page. Test: `web/e2e/loan-guard.spec.ts` (run by the verify skill), block 62,300,000.
+
+| Fact | Evidence |
+| --- | --- |
+| The borrower can approve or remove position managers by a direct call from their own wallet, with no signature: `spoke.setUserPositionManager(positionManager, approve)` with `msg.sender` = the user. An `eth_call` from the borrower for `(Giver, false)` does not revert, and the page test removes the Giver this way (fork case 1) and the status becomes "Guard cannot act". So a later "Restore approvals" in one transaction is possible with no Tutela contract code; for now the page restores them by "Turn off and on again" (revoke, then setup). Closes QUESTIONS Q31. | fork case 1 in `loan-guard.spec.ts` |
+| Every Anvil dev account carries an EIP-7702 delegation on Base (code starts `0xef0100`). Aave checks such an account's signatures through the delegate (EIP-1271), which refuses them, so setup reverts with `InvalidSignature()` (`0x8baa579f`). A page test on the fork clears the code of its borrower (`anvil_setCode`). | `loan-guard.spec.ts`, `beforeAll` |
+| Anvil's next block takes the real clock, while the last forked block is old. A signature deadline from the last block time alone has already passed on the fork, so the page uses the later of the chain time and the computer's time, plus 30 minutes. | `web/lib/flows.test.ts`, "deadline" |
+| The spoke's EIP-712 domains are read back and match `("Spoke", "1")` and `("TakerPositionManager", "1")` with chain id 8453. | domain separators compared on the fork |
