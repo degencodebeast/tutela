@@ -1,0 +1,100 @@
+# Deploy note: health-only mainnet server
+
+This note is for the person who builds and runs the server image. It is checked by `scripts/scan-values.sh`
+(no secret-looking values) and the Dockerfile by `scripts/check-dockerfile.sh`.
+
+## Build
+
+Run from the repository root:
+
+    docker build -f backend/Dockerfile \
+      --build-arg GO_IMAGE=golang:1.26.2@sha256:<digest> \
+      --build-arg RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:<digest> \
+      -t tutela-server .
+
+- `GO_IMAGE` is the golang image that matches `go 1.26.2` in `backend/go.mod`. `RUNTIME_IMAGE` is the distroless
+  static nonroot image. Look up each digest and pass the full name with the digest.
+- Neither build arg has a default. The build stops with a message unless both are full `name@sha256:<64 hex>`
+  references.
+- The image is a static linux/amd64 build and runs as `USER 65532:65532`. The build context is deny-all
+  (`backend/Dockerfile.dockerignore`): only the Go sources and `config/tutela.mainnet.json` enter it.
+
+## Run-time settings
+
+The image sets `TUTELA_ROOT=/app`, `TUTELA_CONFIG=config/tutela.mainnet.json` and `TUTELA_SERVER_ADDR=0.0.0.0:8080`.
+Outside a container the listen address defaults to `127.0.0.1:8080`.
+
+Set these when you run it (never in the image, never in a file in the repository):
+
+- `TUTELA_SERVER_RPC_URL`
+- `TUTELA_SECRET_HEADER`
+- `TUTELA_SECRET_VALUE`
+
+The page host needs the same `TUTELA_CONFIG` value, plus `TUTELA_API_URL` and the same secret pair.
+`TUTELA_CONFIG` unset means `config/tutela.json`. Set but empty is refused. Do not create it with an empty value.
+`TUTELA_START_CHECK_TIMEOUT` can only shorten the start-check limit. Leave it unset.
+
+## Health and refusals
+
+- `GET /livez` returns exactly `ok`, with no secret and no other data. Every other route needs the secret header.
+- The container health check is `/app/server -healthcheck`. It calls `/livez` and exits 0 or 1.
+- The server refuses to start, and names only the failed check, for: a missing variable, a `TUTELA_CONFIG` outside the
+  two allowed paths, a chain id other than 8453, an Anvil RPC node, a chain that is not live (the latest block older
+  than 60 s, or the head not rising by 2 blocks in 6 s), or a provider that does not answer within 30 s.
+- After start, if the head does not advance for more than 60 s, the API answers 503 "Not ready" and the page says the
+  chain data is not current. `/livez` stays `ok`.
+- The first successful start logs one line, `start check: ...`, with the category of each check. It records which form
+  `anvil_nodeInfo` returned. Read it once on the real RPC before you deploy.
+
+## Image checks before any push
+
+Run these three checks on the machine that builds the image. If any one fails, do not push and do not deploy.
+
+### 1. Environment names
+
+    docker image inspect tutela-server --format '{{json .Config.Env}}' | jq -r '.[] | split("=")[0]' | sort
+
+The list must hold only names from this exact allowlist (a name may be missing, none may be added):
+
+    PATH
+    SSL_CERT_FILE
+    TUTELA_CONFIG
+    TUTELA_ROOT
+    TUTELA_SERVER_ADDR
+
+Any other name stops the deploy.
+
+### 2. User
+
+    docker image inspect tutela-server --format '{{json .Config.User}}'
+
+The value must not be empty, `"root"`, `"0"` or `"0:0"`. The expected value is `"65532:65532"`.
+
+### 3. Canary: a dummy secret must not reach the image
+
+Put a dummy value in a `.env` file in the build context and in the build environment, build, then search the saved
+image and its history for the value as plain text, as base64 and as hex. Use any dummy value, never a real one.
+
+    CANARY="canary-$(openssl rand -hex 12)"
+    printf 'TUTELA_CANARY_SECRET=%s\n' "$CANARY" > .env
+    TUTELA_CANARY_SECRET="$CANARY" docker build -f backend/Dockerfile \
+      --build-arg GO_IMAGE=golang:1.26.2@sha256:<digest> \
+      --build-arg RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:<digest> \
+      --build-arg TUTELA_CANARY_SECRET="$CANARY" -t tutela-canary:check . >/dev/null
+    rm -f .env
+
+    B64=$(printf '%s' "$CANARY" | base64 | tr -d '=\n')
+    HEX=$(printf '%s' "$CANARY" | od -An -tx1 | tr -d ' \n')
+    WORK=$(mktemp -d)
+    docker save tutela-canary:check -o "$WORK/image.tar" && mkdir "$WORK/x" && tar -xf "$WORK/image.tar" -C "$WORK/x"
+    docker history --no-trunc tutela-canary:check > "$WORK/history.txt"
+
+    for needle in "$CANARY" "$B64" "$HEX"; do
+      grep -aqF -e "$needle" "$WORK/history.txt" && echo "HIT in history: $needle"
+      find "$WORK/x" -type f | while read -r f; do
+        { gzip -dc "$f" 2>/dev/null || cat "$f"; } | grep -aqF -e "$needle" && echo "HIT in $f"
+      done
+    done
+    docker image rm -f tutela-canary:check; rm -rf "$WORK"
+
+No `HIT` line may print. Any `HIT` stops the deploy. Do not paste the build output anywhere: it can hold the dummy value.
