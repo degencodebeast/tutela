@@ -50,6 +50,40 @@ type StockHolding struct {
 	Underlying common.Address
 }
 
+// GuardLimits are the guard's constants, read from the contract so the page never types them. Trigger,
+// target and gap are health factors with 18 decimals; the rest are as the contract names them.
+type GuardLimits struct {
+	MinTrigger   *big.Int
+	MaxTrigger   *big.Int
+	MinTargetGap *big.Int
+	MaxTarget    *big.Int
+	MinRepay     *big.Int
+	FeeBps       *big.Int
+	TipMaxBps    *big.Int
+	BandBps      *big.Int
+}
+
+// Slice is the part the minimum slice needs.
+func (l GuardLimits) Slice() SliceLimits {
+	return SliceLimits{MinRepay: l.MinRepay, FeeBps: l.FeeBps, TipMaxBps: l.TipMaxBps, BandBps: l.BandBps}
+}
+
+func readLimits(ctx context.Context, eth *ethclient.Client, a abi.ABI, guard common.Address) (GuardLimits, error) {
+	var l GuardLimits
+	for name, dst := range map[string]**big.Int{
+		"MIN_TRIGGER": &l.MinTrigger, "MAX_TRIGGER": &l.MaxTrigger, "MIN_TARGET_ABOVE_TRIGGER": &l.MinTargetGap,
+		"MAX_TARGET": &l.MaxTarget, "MIN_REPAY": &l.MinRepay, "FEE_BPS": &l.FeeBps, "TIP_MAX_BPS": &l.TipMaxBps,
+		"BAND_CEILING_BPS": &l.BandBps,
+	} {
+		v, err := readUint(ctx, eth, a, guard, name)
+		if err != nil {
+			return GuardLimits{}, err
+		}
+		*dst = v
+	}
+	return l, nil
+}
+
 // GuardView is what the loan page shows about the guard for one address.
 type GuardView struct {
 	HasLoan      bool
@@ -57,6 +91,7 @@ type GuardView struct {
 	DebtUnits    *big.Int // USDC units
 	Rule         Rule
 	Giver, Taker common.Address
+	Limits       GuardLimits
 	// UsdcToken is the USDC token address; repay approves it to the spoke.
 	UsdcToken     common.Address
 	GiverApproved bool
@@ -96,6 +131,9 @@ func (r *Reader) readGuard(ctx context.Context, borrower common.Address) (GuardV
 		return GuardView{}, err
 	}
 	if v.Taker, err = readAddress(ctx, eth, cfg.GuardSetupABI, guard, "taker"); err != nil {
+		return GuardView{}, err
+	}
+	if v.Limits, err = readLimits(ctx, eth, cfg.GuardSetupABI, guard); err != nil {
 		return GuardView{}, err
 	}
 	if v.Rule, err = readRule(ctx, eth, cfg.GuardSetupABI, guard, borrower); err != nil {
@@ -161,7 +199,7 @@ func (r *Reader) readRuleFigures(ctx context.Context, borrower common.Address, v
 	if err != nil {
 		return err
 	}
-	v.MinSlice = MinSlice(v.DebtUnits, usdcPrice, stockPrice, pow10(usdcRes.Decimals), pow10(stockRes.Decimals))
+	v.MinSlice = MinSlice(v.DebtUnits, usdcPrice, stockPrice, pow10(usdcRes.Decimals), pow10(stockRes.Decimals), v.Limits.Slice())
 
 	paused, old, err := r.marketCauses(ctx, borrower, oracle, v.Rule.GuardedStock)
 	if err != nil {

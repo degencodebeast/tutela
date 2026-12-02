@@ -1,5 +1,5 @@
 import type { Address } from "viem";
-import { defaultAllowance } from "./ruleInput";
+import { boundsFromWad, defaultAllowance, type RuleBounds } from "./ruleInput";
 
 export type StatusKind =
   | "off"
@@ -33,6 +33,8 @@ export type GuardView = {
   giver: Address;
   taker: Address;
   usdcToken: Address;
+  /** The contract's own bounds for the rule, in hundredths. */
+  bounds: RuleBounds;
   rule: { active: boolean; trigger: string; target: string; stockReserveId: number; stockSymbol: string };
   approvals: { giver: boolean; taker: boolean };
   allowanceLeft: bigint;
@@ -79,7 +81,15 @@ export function parseGuardView(raw: unknown): GuardView {
   if (typeof kind !== "string" || !STATUS_KINDS.includes(kind as StatusKind)) throw new Error("bad status in server response");
   if (typeof raw.hasLoan !== "boolean" || typeof raw.rule.active !== "boolean") throw new Error("bad server response");
   if (typeof raw.approvals.giver !== "boolean" || typeof raw.approvals.taker !== "boolean") throw new Error("bad approvals");
+  if (!isRecord(raw.limits)) throw new Error("bad limits in server response");
+  const bounds = boundsFromWad({
+    minTriggerWad: units(raw.limits.minTriggerWad, "minTriggerWad"),
+    maxTriggerWad: units(raw.limits.maxTriggerWad, "maxTriggerWad"),
+    minTargetGapWad: units(raw.limits.minTargetGapWad, "minTargetGapWad"),
+    maxTargetWad: units(raw.limits.maxTargetWad, "maxTargetWad"),
+  });
   return {
+    bounds,
     address: addr(raw.address, "address"),
     mode: str(raw.mode, "mode"),
     label: typeof raw.label === "string" ? raw.label : null,

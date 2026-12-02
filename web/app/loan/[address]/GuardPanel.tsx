@@ -491,6 +491,7 @@ export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suff
       ) : !on ? (
         <SetupForm
           stocks={view.holdings}
+          bounds={view.bounds}
           draft={draft}
           healthFactor={view.healthFactor}
           canStart={walletReady && view.holdings.length > 0}
@@ -661,7 +662,7 @@ function FlowPanel(props: {
   }
 
   if (flow.flow === "changeRule" && flow.phase === "form") {
-    const check = checkRule(props.ruleDraft.trigger, props.ruleDraft.target);
+    const check = checkRule(props.ruleDraft.trigger, props.ruleDraft.target, view.bounds);
     return (
       <section className="t-card t-steps" aria-label="Change the rule">
         <p>Change rule: one transaction, no signature.</p>
@@ -670,11 +671,17 @@ function FlowPanel(props: {
             trigger={props.ruleDraft.trigger}
             target={props.ruleDraft.target}
             healthFactor={view.healthFactor}
+            bounds={view.bounds}
             disabled={false}
             onChange={props.onRuleDraft}
           />
         </div>
-        <RuleStatement trigger={props.ruleDraft.trigger} target={props.ruleDraft.target} symbol={view.rule.stockSymbol} />
+        <RuleStatement
+          trigger={props.ruleDraft.trigger}
+          target={props.ruleDraft.target}
+          allowance={formatUnits(view.allowanceLeft, view.holdings.find((h) => h.reserveId === view.rule.stockReserveId)?.decimals ?? 8)}
+          symbol={view.rule.stockSymbol}
+        />
         <div className="t-actions">
           <button type="button" className="t-cta-btn" disabled={!check.ok || !props.walletReady} onClick={actions.changeRule}>
             Change rule

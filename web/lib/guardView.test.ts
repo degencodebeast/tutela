@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { bannerFor, parseGuardView, type GuardView } from "./guardView";
 
+const LIMITS = { minTriggerWad: "1130000000000000000", maxTriggerWad: "1360000000000000000", minTargetGapWad: "60000000000000000", maxTargetWad: "1610000000000000000" };
+
 const body = {
   address: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC", mode: "fork", label: "Replay on a copy of Base", hasLoan: true,
   healthFactor: "1.10", guardSetup: "0x361bB3AB969F78934f25F9F2C9954efcBcb8F73F", spoke: "0x17905Db0e4A3514467539956c084180616AE7B8D",
@@ -10,6 +12,7 @@ const body = {
   approvals: { giver: true, taker: true }, allowanceLeft: "1000000000", supplied: "1000000000", minSlice: "2617949", debtUnits: "1000000000",
   holdings: [{ reserveId: 5, symbol: "NVDAc", decimals: 8, supplied: "1000000000", underlying: "0xb20000000000000000000078ee7ce2fE4908108C" }],
   status: { kind: "on" },
+  limits: LIMITS,
 };
 
 describe("parseGuardView", () => {
@@ -21,6 +24,9 @@ describe("parseGuardView", () => {
     expect(v.minSlice).toBe(2_617_949n);
     expect(v.holdings[0]).toMatchObject({ symbol: "NVDAc", decimals: 8, supplied: 1_000_000_000n });
     expect(v.status).toEqual({ kind: "on" });
+  });
+  it("reads the rule bounds from the contract values, each in its own place", () => {
+    expect(parseGuardView(body).bounds).toEqual({ minTrigger: 113, maxTrigger: 136, minTargetGap: 6, maxTarget: 161 });
   });
   it("throws on a body with the wrong shape", () => {
     expect(() => parseGuardView({})).toThrow();

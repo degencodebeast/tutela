@@ -1,10 +1,29 @@
 import { formatUnits, parseUnits } from "viem";
 
-/** Contract bounds (TutelaGuard): trigger 1.12 to 1.35, target at least 0.05 above the trigger and at most 1.6. */
-export const MIN_TRIGGER = 112;
-export const MAX_TRIGGER = 135;
-export const MIN_TARGET_GAP = 5;
-export const MAX_TARGET = 160;
+/**
+ * The guard's bounds in hundredths of a health factor, read from the contract through the server (never typed
+ * here): the trigger range, the least the target must sit above the trigger, and the largest target.
+ */
+export type RuleBounds = { minTrigger: number; maxTrigger: number; minTargetGap: number; maxTarget: number };
+
+const HUNDREDTH_WAD = 10n ** 16n;
+
+/** Hundredths from a contract value with 18 decimals. A bound off the 0.01 grid rounds toward the safe side: minimums up, maximums down. */
+function hundredths(wad: bigint, round: "up" | "down"): number {
+  const q = wad / HUNDREDTH_WAD;
+  return Number(round === "up" && wad % HUNDREDTH_WAD !== 0n ? q + 1n : q);
+}
+
+export function boundsFromWad(w: { minTriggerWad: bigint; maxTriggerWad: bigint; minTargetGapWad: bigint; maxTargetWad: bigint }): RuleBounds {
+  return {
+    minTrigger: hundredths(w.minTriggerWad, "up"),
+    maxTrigger: hundredths(w.maxTriggerWad, "down"),
+    minTargetGap: hundredths(w.minTargetGapWad, "up"),
+    maxTarget: hundredths(w.maxTargetWad, "down"),
+  };
+}
+
+/** Starting values of the form, inside the bounds the contract allows today. */
 export const DEFAULT_TRIGGER = 115;
 export const DEFAULT_TARGET = 125;
 
@@ -25,15 +44,15 @@ export function toWad(hundredths: number): bigint {
 
 export type RuleCheck = { ok: true } | { ok: false; field: "trigger" | "target"; message: string };
 
-export function checkRule(trigger: number, target: number): RuleCheck {
-  if (trigger < MIN_TRIGGER || trigger > MAX_TRIGGER) {
-    return { ok: false, field: "trigger", message: `The trigger must be from ${formatHundredths(MIN_TRIGGER)} to ${formatHundredths(MAX_TRIGGER)}.` };
+export function checkRule(trigger: number, target: number, b: RuleBounds): RuleCheck {
+  if (trigger < b.minTrigger || trigger > b.maxTrigger) {
+    return { ok: false, field: "trigger", message: `The trigger must be from ${formatHundredths(b.minTrigger)} to ${formatHundredths(b.maxTrigger)}.` };
   }
-  if (target < trigger + MIN_TARGET_GAP || target > MAX_TARGET) {
+  if (target < trigger + b.minTargetGap || target > b.maxTarget) {
     return {
       ok: false,
       field: "target",
-      message: `The target must be from ${formatHundredths(trigger + MIN_TARGET_GAP)} to ${formatHundredths(MAX_TARGET)}.`,
+      message: `The target must be from ${formatHundredths(trigger + b.minTargetGap)} to ${formatHundredths(b.maxTarget)}.`,
     };
   }
   return { ok: true };

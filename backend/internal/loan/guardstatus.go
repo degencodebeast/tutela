@@ -76,30 +76,31 @@ func less(v, bound *big.Int) bool {
 	return v.Cmp(bound) < 0
 }
 
-// Guard constants the page mirrors from TutelaGuard (spec 4.4): the set minimum repay (5 USDC), the fee and
-// the largest tip share in basis points, and the band the slice is sized with.
-const (
-	minRepayUnits = 5_000_000
-	feeBps        = 10
-	tipMaxBps     = 200
-	bandBps       = 250
-	bps           = 10_000
-)
+const bps = 10_000
 
-// MinSlice is the stock the guard withdraws for the smallest repay it accepts: min(5 USDC, live debt) plus
-// the fee and the largest tip, widened by the band, at the Aave oracle prices (8 decimals), rounded up. It
-// mirrors TutelaGuard._withdrawFor with the same placeholder band, so the page and the contract agree.
-func MinSlice(liveDebt, usdcPrice, stockPrice, usdcUnit, stockUnit *big.Int) *big.Int {
+// SliceLimits are the guard's own constants, read from the contract (MIN_REPAY, FEE_BPS, TIP_MAX_BPS and
+// BAND_CEILING_BPS), never typed here. The slice is sized with the band ceiling, as TutelaGuard does for now.
+type SliceLimits struct {
+	MinRepay  *big.Int
+	FeeBps    *big.Int
+	TipMaxBps *big.Int
+	BandBps   *big.Int
+}
+
+// MinSlice is the stock the guard withdraws for the smallest repay it accepts: min(minimum repay, live debt)
+// plus the fee and the largest tip, widened by the band, at the Aave oracle prices (8 decimals), rounded up. It
+// mirrors TutelaGuard._withdrawFor, so the page and the contract agree.
+func MinSlice(liveDebt, usdcPrice, stockPrice, usdcUnit, stockUnit *big.Int, lim SliceLimits) *big.Int {
 	repay := new(big.Int).Set(liveDebt)
-	if repay.Cmp(big.NewInt(minRepayUnits)) > 0 {
-		repay.SetInt64(minRepayUnits)
+	if repay.Cmp(lim.MinRepay) > 0 {
+		repay.Set(lim.MinRepay)
 	}
-	need := new(big.Int).Add(repay, new(big.Int).Div(new(big.Int).Mul(repay, big.NewInt(feeBps)), big.NewInt(bps)))
-	need.Add(need, new(big.Int).Div(new(big.Int).Mul(repay, big.NewInt(tipMaxBps)), big.NewInt(bps)))
+	need := new(big.Int).Add(repay, new(big.Int).Div(new(big.Int).Mul(repay, lim.FeeBps), big.NewInt(bps)))
+	need.Add(need, new(big.Int).Div(new(big.Int).Mul(repay, lim.TipMaxBps), big.NewInt(bps)))
 	num := new(big.Int).Mul(need, usdcPrice)
 	num.Mul(num, stockUnit).Mul(num, big.NewInt(bps))
 	den := new(big.Int).Mul(stockPrice, usdcUnit)
-	den.Mul(den, big.NewInt(bps-bandBps))
+	den.Mul(den, new(big.Int).Sub(big.NewInt(bps), lim.BandBps))
 	q, r := new(big.Int).DivMod(num, den, new(big.Int))
 	if r.Sign() != 0 {
 		q.Add(q, big.NewInt(1))

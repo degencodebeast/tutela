@@ -1,16 +1,14 @@
 "use client";
 
+import { ruleStatement } from "@/lib/ruleStatement";
 import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
 import type { Holding } from "@/lib/guardView";
 import {
   checkRule,
   formatHundredths,
-  MAX_TARGET,
-  MAX_TRIGGER,
-  MIN_TARGET_GAP,
-  MIN_TRIGGER,
   parseAllowance,
   triggerAboveHealth,
+  type RuleBounds,
 } from "@/lib/ruleInput";
 
 export type SetupDraft = { reserveId: number; trigger: number; target: number; allowance: string; consent: boolean };
@@ -20,16 +18,18 @@ export function RuleFields({
   trigger,
   target,
   healthFactor,
+  bounds,
   disabled,
   onChange,
 }: {
+  bounds: RuleBounds;
   trigger: number;
   target: number;
   healthFactor: string | null;
   disabled: boolean;
   onChange: (next: { trigger: number; target: number }) => void;
 }) {
-  const targetMin = trigger + MIN_TARGET_GAP;
+  const targetMin = trigger + bounds.minTargetGap;
   return (
     <>
       <div className="t-field">
@@ -42,19 +42,19 @@ export function RuleFields({
         <input
           id="trigger"
           type="range"
-          min={MIN_TRIGGER / 100}
-          max={MAX_TRIGGER / 100}
+          min={bounds.minTrigger / 100}
+          max={bounds.maxTrigger / 100}
           step={0.01}
           value={trigger / 100}
           disabled={disabled}
           onChange={(e) => {
             const t = Math.round(Number(e.target.value) * 100);
-            onChange({ trigger: t, target: Math.max(target, t + MIN_TARGET_GAP) });
+            onChange({ trigger: t, target: Math.max(target, t + bounds.minTargetGap) });
           }}
         />
         <div className="ends">
-          <span>{formatHundredths(MIN_TRIGGER)}</span>
-          <span>{formatHundredths(MAX_TRIGGER)}</span>
+          <span>{formatHundredths(bounds.minTrigger)}</span>
+          <span>{formatHundredths(bounds.maxTrigger)}</span>
         </div>
         <span className="help">The guard can act when your health factor falls under this.</span>
       </div>
@@ -75,7 +75,7 @@ export function RuleFields({
           id="target"
           type="range"
           min={targetMin / 100}
-          max={MAX_TARGET / 100}
+          max={bounds.maxTarget / 100}
           step={0.01}
           value={target / 100}
           disabled={disabled}
@@ -83,7 +83,7 @@ export function RuleFields({
         />
         <div className="ends">
           <span>{formatHundredths(targetMin)}</span>
-          <span>{formatHundredths(MAX_TARGET)}</span>
+          <span>{formatHundredths(bounds.maxTarget)}</span>
         </div>
         <span className="help">The guard repays your loan up to this health factor.</span>
       </div>
@@ -91,18 +91,18 @@ export function RuleFields({
   );
 }
 
-/** One-line summary of what the guard does at the user's own numbers. The sold amount needs a pool quote and is not shown. */
-export function RuleStatement({ trigger, target, symbol }: { trigger: number; target: number; symbol: string }) {
+/** The bound the rule sets, as one sentence. A limit, not an estimate. */
+export function RuleStatement({ trigger, target, allowance, symbol }: { trigger: number; target: number; allowance: string; symbol: string }) {
   return (
     <p className="statement" data-testid="rule-statement">
-      If your loan falls to {formatHundredths(trigger)}, the guard repays part of your loan, sells only what it needs of {symbol}, and returns you to about{" "}
-      {formatHundredths(target)}.
+      {ruleStatement({ trigger, target, allowance, symbol })}
     </p>
   );
 }
 
 export function SetupForm({
   stocks,
+  bounds,
   draft,
   healthFactor,
   canStart,
@@ -113,6 +113,7 @@ export function SetupForm({
   onStart,
 }: {
   stocks: Holding[];
+  bounds: RuleBounds;
   draft: SetupDraft;
   healthFactor: string | null;
   canStart: boolean;
@@ -123,7 +124,7 @@ export function SetupForm({
   onStart: () => void;
 }) {
   const stock = stocks.find((s) => s.reserveId === draft.reserveId);
-  const rule = checkRule(draft.trigger, draft.target);
+  const rule = checkRule(draft.trigger, draft.target, bounds);
   const allowance = stock ? parseAllowance(draft.allowance, stock.decimals) : null;
   const consentOk = !REQUIRE_CONSENT || draft.consent;
   const ready = canStart && stock !== undefined && rule.ok && allowance !== null && consentOk;
@@ -154,6 +155,7 @@ export function SetupForm({
           trigger={draft.trigger}
           target={draft.target}
           healthFactor={healthFactor}
+          bounds={bounds}
           disabled={false}
           onChange={(next) => onDraft({ ...draft, ...next })}
         />
@@ -184,8 +186,8 @@ export function SetupForm({
       </div>
       <div className="t-card">
         <div>
-          <span className="t-tag">estimate</span>
-          <RuleStatement trigger={draft.trigger} target={draft.target} symbol={stock?.symbol ?? "your stock"} />
+          <span className="t-tag">limit</span>
+          <RuleStatement trigger={draft.trigger} target={draft.target} allowance={allowance === null ? "" : draft.allowance} symbol={stock?.symbol ?? "your stock"} />
         </div>
         <p className="costs" data-testid="limits-text">
           {limitsText}

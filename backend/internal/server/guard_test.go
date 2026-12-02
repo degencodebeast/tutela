@@ -39,7 +39,13 @@ type guardJSON struct {
 	AllowanceLeft string `json:"allowanceLeft"`
 	Supplied      string `json:"supplied"`
 	MinSlice      string `json:"minSlice"`
-	Status        struct {
+	Limits        struct {
+		MinTriggerWad   string `json:"minTriggerWad"`
+		MaxTriggerWad   string `json:"maxTriggerWad"`
+		MinTargetGapWad string `json:"minTargetGapWad"`
+		MaxTargetWad    string `json:"maxTargetWad"`
+	} `json:"limits"`
+	Status struct {
 		Kind  string `json:"kind"`
 		Stock string `json:"stock"`
 	} `json:"status"`
@@ -91,6 +97,8 @@ func activeGuard() loan.GuardView {
 		AllowanceLeft: big.NewInt(500), Supplied: big.NewInt(900), MinSlice: big.NewInt(40), DebtUnits: big.NewInt(1_000_000),
 		Holdings: []loan.StockHolding{{ReserveID: 5, Symbol: "NVDAc", Decimals: 8, Supplied: big.NewInt(900)}},
 		Status:   loan.StatusResult{Kind: loan.StatusApprovalsRemoved},
+		// Distinct values, so a swap between any two bounds fails.
+		Limits: loan.GuardLimits{MinTrigger: wad("1130000000000000000"), MaxTrigger: wad("1360000000000000000"), MinTargetGap: wad("60000000000000000"), MaxTarget: wad("1610000000000000000")},
 	}
 }
 
@@ -113,6 +121,10 @@ func TestGuardRoute_showsRuleApprovalsAndStatus(t *testing.T) {
 	// The trigger shows every decimal it has, never rounded: a trigger shown lower than the real one misstates when the guard acts.
 	if g.Rule.Trigger != "1.15" || g.Rule.Target != "1.255" || g.Rule.TriggerWad != "1150000000000000000" {
 		t.Errorf("trigger %q target %q wad %q", g.Rule.Trigger, g.Rule.Target, g.Rule.TriggerWad)
+	}
+	if g.Limits.MinTriggerWad != "1130000000000000000" || g.Limits.MaxTriggerWad != "1360000000000000000" ||
+		g.Limits.MinTargetGapWad != "60000000000000000" || g.Limits.MaxTargetWad != "1610000000000000000" {
+		t.Errorf("limits %+v", g.Limits)
 	}
 	if !g.Approvals.Giver || g.Approvals.Taker {
 		t.Errorf("approvals %+v", g.Approvals)

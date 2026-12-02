@@ -78,7 +78,9 @@ func percent(fraction *big.Rat) string {
 	return floorFixed(new(big.Rat).Mul(fraction, big.NewRat(100, 1)), 1)
 }
 
-func scale(places int) *big.Int { return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(places)), nil) }
+func scale(places int) *big.Int {
+	return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(places)), nil)
+}
 
 func fixed(n *big.Int, places int) string {
 	return new(big.Rat).SetFrac(n, scale(places)).FloatString(places)

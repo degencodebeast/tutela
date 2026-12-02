@@ -71,22 +71,23 @@ func TestStatus_guardOnOnlyWhenNothingElseHolds(t *testing.T) {
 	}
 }
 
-// 5 USDC minimum repay, tip 2% and fee 0.1% of the repay, band 2.5%: need 5.105 USDC; at a stock price of
-// $200 and USDC $1 that is 5.105 / 0.975 / 200 = 0.02617948... stock, rounded up (8 decimals).
-func TestMinSlice(t *testing.T) {
-	got := loan.MinSlice(n(1_000_000_000), n(1e8), n(200e8), n(1e6), n(1e8))
-	if want := n(2_617_949); got.Cmp(want) != 0 {
+// The limits come from the contract. Distinct values: minimum repay 7 USDC, fee 0.20%, tip 3%, band 4%.
+// need = 7 + 0.014 + 0.21 = 7.224 USDC; 7.224 / 0.96 / $200 = 0.037625 stock.
+var limits = loan.SliceLimits{MinRepay: n(7_000_000), FeeBps: n(20), TipMaxBps: n(300), BandBps: n(400)}
+
+func TestMinSlice_followsTheContractLimits(t *testing.T) {
+	got := loan.MinSlice(n(1_000_000_000), n(1e8), n(200e8), n(1e6), n(1e8), limits)
+	if want := n(3_762_500); got.Cmp(want) != 0 {
 		t.Fatalf("got %s, want %s", got, want)
 	}
 }
 
 func TestMinSlice_smallDebtLowersTheRepay(t *testing.T) {
-	// Live debt 1 USDC: the minimum repay is the live debt, so the slice is a fifth of the 5 USDC case.
-	big5 := loan.MinSlice(n(1_000_000_000), n(1e8), n(200e8), n(1e6), n(1e8))
-	one := loan.MinSlice(n(1_000_000), n(1e8), n(200e8), n(1e6), n(1e8))
-	// Each slice rounds up by under one unit, so five times the small slice is within 5 units of the large one.
-	diff := new(big.Int).Sub(new(big.Int).Mul(one, n(5)), big5)
-	if diff.CmpAbs(n(5)) > 0 {
-		t.Fatalf("one USDC slice %s is not a fifth of %s", one, big5)
+	// Live debt 1 USDC is under the 7 USDC minimum, so the repay is the live debt: a seventh of the large case.
+	large := loan.MinSlice(n(1_000_000_000), n(1e8), n(200e8), n(1e6), n(1e8), limits)
+	one := loan.MinSlice(n(1_000_000), n(1e8), n(200e8), n(1e6), n(1e8), limits)
+	diff := new(big.Int).Sub(new(big.Int).Mul(one, n(7)), large)
+	if diff.CmpAbs(n(7)) > 0 {
+		t.Fatalf("one USDC slice %s is not a seventh of %s", one, large)
 	}
 }

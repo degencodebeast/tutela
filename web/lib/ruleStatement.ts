@@ -1,0 +1,10 @@
+import { formatHundredths } from "./ruleInput";
+
+/**
+ * The plain sentence before setup. It states the bound the rule sets, a limit and not an estimate: the guard
+ * sells at most the allowance. A quote-based estimate of the amount comes with a later ticket.
+ */
+export function ruleStatement(a: { trigger: number; target: number; allowance: string; symbol: string }): string {
+  const most = a.allowance === "" ? `your allowance of ${a.symbol}` : `${a.allowance} ${a.symbol}`;
+  return `If your loan falls to ${formatHundredths(a.trigger)}, the guard repays part of your loan, sells at most ${most}, and returns you to about ${formatHundredths(a.target)}.`;
+}

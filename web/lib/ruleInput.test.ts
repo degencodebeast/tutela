@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRule, defaultAllowance, parseAllowance, parseHundredths, triggerAboveHealth, toWad } from "./ruleInput";
+import { boundsFromWad, checkRule, type RuleBounds, defaultAllowance, parseAllowance, parseHundredths, triggerAboveHealth, toWad } from "./ruleInput";
 
 describe("parseHundredths: a health factor input has at most two decimals", () => {
   it("reads 1.15 as 115", () => {
@@ -12,22 +12,34 @@ describe("parseHundredths: a health factor input has at most two decimals", () =
   });
 });
 
-describe("checkRule: bounds from the contract (trigger 1.12 to 1.35, target at least 0.05 above, at most 1.6)", () => {
-  it("accepts the defaults 1.15 and 1.25", () => {
-    expect(checkRule(115, 125)).toEqual({ ok: true });
+// Distinct bounds, so a swap between any two fails: trigger 1.13 to 1.36, gap 0.06, largest target 1.61.
+const bounds: RuleBounds = { minTrigger: 113, maxTrigger: 136, minTargetGap: 6, maxTarget: 161 };
+
+describe("checkRule follows the bounds it is given", () => {
+  it("accepts a rule inside them", () => {
+    expect(checkRule(115, 125, bounds)).toEqual({ ok: true });
+    expect(checkRule(113, 161, bounds)).toEqual({ ok: true });
+    expect(checkRule(136, 161, bounds)).toEqual({ ok: true });
   });
-  it("accepts both ends of the trigger range and the largest target", () => {
-    expect(checkRule(112, 160)).toEqual({ ok: true });
-    expect(checkRule(135, 160)).toEqual({ ok: true });
+  it("refuses a trigger outside the trigger range", () => {
+    expect(checkRule(112, 125, bounds)).toMatchObject({ ok: false, field: "trigger" });
+    expect(checkRule(137, 161, bounds)).toMatchObject({ ok: false, field: "trigger" });
   });
-  it("refuses a trigger under 1.12 or over 1.35", () => {
-    expect(checkRule(111, 125)).toMatchObject({ ok: false, field: "trigger" });
-    expect(checkRule(136, 160)).toMatchObject({ ok: false, field: "trigger" });
+  it("refuses a target under trigger plus the gap, or over the largest target", () => {
+    expect(checkRule(115, 120, bounds)).toMatchObject({ ok: false, field: "target" });
+    expect(checkRule(115, 121, bounds)).toEqual({ ok: true });
+    expect(checkRule(115, 162, bounds)).toMatchObject({ ok: false, field: "target" });
   });
-  it("refuses a target under trigger + 0.05 or over 1.6", () => {
-    expect(checkRule(115, 119)).toMatchObject({ ok: false, field: "target" });
-    expect(checkRule(115, 120)).toEqual({ ok: true });
-    expect(checkRule(115, 161)).toMatchObject({ ok: false, field: "target" });
+});
+
+describe("boundsFromWad", () => {
+  it("turns the contract's 18 decimal values into hundredths", () => {
+    expect(boundsFromWad({ minTriggerWad: 1_130_000_000_000_000_000n, maxTriggerWad: 1_360_000_000_000_000_000n, minTargetGapWad: 60_000_000_000_000_000n, maxTargetWad: 1_610_000_000_000_000_000n })).toEqual(bounds);
+  });
+  it("rounds a minimum up and a maximum down when a bound is off the 0.01 grid", () => {
+    expect(boundsFromWad({ minTriggerWad: 1_125_000_000_000_000_000n, maxTriggerWad: 1_365_000_000_000_000_000n, minTargetGapWad: 55_000_000_000_000_000n, maxTargetWad: 1_615_000_000_000_000_000n })).toEqual({
+      minTrigger: 113, maxTrigger: 136, minTargetGap: 6, maxTarget: 161,
+    });
   });
 });
 

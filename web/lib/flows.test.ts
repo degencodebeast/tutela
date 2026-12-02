@@ -15,6 +15,7 @@ const view = parseGuardView({
   rule: { active: false, trigger: "0.00", target: "0.00", stockReserveId: 0, stockSymbol: "AAPLc" },
   approvals: { giver: false, taker: false }, allowanceLeft: "0", supplied: "0", minSlice: "0", debtUnits: "1000000000", holdings: [],
   status: { kind: "off" },
+  limits: { minTriggerWad: "1130000000000000000", maxTriggerWad: "1360000000000000000", minTargetGapWad: "60000000000000000", maxTargetWad: "1610000000000000000" },
 });
 
 type Sent = { to: string; data: Hex };

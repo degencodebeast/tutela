@@ -36,6 +36,7 @@ type guardResponse struct {
 	Taker           string        `json:"taker"`
 	UsdcToken       string        `json:"usdcToken"`
 	ChainID         uint64        `json:"chainId"`
+	Limits          limitsJSON    `json:"limits"`
 	Rule            ruleJSON      `json:"rule"`
 	Approvals       approvalsJSON `json:"approvals"`
 	AllowanceLeft   string        `json:"allowanceLeft"`
@@ -45,6 +46,14 @@ type guardResponse struct {
 	Holdings        []holdingJSON `json:"holdings"`
 	Status          statusJSON    `json:"status"`
 	StuckReason     string        `json:"stuckReason,omitempty"`
+}
+
+// limitsJSON carries the contract's own bounds, as the contract stores them: health factors with 18 decimals.
+type limitsJSON struct {
+	MinTriggerWad   string `json:"minTriggerWad"`
+	MaxTriggerWad   string `json:"maxTriggerWad"`
+	MinTargetGapWad string `json:"minTargetGapWad"`
+	MaxTargetWad    string `json:"maxTargetWad"`
 }
 
 type ruleJSON struct {
@@ -163,6 +172,10 @@ func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardVie
 		hf := loan.FormatHealthFactor(v.HealthFactor)
 		wad := v.HealthFactor.String()
 		resp.HealthFactor, resp.HealthFactorWad = &hf, &wad
+	}
+	resp.Limits = limitsJSON{
+		MinTriggerWad: orZero(v.Limits.MinTrigger).String(), MaxTriggerWad: orZero(v.Limits.MaxTrigger).String(),
+		MinTargetGapWad: orZero(v.Limits.MinTargetGap).String(), MaxTargetWad: orZero(v.Limits.MaxTarget).String(),
 	}
 	resp.Rule = ruleJSON{
 		Active: v.Rule.Active, Trigger: exactWad(v.Rule.Trigger), Target: exactWad(v.Rule.Target),

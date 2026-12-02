@@ -182,6 +182,21 @@ test("the loan has no rule: Guard off, the trigger warning, and setup needs the 
   await setRange(page, "#trigger", 1.05);
   await expect(page.getByTestId("trigger-value")).toHaveText("1.12");
   await expect(page.getByTestId("trigger-warning")).toBeVisible();
+  // The slider bounds are the contract's own values, read from it here and not typed in the page.
+  const guardSetup = "0x361bB3AB969F78934f25F9F2C9954efcBcb8F73F" as const;
+  const constants = parseAbi(["function MIN_TRIGGER() view returns (uint256)", "function MAX_TRIGGER() view returns (uint256)", "function MIN_TARGET_ABOVE_TRIGGER() view returns (uint256)", "function MAX_TARGET() view returns (uint256)"]);
+  const read = async (name: "MIN_TRIGGER" | "MAX_TRIGGER" | "MIN_TARGET_ABOVE_TRIGGER" | "MAX_TARGET") =>
+    Number(await rpcClient.readContract({ address: guardSetup, abi: constants, functionName: name })) / 1e18;
+  const [minTrigger, maxTrigger, gap, maxTarget] = [await read("MIN_TRIGGER"), await read("MAX_TRIGGER"), await read("MIN_TARGET_ABOVE_TRIGGER"), await read("MAX_TARGET")];
+  expect(await page.locator("#trigger").getAttribute("min")).toBe(String(minTrigger));
+  expect(await page.locator("#trigger").getAttribute("max")).toBe(String(maxTrigger));
+  expect(Number(await page.locator("#target").getAttribute("min"))).toBeCloseTo(minTrigger + gap, 5);
+  expect(await page.locator("#target").getAttribute("max")).toBe(String(maxTarget));
+  // The sentence states the limit from the rule: trigger, the most stock sold (the allowance), target.
+  await expect(page.getByTestId("rule-statement")).toHaveText(
+    "If your loan falls to 1.12, the guard repays part of your loan, sells at most 10 NVDAc, and returns you to about 1.25.",
+  );
+  await expect(page.getByText("limit", { exact: true })).toBeVisible();
   // Not connected: the start button says why it cannot run.
   await expect(page.getByRole("button", { name: "Connect your wallet to turn the guard on" })).toBeDisabled();
   await connectWallet(page);
