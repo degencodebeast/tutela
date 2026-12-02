@@ -172,3 +172,24 @@ func TestBorrowRoute_chainFailureIsFixedText(t *testing.T) {
 		t.Errorf("code %d body %s", code, body)
 	}
 }
+
+// RAY (1e27) is a yearly rate as a fraction: 0.0333 is 3.33%. The shown percent has two decimals and is rounded down,
+// so 3.3999% shows 3.39% and 0.999% shows 0.99%; a rate under 0.01% shows 0.00%.
+func TestBorrowRoute_rayToPercentRoundsDown(t *testing.T) {
+	for ray, want := range map[string]string{
+		"33999999999999999999999999":   "3.39",
+		"33300000000000000000000000":   "3.33",
+		"9990000000000000000000000":    "0.99",
+		"99999999999999999999999":      "0.00",
+		"1000000000000000000000000000": "100.00",
+	} {
+		code, body := get(t, server.New(deployedCfg(), borrowReader{rate: wad(ray)}), "/api/borrow/"+borrowerPath)
+		var out struct {
+			AprPercent string `json:"aprPercent"`
+		}
+		_ = json.Unmarshal([]byte(body), &out)
+		if code != http.StatusOK || out.AprPercent != want {
+			t.Errorf("ray %s: got %q want %q", ray, out.AprPercent, want)
+		}
+	}
+}
