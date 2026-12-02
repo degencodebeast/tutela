@@ -368,6 +368,11 @@
         "name": "zeroTip",
         "type": "bool",
         "internalType": "bool"
+      },
+      {
+        "name": "maxRepay",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [
@@ -454,6 +459,11 @@
         "name": "zeroTip",
         "type": "bool",
         "internalType": "bool"
+      },
+      {
+        "name": "maxRepay",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [],
