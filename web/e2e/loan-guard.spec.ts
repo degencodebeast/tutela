@@ -208,7 +208,7 @@ test("top-up takes one signature and one transaction and the status becomes Guar
   await connectWallet(page);
   await page.getByTestId("guard-banner").getByRole("button", { name: "Top up" }).click();
   await expect(page.locator("#topup")).toHaveValue("10");
-  await page.getByRole("button", { name: "Top up", exact: true }).click();
+  await page.getByRole("region", { name: "Top up the allowance" }).getByRole("button", { name: "Top up" }).click();
   await expect(page.getByTestId("guard-message")).toHaveText("The allowance is now 10 NVDAc.");
   await expect(page.getByTestId("guard-word")).toHaveText("Guard on");
   await expect(page.getByTestId("guard-banner")).toHaveCount(0);
@@ -225,7 +225,7 @@ test("change rule is one transaction with no signature; Top up is not offered wh
   await expect(page.getByRole("button", { name: "Top up" })).toHaveCount(0);
   await page.getByRole("button", { name: "Change rule" }).click();
   await setRange(page, "#trigger", 1.2);
-  await page.getByRole("button", { name: "Change rule", exact: true }).last().click();
+  await page.getByRole("region", { name: "Change the rule" }).getByRole("button", { name: "Change rule" }).click();
   await expect(page.getByTestId("guard-message")).toContainText("trigger 1.20, target 1.25");
   await expect(page.getByTestId("plate-trigger")).toHaveText("1.20");
   expect((await wallet(page)).signed).toBe(0);
@@ -327,6 +327,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   expect(before).toBeLessThan(1.4);
 
   await page.getByRole("tab", { name: "Withdraw" }).click();
+  await page.getByRole("radio", { name: "NVDAc" }).click();
   await page.locator("#money-amount").fill("1");
   await expect(page.getByTestId("withdraw-blocked")).toHaveText("This would take your health factor under 1.4. Withdraw less.");
   await expect(page.getByRole("button", { name: "Withdraw stock" })).toBeDisabled();
@@ -339,6 +340,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await expect.poll(async () => Number(await page.getByTestId("health-factor").innerText())).toBeGreaterThan(1.4);
 
   await page.getByRole("tab", { name: "Withdraw" }).click();
+  await page.getByRole("radio", { name: "NVDAc" }).click();
   await page.locator("#money-amount").fill("1");
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–");
   await expect(page.getByTestId("withdraw-blocked")).toHaveCount(0);
