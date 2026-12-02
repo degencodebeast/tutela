@@ -6,7 +6,8 @@ import { createPublicClient, createWalletClient, encodeFunctionData, http, parse
 // Ticket 17 on the local copy of Base: the loan page controls, driven the way a user does, with a wallet that
 // signs on Anvil. scripts/page-path.sh stages a second loan (Anvil dev account 3) in STAGED_GUARD_BORROWER,
 // so these tests never change the loan the walking path reads. The tests run in order and build on each other.
-const RPC = "http://127.0.0.1:8545";
+// The fork of this ticket: page-path.sh exports its address from FORK_PORT.
+const RPC = process.env.TUTELA_RPC_URL ?? "http://127.0.0.1:8545";
 const borrower = (process.env.STAGED_GUARD_BORROWER ?? "") as Address;
 const CONSENT =
   "I confirm I am not a US person, am eligible under my local law, and understand the guard sells part of my stock to repay my loan.";
@@ -183,7 +184,7 @@ test("the loan has no rule: Guard off, the trigger warning, and setup needs the 
   await expect(page.getByTestId("trigger-value")).toHaveText("1.12");
   await expect(page.getByTestId("trigger-warning")).toBeVisible();
   // The slider bounds are the contract's own values, read from it here and not typed in the page.
-  const guardSetup = "0x361bB3AB969F78934f25F9F2C9954efcBcb8F73F" as const;
+  const guardSetup = (JSON.parse(readFileSync(path.join(process.cwd(), "..", "config", "deployments", "fork.json"), "utf8")) as { guardSetup: Address }).guardSetup;
   const constants = parseAbi(["function MIN_TRIGGER() view returns (uint256)", "function MAX_TRIGGER() view returns (uint256)", "function MIN_TARGET_ABOVE_TRIGGER() view returns (uint256)", "function MAX_TARGET() view returns (uint256)"]);
   const read = async (name: "MIN_TRIGGER" | "MAX_TRIGGER" | "MIN_TARGET_ABOVE_TRIGGER" | "MAX_TARGET") =>
     Number(await rpcClient.readContract({ address: guardSetup, abi: constants, functionName: name })) / 1e18;
