@@ -1,0 +1,24 @@
+# Deny all, then add back only what the image build reads. Docker reads this file because the build runs with
+# -f backend/Dockerfile from the repository root. The last matching line wins.
+*
+!backend/go.mod
+!backend/go.sum
+!backend/deps.go
+!backend/cmd/server/**
+!backend/internal/**
+!config/tutela.mainnet.json
+# Never in the build context, even inside an allowed folder: tests, env files, keys, keystores.
+**/*_test.go
+**/.env
+**/.env.*
+**/*.env
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*keystore*
+**/UTC--*
+**/id_rsa*
+**/id_ed25519*
+**/.git
+**/.git/**
