@@ -10,7 +10,14 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../../.." && pwd)"
 [ -n "${BASE_RPC_URL:-}" ] || { echo "BASE_RPC_URL is not set: page-isolation test not run"; exit 1; }
-A=8670 B=8671   # web ports 3070 and 3071, API ports 8150 and 8151
+# The two fork ports: arguments or PAGE_ISOLATION_PORT_A and PAGE_ISOLATION_PORT_B, default 8670 and 8671. A fork port N gives web port
+# 3000+(N-8600) and API port 8080+(N-8600). The ports are checked against the fork port rule before any use.
+A="${1:-${PAGE_ISOLATION_PORT_A:-8670}}" B="${2:-${PAGE_ISOLATION_PORT_B:-8671}}"
+for p in "$A" "$B"; do
+  [[ "$p" =~ ^86[0-9][0-9]$ ]] || { echo "fork port $p must be a number from 8600 to 8699"; exit 1; }
+done
+[ "$A" != "$B" ] || { echo "the two fork ports must differ"; exit 1; }
+WA=$((3000 + 10#$A - 8600)) WB=$((3000 + 10#$B - 8600)) IA=$((8080 + 10#$A - 8600)) IB=$((8080 + 10#$B - 8600))
 tmp="$(mktemp -d)"
 cleanup() { trap '' INT TERM; rm -rf "$tmp"; }
 trap cleanup EXIT
@@ -19,7 +26,7 @@ trap 'exit 143' TERM
 fail=0
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
-for p in $A $B 3070 3071 8150 8151; do
+for p in $A $B $WA $WB $IA $IB; do
   [ -z "$(lsof -nP -iTCP:$p -sTCP:LISTEN -t 2>/dev/null | head -n 1)" ] || { echo "port $p is busy, test not run"; exit 1; }
 done
 
@@ -36,14 +43,14 @@ pa=$!
 pb=$!
 both=0
 while kill -0 $pa 2>/dev/null || kill -0 $pb 2>/dev/null; do
-  if [ -n "$(lsof -nP -iTCP:8150 -sTCP:LISTEN -t 2>/dev/null)" ] && [ -n "$(lsof -nP -iTCP:8151 -sTCP:LISTEN -t 2>/dev/null)" ]; then both=1; fi
+  if [ -n "$(lsof -nP -iTCP:$IA -sTCP:LISTEN -t 2>/dev/null)" ] && [ -n "$(lsof -nP -iTCP:$IB -sTCP:LISTEN -t 2>/dev/null)" ]; then both=1; fi
   sleep 0.3
 done
 wait $pa $pb 2>/dev/null
 [ "$both" = 1 ] && ok "both API ports listened at the same time" || bad "the API servers did not overlap"
 for d in A B; do
-  api=8150; [ "$d" = B ] && api=8151
-  other=8151; [ "$d" = B ] && other=8150
+  api=$IA; [ "$d" = B ] && api=$IB
+  other=$IB; [ "$d" = B ] && other=$IA
   [ "$(cat "$tmp/$d/logs/rc" 2>/dev/null)" = 0 ] && ok "run $d passed" || bad "run $d failed (see its log: $(tail -5 "$tmp/$d/logs/run.log" | tr '\n' ' '))"
   grep -q ":$api," "$tmp/$d/logs/server.log" && ok "run $d server is on its own API port $api" || bad "run $d server port line missing"
   grep -q ":$other" "$tmp/$d/logs/server.log" && bad "run $d log names the other API port" || ok "run $d log never names the other API port"

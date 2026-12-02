@@ -11,9 +11,9 @@ test("an address typed on the start page opens its loan link with the health fac
   expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
   const loanUrl = new RegExp(`/loan/${stagedBorrower}$`, "i");
   await page.goto("/");
-  // The dev server can reload the start page once after it connects (Fast Refresh), which empties the field and drops a
-  // click that came just before. The wait is on the outcome, not on a delay: fill, check the field holds the address,
-  // click, and expect the loan URL; if a reload got in the way, the whole step runs again.
+  // The page can hydrate after the field is filled, which empties the field and drops a click that came just before.
+  // The wait is on the outcome, not on a delay: fill, check the field holds the address, click, and expect the loan
+  // URL; if hydration got in the way, the whole step runs again.
   await expect(async () => {
     if (loanUrl.test(page.url())) return;
     const field = page.getByLabel("Loan address");

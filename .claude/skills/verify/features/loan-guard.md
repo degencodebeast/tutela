@@ -5,7 +5,7 @@
 - Setup: guarded stock, trigger, target, allowance, consent box, wallet check, two signatures, one transaction.
 - Warning when the trigger is above the health factor now.
 - Change rule (one transaction), top up (one signature, one transaction), turn guard off (one signature, one transaction).
-- Guard status in a fixed order: Guard off, Stopped from your wallet, Guard cannot act (approvals removed), Not enough stock, Allowance too low, a market cause, Guard on.
+- Guard status kinds, in the order of the `STATUS_KINDS` list in `web/app/loan/guardView.ts` (a list order, not a priority the page enforces): off, stopped (plate `Guard stopped`), approvals removed (`Guard cannot act`), not enough stock, allowance too low, stock paused, prices too old, stuck (`Protect stuck`), on.
 - Repay, withdraw (blocked when the health factor after is under 1.40) and supply.
 - Error states: wallet rejected, transaction failed, wrong network.
 

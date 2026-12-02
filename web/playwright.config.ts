@@ -5,15 +5,31 @@ import { webBaseUrl, webPort } from "./lib/webPort";
 const port = webPort(process.env.TUTELA_WEB_PORT);
 const baseUrl = webBaseUrl(process.env.TUTELA_WEB_PORT);
 
+// TUTELA_START_ONLY=1: serve the build that already exists (the region step of the verify skill runs a second country
+// against the same build). Any other value or unset: build first, then serve.
+const startOnly = process.env.TUTELA_START_ONLY === "1";
+const writeSpecs = /(loan-guard|borrow)\.spec\.ts$/;
+const serve = `npx next start --hostname 127.0.0.1 --port ${port}`;
+
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/warm-up.ts",
+  // One worker, and the specs that write to the fork in their own project that starts after the read specs: loan-guard.spec
+  // and borrow.spec both send transactions to the one fork, and loan-guard.spec replaces the code of the shared AAPLc token,
+  // so two spec files must never run at the same time. The staged loan accrues interest with wall time, so the read specs
+  // that check its health factor (1.10) run first, before the long write specs.
+  // A spec that must run in parallel gets its own dev account and never shares snapshot, revert or setCode on a shared contract.
+  workers: 1,
   timeout: 60_000,
   use: { baseURL: baseUrl, ...devices["Desktop Chrome"] },
+  projects: [
+    { name: "read", testIgnore: writeSpecs },
+    { name: "write", testMatch: writeSpecs, dependencies: ["read"] },
+  ],
   webServer: {
     // A production build, served by `next start`: no page is compiled while a test runs, so nothing rebuilds when a
     // file under config/ changes (a fork deploy rewrites config/abi). The build runs after the fork deploy.
-    command: `npx next build && npx next start --hostname 127.0.0.1 --port ${port}`,
+    command: startOnly ? serve : `npx next build && ${serve}`,
     url: `${baseUrl}/region`,
     reuseExistingServer: false,
     timeout: 300_000,

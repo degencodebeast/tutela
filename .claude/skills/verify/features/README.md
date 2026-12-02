@@ -6,4 +6,6 @@ One file per user-facing feature of the page. Each lists how to reach it and wha
 - [No-loan revert](no-loan-revert.md): an address with no loan shows the revert reason of protect.
 - [Health page](health-page.md): open the health page with an address, see health factor, liquidation prices and the margin line.
 - [Loan guard](loan-guard.md): turn the guard on with two signatures, change the rule, top up, turn it off, repay and withdraw, with the status for each guard problem.
+- [Region block](region-block.md): a US or sanctioned-region visitor gets the static region page; the region page and Terms stay open.
+- [Terms](terms.md): the static Terms page with the guard limits and a Basescan link, open to blocked visitors.
 - [Borrow screen](borrow-screen.md): deposit stock, borrow within the 1.4 limit, see the cost box, turn the guard on in the same flow.

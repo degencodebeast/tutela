@@ -41,7 +41,7 @@ async function openLoan(page: Page) {
   page.on("console", (m) => (m.type() === "error" ? console.log(`console error: ${m.text().slice(0, 300)}`) : undefined));
   await page.goto(`/loan/${borrower}`);
   await expect(page.getByTestId("health-factor")).toBeVisible();
-  // The first visit makes the dev server build the page, so the first hydration can take a while.
+  // The first hydration of a page can take a while on a cold browser, so this wait is long.
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
 }
 

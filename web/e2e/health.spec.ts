@@ -10,9 +10,9 @@ test("an address typed on the health page shows health factor, liquidation price
   expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
   const healthUrl = new RegExp(`/health/${stagedBorrower}$`, "i");
   await page.goto("/health");
-  // The dev server can reload the page once after it connects (Fast Refresh), which empties the field and drops a click
-  // that came just before. The wait is on the outcome, not a delay: fill, check the field, click, expect the URL; if a
-  // reload got in the way, the whole step runs again.
+  // The page can hydrate after the field is filled, which empties the field and drops a click that came just before.
+  // The wait is on the outcome, not a delay: fill, check the field, click, expect the URL; if hydration got in the
+  // way, the whole step runs again.
   await expect(async () => {
     if (healthUrl.test(page.url())) return;
     const field = page.getByLabel("Base address");

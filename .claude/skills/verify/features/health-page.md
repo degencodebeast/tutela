@@ -6,7 +6,8 @@
 - Health factor, status word, rail, collateral and debt.
 - Each stock's liquidation price with the percent drop, or "no single-stock liquidation price".
 - The margin line.
-- A "Protect this loan" link to `/loan/<address>`.
+- A "Protect this loan" link to `/loan/<address>`. It shows only when a guard is deployed (`HealthResult.tsx`). The fork always has one.
+- No loan: "This address has no loan on the Aave V4 stock market on Base." Bad input: "That is not a Base address." plus the rule that it starts with 0x and has 40 more characters (`web/app/health/[address]/page.tsx`).
 
 ## How to get to it (user POV)
 

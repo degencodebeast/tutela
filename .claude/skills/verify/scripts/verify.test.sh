@@ -93,13 +93,42 @@ for sig in TERM INT; do
   [ "$rc" = "$want" ] && ok "$sig exit code $want" || bad "$sig exit code $rc, wanted $want"
   done
 
-# 11. A normal run goes through every step to PASS.
+# 11. A normal run goes through every step to PASS, including the region step with a US visitor on the same build.
+mkdir -p "$tmp/fakenpx"
+cat > "$tmp/fakenpx/npx" <<'FAKE'
+#!/bin/sh
+# Stands in for Playwright: records the environment it got and what it was asked to run.
+echo "START_ONLY=$TUTELA_START_ONLY COUNTRY=$TUTELA_DEV_COUNTRY ARGS=$*" >> "$(pwd)/../logs/npx.calls"
+mkdir -p ../logs; echo png > ../logs/region-page.png; echo png > ../logs/terms-page.png
+echo "${FAKE_NPX_LINE:-  5 passed (1s)}"
+FAKE
+chmod +x "$tmp/fakenpx/npx"
+page_ok='#!/usr/bin/env bash
+cd "$(dirname "$0")/.."
+echo "Staged loan: x"; echo "  2 passed"; echo png > logs/walking-path.png
+mkdir -p web/.next; echo id > web/.next/BUILD_ID
+'
 r="$(new_repo full 'echo $$ > logs/anvil.pid; exit 0')"
-printf '#!/usr/bin/env bash\ncd "$(dirname "$0")/.."\necho "Staged loan: x"; echo "  2 passed"; echo png > logs/walking-path.png\n' > "$r/scripts/page-path.sh"
+printf '%s' "$page_ok" > "$r/scripts/page-path.sh"
 cp "$here/scan.sh" "$r/.claude/skills/verify/scripts/"
 printf "PATTERN='zzmadeupname'\n" > "$r/pattern.sh"
-out="$(cd "$r" && SCAN_PATTERN_FILE="$r/pattern.sh" BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
+out="$(cd "$r" && PATH="$tmp/fakenpx:$PATH" SCAN_PATTERN_FILE="$r/pattern.sh" BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
 if [ "$rc" = 0 ] && echo "$out" | grep -q "verify: PASS" && [ -s "$r/logs/verify/page-path.png" ]; then ok "full run passes with evidence"; else bad "full run did not pass (rc $rc)"; fi
+if [ -s "$r/logs/verify/region-page.png" ] && [ -s "$r/logs/verify/terms-page.png" ]; then ok "region and Terms screenshots kept in the evidence folder"; else bad "region evidence missing"; fi
+if grep -q "START_ONLY=1 COUNTRY=US ARGS=playwright test e2e/site-block.spec.ts" "$r/logs/npx.calls"; then ok "region step runs site-block with a US visitor and no second build"; else bad "region step call wrong: $(cat "$r/logs/npx.calls" 2>/dev/null)"; fi
+
+# 11b. A skipped US case, or a page path with no build, turns the run red.
+r="$(new_repo skipped 'echo $$ > logs/anvil.pid; exit 0')"
+printf '%s' "$page_ok" > "$r/scripts/page-path.sh"
+cp "$here/scan.sh" "$r/.claude/skills/verify/scripts/"
+printf "PATTERN='zzmadeupname'\n" > "$r/pattern.sh"
+out="$(cd "$r" && FAKE_NPX_LINE='  4 passed, 1 skipped' PATH="$tmp/fakenpx:$PATH" SCAN_PATTERN_FILE="$r/pattern.sh" BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ] && echo "$out" | grep -q "a US case skipped"; then ok "a skipped US case fails the run"; else bad "a skipped US case did not fail the run (rc $rc)"; fi
+r="$(new_repo nobuild 'echo $$ > logs/anvil.pid; exit 0')"
+cp "$here/scan.sh" "$r/.claude/skills/verify/scripts/"
+printf "PATTERN='zzmadeupname'\n" > "$r/pattern.sh"
+out="$(cd "$r" && PATH="$tmp/fakenpx:$PATH" SCAN_PATTERN_FILE="$r/pattern.sh" BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ] && echo "$out" | grep -q "no build from the page path"; then ok "no build fails the region step"; else bad "no build did not fail the region step (rc $rc)"; fi
 
 # 12. A busy fork port is refused and the listener is left alone.
 anvil --quiet --port 8687 >/dev/null 2>&1 &

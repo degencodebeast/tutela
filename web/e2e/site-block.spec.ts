@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { webBaseUrl } from "../lib/webPort";
 
-// Route types against the real dev server, which runs proxy.ts.
+// Route types against the built app served by `next start`, which runs proxy.ts.
 // Host case:   VERCEL=1 npx playwright test e2e/site-block.spec.ts   (the test sends the header as the host would)
 // Local case:  TUTELA_DEV_COUNTRY=US npx playwright test e2e/site-block.spec.ts
 const onHost = process.env.VERCEL === "1";

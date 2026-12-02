@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verify the page path end to end on a local Anvil fork of Base mainnet at the pinned block.
 # Waits for the memory guard, starts the fork on FORK_PORT (8545 when unset, else 8600 to 8699), deploys, drives the page,
-# scans this skill, tears down. A busy fork port is refused and left alone.
+# drives the region block as a US visitor on the same build, scans this skill, tears down. A busy fork port is refused and left alone.
 # Exit 0 = every step green. Evidence stays in logs/verify/ after teardown.
 # Needs BASE_RPC_URL in the environment (the fork source; never printed).
 set -uo pipefail
@@ -68,11 +68,26 @@ if run "$EVD/fork.log" ./scripts/start-fork.sh; then green; sed 's/^/  /' "$EVD/
 step "guard deploy on the fork"
 if run "$EVD/deploy.log" ./scripts/deploy-fork.sh; then green; tail -1 "$EVD/deploy.log" | sed 's/^/  /'; else red "see $EVD/deploy.log"; finish; fi
 
-rm -f logs/walking-path.png logs/health-page.png logs/loan-guard.png logs/borrow.png logs/borrow-guard.png "$EVD/page-path.png" "$EVD/health-page.png" "$EVD/loan-guard.png" "$EVD/borrow.png" "$EVD/borrow-guard.png"
+rm -f logs/walking-path.png logs/health-page.png logs/loan-guard.png logs/borrow.png logs/borrow-guard.png logs/region-page.png logs/terms-page.png "$EVD/page-path.png" "$EVD/health-page.png" "$EVD/loan-guard.png" "$EVD/borrow.png" "$EVD/borrow-guard.png" "$EVD/region-page.png" "$EVD/terms-page.png"
 step "page path (stage, protect, page)"
 if run "$EVD/page-path.log" ./scripts/page-path.sh; then
   green; grep -E "Staged loan|passed" "$EVD/page-path.log" | sed 's/^/  /'
 else red "see $EVD/page-path.log"; tail -15 "$EVD/page-path.log"; fi
+
+# The page path serves the app as a visitor in DE. The region block needs a US visitor: serve the same build again with
+# `next start` only (TUTELA_START_ONLY=1, no second build) and run the US cases of site-block.spec. Terms is opened by the
+# same spec (200, no script, then in a browser). It never starts the fork or the API server: a blocked visitor reaches neither.
+step "region block (US, same build)"
+if [ ! -s web/.next/BUILD_ID ]; then
+  red "no build from the page path"
+else
+  fork_page_ports   # FORK_PORT was checked above; sets TUTELA_WEB_PORT
+  if run "$EVD/region.log" env TUTELA_START_ONLY=1 TUTELA_DEV_COUNTRY=US VERCEL= \
+       bash -c 'cd web && npx playwright test e2e/site-block.spec.ts --grep "a US visitor" --reporter=line'; then
+    if grep -q "skipped" "$EVD/region.log" || ! grep -q "passed" "$EVD/region.log"; then red "a US case skipped or none ran (see $EVD/region.log)"
+    else green; grep -E "passed" "$EVD/region.log" | sed 's/^/  /'; fi
+  else red "see $EVD/region.log"; tail -15 "$EVD/region.log"; fi
+fi
 
 step "screenshot saved"
 if [ -s logs/walking-path.png ]; then cp logs/walking-path.png "$EVD/page-path.png"; green; echo "  $EVD/page-path.png"; else red "no screenshot"; fi
@@ -80,6 +95,8 @@ if [ -s logs/health-page.png ]; then cp logs/health-page.png "$EVD/health-page.p
 if [ -s logs/loan-guard.png ]; then cp logs/loan-guard.png "$EVD/loan-guard.png"; echo "  $EVD/loan-guard.png"; fi
 if [ -s logs/borrow.png ]; then cp logs/borrow.png "$EVD/borrow.png"; echo "  $EVD/borrow.png"; fi
 if [ -s logs/borrow-guard.png ]; then cp logs/borrow-guard.png "$EVD/borrow-guard.png"; echo "  $EVD/borrow-guard.png"; fi
+if [ -s logs/region-page.png ]; then cp logs/region-page.png "$EVD/region-page.png"; echo "  $EVD/region-page.png"; else red "no region screenshot"; fi
+if [ -s logs/terms-page.png ]; then cp logs/terms-page.png "$EVD/terms-page.png"; echo "  $EVD/terms-page.png"; else red "no terms screenshot"; fi
 
 step "skill scan (no secrets or names)"
 if ./.claude/skills/verify/scripts/scan.sh > "$EVD/scan.log" 2>&1; then green; tail -1 "$EVD/scan.log" | sed 's/^/  /'; else red "hits"; cat "$EVD/scan.log"; fi

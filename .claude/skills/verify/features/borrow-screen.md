@@ -8,6 +8,7 @@
 - The 1.4 page limit: a borrow that would end under 1.4 is blocked with `This would take your health factor under 1.4. Borrow less or add stock.`
 - Cost box: Aave's variable borrow rate (read from the Aave hub), the Tutela fee and the tip (from `docs/guard-limits.json`).
 - The eligibility box (same text as the guard setup). Deposit, borrow and setup stay off until it is ticked.
+- A retry sends only the missing step: the page reads what is already supplied and what is already switched on, and skips those (`BorrowPanel.tsx` submit, `sendDeposit` in `flows.ts`). It never supplies twice.
 - After a confirmed borrow receipt, the loan page's guard setup shows on the same screen.
 
 ## How to get to it (user POV)
