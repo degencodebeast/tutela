@@ -18,6 +18,7 @@ import (
 type LoanReader interface {
 	Read(ctx context.Context, borrower common.Address) (loan.View, error)
 	ReadHealth(ctx context.Context, borrower common.Address) (loan.HealthView, error)
+	GuardReader
 }
 
 type loanResponse struct {
@@ -84,6 +85,7 @@ func New(cfg config.Config, reader LoanReader) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, toHealthResponse(cfg, borrower, view))
 	})
+	registerGuardRoutes(mux, cfg, reader)
 	return mux
 }
 

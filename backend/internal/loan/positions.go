@@ -223,3 +223,6 @@ func readPrice(ctx context.Context, eth *ethclient.Client, oracle common.Address
 	}
 	return out[0].(*big.Int), nil
 }
+
+// ReserveSymbol is the symbol of a reserve id on the Coinbase Stocks spoke, or "" when the id is unknown.
+func ReserveSymbol(id int) string { return reserveSymbols[id] }

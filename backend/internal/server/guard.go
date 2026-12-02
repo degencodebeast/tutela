@@ -1,0 +1,189 @@
+package server
+
+import (
+	"context"
+	"log"
+	"math/big"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/config"
+	"tutela/backend/internal/loan"
+)
+
+// GuardReader reads the guard's state for one loan, and the health factor after one withdraw or repay.
+type GuardReader interface {
+	ReadGuard(ctx context.Context, borrower common.Address) (loan.GuardView, error)
+	ReadAfter(ctx context.Context, borrower common.Address, action string, reserveID int, amount *big.Int) (loan.AfterView, error)
+}
+
+// pageLimitWad is the safe page limit for borrow and withdraw (spec 4.7): a page rule, not a contract rule.
+var pageLimitWad = new(big.Int).Mul(big.NewInt(14), new(big.Int).Exp(big.NewInt(10), big.NewInt(17), nil))
+
+type guardResponse struct {
+	Address       string        `json:"address"`
+	Mode          config.Mode   `json:"mode"`
+	Label         string        `json:"label,omitempty"`
+	HasLoan       bool          `json:"hasLoan"`
+	HealthFactor  *string       `json:"healthFactor"`
+	GuardSetup    string        `json:"guardSetup"`
+	Spoke         string        `json:"spoke"`
+	Giver         string        `json:"giver"`
+	Taker         string        `json:"taker"`
+	Rule          ruleJSON      `json:"rule"`
+	Approvals     approvalsJSON `json:"approvals"`
+	AllowanceLeft string        `json:"allowanceLeft"`
+	Supplied      string        `json:"supplied"`
+	MinSlice      string        `json:"minSlice"`
+	DebtUnits     string        `json:"debtUnits"`
+	Holdings      []holdingJSON `json:"holdings"`
+	Status        statusJSON    `json:"status"`
+	StuckReason   string        `json:"stuckReason,omitempty"`
+}
+
+type ruleJSON struct {
+	Active      bool   `json:"active"`
+	Trigger     string `json:"trigger"`
+	Target      string `json:"target"`
+	TriggerWad  string `json:"triggerWad"`
+	TargetWad   string `json:"targetWad"`
+	StockID     int    `json:"stockReserveId"`
+	StockSymbol string `json:"stockSymbol"`
+}
+
+type approvalsJSON struct {
+	Giver bool `json:"giver"`
+	Taker bool `json:"taker"`
+}
+
+type holdingJSON struct {
+	ReserveID int    `json:"reserveId"`
+	Symbol    string `json:"symbol"`
+	Decimals  int    `json:"decimals"`
+	Supplied  string `json:"supplied"`
+}
+
+type statusJSON struct {
+	Kind  loan.StatusKind `json:"kind"`
+	Stock string          `json:"stock,omitempty"`
+}
+
+type afterResponse struct {
+	HasLoan bool    `json:"hasLoan"`
+	Now     string  `json:"now"`
+	After   *string `json:"after"`
+	// Allowed is false when the health factor after is under the 1.4 page limit.
+	Allowed bool `json:"allowed"`
+}
+
+func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardReader) {
+	mux.HandleFunc("GET /api/guard/{address}", func(w http.ResponseWriter, r *http.Request) {
+		borrower, ok := addressParam(w, r)
+		if !ok {
+			return
+		}
+		view, err := reader.ReadGuard(r.Context(), borrower)
+		if err != nil {
+			log.Printf("guard read failed for %s: %v", borrower.Hex(), err)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, toGuardResponse(cfg, borrower, view))
+	})
+	mux.HandleFunc("GET /api/after/{address}", func(w http.ResponseWriter, r *http.Request) {
+		borrower, ok := addressParam(w, r)
+		if !ok {
+			return
+		}
+		q := r.URL.Query()
+		action := q.Get("action")
+		reserve, errReserve := strconv.Atoi(q.Get("reserve"))
+		amount, okAmount := new(big.Int).SetString(q.Get("amount"), 10)
+		if (action != loan.ActionWithdraw && action != loan.ActionRepay) || errReserve != nil || reserve < 0 || !okAmount || amount.Sign() < 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad action, reserve or amount"})
+			return
+		}
+		view, err := reader.ReadAfter(r.Context(), borrower, action, reserve, amount)
+		if err != nil {
+			log.Printf("after read failed for %s: %v", borrower.Hex(), err)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, toAfterResponse(action, view))
+	})
+}
+
+func addressParam(w http.ResponseWriter, r *http.Request) (common.Address, bool) {
+	raw := r.PathValue("address")
+	if !common.IsHexAddress(raw) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "not an address"})
+		return common.Address{}, false
+	}
+	return common.HexToAddress(raw), true
+}
+
+func toAfterResponse(action string, v loan.AfterView) afterResponse {
+	resp := afterResponse{HasLoan: v.HasLoan, Allowed: true}
+	if !v.HasLoan {
+		return resp
+	}
+	resp.Now = loan.FormatHealthFactor(v.Now)
+	if v.After == nil {
+		return resp
+	}
+	after := loan.FormatHealthFactor(v.After)
+	resp.After = &after
+	// Only a withdraw has the page limit; a repay raises the health factor.
+	if action == loan.ActionWithdraw && v.After.Cmp(pageLimitWad) < 0 {
+		resp.Allowed = false
+	}
+	return resp
+}
+
+func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardView) guardResponse {
+	resp := guardResponse{
+		Address: borrower.Hex(), Mode: cfg.Mode, HasLoan: v.HasLoan,
+		GuardSetup: cfg.GuardSetup.Hex(), Spoke: cfg.Spoke.Hex(), Giver: v.Giver.Hex(), Taker: v.Taker.Hex(),
+		Approvals:     approvalsJSON{Giver: v.GiverApproved, Taker: v.TakerApproved},
+		AllowanceLeft: v.AllowanceLeft.String(), Supplied: v.Supplied.String(), MinSlice: v.MinSlice.String(),
+		DebtUnits: orZero(v.DebtUnits).String(), Holdings: []holdingJSON{},
+		Status: statusJSON{Kind: v.Status.Kind, Stock: v.Status.Stock}, StuckReason: v.StuckReason,
+	}
+	if cfg.Mode == config.ModeFork {
+		resp.Label = cfg.ForkLabel
+	}
+	if v.HealthFactor != nil {
+		hf := loan.FormatHealthFactor(v.HealthFactor)
+		resp.HealthFactor = &hf
+	}
+	resp.Rule = ruleJSON{
+		Active: v.Rule.Active, Trigger: exactWad(v.Rule.Trigger), Target: exactWad(v.Rule.Target),
+		TriggerWad: orZero(v.Rule.Trigger).String(), TargetWad: orZero(v.Rule.Target).String(),
+		StockID: v.Rule.GuardedStock, StockSymbol: loan.ReserveSymbol(v.Rule.GuardedStock),
+	}
+	for _, h := range v.Holdings {
+		resp.Holdings = append(resp.Holdings, holdingJSON{ReserveID: h.ReserveID, Symbol: h.Symbol, Decimals: int(h.Decimals), Supplied: h.Supplied.String()})
+	}
+	return resp
+}
+
+func orZero(v *big.Int) *big.Int {
+	if v == nil {
+		return new(big.Int)
+	}
+	return v
+}
+
+// exactWad shows a WAD value with every decimal it has and at least two, never rounded: a trigger shown
+// lower than the real one would misstate when the guard acts.
+func exactWad(v *big.Int) string {
+	whole, frac := new(big.Int).DivMod(orZero(v), scale(18), new(big.Int))
+	digits := strings.TrimRight(fixed(frac, 18)[2:], "0")
+	for len(digits) < 2 {
+		digits += "0"
+	}
+	return whole.String() + "." + digits
+}

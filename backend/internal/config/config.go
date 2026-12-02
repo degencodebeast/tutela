@@ -33,6 +33,10 @@ type Config struct {
 	Guard       common.Address
 	DeployBlock uint64
 	GuardABI    abi.ABI
+	// GuardSetup is the guard with setup, rule, top-up and revoke (TutelaGuard); Guard is the stub that
+	// still sends the protect receipts.
+	GuardSetup    common.Address
+	GuardSetupABI abi.ABI
 }
 
 // BuilderCode is the Base Builder Code. On the fork it is a marked test value.
@@ -52,12 +56,14 @@ type file struct {
 	Aave        struct {
 		Spoke common.Address `json:"spoke"`
 	} `json:"aave"`
-	Deployment string `json:"deployment"`
-	GuardABI   string `json:"guardAbi"`
+	Deployment    string `json:"deployment"`
+	GuardABI      string `json:"guardAbi"`
+	GuardSetupABI string `json:"guardSetupAbi"`
 }
 
 type deployment struct {
 	Guard       common.Address `json:"guard"`
+	GuardSetup  common.Address `json:"guardSetup"`
 	DeployBlock uint64         `json:"deployBlock"`
 }
 
@@ -118,17 +124,32 @@ func Load(root string) (Config, error) {
 			return Config{}, fmt.Errorf("guard ABI: %w", err)
 		}
 	}
+	setupABI, err := loadABI(filepath.Join(root, f.GuardSetupABI))
+	if err != nil {
+		return Config{}, fmt.Errorf("guard setup ABI: %w", err)
+	}
 	return Config{
-		Mode:        f.Mode,
-		ChainID:     f.ChainID,
-		ForkBlock:   f.Fork.BlockNumber,
-		ForkLabel:   f.Fork.Label,
-		BuilderCode: f.BuilderCode,
-		Spoke:       f.Aave.Spoke,
-		Guard:       d.Guard,
-		DeployBlock: d.DeployBlock,
-		GuardABI:    guardABI,
+		GuardSetup:    d.GuardSetup,
+		GuardSetupABI: setupABI,
+		Mode:          f.Mode,
+		ChainID:       f.ChainID,
+		ForkBlock:     f.Fork.BlockNumber,
+		ForkLabel:     f.Fork.Label,
+		BuilderCode:   f.BuilderCode,
+		Spoke:         f.Aave.Spoke,
+		Guard:         d.Guard,
+		DeployBlock:   d.DeployBlock,
+		GuardABI:      guardABI,
 	}, nil
+}
+
+func loadABI(path string) (abi.ABI, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return abi.ABI{}, err
+	}
+	defer f.Close()
+	return abi.JSON(f)
 }
 
 func readJSON(path string, v any) error {

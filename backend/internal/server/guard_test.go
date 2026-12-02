@@ -1,0 +1,215 @@
+package server_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/loan"
+	"tutela/backend/internal/server"
+)
+
+type guardJSON struct {
+	Address      string  `json:"address"`
+	Label        string  `json:"label"`
+	HasLoan      bool    `json:"hasLoan"`
+	GuardSetup   string  `json:"guardSetup"`
+	Spoke        string  `json:"spoke"`
+	Giver        string  `json:"giver"`
+	Taker        string  `json:"taker"`
+	HealthFactor *string `json:"healthFactor"`
+	Rule         struct {
+		Active      bool   `json:"active"`
+		Trigger     string `json:"trigger"`
+		Target      string `json:"target"`
+		TriggerWad  string `json:"triggerWad"`
+		StockID     int    `json:"stockReserveId"`
+		StockSymbol string `json:"stockSymbol"`
+	} `json:"rule"`
+	Approvals struct {
+		Giver bool `json:"giver"`
+		Taker bool `json:"taker"`
+	} `json:"approvals"`
+	AllowanceLeft string `json:"allowanceLeft"`
+	Supplied      string `json:"supplied"`
+	MinSlice      string `json:"minSlice"`
+	Status        struct {
+		Kind  string `json:"kind"`
+		Stock string `json:"stock"`
+	} `json:"status"`
+	StuckReason string `json:"stuckReason"`
+	Holdings    []struct {
+		ReserveID int    `json:"reserveId"`
+		Symbol    string `json:"symbol"`
+		Decimals  int    `json:"decimals"`
+		Supplied  string `json:"supplied"`
+	} `json:"holdings"`
+}
+
+type guardReader struct {
+	fakeReader
+	guard loan.GuardView
+	after loan.AfterView
+	err   error
+	// seen records the arguments of the last ReadAfter call.
+	seen *afterCall
+}
+
+type afterCall struct {
+	action  string
+	reserve int
+	amount  *big.Int
+}
+
+func (g guardReader) ReadGuard(context.Context, common.Address) (loan.GuardView, error) {
+	return g.guard, g.err
+}
+
+func (g guardReader) ReadAfter(_ context.Context, _ common.Address, action string, reserve int, amount *big.Int) (loan.AfterView, error) {
+	if g.seen != nil {
+		*g.seen = afterCall{action, reserve, amount}
+	}
+	return g.after, g.err
+}
+
+func wad(s string) *big.Int {
+	v, _ := new(big.Int).SetString(s, 10)
+	return v
+}
+
+func activeGuard() loan.GuardView {
+	return loan.GuardView{
+		HasLoan: true, HealthFactor: wad("1100000000000000000"),
+		Rule:  loan.Rule{Trigger: wad("1150000000000000000"), Target: wad("1255000000000000000"), GuardedStock: 5, Active: true},
+		Giver: common.HexToAddress("0x01"), Taker: common.HexToAddress("0x02"), GiverApproved: true, TakerApproved: false,
+		AllowanceLeft: big.NewInt(500), Supplied: big.NewInt(900), MinSlice: big.NewInt(40), DebtUnits: big.NewInt(1_000_000),
+		Holdings: []loan.StockHolding{{ReserveID: 5, Symbol: "NVDAc", Decimals: 8, Supplied: big.NewInt(900)}},
+		Status:   loan.StatusResult{Kind: loan.StatusApprovalsRemoved},
+	}
+}
+
+func guardGet(t *testing.T, r guardReader, path string) (int, guardJSON, string) {
+	t.Helper()
+	code, body := get(t, server.New(testCfg(), r), path)
+	var out guardJSON
+	_ = json.Unmarshal([]byte(body), &out)
+	return code, out, body
+}
+
+func TestGuardRoute_showsRuleApprovalsAndStatus(t *testing.T) {
+	code, g, body := guardGet(t, guardReader{guard: activeGuard()}, "/api/guard/0x000000000000000000000000000000000000dEaD")
+	if code != http.StatusOK {
+		t.Fatalf("code %d: %s", code, body)
+	}
+	if !g.Rule.Active || g.Rule.StockSymbol != "NVDAc" || g.Rule.StockID != 5 {
+		t.Errorf("rule %+v", g.Rule)
+	}
+	// The trigger shows every decimal it has, never rounded: a trigger shown lower than the real one misstates when the guard acts.
+	if g.Rule.Trigger != "1.15" || g.Rule.Target != "1.255" || g.Rule.TriggerWad != "1150000000000000000" {
+		t.Errorf("trigger %q target %q wad %q", g.Rule.Trigger, g.Rule.Target, g.Rule.TriggerWad)
+	}
+	if !g.Approvals.Giver || g.Approvals.Taker {
+		t.Errorf("approvals %+v", g.Approvals)
+	}
+	if g.Status.Kind != "approvalsRemoved" || g.AllowanceLeft != "500" || g.Supplied != "900" || g.MinSlice != "40" {
+		t.Errorf("status %+v allowance %s supplied %s minSlice %s", g.Status, g.AllowanceLeft, g.Supplied, g.MinSlice)
+	}
+	if g.HealthFactor == nil || *g.HealthFactor != "1.10" {
+		t.Errorf("health factor %v", g.HealthFactor)
+	}
+	if len(g.Holdings) != 1 || g.Holdings[0].Symbol != "NVDAc" || g.Holdings[0].Decimals != 8 {
+		t.Errorf("holdings %+v", g.Holdings)
+	}
+}
+
+func TestGuardRoute_ruleOffHasNoRuleFigures(t *testing.T) {
+	view := loan.GuardView{HasLoan: true, HealthFactor: wad("1200000000000000000"), Rule: loan.Rule{Trigger: new(big.Int), Target: new(big.Int)},
+		AllowanceLeft: new(big.Int), Supplied: new(big.Int), MinSlice: new(big.Int), Status: loan.StatusResult{Kind: loan.StatusOff}}
+	_, g, _ := guardGet(t, guardReader{guard: view}, "/api/guard/0x000000000000000000000000000000000000dEaD")
+	if g.Rule.Active || g.Status.Kind != "off" {
+		t.Fatalf("rule %+v status %+v", g.Rule, g.Status)
+	}
+}
+
+func TestGuardRoute_badAddress(t *testing.T) {
+	code, _, _ := guardGet(t, guardReader{}, "/api/guard/nope")
+	if code != http.StatusBadRequest {
+		t.Fatalf("code %d", code)
+	}
+}
+
+func TestGuardRoute_readErrorNeverLeaksTheRPCAddress(t *testing.T) {
+	r := guardReader{err: errors.New("dial https://provider.example/v2/SECRET-KEY-1 failed")}
+	code, _, body := guardGet(t, r, "/api/guard/0x000000000000000000000000000000000000dEaD")
+	if code != http.StatusBadGateway || strings.Contains(body, "SECRET") {
+		t.Fatalf("code %d body %s", code, body)
+	}
+}
+
+func TestAfterRoute_withdrawShowsNowAndAfterRoundedDown(t *testing.T) {
+	var seen afterCall
+	r := guardReader{after: loan.AfterView{HasLoan: true, Now: wad("1500000000000000000"), After: wad("1399999999999999999")}, seen: &seen}
+	code, body := get(t, server.New(testCfg(), r), "/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=5&amount=40000000")
+	if code != http.StatusOK {
+		t.Fatalf("code %d: %s", code, body)
+	}
+	var out struct {
+		Now     string  `json:"now"`
+		After   *string `json:"after"`
+		Allowed bool    `json:"allowed"`
+	}
+	_ = json.Unmarshal([]byte(body), &out)
+	if out.Now != "1.50" || out.After == nil || *out.After != "1.39" {
+		t.Fatalf("now %s after %v", out.Now, out.After)
+	}
+	if out.Allowed {
+		t.Error("1.39 is under the 1.4 page limit; a withdraw must not be allowed")
+	}
+	if seen.action != "withdraw" || seen.reserve != 5 || seen.amount.Int64() != 40000000 {
+		t.Errorf("call %+v", seen)
+	}
+}
+
+func TestAfterRoute_exactlyAtTheLimitIsAllowed(t *testing.T) {
+	r := guardReader{after: loan.AfterView{HasLoan: true, Now: wad("1500000000000000000"), After: wad("1400000000000000000")}}
+	_, body := get(t, server.New(testCfg(), r), "/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=5&amount=1")
+	var out struct {
+		Allowed bool `json:"allowed"`
+	}
+	_ = json.Unmarshal([]byte(body), &out)
+	if !out.Allowed {
+		t.Fatal("1.40 is on the limit and must be allowed")
+	}
+}
+
+func TestAfterRoute_repayToZeroDebtIsAllowedAndHasNoHealthFactor(t *testing.T) {
+	r := guardReader{after: loan.AfterView{HasLoan: true, Now: wad("1100000000000000000")}}
+	_, body := get(t, server.New(testCfg(), r), "/api/after/0x000000000000000000000000000000000000dEaD?action=repay&reserve=7&amount=5")
+	var out struct {
+		After   *string `json:"after"`
+		Allowed bool    `json:"allowed"`
+	}
+	_ = json.Unmarshal([]byte(body), &out)
+	if out.After != nil || !out.Allowed {
+		t.Fatalf("after %v allowed %v", out.After, out.Allowed)
+	}
+}
+
+func TestAfterRoute_badInput(t *testing.T) {
+	for _, path := range []string{
+		"/api/after/0x000000000000000000000000000000000000dEaD?action=borrow&reserve=5&amount=1",
+		"/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=x&amount=1",
+		"/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=5&amount=-1",
+		"/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=5&amount=abc",
+	} {
+		if code, _ := get(t, server.New(testCfg(), guardReader{}), path); code != http.StatusBadRequest {
+			t.Errorf("%s: code %d", path, code)
+		}
+	}
+}

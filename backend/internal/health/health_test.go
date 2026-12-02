@@ -103,3 +103,45 @@ func TestCompute_usdcAloneCoversDebt_marginIsWholeFall(t *testing.T) {
 	r := health.Compute([]health.Collateral{stock("NVDAc", 10e8, 180, 7000), usdc(2_000_000_000, 10000)}, debt(1_000_000_000))
 	eq(t, "margin", r.Margin, "1")
 }
+
+// 10 NVDAc at $180 with factor 70% = $1,260 weighted; debt $1,000: health factor 1.26.
+func TestHealthFactor_weightedCollateralOverDebt(t *testing.T) {
+	got := health.HealthFactor([]health.Collateral{stock("NVDAc", 10e8, 180, 7000)}, debt(1_000_000_000))
+	if want := rat(t, "63/50"); got.Cmp(want) != 0 {
+		t.Fatalf("got %s, want %s", got.RatString(), want.RatString())
+	}
+}
+
+func TestHealthFactor_noDebtHasNoHealthFactor(t *testing.T) {
+	if got := health.HealthFactor([]health.Collateral{stock("NVDAc", 10e8, 180, 7000)}, debt(0)); got != nil {
+		t.Fatalf("got %s, want nil", got.RatString())
+	}
+}
+
+func TestWithdraw_removesStockFromTheNamedSymbol(t *testing.T) {
+	coll := []health.Collateral{stock("NVDAc", 10e8, 180, 7000), stock("AAPLc", 4e8, 250, 7800)}
+	after := health.Withdraw(coll, "NVDAc", big.NewInt(5e8))
+	if after[0].Amount.Cmp(big.NewInt(5e8)) != 0 || after[1].Amount.Cmp(big.NewInt(4e8)) != 0 {
+		t.Fatalf("amounts %s %s", after[0].Amount, after[1].Amount)
+	}
+	if coll[0].Amount.Cmp(big.NewInt(10e8)) != 0 {
+		t.Fatal("the input slice changed")
+	}
+}
+
+func TestWithdraw_moreThanSuppliedLeavesZero(t *testing.T) {
+	after := health.Withdraw([]health.Collateral{stock("NVDAc", 1e8, 180, 7000)}, "NVDAc", big.NewInt(9e8))
+	if after[0].Amount.Sign() != 0 {
+		t.Fatalf("amount %s", after[0].Amount)
+	}
+}
+
+func TestRepay_lowersTheDebtAndStopsAtZero(t *testing.T) {
+	d := health.Repay(debt(1_000_000_000), big.NewInt(400_000_000))
+	if d.Units.Cmp(big.NewInt(600_000_000)) != 0 {
+		t.Fatalf("units %s", d.Units)
+	}
+	if got := health.Repay(debt(10), big.NewInt(99)); got.Units.Sign() != 0 {
+		t.Fatalf("units %s", got.Units)
+	}
+}

@@ -186,17 +186,22 @@ func SimulateProtect(ctx context.Context, eth *ethclient.Client, cfg config.Conf
 	if !isRevert(err) {
 		return "", rpcerr.Safe(err)
 	}
-	// The reason text comes only from our ABI decode of the revert data, never from the node's message.
+	return revertReason(cfg.GuardABI, err), nil
+}
+
+// revertReason decodes the revert data of an execution revert with our ABI. The reason text never comes from
+// the node's message.
+func revertReason(guardABI abi.ABI, err error) string {
 	var dataErr rpc.DataError
 	if !errors.As(err, &dataErr) {
-		return "reverted without a reason", nil
+		return "reverted without a reason"
 	}
 	hexData, _ := dataErr.ErrorData().(string)
 	revertData, decodeErr := hexutil.Decode(hexData)
 	if decodeErr != nil {
-		return "reverted without a reason", nil
+		return "reverted without a reason"
 	}
-	return DecodeRevert(cfg.GuardABI, revertData), nil
+	return DecodeRevert(guardABI, revertData)
 }
 
 // isRevert reports an execution revert: JSON-RPC error code 3, or a message that starts "execution reverted".

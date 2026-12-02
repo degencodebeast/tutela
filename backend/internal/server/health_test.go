@@ -30,6 +30,14 @@ func (f fakeReader) ReadHealth(context.Context, common.Address) (loan.HealthView
 	return f.view, f.err
 }
 
+func (f fakeReader) ReadGuard(context.Context, common.Address) (loan.GuardView, error) {
+	return loan.GuardView{}, errors.New("not used")
+}
+
+func (f fakeReader) ReadAfter(context.Context, common.Address, string, int, *big.Int) (loan.AfterView, error) {
+	return loan.AfterView{}, errors.New("not used")
+}
+
 type healthJSON struct {
 	Address         string  `json:"address"`
 	Mode            string  `json:"mode"`

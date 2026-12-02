@@ -1,0 +1,360 @@
+package loan
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/big"
+	"time"
+
+	"github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/ethclient"
+
+	"tutela/backend/internal/rpcerr"
+)
+
+// maxFeedAge is the guard's freshness limit for a stock feed (spec 4.5): at exactly 25 hours it still passes.
+const maxFeedAge = 25 * time.Hour
+
+const guardReadABIJSON = `[
+ {"type":"function","name":"isPositionManager","stateMutability":"view","inputs":[{"name":"user","type":"address"},{"name":"positionManager","type":"address"}],"outputs":[{"name":"","type":"bool"}]},
+ {"type":"function","name":"getReserveConfig","stateMutability":"view","inputs":[{"name":"reserveId","type":"uint256"}],
+  "outputs":[{"name":"","type":"tuple","components":[
+   {"name":"collateralRisk","type":"uint24"},{"name":"paused","type":"bool"},{"name":"frozen","type":"bool"},
+   {"name":"borrowable","type":"bool"},{"name":"receiveSharesEnabled","type":"bool"}]}]},
+ {"type":"function","name":"withdrawAllowance","stateMutability":"view","inputs":[{"name":"spoke","type":"address"},{"name":"reserveId","type":"uint256"},{"name":"owner","type":"address"},{"name":"spender","type":"address"}],"outputs":[{"name":"","type":"uint256"}]},
+ {"type":"function","name":"getReserveSource","stateMutability":"view","inputs":[{"name":"reserveId","type":"uint256"}],"outputs":[{"name":"","type":"address"}]},
+ {"type":"function","name":"latestRoundData","stateMutability":"view","inputs":[],"outputs":[
+   {"name":"roundId","type":"uint80"},{"name":"answer","type":"int256"},{"name":"startedAt","type":"uint256"},
+   {"name":"updatedAt","type":"uint256"},{"name":"answeredInRound","type":"uint80"}]}]`
+
+var guardReadABI = mustABI(guardReadABIJSON)
+
+// Rule is the borrower's rule on the guard. Trigger and target are health factors with 18 decimals.
+type Rule struct {
+	Trigger      *big.Int
+	Target       *big.Int
+	GuardedStock int
+	Active       bool
+}
+
+// StockHolding is one stock the borrower has supplied to the spoke.
+type StockHolding struct {
+	ReserveID int
+	Symbol    string
+	Decimals  uint8
+	Supplied  *big.Int
+}
+
+// GuardView is what the loan page shows about the guard for one address.
+type GuardView struct {
+	HasLoan       bool
+	HealthFactor  *big.Int
+	DebtUnits     *big.Int // USDC units
+	Rule          Rule
+	Giver, Taker  common.Address
+	GiverApproved bool
+	TakerApproved bool
+	// Stock figures describe the guarded stock when a rule exists, otherwise they are zero.
+	AllowanceLeft *big.Int
+	Supplied      *big.Int
+	MinSlice      *big.Int
+	Holdings      []StockHolding
+	Status        StatusResult
+	// StuckReason is the guard's own refusal while the health factor is under the trigger, or "".
+	StuckReason string
+}
+
+// ReadGuard reads the rule, the Giver and Taker approvals, the allowance left, the stock supplied and the
+// market causes that stop protect. Nothing is cached and errors never contain the RPC address.
+func (r *Reader) ReadGuard(ctx context.Context, borrower common.Address) (GuardView, error) {
+	g, err := r.readGuard(ctx, borrower)
+	if err != nil {
+		return GuardView{}, fmt.Errorf("guard read: %w", rpcerr.Safe(err))
+	}
+	return g, nil
+}
+
+func (r *Reader) readGuard(ctx context.Context, borrower common.Address) (GuardView, error) {
+	eth, cfg := r.eth, r.cfg
+	data, err := ReadAccountData(ctx, eth, cfg.Spoke, borrower)
+	if err != nil {
+		return GuardView{}, err
+	}
+	v := GuardView{HasLoan: data.BorrowCount.Sign() > 0, AllowanceLeft: new(big.Int), Supplied: new(big.Int), MinSlice: new(big.Int)}
+	if v.HasLoan {
+		v.HealthFactor = data.HealthFactor
+	}
+	guard := cfg.GuardSetup
+	if v.Giver, err = readAddress(ctx, eth, cfg.GuardSetupABI, guard, "giver"); err != nil {
+		return GuardView{}, err
+	}
+	if v.Taker, err = readAddress(ctx, eth, cfg.GuardSetupABI, guard, "taker"); err != nil {
+		return GuardView{}, err
+	}
+	if v.Rule, err = readRule(ctx, eth, cfg.GuardSetupABI, guard, borrower); err != nil {
+		return GuardView{}, err
+	}
+	if v.GiverApproved, err = isPositionManager(ctx, eth, cfg.Spoke, borrower, v.Giver); err != nil {
+		return GuardView{}, err
+	}
+	if v.TakerApproved, err = isPositionManager(ctx, eth, cfg.Spoke, borrower, v.Taker); err != nil {
+		return GuardView{}, err
+	}
+	if v.Holdings, err = readHoldings(ctx, eth, cfg.Spoke, borrower); err != nil {
+		return GuardView{}, err
+	}
+	if v.DebtUnits, err = readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserTotalDebt", big.NewInt(usdcReserve), borrower); err != nil {
+		return GuardView{}, err
+	}
+
+	in := StatusInput{RuleActive: v.Rule.Active, GiverApproved: v.GiverApproved, TakerApproved: v.TakerApproved}
+	if v.Rule.Active {
+		if err := r.readRuleFigures(ctx, borrower, &v, &in); err != nil {
+			return GuardView{}, err
+		}
+	}
+	v.Status = Status(in)
+	return v, nil
+}
+
+// readRuleFigures fills the stock figures and the market causes for an active rule.
+func (r *Reader) readRuleFigures(ctx context.Context, borrower common.Address, v *GuardView, in *StatusInput) error {
+	eth, cfg := r.eth, r.cfg
+	stock := big.NewInt(int64(v.Rule.GuardedStock))
+	var err error
+	if v.AllowanceLeft, err = readUint(ctx, eth, guardReadABI, v.Taker, "withdrawAllowance", cfg.Spoke, stock, borrower, cfg.GuardSetup); err != nil {
+		return err
+	}
+	if v.Supplied, err = readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserSuppliedAssets", stock, borrower); err != nil {
+		return err
+	}
+	oracleOut, err := call(ctx, eth, cfg.Spoke, "ORACLE")
+	if err != nil {
+		return err
+	}
+	oracle := oracleOut[0].(common.Address)
+	stockPrice, err := readPrice(ctx, eth, oracle, v.Rule.GuardedStock)
+	if err != nil {
+		return err
+	}
+	usdcPrice, err := readPrice(ctx, eth, oracle, usdcReserve)
+	if err != nil {
+		return err
+	}
+	stockRes, err := readReserve(ctx, eth, cfg.Spoke, v.Rule.GuardedStock)
+	if err != nil {
+		return err
+	}
+	usdcRes, err := readReserve(ctx, eth, cfg.Spoke, usdcReserve)
+	if err != nil {
+		return err
+	}
+	v.MinSlice = MinSlice(v.DebtUnits, usdcPrice, stockPrice, pow10(usdcRes.Decimals), pow10(stockRes.Decimals))
+
+	paused, old, err := r.marketCauses(ctx, borrower, oracle, v.Rule.GuardedStock)
+	if err != nil {
+		return err
+	}
+	if v.HasLoan && v.HealthFactor.Cmp(v.Rule.Trigger) < 0 {
+		reason, err := r.previewProtect(ctx, borrower)
+		if err != nil {
+			return err
+		}
+		v.StuckReason = reason
+	}
+	in.AllowanceLeft, in.Supplied, in.MinSlice = v.AllowanceLeft, v.Supplied, v.MinSlice
+	in.PausedStock, in.OldFeedStock, in.StuckReason = paused, old, v.StuckReason
+	return nil
+}
+
+// marketCauses mirrors CollateralChecks.check: a paused collateral reserve, or a collateral stock whose feed
+// is older than 25 hours, at the latest block's time. The guarded stock is always checked.
+func (r *Reader) marketCauses(ctx context.Context, borrower, oracle common.Address, guarded int) (paused, old string, err error) {
+	eth, cfg := r.eth, r.cfg
+	head, err := eth.HeaderByNumber(ctx, nil)
+	if err != nil {
+		return "", "", rpcerr.Safe(err)
+	}
+	now := time.Unix(int64(head.Time), 0)
+	countOut, err := call(ctx, eth, cfg.Spoke, "getReserveCount")
+	if err != nil {
+		return "", "", err
+	}
+	for id := range int(countOut[0].(*big.Int).Int64()) {
+		rid := big.NewInt(int64(id))
+		if id != guarded {
+			status, err := call(ctx, eth, cfg.Spoke, "getUserReserveStatus", rid, borrower)
+			if err != nil {
+				return "", "", err
+			}
+			supplied, err := readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserSuppliedAssets", rid, borrower)
+			if err != nil {
+				return "", "", err
+			}
+			if !status[0].(bool) || supplied.Sign() == 0 {
+				continue
+			}
+		}
+		symbol := reserveSymbols[id]
+		cfgOut, err := callABI(ctx, eth, guardReadABI, cfg.Spoke, "getReserveConfig", rid)
+		if err != nil {
+			return "", "", err
+		}
+		if reserveIsPaused(cfgOut[0]) && paused == "" {
+			paused = symbol
+		}
+		if id == usdcReserve {
+			continue
+		}
+		srcOut, err := callABI(ctx, eth, guardReadABI, oracle, "getReserveSource", rid)
+		if err != nil {
+			return "", "", err
+		}
+		roundOut, err := callABI(ctx, eth, guardReadABI, srcOut[0].(common.Address), "latestRoundData")
+		if err != nil {
+			return "", "", err
+		}
+		updatedAt := time.Unix(roundOut[3].(*big.Int).Int64(), 0)
+		if now.Sub(updatedAt) > maxFeedAge && old == "" {
+			old = symbol
+		}
+	}
+	return paused, old, nil
+}
+
+func reserveIsPaused(v any) bool {
+	c := *abi.ConvertType(v, new(struct {
+		CollateralRisk       *big.Int
+		Paused               bool
+		Frozen               bool
+		Borrowable           bool
+		ReceiveSharesEnabled bool
+	})).(*struct {
+		CollateralRisk       *big.Int
+		Paused               bool
+		Frozen               bool
+		Borrowable           bool
+		ReceiveSharesEnabled bool
+	})
+	return c.Paused
+}
+
+// previewProtect asks the guard what protect would do now. It returns the decoded refusal, or "" when
+// protect would run. "Health factor above trigger" and "rule off" are not market causes and give "".
+func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (string, error) {
+	input, err := r.cfg.GuardSetupABI.Pack("previewProtect", borrower, false)
+	if err != nil {
+		return "", err
+	}
+	_, err = r.eth.CallContract(ctx, ethereum.CallMsg{To: &r.cfg.GuardSetup, Data: input}, nil)
+	if err == nil {
+		return "", nil
+	}
+	if !isRevert(err) {
+		return "", rpcerr.Safe(err)
+	}
+	reason := revertReason(r.cfg.GuardSetupABI, err)
+	for _, notMarket := range []string{"HealthAboveTrigger(", "RuleOff("} {
+		if len(reason) >= len(notMarket) && reason[:len(notMarket)] == notMarket {
+			return "", nil
+		}
+	}
+	return reason, nil
+}
+
+func readRule(ctx context.Context, eth *ethclient.Client, a abi.ABI, guard, borrower common.Address) (Rule, error) {
+	out, err := callABI(ctx, eth, a, guard, "ruleOf", borrower)
+	if err != nil {
+		return Rule{}, err
+	}
+	raw := *abi.ConvertType(out[0], new(struct {
+		Trigger      *big.Int
+		Target       *big.Int
+		GuardedStock *big.Int
+		Active       bool
+	})).(*struct {
+		Trigger      *big.Int
+		Target       *big.Int
+		GuardedStock *big.Int
+		Active       bool
+	})
+	return Rule{Trigger: raw.Trigger, Target: raw.Target, GuardedStock: int(raw.GuardedStock.Int64()), Active: raw.Active}, nil
+}
+
+func readHoldings(ctx context.Context, eth *ethclient.Client, spoke, user common.Address) ([]StockHolding, error) {
+	var out []StockHolding
+	for id, symbol := range reserveSymbols {
+		if id == usdcReserve {
+			continue
+		}
+		supplied, err := readUint(ctx, eth, positionsABI, spoke, "getUserSuppliedAssets", big.NewInt(int64(id)), user)
+		if err != nil {
+			return nil, err
+		}
+		if supplied.Sign() == 0 {
+			continue
+		}
+		res, err := readReserve(ctx, eth, spoke, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, StockHolding{ReserveID: id, Symbol: symbol, Decimals: res.Decimals, Supplied: supplied})
+	}
+	sortHoldings(out)
+	return out, nil
+}
+
+func sortHoldings(h []StockHolding) {
+	for i := 1; i < len(h); i++ {
+		for j := i; j > 0 && h[j].ReserveID < h[j-1].ReserveID; j-- {
+			h[j], h[j-1] = h[j-1], h[j]
+		}
+	}
+}
+
+func isPositionManager(ctx context.Context, eth *ethclient.Client, spoke, user, manager common.Address) (bool, error) {
+	out, err := callABI(ctx, eth, guardReadABI, spoke, "isPositionManager", user, manager)
+	if err != nil {
+		return false, err
+	}
+	return out[0].(bool), nil
+}
+
+func readAddress(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Address, method string, args ...any) (common.Address, error) {
+	out, err := callABI(ctx, eth, a, to, method, args...)
+	if err != nil {
+		return common.Address{}, err
+	}
+	addr, ok := out[0].(common.Address)
+	if !ok {
+		return common.Address{}, errors.New("not an address")
+	}
+	return addr, nil
+}
+
+func readUint(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Address, method string, args ...any) (*big.Int, error) {
+	out, err := callABI(ctx, eth, a, to, method, args...)
+	if err != nil {
+		return nil, err
+	}
+	return out[0].(*big.Int), nil
+}
+
+func callABI(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Address, method string, args ...any) ([]any, error) {
+	input, err := a.Pack(method, args...)
+	if err != nil {
+		return nil, err
+	}
+	out, err := eth.CallContract(ctx, ethereum.CallMsg{To: &to, Data: input}, nil)
+	if err != nil {
+		return nil, rpcerr.Safe(err)
+	}
+	return a.Unpack(method, out)
+}
+
+func pow10(decimals uint8) *big.Int {
+	return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)
+}

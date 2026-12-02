@@ -108,3 +108,44 @@ func margin(stockWeighted, fixedWeighted, debtUSD *big.Rat) *big.Rat {
 	}
 	return x
 }
+
+// HealthFactor is the weighted collateral over the debt, both in USD: sum of factor x value, divided by the
+// debt value. It is nil when there is no debt. FORK_FACTS (Aave) shows this equals the spoke's own figure.
+func HealthFactor(collateral []Collateral, debt Debt) *big.Rat {
+	debtUSD := new(big.Rat).Mul(scaled(debt.Units, debt.Decimals), usd(debt.PriceE8))
+	if debtUSD.Sign() == 0 {
+		return nil
+	}
+	weighted := new(big.Rat)
+	for _, c := range collateral {
+		value := new(big.Rat).Mul(scaled(c.Amount, c.Decimals), usd(c.PriceE8))
+		weighted.Add(weighted, value.Mul(value, factor(c.FactorBps)))
+	}
+	return weighted.Quo(weighted, debtUSD)
+}
+
+// Withdraw returns a copy of the collateral with amount units of the named symbol taken out (not below 0).
+func Withdraw(collateral []Collateral, symbol string, amount *big.Int) []Collateral {
+	out := make([]Collateral, len(collateral))
+	for i, c := range collateral {
+		if c.Symbol == symbol {
+			left := new(big.Int).Sub(c.Amount, amount)
+			if left.Sign() < 0 {
+				left.SetInt64(0)
+			}
+			c.Amount = left
+		}
+		out[i] = c
+	}
+	return out
+}
+
+// Repay returns the debt with amount units paid off (not below 0).
+func Repay(debt Debt, amount *big.Int) Debt {
+	left := new(big.Int).Sub(debt.Units, amount)
+	if left.Sign() < 0 {
+		left.SetInt64(0)
+	}
+	debt.Units = left
+	return debt
+}
