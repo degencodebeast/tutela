@@ -43,7 +43,10 @@ func Encode(r gap.Result) ([]byte, error) {
 		b.WriteString("\n")
 	}
 	b.WriteString("],\n")
-	if err := put("largest", r.Largest, true); err != nil {
+	if err := put("largest", r.Largest, false); err != nil {
+		return nil, err
+	}
+	if err := put("largestFall", r.LargestFall, true); err != nil {
 		return nil, err
 	}
 	b.WriteString("\n}\n")

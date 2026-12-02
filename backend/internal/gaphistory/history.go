@@ -119,7 +119,7 @@ func Build(ctx context.Context, c Chain, p Params) (gap.Result, error) {
 			Note: "Aave reads each stock price straight from a Chainlink proxy (no cap or adapter); updates are the AnswerUpdated events of the proxy's aggregators",
 		},
 	}
-	var largest float64
+	var largest, largestFall float64
 	for _, f := range feeds {
 		list := ups[f.Symbol]
 		if len(list) == 0 {
@@ -155,6 +155,13 @@ func Build(ctx context.Context, c Chain, p Params) (gap.Result, error) {
 			HistoryFrom: time.Unix(gu[0].Time, 0).UTC().Format("2006-01-02"), Updates: len(gu),
 			Percent: strconv.FormatFloat(g.Percent, 'f', 2, 64), Date: g.Date,
 			Before: strconv.FormatFloat(g.Before, 'f', 2, 64), After: strconv.FormatFloat(g.After, 'f', 2, 64),
+		}
+		if fall, ok := gap.WorstFall(gu, rule); ok {
+			rs.FallPercent, rs.FallDate = strconv.FormatFloat(fall.Percent, 'f', 2, 64), fall.Date
+			if fall.Percent < largestFall {
+				largestFall = fall.Percent
+				res.LargestFall = gap.ResultLargest{Symbol: f.Symbol, Percent: rs.FallPercent, Date: fall.Date}
+			}
 		}
 		res.Stocks = append(res.Stocks, rs)
 		if abs(g.Percent) > abs(largest) {

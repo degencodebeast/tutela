@@ -38,6 +38,17 @@ type Gap struct {
 
 // Worst returns the break step with the largest absolute move. ok is false when no step crosses a break.
 func Worst(updates []Update, rule Rule) (Gap, bool) {
+	return pick(updates, rule, func(pct, best float64) bool { return math.Abs(pct) > math.Abs(best) })
+}
+
+// WorstFall returns the break step with the largest fall (the most negative move). ok is false when no step crosses a
+// break or none of them falls.
+func WorstFall(updates []Update, rule Rule) (Gap, bool) {
+	g, ok := pick(updates, rule, func(pct, best float64) bool { return pct < best })
+	return g, ok && g.Percent < 0
+}
+
+func pick(updates []Update, rule Rule, better func(pct, best float64) bool) (Gap, bool) {
 	var best Gap
 	found := false
 	for i := 1; i < len(updates); i++ {
@@ -46,7 +57,7 @@ func Worst(updates []Update, rule Rule) (Gap, bool) {
 			continue
 		}
 		pct := (next.Price - prev.Price) / prev.Price * 100
-		if !found || math.Abs(pct) > math.Abs(best.Percent) {
+		if !found || better(pct, best.Percent) {
 			best = Gap{Percent: pct, Date: dateOf(next.Time), Before: prev.Price, After: next.Price}
 			found = true
 		}
@@ -65,4 +76,6 @@ type StockGap struct {
 // Source gives the worst gap of every stock, in a fixed order.
 type Source interface {
 	All() []StockGap
+	// Window is the line that names the data window and its source, for the panel.
+	Window() string
 }

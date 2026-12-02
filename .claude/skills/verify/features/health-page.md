@@ -7,6 +7,7 @@
 - Each stock's liquidation price with the percent drop, or "no single-stock liquidation price".
 - The margin line.
 - The weekend line: a panel under the health panel while the stock feeds are paused (all 8 stocks, estimates, labels, health factor at the estimate). It has its own file: [Weekend line](weekend-line.md).
+- The overnight gap panel below the health result: all 8 stocks, worst gap and date. It has its own file: [Overnight gap](overnight-gap.md).
 - A "Protect this loan" link to `/loan/<address>`. It shows only when a guard is deployed (`HealthResult.tsx`). The fork always has one.
 - No loan: "This address has no loan on the Aave V4 stock market on Base." Bad input: "That is not a Base address." plus the rule that it starts with 0x and has 40 more characters (`web/app/health/[address]/page.tsx`).
 

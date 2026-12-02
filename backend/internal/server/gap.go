@@ -41,6 +41,6 @@ func registerGapRoute(mux *http.ServeMux, src gap.Source) {
 				After:       fmt.Sprintf("%.2f", g.After),
 			})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"stocks": out})
+		writeJSON(w, http.StatusOK, map[string]any{"window": src.Window(), "stocks": out})
 	})
 }

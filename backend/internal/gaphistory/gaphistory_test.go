@@ -149,6 +149,13 @@ func TestBuildFindsEachStocksWorstGapAcrossAPhaseChangeAndTheLargest(t *testing.
 	if res.Largest.Symbol != "AAA" || res.Largest.Percent != "-20.00" {
 		t.Fatalf("largest %+v", res.Largest)
 	}
+	// BBB falls 3.85% across window 2 (52 to 50); AAA's fall is its -20.00%; BBB's rise is not a fall.
+	if a.FallPercent != "-20.00" || a.FallDate != "2026-09-03" || b.FallPercent != "-3.85" || b.FallDate != "2026-09-05" {
+		t.Fatalf("falls %+v %+v", a, b)
+	}
+	if res.LargestFall.Symbol != "AAA" || res.LargestFall.Percent != "-20.00" {
+		t.Fatalf("largest fall %+v", res.LargestFall)
+	}
 	if res.Window.FromBlock != 24 || res.Window.ToBlock != 199 || res.Window.Text != "Chainlink feed data on Base, Sep 2 to Sep 9, 2026" {
 		t.Fatalf("window %+v", res.Window)
 	}
@@ -208,7 +215,7 @@ func TestEncodeIsStableAndReadsBack(t *testing.T) {
 	if err != nil || len(back.Stocks) != 2 || back.Largest.Symbol != "AAA" {
 		t.Fatalf("read back: %v %+v", err, back)
 	}
-	if strings.Count(string(one), "\n") != 9 {
+	if strings.Count(string(one), "\n") != 10 {
 		t.Fatalf("layout:\n%s", one)
 	}
 }

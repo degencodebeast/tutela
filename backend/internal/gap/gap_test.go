@@ -79,3 +79,22 @@ func TestWorstUsesAnyRuleThatIsPluggedIn(t *testing.T) {
 		t.Fatalf("%+v", g)
 	}
 }
+
+func TestWorstFallIgnoresRisesAndNeedsARealFall(t *testing.T) {
+	ups := []gap.Update{
+		{Time: day1 + 9*h, Price: 50}, {Time: day1 + 17*h, Price: 60}, // +20% across window 1
+		{Time: day1 + 29*h, Price: 60}, {Time: day1 + 52*h, Price: 57}, // -5% across window 2
+	}
+	g, ok := gap.WorstFall(ups, gap.AcrossPauses(windows))
+	if !ok || g.Before != 60 || g.After != 57 || g.Percent > -4.9 || g.Percent < -5.1 {
+		t.Fatalf("fall %+v ok %v", g, ok)
+	}
+	worst, _ := gap.Worst(ups, gap.AcrossPauses(windows))
+	if worst.Percent < 19.9 {
+		t.Fatalf("worst should be the rise: %+v", worst)
+	}
+	rise := []gap.Update{{Time: day1 + 9*h, Price: 50}, {Time: day1 + 17*h, Price: 60}}
+	if _, ok := gap.WorstFall(rise, gap.AcrossPauses(windows)); ok {
+		t.Fatal("a rise counted as a fall")
+	}
+}

@@ -13,6 +13,8 @@ type Result struct {
 	Source  ResultSource  `json:"source"`
 	Stocks  []ResultStock `json:"stocks"`
 	Largest ResultLargest `json:"largest"`
+	// LargestFall is the largest fall of any stock: the number a loan is stressed with. Empty when no stock fell.
+	LargestFall ResultLargest `json:"largestFall"`
 }
 
 // ResultWindow is the pinned window. Text is the line the panel shows.
@@ -43,9 +45,12 @@ type ResultStock struct {
 	Date        string   `json:"date"`
 	Before      string   `json:"before"`
 	After       string   `json:"after"`
+	// FallPercent and FallDate are the stock's worst fall across a pause (negative percent); empty when it never fell.
+	FallPercent string `json:"fallPercent"`
+	FallDate    string `json:"fallDate"`
 }
 
-// ResultLargest is the largest move of any stock, signed.
+// ResultLargest is the largest move of one kind of any stock, signed.
 type ResultLargest struct {
 	Symbol  string `json:"symbol"`
 	Percent string `json:"percent"`
@@ -66,7 +71,7 @@ func ParseResult(b []byte) (Result, error) {
 
 // FromResult serves the stocks of a result as a Source.
 func FromResult(r Result) (Source, error) {
-	out := make(fixed, 0, len(r.Stocks))
+	out := fixed{window: r.Window.Text}
 	for _, s := range r.Stocks {
 		pct, err := strconv.ParseFloat(s.Percent, 64)
 		if err != nil {
@@ -80,11 +85,15 @@ func FromResult(r Result) (Source, error) {
 		if err != nil {
 			return nil, fmt.Errorf("gap result: after of %s: %w", s.Symbol, err)
 		}
-		out = append(out, StockGap{Symbol: s.Symbol, HistoryFrom: s.HistoryFrom, Gap: Gap{Percent: pct, Date: s.Date, Before: before, After: after}})
+		out.gaps = append(out.gaps, StockGap{Symbol: s.Symbol, HistoryFrom: s.HistoryFrom, Gap: Gap{Percent: pct, Date: s.Date, Before: before, After: after}})
 	}
 	return out, nil
 }
 
-type fixed []StockGap
+type fixed struct {
+	gaps   []StockGap
+	window string
+}
 
-func (f fixed) All() []StockGap { return f }
+func (f fixed) All() []StockGap { return f.gaps }
+func (f fixed) Window() string  { return f.window }

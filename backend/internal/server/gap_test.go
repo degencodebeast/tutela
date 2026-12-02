@@ -12,6 +12,7 @@ import (
 type fakeGaps []gap.StockGap
 
 func (f fakeGaps) All() []gap.StockGap { return f }
+func (f fakeGaps) Window() string      { return "Chainlink feed data on Base, Sep 1 to Dec 1, 2026" }
 
 func TestGapRouteReturnsWorstGapAndDatePerStock(t *testing.T) {
 	src := fakeGaps{
@@ -23,12 +24,16 @@ func TestGapRouteReturnsWorstGapAndDatePerStock(t *testing.T) {
 		t.Fatalf("status %d body %s", code, body)
 	}
 	var out struct {
+		Window string `json:"window"`
 		Stocks []struct {
 			Symbol, Percent, Direction, Date, HistoryFrom, Before, After string
 		} `json:"stocks"`
 	}
 	if err := json.Unmarshal([]byte(body), &out); err != nil {
 		t.Fatal(err)
+	}
+	if out.Window != "Chainlink feed data on Base, Sep 1 to Dec 1, 2026" {
+		t.Fatalf("window %q", out.Window)
 	}
 	if len(out.Stocks) != 2 {
 		t.Fatalf("stocks %+v", out.Stocks)

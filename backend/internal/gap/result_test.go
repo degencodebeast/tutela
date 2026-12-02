@@ -20,6 +20,9 @@ func TestResultServesItsStocksAsASource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if src.Window() != "Chainlink feed data on Base, Sep 1 to Dec 1, 2026" {
+		t.Fatalf("window %q", src.Window())
+	}
 	got := src.All()
 	if len(got) != 1 || got[0].Symbol != "NVDA" || got[0].Percent != -3.41 || got[0].Date != "2026-10-12" ||
 		got[0].Before != 190.25 || got[0].After != 183.76 || got[0].HistoryFrom != "2026-09-02" {

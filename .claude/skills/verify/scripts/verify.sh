@@ -68,7 +68,7 @@ if run "$EVD/fork.log" ./scripts/start-fork.sh; then green; sed 's/^/  /' "$EVD/
 step "guard deploy on the fork"
 if run "$EVD/deploy.log" ./scripts/deploy-fork.sh; then green; tail -1 "$EVD/deploy.log" | sed 's/^/  /'; else red "see $EVD/deploy.log"; finish; fi
 
-rm -f logs/walking-path.png logs/health-page.png logs/weekend-page.png logs/weekend-live-page.png logs/loan-guard.png logs/borrow.png logs/borrow-guard.png logs/region-page.png logs/terms-page.png logs/waitlist-light.png logs/waitlist-dark.png "$EVD/page-path.png" "$EVD/health-page.png" "$EVD/weekend-page.png" "$EVD/weekend-live-page.png" "$EVD/loan-guard.png" "$EVD/borrow.png" "$EVD/borrow-guard.png" "$EVD/region-page.png" "$EVD/terms-page.png"
+rm -f logs/walking-path.png logs/health-page.png logs/weekend-page.png logs/weekend-live-page.png logs/gap-page.png logs/loan-guard.png logs/borrow.png logs/borrow-guard.png logs/region-page.png logs/terms-page.png logs/waitlist-light.png logs/waitlist-dark.png "$EVD/page-path.png" "$EVD/health-page.png" "$EVD/weekend-page.png" "$EVD/weekend-live-page.png" "$EVD/gap-page.png" "$EVD/loan-guard.png" "$EVD/borrow.png" "$EVD/borrow-guard.png" "$EVD/region-page.png" "$EVD/terms-page.png"
 step "page path (stage, protect, page)"
 if run "$EVD/page-path.log" ./scripts/page-path.sh; then
   green; grep -E "Staged loan|passed" "$EVD/page-path.log" | sed 's/^/  /'
@@ -89,11 +89,19 @@ else
   else red "see $EVD/region.log"; tail -15 "$EVD/region.log"; fi
 fi
 
+# A mainnet READ (eth_getLogs and eth_call on Base, no write, no key): rebuild the gap history over the pinned window and
+# compare the bytes with the committed result. The same bytes are a PASS. The fork is not used for this step.
+step "gap history bytes (mainnet read)"
+if run "$EVD/gaphistory.log" bash -c 'cd backend && go run ./cmd/gaphistory -range-size "${GAP_RANGE_SIZE:-20000}" -check internal/gap/gap-history.json'; then
+  green; grep -E "^(largest|SAME)" "$EVD/gaphistory.log" | sed 's/^/  /'
+else red "see $EVD/gaphistory.log"; tail -5 "$EVD/gaphistory.log"; fi
+
 step "screenshot saved"
 if [ -s logs/walking-path.png ]; then cp logs/walking-path.png "$EVD/page-path.png"; green; echo "  $EVD/page-path.png"; else red "no screenshot"; fi
 if [ -s logs/health-page.png ]; then cp logs/health-page.png "$EVD/health-page.png"; echo "  $EVD/health-page.png"; fi
 if [ -s logs/weekend-page.png ]; then cp logs/weekend-page.png "$EVD/weekend-page.png"; echo "  $EVD/weekend-page.png"; fi
 if [ -s logs/weekend-live-page.png ]; then cp logs/weekend-live-page.png "$EVD/weekend-live-page.png"; echo "  $EVD/weekend-live-page.png"; fi
+if [ -s logs/gap-page.png ]; then cp logs/gap-page.png "$EVD/gap-page.png"; echo "  $EVD/gap-page.png"; fi
 if [ -s logs/loan-guard.png ]; then cp logs/loan-guard.png "$EVD/loan-guard.png"; echo "  $EVD/loan-guard.png"; fi
 if [ -s logs/borrow.png ]; then cp logs/borrow.png "$EVD/borrow.png"; echo "  $EVD/borrow.png"; fi
 if [ -s logs/borrow-guard.png ]; then cp logs/borrow-guard.png "$EVD/borrow-guard.png"; echo "  $EVD/borrow-guard.png"; fi

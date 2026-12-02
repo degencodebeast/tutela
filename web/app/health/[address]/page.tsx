@@ -27,7 +27,7 @@ function Message({ text, retryHref }: { text: string; retryHref?: string }) {
 
 async function Gaps({ held }: { held: string[] }) {
   const result = await fetchGaps();
-  return <GapPanel gaps={result.kind === "ok" ? result.gaps : null} held={held} />;
+  return <GapPanel data={result.kind === "ok" ? result.data : null} held={held} />;
 }
 
 async function Body({ address }: { address: string }) {
