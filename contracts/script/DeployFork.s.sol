@@ -19,9 +19,6 @@ contract DeployFork is Script {
     address constant TAKER = 0x8481204E528735aF2F3391AD98f36E757A56D695;
     /// Morpho Blue on Base: the flash loan of protect.
     address constant MORPHO = 0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb;
-    /// PLACEHOLDER until the pool measurements set a slice cap per stock: the same cap, in USDC, for every
-    /// stock. Fork only: run() refuses any chain that is not a local Anvil node.
-    uint256 constant PLACEHOLDER_SLICE_CAP = 50_000e6;
     /// PLACEHOLDER until the builder provides the fee recipient: Anvil's first dev account, the fork deployer.
     address constant PLACEHOLDER_FEE_RECIPIENT = 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266;
     /// The newer Aerodrome CL factory: one stock/USDC pool per stock at tick spacing 10 (FORK_FACTS.md, Pools).
@@ -43,7 +40,7 @@ contract DeployFork is Script {
             TAKER,
             MORPHO,
             _pools(ISpokeLoan(address(spoke))),
-            _placeholderSliceCaps(),
+            _sliceCaps(),
             PLACEHOLDER_FEE_RECIPIENT,
             msg.sender
         );
@@ -65,10 +62,18 @@ contract DeployFork is Script {
         }
     }
 
-    function _placeholderSliceCaps() internal pure returns (uint256[9] memory caps) {
-        for (uint256 r; r < 9; r++) {
-            if (r != USDC_RESERVE) caps[r] = PLACEHOLDER_SLICE_CAP;
-        }
+    /// Slice cap per reserve id, in USDC of repay: the largest sale whose price impact fits the impact budget
+    /// left under the band ceiling, measured at the pinned block (FORK_FACTS.md, baseBand and slice cap per stock).
+    /// Pool liquidity moves, so a mainnet deploy measures them again.
+    function _sliceCaps() internal pure returns (uint256[9] memory caps) {
+        caps[0] = 243_079e6; // AAPLc
+        caps[1] = 215_385e6; // AMZNc
+        caps[2] = 223_194e6; // GOOGLc
+        caps[3] = 113_726e6; // METAc
+        caps[4] = 160_765e6; // MSFTc
+        caps[5] = 217_916e6; // NVDAc
+        caps[6] = 193_139e6; // TSLAc
+        caps[8] = 195_144e6; // SPCXc
     }
 
     /// The node answering the script reports itself as Anvil.
