@@ -422,12 +422,13 @@ export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suff
             {on ? (
               <>
                 <div className="t-switch" role="group" aria-label="Guard switch">
-                  <button type="button" aria-pressed={!stopped} onClick={() => (stopped ? openTopUp() : undefined)}>
+                  <button type="button" aria-pressed={!stopped} disabled={!walletReady} onClick={() => (stopped ? openTopUp() : undefined)}>
                     On
                   </button>
                   <button
                     type="button"
                     aria-pressed={stopped}
+                    disabled={!walletReady}
                     onClick={() => (stopped ? undefined : setStep({ kind: "flow", flow: "turnOff", phase: "confirm" }))}
                   >
                     Off
@@ -597,21 +598,21 @@ function FlowPanel(props: {
       break;
     case "checkFail":
       text = `Your wallet cannot sign the two permissions: ${flow.detail ?? "unknown reason"}.`;
-      button = { label: "Try again", on: actions.startSetup };
+      button = { label: "Try again", on: actions.startSetup, disabled: !props.walletReady };
       break;
     case "sig1":
       text = "Lets Aave's two position managers act for your account on this market. They cannot borrow.";
       note = `Your wallet shows Aave's contract. ${props.limitsText}`;
-      button = { label: "Sign 1 of 2", on: actions.signFirst };
+      button = { label: "Sign 1 of 2", on: actions.signFirst, disabled: !props.walletReady };
       break;
     case "sig2":
       text = `Lets the Tutela guard withdraw up to ${props.draft.allowance} ${symbol} from your loan, only to repay it.`;
       note = "Your wallet shows Aave's contract.";
-      button = { label: "Sign 2 of 2", on: actions.signSecond };
+      button = { label: "Sign 2 of 2", on: actions.signSecond, disabled: !props.walletReady };
       break;
     case "send":
       text = "Send 1 transaction to turn the guard on.";
-      button = { label: "Send", on: actions.sendSetupTx };
+      button = { label: "Send", on: actions.sendSetupTx, disabled: !props.walletReady };
       break;
     case "confirm":
       text = "Turn guard off: one signature and one transaction.";
@@ -627,7 +628,7 @@ function FlowPanel(props: {
     case "rejected":
     case "failed":
       text = flow.detail ?? "";
-      button = { label: "Try again", on: retry[flow.flow] };
+      button = { label: "Try again", on: retry[flow.flow], disabled: !props.walletReady };
       break;
     default: {
       const _exhaustive: never = flow.phase;

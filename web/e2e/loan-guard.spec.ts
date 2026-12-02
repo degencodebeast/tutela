@@ -345,6 +345,18 @@ test("error states: wallet rejected, transaction failed, wrong network", async (
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   await page.getByRole("button", { name: "Back to setup" }).click();
 
+  // Wrong network in the middle of setup: every step button is off and the line says what to do; back on Base, the flow goes on.
+  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await expect(page.getByRole("button", { name: "Sign 1 of 2" })).toBeEnabled();
+  await setWallet(page, { chain: "0x1" });
+  await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
+  await expect(page.getByTestId("wrong-network")).toHaveText("Switch your wallet to Base.");
+  await expect(page.getByRole("button", { name: "Sign 1 of 2" })).toBeDisabled();
+  await setWallet(page, { chain: null });
+  await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
+  await expect(page.getByRole("button", { name: "Sign 1 of 2" })).toBeEnabled();
+  await page.getByRole("button", { name: "Back to setup" }).click();
+
   // Wrong network: writes stay off and the page says what to do.
   await setWallet(page, { chain: "0x1" });
   await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
@@ -359,8 +371,24 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   const before = Number(await page.getByTestId("health-factor").innerText());
   expect(before).toBeLessThan(1.4);
 
+  // A slow health-after read: the withdraw button stays off until the read for the exact amount returns, and a click in between sends nothing (R22).
+  let delayMs = 1500;
+  await page.route("**/api/after/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    await route.continue();
+  });
+  const withdrawButton = page.getByRole("button", { name: "Withdraw stock" });
   await page.getByRole("tab", { name: "Withdraw" }).click();
   await page.getByRole("region", { name: "Repay, withdraw and supply" }).getByRole("radio", { name: "NVDAc" }).click();
+  await page.locator("#money-amount").fill("0.001");
+  await expect(withdrawButton).toBeDisabled({ timeout: 500 });
+  await expect(page.getByTestId("money-reason")).toHaveText("Reading the health factor after.");
+  await withdrawButton.click({ force: true });
+  expect((await wallet(page)).hashes).toHaveLength(0);
+  await expect(page.getByTestId("withdraw-blocked")).toBeVisible({ timeout: 10_000 });
+  await expect(withdrawButton).toBeDisabled();
+  expect((await wallet(page)).hashes).toHaveLength(0);
+  delayMs = 0;
   await page.locator("#money-amount").fill("1");
   await expect(page.getByTestId("withdraw-blocked")).toHaveText("This would take your health factor under 1.4. Withdraw less.");
   await expect(page.getByRole("button", { name: "Withdraw stock" })).toBeDisabled();
@@ -379,6 +407,17 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await expect(page.getByTestId("withdraw-blocked")).toHaveCount(0);
   await page.getByRole("button", { name: "Withdraw stock" }).click();
   await expect(page.getByTestId("money-message")).toHaveText("Withdraw done: 1 NVDAc.");
+
+  // Small then large, fast: the small amount is allowed, the large one is not, and the old "allowed" never carries over.
+  await page.locator("#money-amount").fill("0.5");
+  await expect(withdrawButton).toBeEnabled({ timeout: 10_000 });
+  delayMs = 2000;
+  await page.locator("#money-amount").fill("9");
+  await expect(withdrawButton).toBeDisabled({ timeout: 500 });
+  await withdrawButton.click({ force: true });
+  await expect(page.getByTestId("withdraw-blocked")).toBeVisible({ timeout: 10_000 });
+  await expect(withdrawButton).toBeDisabled();
+  await expect(page.getByTestId("money-message")).not.toContainText("Withdraw done: 9");
   await keepHashes(page);
 });
 

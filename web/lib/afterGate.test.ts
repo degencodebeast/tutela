@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { afterKey, confirmBeforeSend, gateAfter, type AfterRead } from "./afterGate";
+
+const key = (units: bigint) => afterKey("withdraw", 5, units);
+const ok = (units: bigint, allowed = true): AfterRead => ({ key: key(units), result: { now: "1.50", after: "1.45", allowed } });
+
+describe("gateAfter: a withdraw runs only on a read for the exact amount in the box", () => {
+  it("is disabled with a reason while no read has returned", () => {
+    expect(gateAfter(null, key(7n))).toEqual({ ok: false, reason: "Reading the health factor after." });
+  });
+  it("is disabled while the read on screen is for an older amount, even if it said allowed", () => {
+    expect(gateAfter(ok(3n), key(900n))).toEqual({ ok: false, reason: "Reading the health factor after." });
+  });
+  it("is disabled when the read is for the same amount of another stock", () => {
+    const other: AfterRead = { key: afterKey("withdraw", 6, 7n), result: { now: "1.5", after: "1.5", allowed: true } };
+    expect(gateAfter(other, key(7n)).ok).toBe(false);
+  });
+  it("is disabled when the read failed, with a reason", () => {
+    expect(gateAfter({ key: key(7n), result: "error" }, key(7n))).toEqual({ ok: false, reason: "The health factor after could not be read. Try again." });
+  });
+  it("is disabled under the 1.4 limit", () => {
+    expect(gateAfter(ok(7n, false), key(7n))).toEqual({ ok: false, reason: "This would take your health factor under 1.4. Withdraw less." });
+  });
+  it("is enabled only for a matching read that says allowed", () => {
+    expect(gateAfter(ok(7n), key(7n))).toEqual({ ok: true, reason: null });
+  });
+  it("is disabled with nothing typed", () => {
+    expect(gateAfter(ok(7n), null)).toEqual({ ok: false, reason: null });
+  });
+});
+
+describe("confirmBeforeSend: the read is made again for the amount being sent", () => {
+  it("refuses when the fresh read is under the limit, whatever the screen said", async () => {
+    const r = await confirmBeforeSend(async () => ({ now: "1.5", after: "1.39", allowed: false }));
+    expect(r.ok).toBe(false);
+  });
+  it("refuses when the fresh read fails", async () => {
+    expect((await confirmBeforeSend(async () => "error")).ok).toBe(false);
+  });
+  it("allows when the fresh read says allowed", async () => {
+    expect(await confirmBeforeSend(async () => ({ now: "1.5", after: "1.41", allowed: true }))).toEqual({ ok: true, reason: null });
+  });
+});

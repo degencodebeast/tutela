@@ -4,42 +4,44 @@ import { useEffect, useState } from "react";
 import { formatUnits } from "viem";
 import { describeFailure, sendRepay, sendSupply, sendWithdraw, usdcBalance, type Wallet } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
+import { afterKey, confirmBeforeSend, gateAfter, type After, type AfterKey, type AfterRead } from "@/lib/afterGate";
 import { parseAllowance } from "@/lib/ruleInput";
 
 export type MoneyTab = "repay" | "withdraw" | "supply";
-
-type After = { now: string; after: string | null; allowed: boolean };
 
 const USDC_DECIMALS = 6;
 
 const TITLES: Record<MoneyTab, string> = { repay: "Repay", withdraw: "Withdraw", supply: "Supply" };
 
-/** Health factor after one repay or withdraw, read through the page server. Null while there is nothing to ask. */
-function useAfter(address: string, action: "repay" | "withdraw", reserve: number, units: bigint | null): After | "error" | null {
-  const [state, setState] = useState<After | "error" | null>(null);
+/** One health-factor-after read through the page server. "error" for any failure. */
+async function readAfter(address: string, action: "repay" | "withdraw", reserve: number, units: bigint, signal?: AbortSignal): Promise<After | "error"> {
+  try {
+    const res = await fetch(`/api/after/${address}?action=${action}&reserve=${reserve}&amount=${units}`, { signal });
+    if (!res.ok) return "error";
+    const body = (await res.json()) as { now?: unknown; after?: unknown; allowed?: unknown };
+    if (typeof body.now !== "string" || typeof body.allowed !== "boolean") return "error";
+    return { now: body.now, after: typeof body.after === "string" ? body.after : null, allowed: body.allowed };
+  } catch {
+    return "error";
+  }
+}
+
+/** The read for the question asked now. It keeps the question with the answer, so an older answer never passes for a newer one. */
+function useAfter(address: string, key: AfterKey | null, action: "repay" | "withdraw", reserve: number, units: bigint | null): AfterRead | null {
+  const [read, setRead] = useState<AfterRead | null>(null);
   useEffect(() => {
-    if (units === null) {
-      setState(null);
-      return;
-    }
+    if (key === null || units === null) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/after/${address}?action=${action}&reserve=${reserve}&amount=${units}`, { signal: controller.signal });
-        if (!res.ok) return setState("error");
-        const body = (await res.json()) as { now?: unknown; after?: unknown; allowed?: unknown };
-        if (typeof body.now !== "string" || typeof body.allowed !== "boolean") return setState("error");
-        setState({ now: body.now, after: typeof body.after === "string" ? body.after : null, allowed: body.allowed });
-      } catch {
-        if (!controller.signal.aborted) setState("error");
-      }
+      const result = await readAfter(address, action, reserve, units, controller.signal);
+      if (!controller.signal.aborted) setRead({ key, result });
     }, 300);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [address, action, reserve, units]);
-  return state;
+  }, [address, key, action, reserve, units]);
+  return read;
 }
 
 /**
@@ -70,17 +72,31 @@ export function MoneyPanel({
   const stock = stocks.find((s) => s.reserveId === reserveId);
   const decimals = tab === "repay" ? USDC_DECIMALS : (stock?.decimals ?? 8);
   const units = parseAllowance(amount, decimals);
-  const after = useAfter(view.address, tab === "repay" ? "repay" : "withdraw", tab === "repay" ? 7 : reserveId, tab === "supply" ? null : units);
+  const action = tab === "repay" ? "repay" : "withdraw";
+  const reserve = tab === "repay" ? 7 : reserveId;
+  const key = tab === "supply" || units === null ? null : afterKey(action, reserve, units);
+  const read = useAfter(view.address, key, action, reserve, tab === "supply" ? null : units);
+  // Only a read for the amount in the box now counts; any other read is treated as not yet read.
+  const shown = read !== null && read.key === key ? read.result : null;
+  const gate = tab === "supply" ? ({ ok: true, reason: null } as const) : gateAfter(read, key);
   const symbol = tab === "repay" ? "USDC" : (stock?.symbol ?? "");
-  const underLimit = tab === "withdraw" && after !== null && after !== "error" && !after.allowed;
+  const underLimit = tab === "withdraw" && shown !== null && shown !== "error" && !shown.allowed;
 
-  const ready = walletReady && wallet !== null && units !== null && !busy && !underLimit && (tab === "supply" || after !== "error");
+  const ready = walletReady && wallet !== null && units !== null && !busy && gate.ok;
 
   async function submit() {
     if (!wallet || units === null) return;
     setBusy(true);
     setMessage(null);
     try {
+      if (tab !== "supply") {
+        // The last check: read the health factor after again for the amount being sent.
+        const fresh = await confirmBeforeSend(() => readAfter(view.address, action, reserve, units));
+        if (!fresh.ok) {
+          setMessage({ tone: "error", text: fresh.reason ?? "Nothing was sent." });
+          return;
+        }
+      }
       if (tab === "repay") {
         const balance = await usdcBalance(wallet);
         if (balance < units) throw new Error(`Your wallet holds ${formatUnits(balance, USDC_DECIMALS)} USDC, less than this repay`);
@@ -172,7 +188,13 @@ export function MoneyPanel({
             <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
               {busy ? "Working" : `${TITLES[tab]} ${tab === "repay" ? "" : "stock"}`.trim()}
             </button>
-            {!walletReady ? <p className="t-note">Connect your wallet on the right network to continue.</p> : null}
+            {!walletReady ? (
+              <p className="t-note">Connect your wallet on the right network to continue.</p>
+            ) : gate.reason && !underLimit ? (
+              <p className="t-note" data-testid="money-reason">
+                {gate.reason}
+              </p>
+            ) : null}
           </div>
           {message ? (
             <p className="t-note" role={message.tone === "error" ? "alert" : "status"} data-testid="money-message">
@@ -192,12 +214,12 @@ export function MoneyPanel({
               <span className="n">
                 <small>after</small>
                 <span className="next" data-testid="health-after-value">
-                  {after === null ? "–" : after === "error" ? "?" : (after.after ?? "no debt")}
+                  {shown === null ? "–" : shown === "error" ? "?" : (shown.after ?? "no debt")}
                 </span>
               </span>
             </div>
             <span className="t-sub">
-              {after === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. Withdraw stops at 1.40."}
+              {shown === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. Withdraw stops at 1.40."}
             </span>
           </div>
         ) : null}
