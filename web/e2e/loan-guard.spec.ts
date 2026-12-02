@@ -147,12 +147,18 @@ async function runSetup(page: Page, allowance: string | null) {
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is on.");
 }
 
+/** Waits for a mined receipt and checks it succeeded. */
+async function succeeded(hash: Hex) {
+  await expect
+    .poll(async () => (await rpc<{ status: string } | null>("eth_getTransactionReceipt", [hash]))?.status, { timeout: 15_000 })
+    .toBe("0x1");
+}
+
 /** Sends a call from the borrower straight to the chain, as the borrower would from another app. Anvil only. */
 async function asBorrower(to: Address, data: Hex) {
   await rpc("anvil_impersonateAccount", [borrower]);
   const hash = await rpc<Hex>("eth_sendTransaction", [{ from: borrower, to, data, gas: "0x2dc6c0" }]);
-  const receipt = await rpc<{ status: string }>("eth_getTransactionReceipt", [hash]);
-  expect(receipt.status).toBe("0x1");
+  await succeeded(hash);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -373,8 +379,7 @@ async function prepareSecondStock() {
   const client = createWalletClient({ transport: http(RPC) });
   const send = async (to: Address, data: Hex) => {
     const hash = await client.request({ method: "eth_sendTransaction", params: [{ from: borrower, to, data, gas: "0x2dc6c0" }] });
-    const receipt = await rpc<{ status: string }>("eth_getTransactionReceipt", [hash]);
-    expect(receipt.status).toBe("0x1");
+    await succeeded(hash as Hex);
   };
   await send(token, encodeFunctionData({ abi: tokenAbi, functionName: "mint", args: [hub, 10n ** 18n] }));
   await send(token, encodeFunctionData({ abi: tokenAbi, functionName: "mint", args: [borrower, 100_000n] })); // 0.001 AAPLc
