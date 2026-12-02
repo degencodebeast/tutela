@@ -1,4 +1,4 @@
-import { secretHeaders } from "./serverSecret";
+import { apiRequest } from "./apiClient";
 
 export type Address = `0x${string}` & { readonly __brand: "Address" };
 
@@ -58,9 +58,8 @@ export function parseLoanView(raw: unknown): LoanView {
 
 /** Reads one loan through the server. Runs on the Next server; the browser never sees the API or the RPC. */
 export async function fetchLoan(address: Address): Promise<LoanResult> {
-  const base = process.env.TUTELA_API_URL ?? "http://127.0.0.1:8080";
   try {
-    const res = await fetch(`${base}/api/loan/${address}`, { cache: "no-store", headers: secretHeaders(process.env) });
+    const res = await apiRequest("loan", address);
     if (res.status === 503) return { kind: "error", message: "The chain data is not current right now. Try again in a minute." };
     if (!res.ok) return { kind: "error", message: `The server could not read this loan (status ${res.status}).` };
     return { kind: "ok", view: parseLoanView(await res.json()) };

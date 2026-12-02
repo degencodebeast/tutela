@@ -74,10 +74,10 @@ test("text that is not an address gets a plain message", async ({ page }) => {
   await expect(page.getByText("That is not a Base address.")).toBeVisible();
 });
 
-test("the response page never carries the RPC address or the shared secret", async ({ page }) => {
+test("the response page never carries the RPC address or the API token", async ({ page }) => {
   await page.goto(`/health/${stagedBorrower}`);
   const html = await page.content();
-  for (const name of ["TUTELA_SERVER_RPC_URL", "TUTELA_RPC_URL", "TUTELA_SECRET_VALUE"]) {
+  for (const name of ["TUTELA_SERVER_RPC_URL", "TUTELA_RPC_URL", "TUTELA_API_TOKEN"]) {
     const value = process.env[name];
     if (value) expect(html, name).not.toContain(value);
   }

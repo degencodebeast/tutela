@@ -23,15 +23,13 @@ func ServerRPCURL() (string, error) { return requiredEnv("TUTELA_SERVER_RPC_URL"
 // KeeperRPCURL returns the keeper's RPC address from TUTELA_KEEPER_RPC_URL. It never falls back to the server's.
 func KeeperRPCURL() (string, error) { return requiredEnv("TUTELA_KEEPER_RPC_URL") }
 
-// Secret returns the shared secret header name and value from TUTELA_SECRET_HEADER and TUTELA_SECRET_VALUE. Never print the value.
-func Secret() (name, value string, err error) {
-	if name, err = requiredEnv("TUTELA_SECRET_HEADER"); err != nil {
+// APIToken returns the bearer token the page server sends (TUTELA_API_TOKEN) and the optional previous one
+// (TUTELA_API_TOKEN_PREVIOUS, set only while the token rotates; empty when unset). Never print either value.
+func APIToken() (token, previous string, err error) {
+	if token, err = requiredEnv("TUTELA_API_TOKEN"); err != nil {
 		return "", "", err
 	}
-	if value, err = requiredEnv("TUTELA_SECRET_VALUE"); err != nil {
-		return "", "", err
-	}
-	return name, value, nil
+	return token, os.Getenv("TUTELA_API_TOKEN_PREVIOUS"), nil
 }
 
 // Root returns the repository root from TUTELA_ROOT, or the working directory.

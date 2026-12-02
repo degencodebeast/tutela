@@ -19,13 +19,13 @@ func capture() (*[]string, func(string, ...any)) {
 	return &lines, func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 }
 
-const secretName, secretValue = "x-tutela-secret", "SECRETVALUE"
+const secretValue = "SECRETVALUE"
 const someAddress = "0x00000000000000000000000000000000000dEaD1"
 
 func chain(t *testing.T, logf func(string, ...any)) http.Handler {
 	t.Helper()
 	inner := New(config.Config{Guard: common.Address{0xAA}}, stubReader{}) // a guard is deployed, so the loan route reads
-	guarded, err := RequireSecret(secretName, secretValue, inner)
+	guarded, err := RequireBearer(secretValue, "", inner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestAccessLogOffWhenNoLogFunction(t *testing.T) {
 	lines, _ := capture()
 	h := chain(t, nil)
 	req := httptest.NewRequest("GET", "/api/loan/"+someAddress, nil)
-	req.Header.Set(secretName, secretValue)
+	req.Header.Set("Authorization", "Bearer "+secretValue)
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	if len(*lines) != 0 {
 		t.Fatalf("logged with no log function: %q", *lines)
@@ -58,12 +58,12 @@ func TestAccessLogRecordsRoutePatternAndStatusNeverAnAddress(t *testing.T) {
 	h := chain(t, logf)
 
 	ok := httptest.NewRequest("GET", "/api/loan/"+someAddress+"?x=secretquery", nil)
-	ok.Header.Set(secretName, secretValue)
+	ok.Header.Set("Authorization", "Bearer "+secretValue)
 	h.ServeHTTP(httptest.NewRecorder(), ok)
 	refused := httptest.NewRequest("GET", "/api/loan/"+someAddress, nil) // no secret: 401, never reaches the mux
 	h.ServeHTTP(httptest.NewRecorder(), refused)
 	other := httptest.NewRequest("GET", "/somewhere/"+someAddress, nil)
-	other.Header.Set(secretName, secretValue)
+	other.Header.Set("Authorization", "Bearer "+secretValue)
 	h.ServeHTTP(httptest.NewRecorder(), other)
 
 	want := []string{"api GET /api/loan/:address 200", "api GET /api/loan/:address 401", "api GET (unmatched) 404"}

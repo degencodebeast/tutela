@@ -17,10 +17,9 @@ done
 export TUTELA_RPC_URL="http://127.0.0.1:${FORK_PORT}"
 export TUTELA_SERVER_RPC_URL="$TUTELA_RPC_URL"
 export TUTELA_KEEPER_RPC_URL="$TUTELA_RPC_URL"
-# Local-only throwaway secret for the shared secret header; the real value is set on the hosts.
-export TUTELA_SECRET_HEADER="x-tutela-secret"
-TUTELA_SECRET_VALUE="$(openssl rand -hex 16)"
-export TUTELA_SECRET_VALUE
+# Local-only throwaway bearer token; the real value is set on the hosts.
+TUTELA_API_TOKEN="$(openssl rand -hex 16)"
+export TUTELA_API_TOKEN
 # Local run: no Vercel, so the page server takes its country from this server-only value.
 export TUTELA_DEV_COUNTRY="DE"
 # Test runs only: the API server logs method, route pattern and status per request (no address, no header, no query).
@@ -40,7 +39,7 @@ trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do
   # The server must be our own process: if it exited (for example on a bound port), stop here, loudly.
   kill -0 "$SERVER_PID" 2>/dev/null || { echo "server exited at start (see logs/server.log)" >&2; exit 1; }
-  curl -sf -o /dev/null -H "$TUTELA_SECRET_HEADER: $TUTELA_SECRET_VALUE" "$TUTELA_API_URL/api/loan/$STAGED_BORROWER" && break
+  curl -sf -o /dev/null -H "Authorization: Bearer $TUTELA_API_TOKEN" "$TUTELA_API_URL/api/loan/$STAGED_BORROWER" && break
   sleep 1
 done
 

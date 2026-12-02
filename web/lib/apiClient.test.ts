@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiBase, apiRequest, bearerHeaders } from "./apiClient";
+import type { Address } from "./loanApi";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+const address = "0x00000000000000000000000000000000000000a1" as Address;
+
+describe("bearerHeaders", () => {
+  it("sends Authorization: Bearer with the server-only token", () => {
+    expect(bearerHeaders({ TUTELA_API_TOKEN: "tok-123" })).toEqual({ Authorization: "Bearer tok-123" });
+  });
+  it("throws when the token is missing or empty, so a call never goes out without it", () => {
+    expect(() => bearerHeaders({})).toThrow("TUTELA_API_TOKEN");
+    expect(() => bearerHeaders({ TUTELA_API_TOKEN: "" })).toThrow("TUTELA_API_TOKEN");
+  });
+  it("never sends the previous token", () => {
+    const headers = bearerHeaders({ TUTELA_API_TOKEN: "new", TUTELA_API_TOKEN_PREVIOUS: "old" });
+    expect(JSON.stringify(headers)).not.toContain("old");
+  });
+  it("does not keep the old custom header pair", () => {
+    const headers = bearerHeaders({ TUTELA_API_TOKEN: "t", TUTELA_SECRET_HEADER: "x-tutela-secret", TUTELA_SECRET_VALUE: "v" });
+    expect(Object.keys(headers)).toEqual(["Authorization"]);
+  });
+});
+
+describe("apiRequest", () => {
+  it("calls the fixed route for each endpoint with the bearer header, no redirects, no cache and a timeout", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok-123");
+    vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await apiRequest("health", address);
+    await apiRequest("loan", address);
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([url]) => url)).toEqual([`http://api.test:9/api/health/${address}`, `http://api.test:9/api/loan/${address}`]);
+    for (const [, init] of calls) {
+      expect(init.headers).toEqual({ Authorization: "Bearer tok-123" });
+      expect(init.redirect).toBe("error");
+      expect(init.cache).toBe("no-store");
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+    }
+  });
+  it("refuses an endpoint name or an address that is not on the fixed map", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok-123");
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(apiRequest("admin" as "loan", address)).rejects.toThrow();
+    await expect(apiRequest("loan", "0xa1/../../admin" as Address)).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("fails when no token is set, without calling the server", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "");
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(apiRequest("loan", address)).rejects.toThrow("TUTELA_API_TOKEN");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("times out a server that never answers", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok-123");
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => new Promise((_res, rej) => {
+      init.signal?.addEventListener("abort", () => rej(new DOMException("aborted", "TimeoutError")));
+    }));
+    await expect(apiRequest("loan", address, 20)).rejects.toThrow();
+  });
+});
+
+describe("apiBase", () => {
+  it("defaults to the local server", () => {
+    vi.stubEnv("TUTELA_API_URL", "");
+    expect(apiBase({})).toBe("http://127.0.0.1:8080");
+  });
+});

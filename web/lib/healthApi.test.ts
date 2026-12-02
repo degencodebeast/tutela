@@ -3,8 +3,7 @@ import { fetchHealth } from "./healthApi";
 import type { Address } from "./loanApi";
 
 beforeEach(() => {
-  vi.stubEnv("TUTELA_SECRET_HEADER", "x-tutela-secret");
-  vi.stubEnv("TUTELA_SECRET_VALUE", "unit-test-value");
+  vi.stubEnv("TUTELA_API_TOKEN", "unit-test-value");
 });
 afterEach(() => {
   vi.unstubAllGlobals();

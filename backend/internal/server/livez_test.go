@@ -17,7 +17,7 @@ import (
 
 func securedWithLivez(t *testing.T) http.Handler {
 	t.Helper()
-	secured, err := server.RequireSecret("X-Tutela-Secret", "s3cret", server.New(mainnetNoGuard(), fakeReader{}))
+	secured, err := server.RequireBearer("s3cret", "", server.New(mainnetNoGuard(), fakeReader{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestServerBinary_startFailuresAreClear(t *testing.T) {
 
 func TestRequireReady_notReady_answers503ForApiAndKeepsLivezOk(t *testing.T) {
 	ready := false
-	inner, err := server.RequireSecret("X-Tutela-Secret", "s3cret", server.RequireReady(func() bool { return ready }, server.New(mainnetNoGuard(), fakeReader{})))
+	inner, err := server.RequireBearer("s3cret", "", server.RequireReady(func() bool { return ready }, server.New(mainnetNoGuard(), fakeReader{})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestRequireReady_notReady_answers503ForApiAndKeepsLivezOk(t *testing.T) {
 	api := func() int {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/api/health/0x00000000000000000000000000000000000000a1", nil)
-		req.Header.Set("X-Tutela-Secret", "s3cret")
+		req.Header.Set("Authorization", "Bearer s3cret")
 		h.ServeHTTP(w, req)
 		return w.Code
 	}

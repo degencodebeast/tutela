@@ -27,16 +27,16 @@ Outside a container the listen address defaults to `127.0.0.1:8080`.
 Set these when you run it (never in the image, never in a file in the repository):
 
 - `TUTELA_SERVER_RPC_URL`
-- `TUTELA_SECRET_HEADER`
-- `TUTELA_SECRET_VALUE`
+- `TUTELA_API_TOKEN`
+- `TUTELA_API_TOKEN_PREVIOUS` (only while the token rotates; the server accepts both)
 
-The page host needs the same `TUTELA_CONFIG` value, plus `TUTELA_API_URL` and the same secret pair.
+The page host needs the same `TUTELA_CONFIG` value, plus `TUTELA_API_URL` and the same `TUTELA_API_TOKEN` (never `TUTELA_API_TOKEN_PREVIOUS`; the page sends only the current token).
 `TUTELA_CONFIG` unset means `config/tutela.json`. Set but empty is refused. Do not create it with an empty value.
 `TUTELA_START_CHECK_TIMEOUT` can only shorten the start-check limit. Leave it unset.
 
 ## Health and refusals
 
-- `GET /livez` returns exactly `ok`, with no secret and no other data. Every other route needs the secret header.
+- `GET /livez` returns exactly `ok`, with no secret and no other data. Every other route needs `Authorization: Bearer <TUTELA_API_TOKEN>`; a missing or wrong token gets 401.
 - The container health check is `/app/server -healthcheck`. It calls `/livez` and exits 0 or 1.
 - The server refuses to start, and names only the failed check, for: a missing variable, a `TUTELA_CONFIG` outside the
   two allowed paths, a chain id other than 8453, an Anvil RPC node, a chain that is not live (the latest block older

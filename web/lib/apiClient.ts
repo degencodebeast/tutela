@@ -1,0 +1,44 @@
+import type { Address } from "./loanApi";
+
+export type ApiEnv = Readonly<Record<string, string | undefined>>;
+
+/** The only routes the page server may call on the Go server. A caller picks a name, never a path. */
+const ENDPOINTS = {
+  health: (address: Address) => `/api/health/${address}`,
+  loan: (address: Address) => `/api/loan/${address}`,
+} as const;
+
+export type Endpoint = keyof typeof ENDPOINTS;
+
+const CALL_TIMEOUT_MS = 10_000;
+
+export function apiBase(env: ApiEnv): string {
+  return env.TUTELA_API_URL || "http://127.0.0.1:8080";
+}
+
+/**
+ * The bearer header for calls to the Go server. Server code only: the token comes from a server-only
+ * environment value and never reaches the browser. Throws when it is missing, so a call never goes out without it.
+ * The previous token (rotation) is only for the Go server to accept; it is never sent.
+ */
+export function bearerHeaders(env: ApiEnv): Record<string, string> {
+  const token = env.TUTELA_API_TOKEN;
+  if (!token) throw new Error("TUTELA_API_TOKEN must be set");
+  return { Authorization: `Bearer ${token}` };
+}
+
+/**
+ * One call to the Go server. The path comes from the fixed map, the address must be well formed, a redirect is an
+ * error (the token never follows one) and a silent server ends the call after the timeout.
+ */
+export async function apiRequest(endpoint: Endpoint, address: Address, timeoutMs: number = CALL_TIMEOUT_MS): Promise<Response> {
+  const route = Object.hasOwn(ENDPOINTS, endpoint) ? ENDPOINTS[endpoint] : undefined;
+  if (!route) throw new Error("unknown endpoint");
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("bad address");
+  return fetch(`${apiBase(process.env)}${route(address)}`, {
+    cache: "no-store",
+    headers: bearerHeaders(process.env),
+    redirect: "error",
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}

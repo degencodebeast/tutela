@@ -1,4 +1,4 @@
-// Command server serves the API the page reads. RPC from TUTELA_SERVER_RPC_URL (never printed); every request needs the shared secret header.
+// Command server serves the API the page reads. RPC from TUTELA_SERVER_RPC_URL (never printed); every request needs the bearer token.
 // Only GET /livez answers without it. The flag -healthcheck calls /livez on the listen address and exits 0 or 1.
 package main
 
@@ -86,7 +86,7 @@ func main() {
 	} else {
 		log.Printf("server on %s, mode %s, no guard deployed", addr, cfg.Mode)
 	}
-	secretName, secretValue, err := config.Secret()
+	apiToken, apiTokenPrevious, err := config.APIToken()
 	if err != nil {
 		log.Fatalf("start failed: %v", err)
 	}
@@ -97,7 +97,7 @@ func main() {
 		go monitor.Run(ctx)
 		api = server.RequireReady(monitor.Ready, api)
 	}
-	secured, err := server.RequireSecret(secretName, secretValue, api)
+	secured, err := server.RequireBearer(apiToken, apiTokenPrevious, api)
 	if err != nil {
 		log.Fatalf("start failed: %v", err)
 	}

@@ -34,15 +34,19 @@ func TestNoFallbackToTheOtherURL(t *testing.T) {
 	}
 }
 
-func TestSecretFromEnvironment(t *testing.T) {
-	t.Setenv("TUTELA_SECRET_HEADER", "X-Tutela-Secret")
-	t.Setenv("TUTELA_SECRET_VALUE", "v")
-	name, value, err := config.Secret()
-	if err != nil || name != "X-Tutela-Secret" || value != "v" {
-		t.Fatalf("%q %q %v", name, value, err)
+func TestAPITokenFromEnvironment(t *testing.T) {
+	t.Setenv("TUTELA_API_TOKEN", "live")
+	t.Setenv("TUTELA_API_TOKEN_PREVIOUS", "")
+	token, previous, err := config.APIToken()
+	if err != nil || token != "live" || previous != "" {
+		t.Fatalf("%q %q %v", token, previous, err)
 	}
-	t.Setenv("TUTELA_SECRET_VALUE", "")
-	if _, _, err := config.Secret(); err == nil {
-		t.Fatal("empty secret accepted")
+	t.Setenv("TUTELA_API_TOKEN_PREVIOUS", "old")
+	if token, previous, err = config.APIToken(); err != nil || token != "live" || previous != "old" {
+		t.Fatalf("%q %q %v", token, previous, err)
+	}
+	t.Setenv("TUTELA_API_TOKEN", "")
+	if _, _, err := config.APIToken(); err == nil {
+		t.Fatal("empty token accepted")
 	}
 }
