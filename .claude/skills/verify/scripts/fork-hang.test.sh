@@ -82,9 +82,10 @@ out="$(cd "$tmp" && PATH="$tmp/fakebin:$PATH" BASE_RPC_URL="$dead" FORK_PORT=868
 check "never-answering fork: fails once with exit 1" "$rc" 1
 echo "$out" | grep -qi "not retrying" && ok "message says it does not retry" || bad "message: $out"
 args="$(cat "$tmp/fake.args" 2>/dev/null)"
-for flag in --compute-units-per-second --retries --timeout --fork-retry-backoff; do
+for flag in --retries --timeout --fork-retry-backoff; do
   echo "$args" | grep -q -- "$flag" && ok "anvil gets $flag" || bad "anvil lacks $flag"
 done
+echo "$args" | grep -q -- "--compute-units-per-second" && bad "CUPS flag passed with no setting" || ok "no CUPS flag when FORK_CUPS is unset"
 echo "$args" | grep -q "127.0.0.1:1" && bad "the fork source is in the anvil arguments" || ok "the fork source is not in the anvil arguments"
 sleep 0.5
 alive "$(cat "$tmp/fake.pid")" && bad "failed start left its anvil" || ok "failed start left no anvil"

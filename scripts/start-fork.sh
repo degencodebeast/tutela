@@ -14,13 +14,12 @@ fork_port_check || exit 1
 FORK_RPC="http://127.0.0.1:${FORK_PORT}"
 FORK_BLOCK="$(jq -r '.fork.blockNumber' config/tutela.json)"
 PID_FILE="logs/anvil.pid"
-# Upstream request settings (one block). The cap keeps bursts under the provider's rate limit; a throttled upstream
-# otherwise leaves the fork hanging. Each can be set from the environment. Anvil's own rpc cache stays on.
-FORK_CUPS="${FORK_CUPS:-100}"                           # assumed compute units per second (anvil default 330)
+# Upstream request settings (one block). FORK_CUPS is a rate cap, off unless set (a cap below anvil's 330 slows cold runs). Each can be set from the environment. Anvil's own rpc cache stays on.
+FORK_CUPS="${FORK_CUPS:-}"                              # assumed compute units per second; empty = no flag, anvil default 330
 FORK_RETRIES="${FORK_RETRIES:-3}"                       # retries of a timed-out upstream request (anvil default 5)
 FORK_TIMEOUT_MS="${FORK_TIMEOUT_MS:-30000}"             # timeout of one upstream request (anvil default 45000)
 FORK_RETRY_BACKOFF_MS="${FORK_RETRY_BACKOFF_MS:-1000}"  # first retry backoff
-for v in "$FORK_CUPS" "$FORK_RETRIES" "$FORK_TIMEOUT_MS" "$FORK_RETRY_BACKOFF_MS"; do
+for v in ${FORK_CUPS:+"$FORK_CUPS"} "$FORK_RETRIES" "$FORK_TIMEOUT_MS" "$FORK_RETRY_BACKOFF_MS"; do
   [[ "$v" =~ ^[0-9]+$ ]] || { echo "The fork upstream settings must be whole numbers." >&2; exit 1; }
 done
 mkdir -p logs
@@ -42,7 +41,7 @@ fi
 
 nohup anvil --quiet --host 127.0.0.1 --port "$FORK_PORT" \
   --fork-url fork_source --fork-block-number "$FORK_BLOCK" \
-  --compute-units-per-second "$FORK_CUPS" --retries "$FORK_RETRIES" --timeout "$FORK_TIMEOUT_MS" \
+  ${FORK_CUPS:+--compute-units-per-second "$FORK_CUPS"} --retries "$FORK_RETRIES" --timeout "$FORK_TIMEOUT_MS" \
   --fork-retry-backoff "$FORK_RETRY_BACKOFF_MS" >/dev/null 2>&1 &
 anvil_pid=$!
 echo "$anvil_pid" > "$PID_FILE"
