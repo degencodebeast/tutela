@@ -21,7 +21,7 @@ const DefaultPerpURL = "https://api.hyperliquid.xyz"
 
 const (
 	perpCacheTTL    = 30 * time.Second // the API allows about 60 of these calls a minute per IP
-	perpCallTimeout = 5 * time.Second
+	perpCallTimeout = 3 * time.Second  // well under the page call's 10 s, so a hung API leaves time for the Chainlink read
 	perpMaxBody     = 1 << 20
 	perpPrefix      = "xyz:"
 	perpRequestBody = `{"type":"metaAndAssetCtxs","dex":"xyz"}`
@@ -36,17 +36,24 @@ func PerpURL(fork bool, override string) string {
 	return DefaultPerpURL
 }
 
-// PerpClient reads the trade.xyz perp mark prices. One answer is cached for 30 seconds, so the page never calls the
-// API from a browser and many page loads make one call.
+// PerpClient reads the trade.xyz perp mark prices. One answer, or one failure, is kept for 30 seconds, so the page
+// never calls the API from a browser and many page loads make one call. Callers that arrive while a fetch runs wait
+// for that one fetch; no caller holds the lock while the network is used, and a cancelled caller stops waiting.
 type PerpClient struct {
 	baseURL string
 	http    *http.Client // its Timeout is perpCallTimeout
 	now     func() time.Time
 
-	mu      sync.Mutex
-	cached  map[string]*big.Rat
-	fetched time.Time
+	mu       sync.Mutex
+	cached   map[string]*big.Rat
+	fetched  time.Time
+	failure  error
+	failedAt time.Time
+	flight   *perpFlight
 }
+
+// perpFlight is one fetch in progress; done closes when it has stored its result.
+type perpFlight struct{ done chan struct{} }
 
 func NewPerpClient(baseURL string) *PerpClient {
 	return &PerpClient{
@@ -59,26 +66,61 @@ func NewPerpClient(baseURL string) *PerpClient {
 	}
 }
 
-// Marks returns markPx per stock symbol without the dex prefix ("NVDA"). A stock the API lacks, or with a null or
-// not positive markPx, is missing from the map. An error means the call failed; the caller falls back per stock.
+// Marks returns markPx per stock symbol without the dex prefix ("NVDA"), each with its age. A stock the API lacks, or
+// with a null or not positive markPx, is missing from the map. An error means the call failed (also: failed within the
+// last 30 s); the caller falls back per stock.
 func (c *PerpClient) Marks(ctx context.Context) (map[string]Quote, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.cached == nil || c.now().Sub(c.fetched) >= perpCacheTTL {
-		marks, err := c.fetch(ctx)
-		if err != nil {
-			c.cached = nil
+	for {
+		c.mu.Lock()
+		if c.cached != nil && c.now().Sub(c.fetched) < perpCacheTTL {
+			out := c.quotes()
+			c.mu.Unlock()
+			return out, nil
+		}
+		if c.failure != nil && c.now().Sub(c.failedAt) < perpCacheTTL {
+			err := c.failure
+			c.mu.Unlock()
 			return nil, err
 		}
-		c.cached, c.fetched = marks, c.now()
+		flight := c.flight
+		if flight == nil {
+			flight = &perpFlight{done: make(chan struct{})}
+			c.flight = flight
+			go c.run(flight)
+		}
+		c.mu.Unlock()
+		select {
+		case <-flight.done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
-	// The API gives no update time, so the age of a mark is the time since it was fetched (at most the cache time).
+}
+
+// run is the one shared fetch. It is not tied to one caller's context: the client timeout ends it, and a cancelled
+// caller only stops waiting.
+func (c *PerpClient) run(flight *perpFlight) {
+	marks, err := c.fetch(context.Background())
+	c.mu.Lock()
+	if err != nil {
+		c.cached, c.failure, c.failedAt = nil, err, c.now()
+	} else {
+		c.cached, c.fetched, c.failure = marks, c.now(), nil
+	}
+	c.flight = nil
+	c.mu.Unlock()
+	close(flight.done)
+}
+
+// quotes copies the cached marks with their age. The API gives no update time, so the age of a mark is the time since
+// it was fetched (at most the cache time). The caller holds the lock.
+func (c *PerpClient) quotes() map[string]Quote {
 	age := c.now().Sub(c.fetched)
 	out := make(map[string]Quote, len(c.cached))
 	for sym, price := range c.cached {
 		out[sym] = Quote{Price: price, Age: age}
 	}
-	return out, nil
+	return out
 }
 
 type perpMeta struct {

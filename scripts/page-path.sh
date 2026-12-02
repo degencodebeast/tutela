@@ -45,9 +45,9 @@ echo "Staged wallet for the borrow screen: $STAGED_BORROW_ACCOUNT"
 backend/bin/keeper -borrower "$STAGED_BORROWER"
 
 # The weekend line fetches perp prices on the server side. No run calls the real API: a local stub serves the recorded
-# answer on 127.0.0.1, and the server, in fork mode only, takes its address and a fixed Saturday clock (the market is
-# closed on any day of the week the run happens). The stub refuses a busy port itself.
-backend/bin/perpstub -fixture backend/internal/weekend/testdata/metaAndAssetCtxs.json -port "$TUTELA_PERP_STUB_PORT" > logs/perpstub.log 2>&1 &
+# answer on 127.0.0.1, and the server, in fork mode only, takes its address and a fixed closed-market clock (the market is
+# closed on any day the run happens). The stub refuses a busy port itself.
+backend/bin/perpstub -fixture backend/internal/weekend/testdata/metaAndAssetCtxs.json -port "$TUTELA_PERP_STUB_PORT" -omit NVDA > logs/perpstub.log 2>&1 &
 STUB_PID=$!
 for _ in $(seq 1 30); do
   kill -0 "$STUB_PID" 2>/dev/null || { echo "perp stub exited at start (see logs/perpstub.log)" >&2; exit 1; }
@@ -56,7 +56,10 @@ for _ in $(seq 1 30); do
 done
 grep -q "perpstub on" logs/perpstub.log || { echo "perp stub did not start" >&2; kill "$STUB_PID" 2>/dev/null || true; exit 1; }
 export TUTELA_PERP_API_URL="http://127.0.0.1:${TUTELA_PERP_STUB_PORT}"
-export TUTELA_NOW="2026-12-05T17:00:00Z"   # Saturday, noon in New York
+# Thanksgiving 2026, noon in New York: the market is closed and the Chainlink feeds (last update at the pinned block) are
+# about 17.5 h old, inside the feed age limit, so the Chainlink fallback shows live. The stub leaves NVDA out, so the
+# staged loan's NVDAc takes the Chainlink price and the other 7 stocks take the perp price.
+export TUTELA_NOW="2026-11-26T17:00:00Z"
 
 backend/bin/server > logs/server.log 2>&1 &
 SERVER_PID=$!

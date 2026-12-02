@@ -2,13 +2,16 @@ import { expect, test } from "@playwright/test";
 import { healthFactorInStagedRange } from "./stagedHealth";
 
 // The weekend line on the health page of the local copy of Base. scripts/page-path.sh starts the API server with a fixed
-// Saturday clock and a local stub for the perp price API (the recorded answer of 2026-12-02), so no outside call is made
-// and the market is closed on any day the run happens. The staged loan holds 10 NVDAc; the recorded NVDA mark is 156.26.
+// clock (Thanksgiving 2026, market closed, the Chainlink feeds about 17.5 h old) and a local stub for the perp price API
+// (the recorded answer of 2026-12-02, with NVDA left out), so no outside call is made and the market is closed on any day the
+// run happens. The staged loan holds 10 NVDAc: with NVDA missing from the perp answer its estimate is the Chainlink 24/7
+// price, and the other 7 stocks take the recorded perp mark.
 const stagedBorrower = process.env.STAGED_BORROWER ?? "";
 const noLoan = "0x000000000000000000000000000000000000dEaD";
-const RECORDED_NVDA_MARK = "$156.26";
+const ALL = ["AAPLc", "AMZNc", "GOOGLc", "METAc", "MSFTc", "NVDAc", "TSLAc", "SPCXc"];
+const RECORDED_TSLA_MARK = "$422.39";
 
-test("the weekend panel shows both labels, the frozen price, the perp estimate and the health factor at the estimate", async ({ page }) => {
+test("the weekend panel lists all 8 stocks with both labels, the frozen price, the estimate and its age", async ({ page }) => {
   expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
   await page.goto(`/health/${stagedBorrower}`);
   const panel = page.getByTestId("weekend-panel");
@@ -16,42 +19,49 @@ test("the weekend panel shows both labels, the frozen price, the perp estimate a
   await expect(panel).toContainText("The US market is closed.");
   await expect(panel.getByText("estimate from perps, not a stock trade", { exact: true })).toBeVisible();
   await expect(panel.getByText("the perp price lags on large moves", { exact: true })).toBeVisible();
-  // All 8 stocks are listed; the staged loan holds one of them. The stub answers for all 8, so each row has an estimate.
   const rows = panel.getByTestId("weekend-row");
   await expect(rows).toHaveCount(8);
   await expect(panel.getByText("in your loan")).toHaveCount(1);
-  for (const symbol of ["AAPLc", "AMZNc", "GOOGLc", "METAc", "MSFTc", "NVDAc", "TSLAc", "SPCXc"]) {
-    await expect(rows.filter({ hasText: symbol })).toHaveCount(1);
-  }
+  for (const symbol of ALL) await expect(rows.filter({ hasText: symbol })).toHaveCount(1);
   await expect(panel.getByTestId("weekend-estimate")).toHaveCount(8);
   await expect(panel.getByText("Aave's frozen price")).toHaveCount(8);
-  // The age of each estimate, in minutes (the perp mark is at most 30 s old: "under 1 min").
-  await expect(panel.getByTestId("weekend-age")).toHaveText(Array(8).fill("updated under 1 min ago"));
-  // The estimate of the held stock is the recorded perp mark and its signed change from Aave's frozen price, one decimal.
-  const nvda = rows.filter({ hasText: "NVDAc" });
-  await expect(nvda).toContainText("in your loan");
-  await expect(nvda.getByTestId("weekend-estimate")).toHaveText(new RegExp(`^\\${RECORDED_NVDA_MARK} \\([−+]\\d+\\.\\d%\\)$`));
-  await expect(panel.getByTestId("weekend-missing")).toHaveCount(0);
-  // The loan holds only NVDAc and its estimate exists, so the health factor at the estimate is shown. Its value moves with the
-  // real Aave price at the pinned block, so the check is its form; the value itself is proved by the Go tests.
+  // A perp estimate is the recorded mark with its signed change from Aave's frozen price, one decimal, fetched under a minute ago.
+  const tsla = rows.filter({ hasText: "TSLAc" });
+  await expect(tsla.getByTestId("weekend-estimate")).toHaveText(new RegExp(`^\\${RECORDED_TSLA_MARK} \\([−+]\\d+\\.\\d%\\)$`));
+  await expect(tsla.getByTestId("weekend-age")).toHaveText("updated under 1 min ago");
+  // The seven perp rows show "under 1 min"; the Chainlink row shows its update age in minutes (about 17.5 h at the fixed clock).
+  await expect(panel.getByText("updated under 1 min ago")).toHaveCount(7);
   await expect(panel.getByTestId("weekend-health-factor")).toHaveText(/^\d+\.\d{2}$/);
   // The existing margin line stays the only margin line; the panel links to it.
-  const link = panel.getByTestId("weekend-margin-link");
-  await expect(link).toHaveAttribute("href", "#margin-line");
+  await expect(panel.getByTestId("weekend-margin-link")).toHaveAttribute("href", "#margin-line");
   await expect(page.getByTestId("margin-line")).toHaveAttribute("id", "margin-line");
   await expect(page.getByText("Your loan survives a fall of")).toHaveCount(1);
   await page.screenshot({ path: "../logs/weekend-page.png", fullPage: true });
 });
 
-test("the health factor at the estimate follows the estimate: it differs from the live one in the direction of the price move", async ({ page }) => {
+test("the stub leaves NVDA out, so the held NVDAc shows the Chainlink 24/7 price with its age", async ({ page }) => {
+  await page.goto(`/health/${stagedBorrower}`);
+  const nvda = page.getByTestId("weekend-row").filter({ hasText: "NVDAc" });
+  await expect(nvda).toContainText("in your loan");
+  // A Chainlink price (the pinned block's NVDA answer, about $149.92) with a signed change, never the "no estimate" line.
+  await expect(nvda.getByTestId("weekend-estimate")).toHaveText(/^\$\d{3}\.\d{2} \([−+]\d+\.\d%\)$/);
+  const age = (await nvda.getByTestId("weekend-age").textContent()) ?? "";
+  const minutes = Number(/^updated (\d+) min ago$/.exec(age)?.[1] ?? "NaN");
+  // 17.5 h is about 1,050 minutes; the feed age limit is 43.5 h.
+  expect(minutes).toBeGreaterThan(17 * 60);
+  expect(minutes).toBeLessThan(18 * 60);
+  await expect(page.getByTestId("weekend-missing")).toHaveCount(0);
+  await expect(page.getByTestId("weekend-health-factor")).toBeVisible();
+});
+
+test("the health factor at the estimate follows the held stock's estimate: it moves the way the price moves", async ({ page }) => {
   await page.goto(`/health/${stagedBorrower}`);
   const live = Number((await page.getByTestId("health-factor").textContent()) ?? "NaN");
-  expect(healthFactorInStagedRange(String(live.toFixed(2)))).toBe(true);
+  expect(healthFactorInStagedRange(live.toFixed(2))).toBe(true);
   const change = (await page.getByTestId("weekend-row").filter({ hasText: "in your loan" }).getByTestId("weekend-estimate").textContent()) ?? "";
   const atEstimate = Number((await page.getByTestId("weekend-health-factor").textContent()) ?? "NaN");
-  const fell = change.includes("−");
-  // A fall in the only stock lowers the health factor; a rise raises it. Both numbers are floored to two decimals.
-  if (fell) expect(atEstimate).toBeLessThanOrEqual(live);
+  // A fall in the only held stock lowers the health factor; a rise raises it. Both numbers are floored to two decimals.
+  if (change.includes("−")) expect(atEstimate).toBeLessThanOrEqual(live);
   else expect(atEstimate).toBeGreaterThanOrEqual(live);
 });
 

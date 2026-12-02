@@ -2,36 +2,54 @@ package main
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
-func TestListen_refusesAPortInUse(t *testing.T) {
-	first, err := listen(8799)
+// The busy-port proof uses a port only this test owns: the OS picks it, the test holds it, and the refusal is checked on it.
+func TestBind_refusesAPortInUse(t *testing.T) {
+	held, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Skipf("port 8799 is not free on this machine: %v", err)
+		t.Fatal(err)
 	}
-	defer first.Close()
-	second, err := listen(8799)
+	defer held.Close()
+	second, err := bind(held.Addr().String())
 	if err == nil {
 		second.Close()
 		t.Fatal("a second listener on a busy port must be refused")
 	}
-	if !strings.Contains(err.Error(), "already in use") {
-		t.Errorf("message = %q, want it to say the port is in use", err)
+	if !strings.Contains(err.Error(), "already in use") || !strings.Contains(err.Error(), held.Addr().String()) {
+		t.Errorf("message = %q, want it to name the address and say it is in use", err)
 	}
 }
 
-func TestListen_bindsLoopbackOnly(t *testing.T) {
-	ln, err := listen(8798)
+func TestBind_bindsTheLoopbackAddressItIsGiven(t *testing.T) {
+	ln, err := bind("127.0.0.1:0")
 	if err != nil {
-		t.Skipf("port 8798 is not free on this machine: %v", err)
+		t.Fatal(err)
 	}
 	defer ln.Close()
-	if got := ln.Addr().String(); got != "127.0.0.1:8798" {
-		t.Errorf("address = %s, want 127.0.0.1:8798", got)
+	host, _, _ := net.SplitHostPort(ln.Addr().String())
+	if host != "127.0.0.1" {
+		t.Errorf("host = %s, want 127.0.0.1", host)
+	}
+}
+
+func TestWithout_dropsTheNamedStocksFromBothHalves(t *testing.T) {
+	body := []byte(`[{"universe":[{"name":"xyz:NVDA"},{"name":"xyz:TSLA"},{"name":"xyz:AAPL"}]},[{"markPx":"1"},{"markPx":"2"},{"markPx":"3"}]]`)
+	got, err := without(body, "NVDA, AAPL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"universe":[{"name":"xyz:TSLA"}]},[{"markPx":"2"}]]`
+	if string(got) != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if same, _ := without(body, ""); string(same) != string(body) {
+		t.Error("no omit must leave the answer as it is")
 	}
 }
 
