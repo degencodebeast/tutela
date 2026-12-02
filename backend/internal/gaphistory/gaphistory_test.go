@@ -219,3 +219,24 @@ func TestEncodeIsStableAndReadsBack(t *testing.T) {
 		t.Fatalf("layout:\n%s", one)
 	}
 }
+
+func TestLargestFallIsTheMostNegativeMoveNeverARise(t *testing.T) {
+	c := &fakeChain{logs: []types.Log{
+		logAt(aAAA1, 30, 100), logAt(aAAA1, 49, 100), logAt(aAAA2, 60, 130), logAt(aAAA2, 99, 130), logAt(aAAA2, 110, 117),
+		logAt(aBBB1, 31, 50), logAt(aBBB1, 49, 50), logAt(aBBB1, 60, 52), logAt(aBBB1, 99, 52), logAt(aBBB1, 110, 50),
+	}}
+	res, err := gaphistory.Build(context.Background(), c, params(1000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// AAA: +30.00% then -10.00%. BBB: +4.00% then -3.85%. The largest move is the AAA rise; the largest fall is the AAA -10.00%.
+	if res.Largest.Symbol != "AAA" || res.Largest.Percent != "30.00" {
+		t.Fatalf("largest %+v", res.Largest)
+	}
+	if res.LargestFall.Symbol != "AAA" || res.LargestFall.Percent != "-10.00" || res.LargestFall.Date != "2026-09-05" {
+		t.Fatalf("largest fall %+v", res.LargestFall)
+	}
+	if res.Stocks[0].FallPercent != "-10.00" || res.Stocks[1].FallPercent != "-3.85" {
+		t.Fatalf("falls %+v", res.Stocks)
+	}
+}
