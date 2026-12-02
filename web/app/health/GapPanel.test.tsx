@@ -10,11 +10,16 @@ async function render(node: ReactNode): Promise<string> {
 }
 
 const gaps = [
-  { symbol: "NVDA", percent: "7.13", direction: "down" as const, date: "2026-10-09", before: "201.50", after: "187.14" },
-  { symbol: "TSLA", percent: "4.50", direction: "up" as const, date: "2026-09-04", before: "330.10", after: "344.97" },
+  { symbol: "NVDA", percent: "7.13", direction: "down" as const, date: "2026-10-09", historyFrom: "2026-09-01", before: "201.50", after: "187.14" },
+  { symbol: "TSLA", percent: "4.50", direction: "up" as const, date: "2026-09-04", historyFrom: "2026-09-17", before: "330.10", after: "344.97" },
 ];
 
 describe("GapPanel", () => {
+  it("states a shorter history plainly and only for the stock that has one", async () => {
+    const html = await render(<GapPanel gaps={gaps} held={[]} />);
+    expect(html.match(/history from/g)).toHaveLength(1);
+    expect(html).toContain("history from 2026-09-17");
+  });
   it("shows each stock's worst gap with its direction, date and both prices", async () => {
     const html = await render(<GapPanel gaps={gaps} held={[]} />);
     expect(html).toContain("2026-10-09");
@@ -31,6 +36,8 @@ describe("GapPanel", () => {
   });
   it("shows a plain message when the gaps could not be read", async () => {
     const html = await render(<GapPanel gaps={null} held={[]} />);
-    expect(html).toContain("not available");
+    expect(html).toContain("The gap history is not available right now.");
+    expect(html).not.toContain("gap-row");
+    expect(html).not.toContain("Date");
   });
 });

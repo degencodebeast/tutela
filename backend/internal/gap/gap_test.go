@@ -11,43 +11,59 @@ const h = int64(3600)
 // day1 is 2026-09-01 00:00 UTC.
 const day1 = int64(1788220800)
 
-func TestWorstPicksLargestAbsoluteJumpAcrossASessionBreak(t *testing.T) {
+// Windows: day1+10h to day1+16h, and day1+30h to day1+50h.
+var windows = []gap.Window{{Start: day1 + 10*h, End: day1 + 16*h}, {Start: day1 + 30*h, End: day1 + 50*h}}
+
+func TestWorstTakesLargestMoveAcrossAPauseWindow(t *testing.T) {
 	ups := []gap.Update{
 		{Time: day1, Price: 100},
-		{Time: day1 + 1*h, Price: 90},  // -10% but inside a session
-		{Time: day1 + 20*h, Price: 99}, // +10% across a break (before 90)
-		{Time: day1 + 21*h, Price: 99.5},
-		{Time: day1 + 24*h + 40*h, Price: 79.6}, // -20% across a break, date day1+64h
+		{Time: day1 + 5*h, Price: 70},  // -30% outside any window: not a gap
+		{Time: day1 + 9*h, Price: 80},  // last before window 1
+		{Time: day1 + 16*h, Price: 88}, // first at window 1 end: +10%
+		{Time: day1 + 29*h, Price: 90}, // last before window 2
+		{Time: day1 + 52*h, Price: 72}, // first after window 2: -20%
 	}
-	g, ok := gap.Worst(ups, gap.QuietBreak(10*h))
+	g, ok := gap.Worst(ups, gap.PauseWindows(windows))
 	if !ok {
 		t.Fatal("no gap")
 	}
-	if g.Before != 99.5 || g.After != 79.6 {
-		t.Fatalf("before %v after %v", g.Before, g.After)
-	}
-	if g.Percent > -19.9 || g.Percent < -20.1 {
-		t.Fatalf("percent %v", g.Percent)
+	if g.Before != 90 || g.After != 72 || g.Percent > -19.9 || g.Percent < -20.1 {
+		t.Fatalf("gap %+v", g)
 	}
 	if g.Date != "2026-09-03" {
 		t.Fatalf("date %q", g.Date)
 	}
 }
 
-func TestWorstRiseCountsAndKeepsItsSign(t *testing.T) {
-	ups := []gap.Update{{Time: day1, Price: 50}, {Time: day1 + 12*h, Price: 60}}
-	g, ok := gap.Worst(ups, gap.QuietBreak(10*h))
+func TestPauseWindowEndIsInclusiveForTheNextUpdateAndStartIsExclusiveForTheLast(t *testing.T) {
+	w := gap.PauseWindows([]gap.Window{{Start: day1 + 10*h, End: day1 + 16*h}})
+	// the update at the start itself is not "before" the window
+	if w(gap.Update{Time: day1 + 10*h}, gap.Update{Time: day1 + 16*h}) {
+		t.Fatal("update at window start counted as before it")
+	}
+	// the update one second before the end is still inside the pause
+	if w(gap.Update{Time: day1 + 9*h}, gap.Update{Time: day1 + 16*h - 1}) {
+		t.Fatal("update inside the window counted as after it")
+	}
+	if !w(gap.Update{Time: day1 + 10*h - 1}, gap.Update{Time: day1 + 16*h}) {
+		t.Fatal("step across the window not counted")
+	}
+}
+
+func TestWorstRiseKeepsItsSign(t *testing.T) {
+	ups := []gap.Update{{Time: day1 + 9*h, Price: 50}, {Time: day1 + 17*h, Price: 60}}
+	g, ok := gap.Worst(ups, gap.PauseWindows(windows))
 	if !ok || g.Percent < 19.9 || g.Percent > 20.1 {
 		t.Fatalf("gap %+v ok %v", g, ok)
 	}
 }
 
-func TestWorstNoBreakGivesNoGap(t *testing.T) {
+func TestWorstNoWindowCrossedGivesNoGap(t *testing.T) {
 	ups := []gap.Update{{Time: day1, Price: 50}, {Time: day1 + 1*h, Price: 60}}
-	if _, ok := gap.Worst(ups, gap.QuietBreak(10*h)); ok {
+	if _, ok := gap.Worst(ups, gap.PauseWindows(windows)); ok {
 		t.Fatal("expected no gap")
 	}
-	if _, ok := gap.Worst(nil, gap.QuietBreak(10*h)); ok {
+	if _, ok := gap.Worst(nil, gap.PauseWindows(windows)); ok {
 		t.Fatal("expected no gap for empty input")
 	}
 }

@@ -10,7 +10,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const row = { symbol: "NVDA", percent: "7.13", direction: "down", date: "2026-10-09", before: "201.50", after: "187.14" };
+const row = { symbol: "NVDA", percent: "7.13", direction: "down", date: "2026-10-09", historyFrom: "2026-09-01", before: "201.50", after: "187.14" };
 
 describe("parseGaps", () => {
   it("reads each row with its own fields", () => {

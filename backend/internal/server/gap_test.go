@@ -15,8 +15,8 @@ func (f fakeGaps) All() []gap.StockGap { return f }
 
 func TestGapRouteReturnsWorstGapAndDatePerStock(t *testing.T) {
 	src := fakeGaps{
-		{Symbol: "NVDA", Gap: gap.Gap{Percent: -7.126, Date: "2026-10-09", Before: 201.5, After: 187.14}},
-		{Symbol: "TSLA", Gap: gap.Gap{Percent: 4.504, Date: "2026-09-04", Before: 330.1, After: 344.97}},
+		{Symbol: "NVDA", HistoryFrom: "2026-09-01", Gap: gap.Gap{Percent: -7.126, Date: "2026-10-09", Before: 201.5, After: 187.14}},
+		{Symbol: "TSLA", HistoryFrom: "2026-09-17", Gap: gap.Gap{Percent: 4.504, Date: "2026-09-04", Before: 330.1, After: 344.97}},
 	}
 	code, body := get(t, server.New(deployedCfg(), fakeReader{}, server.WithGaps(src)), "/api/gap")
 	if code != http.StatusOK {
@@ -24,7 +24,7 @@ func TestGapRouteReturnsWorstGapAndDatePerStock(t *testing.T) {
 	}
 	var out struct {
 		Stocks []struct {
-			Symbol, Percent, Direction, Date, Before, After string
+			Symbol, Percent, Direction, Date, HistoryFrom, Before, After string
 		} `json:"stocks"`
 	}
 	if err := json.Unmarshal([]byte(body), &out); err != nil {
@@ -34,10 +34,10 @@ func TestGapRouteReturnsWorstGapAndDatePerStock(t *testing.T) {
 		t.Fatalf("stocks %+v", out.Stocks)
 	}
 	n, s := out.Stocks[0], out.Stocks[1]
-	if n.Symbol != "NVDA" || n.Percent != "7.13" || n.Direction != "down" || n.Date != "2026-10-09" || n.Before != "201.50" || n.After != "187.14" {
+	if n.Symbol != "NVDA" || n.Percent != "7.13" || n.Direction != "down" || n.Date != "2026-10-09" || n.HistoryFrom != "2026-09-01" || n.Before != "201.50" || n.After != "187.14" {
 		t.Fatalf("nvda %+v", n)
 	}
-	if s.Symbol != "TSLA" || s.Percent != "4.50" || s.Direction != "up" || s.Date != "2026-09-04" || s.Before != "330.10" || s.After != "344.97" {
+	if s.Symbol != "TSLA" || s.Percent != "4.50" || s.Direction != "up" || s.Date != "2026-09-04" || s.HistoryFrom != "2026-09-17" || s.Before != "330.10" || s.After != "344.97" {
 		t.Fatalf("tsla %+v", s)
 	}
 }

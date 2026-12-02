@@ -9,12 +9,13 @@ import (
 )
 
 type gapJSON struct {
-	Symbol    string `json:"symbol"`
-	Percent   string `json:"percent"`
-	Direction string `json:"direction"`
-	Date      string `json:"date"`
-	Before    string `json:"before"`
-	After     string `json:"after"`
+	Symbol      string `json:"symbol"`
+	Percent     string `json:"percent"`
+	Direction   string `json:"direction"`
+	Date        string `json:"date"`
+	HistoryFrom string `json:"historyFrom"`
+	Before      string `json:"before"`
+	After       string `json:"after"`
 }
 
 // registerGapRoute serves the worst overnight gap per stock. It takes no address and reads no chain.
@@ -31,12 +32,13 @@ func registerGapRoute(mux *http.ServeMux, src gap.Source) {
 				dir = "down"
 			}
 			out = append(out, gapJSON{
-				Symbol:    g.Symbol,
-				Percent:   fmt.Sprintf("%.2f", math.Abs(g.Percent)),
-				Direction: dir,
-				Date:      g.Date,
-				Before:    fmt.Sprintf("%.2f", g.Before),
-				After:     fmt.Sprintf("%.2f", g.After),
+				Symbol:      g.Symbol,
+				Percent:     fmt.Sprintf("%.2f", math.Abs(g.Percent)),
+				Direction:   dir,
+				Date:        g.Date,
+				HistoryFrom: g.HistoryFrom,
+				Before:      fmt.Sprintf("%.2f", g.Before),
+				After:       fmt.Sprintf("%.2f", g.After),
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"stocks": out})

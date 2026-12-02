@@ -12,9 +12,20 @@ type Update struct {
 // Rule says whether the step from prev to next crosses a market break (a night, weekend or holiday).
 type Rule func(prev, next Update) bool
 
-// QuietBreak counts a step as a break when the feed was quiet for at least minQuiet seconds.
-func QuietBreak(minQuiet int64) Rule {
-	return func(prev, next Update) bool { return next.Time-prev.Time >= minQuiet }
+// Window is a scheduled feed pause: unix seconds, start inclusive and end exclusive.
+type Window struct{ Start, End int64 }
+
+// PauseWindows counts a step as a break when the update before it came before a window start and the update after
+// it came at or after that window's end.
+func PauseWindows(windows []Window) Rule {
+	return func(prev, next Update) bool {
+		for _, w := range windows {
+			if prev.Time < w.Start && next.Time >= w.End {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // Gap is the largest move across one break. Percent is signed and relative to Before. Date is the UTC date of After.
@@ -46,6 +57,8 @@ func Worst(updates []Update, rule Rule) (Gap, bool) {
 // StockGap is the worst gap of one stock.
 type StockGap struct {
 	Symbol string
+	// HistoryFrom is the UTC date of the stock's first feed update.
+	HistoryFrom string
 	Gap
 }
 
