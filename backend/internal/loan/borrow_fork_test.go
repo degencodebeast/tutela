@@ -109,17 +109,33 @@ func TestReadBorrowAfter_matchesAavesHealthFactorAfterTheRealDepositAndBorrow(t 
 	}
 }
 
-// The USDC borrow rate equals the Hub's own figure at the pinned block, read here with a plain call.
-func TestReadBorrowRate_equalsTheHubsDrawnRateAtThePinnedBlock(t *testing.T) {
+// The USDC borrow rate equals the Hub's own figure, read here with a separate call: the hub and asset id typed from
+// the pinned block (hub 0xa4d5...864E, asset 7), no part of the reader's own lookup. The rate moves a little with
+// each block (interest), so both reads are at the same head: no block is mined in between.
+func TestReadBorrowRate_equalsTheHubsDrawnRate(t *testing.T) {
 	client, cfg := forktest.Setup(t)
-	got, err := loan.NewReader(client, cfg).ReadBorrowRate(context.Background())
+	ctx := context.Background()
+	got, err := loan.NewReader(client, cfg).ReadBorrowRate(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Read with `cast call 0xa4d5...864E "getAssetDrawnRate(uint256)(uint256)" 7` on the fork at block 62300000.
-	want, _ := new(big.Int).SetString("33325985378565037437534972", 10)
+	hub := common.HexToAddress("0xa4d5947Eb727A052bae69C593FfC84247EC9864E")
+	hubABI, err := abi.JSON(strings.NewReader(`[{"type":"function","name":"getAssetDrawnRate","stateMutability":"view","inputs":[{"name":"assetId","type":"uint256"}],"outputs":[{"name":"","type":"uint256"}]}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, _ := hubABI.Pack("getAssetDrawnRate", big.NewInt(7))
+	out, err := ethclient.NewClient(client).CallContract(ctx, callMsg(hub, input), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := new(big.Int).SetBytes(out)
 	if got.Cmp(want) != 0 {
 		t.Errorf("rate %s, want %s", got, want)
+	}
+	// Sanity: a yearly rate between 0 and 100% in RAY.
+	if got.Sign() <= 0 || got.Cmp(new(big.Int).Exp(big.NewInt(10), big.NewInt(27), nil)) >= 0 {
+		t.Errorf("rate %s is not a yearly rate under 100%%", got)
 	}
 }
 
