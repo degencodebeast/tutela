@@ -11,7 +11,18 @@ import {FloorFork, ISpokeLiquidation} from "./FloorFork.sol";
 /// Seam 1 on the local copy of Base (scripts/start-fork.sh), at the pinned block in config/tutela.json.
 /// The floor, max(oracle, TWAP) x (1 - band ceiling), against pushes, an up-move, a wrong oracle, the Sunday reopen,
 /// the slice caps and a steady fall, with the real sale on each stock's pool.
+interface IFeeRead {
+    /// Not declared view on these pools: it asks the factory's dynamic swap fee module.
+    function fee() external returns (uint24);
+}
+
 contract TutelaGuardFloorForkTest is FloorFork {
+    /// Lets `seconds_` pass, one block every 2 s.
+    function _after(uint256 seconds_) internal {
+        vm.warp(block.timestamp + seconds_);
+        vm.roll(block.number + seconds_ / 2 + 1);
+    }
+
     // ---------------------------------------------------------------- R5, R45: no spot, no push
 
     /// A trader pushes the pool down in the same transaction, below the floor: the TWAP does not move, so the floor
@@ -121,8 +132,10 @@ contract TutelaGuardFloorForkTest is FloorFork {
     // ---------------------------------------------------------------- R9, R46: Sunday reopen
 
     /// Friday close: the feed stops. After 25 h protect stops too. Sunday reopen: the first fresh price is 18% lower
-    /// and the pool gaps with it, taking the loan under 1. Protect waits while the TWAP holds the floor above the
-    /// pool, then sells and restores the loan.
+    /// and the pool gaps with it, taking the loan under 1. Each step refuses for a named reason: in the reopen block
+    /// the TWAP still holds the floor above the pool (Oversell; the fee keeps its value until the next block); then
+    /// the jump lifts the pool's fee over the ceiling (FeeAtCeiling) until its 120 s mean catches up; then protect
+    /// sells and restores the loan.
     function test_sundayReopen_guardFirst_waitsForTheTwap_thenRestoresTheLoan() public {
         EtchedFeed feed = _fridayClose(1.18e18);
         vm.warp(block.timestamp + 25 hours + 1);
@@ -132,18 +145,62 @@ contract TutelaGuardFloorForkTest is FloorFork {
         vm.warp(block.timestamp + 24 hours);
         _reopen(feed, 8_200);
         assertLt(LOAN.getUserAccountData(borrower).healthFactor, 1e18, "the gap takes the loan under 1");
+        assertLt(IFeeRead(guard.pool(NVDAC)).fee(), 25_000, "reopen block: the fee is still under the ceiling");
         vm.expectPartialRevert(TutelaGuard.Oversell.selector);
         vm.prank(keeper);
         guard.protect(borrower, false);
 
-        vm.warp(block.timestamp + 150);
-        vm.roll(block.number + 75);
+        uint256[3] memory waits = [uint256(30), 31, 29];
+        for (uint256 i; i < waits.length; i++) {
+            _after(waits[i]);
+            uint256 fee = IFeeRead(guard.pool(NVDAC)).fee();
+            assertGe(fee, 25_000, "the jump holds the fee at or over the ceiling");
+            vm.expectRevert(abi.encodeWithSelector(TutelaGuard.FeeAtCeiling.selector, NVDAC, fee));
+            vm.prank(keeper);
+            guard.protect(borrower, false);
+        }
+
+        _after(31);
         uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
         vm.prank(keeper);
         guard.protect(borrower, false);
         uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
         assertGt(hfAfter, 1.2e18, "restored to about the target");
         assertGt(hfAfter, hfBefore, "health factor rose");
+    }
+
+    /// The TWAP wait alone. A 3.5% reopen gap keeps the pool's fee under the ceiling the whole time (no
+    /// FeeAtCeiling), so what holds protect back is the 60 s TWAP: in the reopen block the floor is over the pool
+    /// itself; 30 s later the TWAP is still about halfway and the sale refuses with Oversell; once the window has
+    /// passed, protect sells. With a 2 s window the TWAP would have caught up by the 30 s step and protect would
+    /// sell there.
+    function test_sundayReopen_smallGap_waitsOnlyForTheTwapWindow() public {
+        EtchedFeed feed = _fridayClose(1.17e18);
+        vm.warp(block.timestamp + 49 hours);
+        _reopen(feed, 9_650);
+        assertLt(LOAN.getUserAccountData(borrower).healthFactor, 1.15e18, "under the trigger after the gap");
+        assertGt(
+            guard.previewProtect(borrower, false).floorPrice, _spot(NVDAC), "reopen block: the floor is over the pool"
+        );
+
+        uint256[2] memory waits = [uint256(0), 30];
+        for (uint256 i; i < waits.length; i++) {
+            if (waits[i] != 0) _after(waits[i]);
+            assertGt(guard.effectiveBand(NVDAC), 0, "the fee leaves room under the ceiling");
+            TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+            // The TWAP still lags the gap by more than 1.5%.
+            assertGt(plan.twapPrice * 1000, _spot(NVDAC) * 1015, "the TWAP lags the pool");
+            vm.expectPartialRevert(TutelaGuard.Oversell.selector);
+            vm.prank(keeper);
+            guard.protect(borrower, false);
+        }
+
+        _after(31);
+        assertGt(guard.effectiveBand(NVDAC), 0, "the fee still leaves room");
+        uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+        assertGt(LOAN.getUserAccountData(borrower).healthFactor, hfBefore, "sells once the window has passed");
     }
 
     /// Same reopen, but a liquidator acts first in the reopen block. The liquidation lifts the loan above the

@@ -397,6 +397,27 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _assertGuardHoldsNothing(NVDAC);
     }
 
+    /// The dust rule at its edge: the live debt is exactly the slice cap. A debt at the cap still counts as one
+    /// the cap can clear, so protect repays it in full instead of leaving under $5.
+    function test_dustRule_liveDebtExactlyAtTheCap_repaysInFull() public {
+        uint256 price = ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
+        _supply(NVDAC, 30e8 * 1e8 / price);
+        _borrowExactly(20e6);
+        _priceFallsTo(NVDAC, 0.85e18);
+        _poolFollowsOracle(NVDAC);
+        uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        guard = _deployGuard(_caps(liveDebt));
+        _setup(NVDAC, type(uint256).max);
+
+        assertEq(guard.sliceCap(NVDAC), liveDebt, "the cap is exactly the live debt");
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true);
+        assertEq(plan.repay, liveDebt, "repays the live debt at the cap");
+        vm.prank(keeper);
+        guard.protect(borrower, true);
+        assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), 0, "debt repaid in full");
+        _assertGuardHoldsNothing(NVDAC);
+    }
+
     // ---------------------------------------------------------------- the TWAP price (floor rounding)
 
     /// The guard's TWAP price for a mean tick against an independent reference: 1.0001^n by n plain
