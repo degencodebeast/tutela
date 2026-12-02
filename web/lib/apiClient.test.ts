@@ -27,6 +27,20 @@ describe("bearerHeaders", () => {
   });
 });
 
+describe("apiRequest weekend", () => {
+  it("calls the fixed weekend route with the address in its path and the bearer header", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok-123");
+    vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await apiRequest("weekend", address);
+    const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0] as [string, RequestInit];
+    expect(url).toBe(`http://api.test:9/api/weekend/${address}`);
+    expect(init.headers).toEqual({ Authorization: "Bearer tok-123" });
+    expect(init.redirect).toBe("error");
+  });
+});
+
 describe("apiRequest", () => {
   it("calls the fixed route for each endpoint with the bearer header, no redirects, no cache and a timeout", async () => {
     vi.stubEnv("TUTELA_API_TOKEN", "tok-123");

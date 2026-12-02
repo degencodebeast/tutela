@@ -41,9 +41,25 @@ export STAGED_BORROW_ACCOUNT
 echo "Staged wallet for the borrow screen: $STAGED_BORROW_ACCOUNT"
 backend/bin/keeper -borrower "$STAGED_BORROWER"
 
+# The weekend line fetches perp prices from the server side. No run calls the real API: a local stub serves the recorded
+# answer on a free loopback port (written to a file), and the server, in fork mode only, takes its address and a fixed
+# Saturday clock (the market is closed on any day of the week the run happens).
+rm -f logs/perpstub.addr
+backend/bin/perpstub -fixture backend/internal/weekend/testdata/metaAndAssetCtxs.json -addr-file logs/perpstub.addr > logs/perpstub.log 2>&1 &
+STUB_PID=$!
+for _ in $(seq 1 30); do
+  kill -0 "$STUB_PID" 2>/dev/null || { echo "perp stub exited at start (see logs/perpstub.log)" >&2; exit 1; }
+  [ -s logs/perpstub.addr ] && break
+  sleep 0.2
+done
+[ -s logs/perpstub.addr ] || { echo "perp stub gave no address" >&2; kill "$STUB_PID" 2>/dev/null || true; exit 1; }
+TUTELA_PERP_API_URL="$(cat logs/perpstub.addr)"
+export TUTELA_PERP_API_URL
+export TUTELA_NOW="2026-12-05T17:00:00Z"   # Saturday, noon in New York
+
 backend/bin/server > logs/server.log 2>&1 &
 SERVER_PID=$!
-trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+trap 'kill $SERVER_PID $STUB_PID 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do
   # The server must be our own process: if it exited (for example on a bound port), stop here, loudly.
   kill -0 "$SERVER_PID" 2>/dev/null || { echo "server exited at start (see logs/server.log)" >&2; exit 1; }

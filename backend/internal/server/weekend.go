@@ -1,0 +1,89 @@
+package server
+
+import (
+	"context"
+	"log"
+	"net/http"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/config"
+	"tutela/backend/internal/loan"
+	"tutela/backend/internal/weekend"
+)
+
+// WeekendSource answers the weekend line for one address.
+type WeekendSource interface {
+	Read(ctx context.Context, borrower common.Address) (weekend.View, error)
+}
+
+// Option adds an optional part to the API.
+type Option func(*options)
+
+type options struct{ weekend WeekendSource }
+
+// WithWeekend serves GET /api/weekend/{address}.
+func WithWeekend(w WeekendSource) Option { return func(o *options) { o.weekend = w } }
+
+type weekendStockJSON struct {
+	Symbol        string  `json:"symbol"`
+	AavePriceUsd  string  `json:"aavePriceUsd"`
+	EstimateUsd   *string `json:"estimatePriceUsd"`
+	Source        string  `json:"source"`
+	ChangePercent *string `json:"changePercent"`
+}
+
+type weekendResponse struct {
+	Address                string             `json:"address"`
+	Mode                   config.Mode        `json:"mode"`
+	Label                  string             `json:"label,omitempty"`
+	State                  string             `json:"state"`
+	HasLoan                bool               `json:"hasLoan"`
+	HealthFactor           *string            `json:"healthFactor"`
+	HealthFactorAtEstimate *string            `json:"healthFactorAtEstimate"`
+	Stocks                 []weekendStockJSON `json:"stocks"`
+}
+
+func registerWeekendRoute(mux *http.ServeMux, cfg config.Config, src WeekendSource) {
+	mux.HandleFunc("GET /api/weekend/{address}", func(w http.ResponseWriter, r *http.Request) {
+		raw := r.PathValue("address")
+		if !common.IsHexAddress(raw) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "not an address"})
+			return
+		}
+		borrower := common.HexToAddress(raw)
+		view, err := src.Read(r.Context(), borrower)
+		if err != nil {
+			log.Printf("weekend read failed for %s: %v", borrower.Hex(), err)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, toWeekendResponse(cfg, borrower, view))
+	})
+}
+
+func toWeekendResponse(cfg config.Config, borrower common.Address, v weekend.View) weekendResponse {
+	resp := weekendResponse{Address: borrower.Hex(), Mode: cfg.Mode, State: string(v.State), HasLoan: v.HasLoan, Stocks: []weekendStockJSON{}}
+	if cfg.Mode == config.ModeFork {
+		resp.Label = cfg.ForkLabel
+	}
+	if v.HealthFactorNow != nil {
+		hf := loan.FormatHealthFactor(v.HealthFactorNow)
+		resp.HealthFactor = &hf
+	}
+	if v.HealthFactorAtEstimate != nil {
+		hf := loan.FormatHealthFactor(v.HealthFactorAtEstimate)
+		resp.HealthFactorAtEstimate = &hf
+	}
+	for _, s := range v.Stocks {
+		row := weekendStockJSON{Symbol: s.Symbol, AavePriceUsd: s.Aave.FloatString(2), Source: string(s.Source)}
+		if s.Estimate != nil {
+			est := s.Estimate.FloatString(2)
+			row.EstimateUsd = &est
+			change := s.ChangePercent
+			row.ChangePercent = &change
+		}
+		resp.Stocks = append(resp.Stocks, row)
+	}
+	return resp
+}

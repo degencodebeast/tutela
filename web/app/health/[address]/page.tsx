@@ -2,8 +2,10 @@ import { SiteHeader } from "../../SiteHeader";
 import { Waitlist } from "../../Waitlist";
 import { AddressForm } from "../AddressForm";
 import { HealthResult } from "../HealthResult";
+import { WeekendPanel } from "../WeekendPanel";
 import { fetchHealth } from "@/lib/healthApi";
 import { isAddress } from "@/lib/loanApi";
+import { fetchWeekend } from "@/lib/weekendApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +29,15 @@ async function Body({ address }: { address: string }) {
   if (result.kind === "error") return <Message text={result.message} retryHref={`/health/${address}`} />;
   if (result.view.kind === "noLoan") return <Message text="This address has no loan on the Aave V4 stock market on Base." />;
   const config = await readSharedConfig();
-  return <HealthResult loan={result.view} dataLabel={config.mode === "fork" ? config.forkLabel : null} guardDeployed={config.guardDeployed} />;
+  const weekend = await fetchWeekend(address);
+  return (
+    <HealthResult
+      loan={result.view}
+      dataLabel={config.mode === "fork" ? config.forkLabel : null}
+      guardDeployed={config.guardDeployed}
+      weekend={<WeekendPanel result={weekend} />}
+    />
+  );
 }
 
 export default async function HealthPage({ params }: { params: Promise<{ address: string }> }) {

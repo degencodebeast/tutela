@@ -228,3 +228,27 @@ func readPrice(ctx context.Context, eth *ethclient.Client, oracle common.Address
 
 // ReserveSymbol is the symbol of a reserve id on the Coinbase Stocks spoke, or "" when the id is unknown.
 func ReserveSymbol(id int) string { return reserveSymbols[id] }
+
+// Inputs are one loan's reads: the spoke's health factor, the collateral and the debt, with Aave's own prices.
+type Inputs struct {
+	HasLoan      bool
+	HealthFactor *big.Int // WAD
+	Collateral   []health.Collateral
+	Debt         health.Debt
+}
+
+// ReadInputs reads the loan's collateral, debt and prices live, as ReadHealth does, without computing a view.
+func (r *Reader) ReadInputs(ctx context.Context, borrower common.Address) (Inputs, error) {
+	data, err := ReadAccountData(ctx, r.eth, r.cfg.Spoke, borrower)
+	if err != nil {
+		return Inputs{}, fmt.Errorf("spoke read: %w", rpcerr.Safe(err))
+	}
+	if data.BorrowCount.Sign() == 0 {
+		return Inputs{}, nil
+	}
+	collateral, debt, err := readPositions(ctx, r.eth, r.cfg.Spoke, borrower)
+	if err != nil {
+		return Inputs{}, fmt.Errorf("positions: %w", rpcerr.Safe(err))
+	}
+	return Inputs{HasLoan: true, HealthFactor: data.HealthFactor, Collateral: collateral, Debt: debt}, nil
+}

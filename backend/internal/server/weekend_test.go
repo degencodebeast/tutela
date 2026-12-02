@@ -1,0 +1,139 @@
+package server_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/server"
+	"tutela/backend/internal/weekend"
+)
+
+type fakeWeekend struct {
+	view weekend.View
+	err  error
+}
+
+func (f fakeWeekend) Read(context.Context, common.Address) (weekend.View, error) {
+	return f.view, f.err
+}
+
+func rat(s string) *big.Rat { r, _ := new(big.Rat).SetString(s); return r }
+
+type weekendJSON struct {
+	Address                string  `json:"address"`
+	Mode                   string  `json:"mode"`
+	Label                  string  `json:"label"`
+	State                  string  `json:"state"`
+	HasLoan                bool    `json:"hasLoan"`
+	HealthFactor           *string `json:"healthFactor"`
+	HealthFactorAtEstimate *string `json:"healthFactorAtEstimate"`
+	Stocks                 []struct {
+		Symbol        string  `json:"symbol"`
+		AavePriceUsd  string  `json:"aavePriceUsd"`
+		EstimateUsd   *string `json:"estimatePriceUsd"`
+		Source        string  `json:"source"`
+		ChangePercent *string `json:"changePercent"`
+	} `json:"stocks"`
+}
+
+func weekendHandler(f fakeWeekend) http.Handler {
+	return server.New(testCfg(), fakeReader{}, server.WithWeekend(f))
+}
+
+const someAddr = "/api/weekend/0x000000000000000000000000000000000000dEaD"
+
+func TestWeekendRoute_closedMarketWithTwoStocks(t *testing.T) {
+	view := weekend.View{
+		State: weekend.StateClosed, HasLoan: true,
+		HealthFactorNow:        rat2wad("2.0100"),
+		HealthFactorAtEstimate: rat2wad("1.9584"),
+		Stocks: []weekend.StockEstimate{
+			{Symbol: "NVDAc", Aave: rat("180"), Estimate: rat("173.70"), Source: weekend.SourcePerp, ChangePercent: "-3.5"},
+			{Symbol: "AAPLc", Aave: rat("250"), Source: weekend.SourceNone},
+		},
+	}
+	code, body := get(t, weekendHandler(fakeWeekend{view: view}), someAddr)
+	if code != http.StatusOK {
+		t.Fatalf("status %d: %s", code, body)
+	}
+	var r weekendJSON
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.State != "closed" || !r.HasLoan || r.Mode != "fork" || r.Label != "Replay on a copy of Base" || strings.ToLower(r.Address) != "0x000000000000000000000000000000000000dead" {
+		t.Errorf("header fields: %+v", r)
+	}
+	if r.HealthFactor == nil || *r.HealthFactor != "2.01" || r.HealthFactorAtEstimate == nil || *r.HealthFactorAtEstimate != "1.95" {
+		t.Errorf("health: %v %v", r.HealthFactor, r.HealthFactorAtEstimate)
+	}
+	if len(r.Stocks) != 2 {
+		t.Fatalf("stocks: %d", len(r.Stocks))
+	}
+	n, a := r.Stocks[0], r.Stocks[1]
+	if n.Symbol != "NVDAc" || n.AavePriceUsd != "180.00" || n.EstimateUsd == nil || *n.EstimateUsd != "173.70" || n.Source != "perp" || n.ChangePercent == nil || *n.ChangePercent != "-3.5" {
+		t.Errorf("NVDAc = %+v", n)
+	}
+	if a.AavePriceUsd != "250.00" || a.EstimateUsd != nil || a.Source != "none" || a.ChangePercent != nil {
+		t.Errorf("AAPLc = %+v", a)
+	}
+}
+
+func TestWeekendRoute_openMarketAndNoLoanCarryNoStocks(t *testing.T) {
+	for _, v := range []weekend.View{{State: weekend.StateOpen}, {State: weekend.StateClosed}, {State: weekend.StateNoCalendar}} {
+		code, body := get(t, weekendHandler(fakeWeekend{view: v}), someAddr)
+		var r weekendJSON
+		if code != http.StatusOK || json.Unmarshal([]byte(body), &r) != nil || r.State != string(v.State) || len(r.Stocks) != 0 || r.HealthFactorAtEstimate != nil {
+			t.Errorf("%s: %d %s", v.State, code, body)
+		}
+		if !strings.Contains(body, `"stocks":[]`) {
+			t.Errorf("stocks must be an empty list, got %s", body)
+		}
+	}
+}
+
+func TestWeekendRoute_badAddressAndReadError(t *testing.T) {
+	if code, _ := get(t, weekendHandler(fakeWeekend{}), "/api/weekend/nope"); code != http.StatusBadRequest {
+		t.Errorf("bad address: %d", code)
+	}
+	code, body := get(t, weekendHandler(fakeWeekend{err: errors.New("secret rpc http://x")}), someAddr)
+	if code != http.StatusBadGateway || strings.Contains(body, "secret") {
+		t.Errorf("read error: %d %s", code, body)
+	}
+}
+
+func TestWeekendRoute_absentWithoutTheOption(t *testing.T) {
+	if code, _ := get(t, server.New(testCfg(), fakeReader{}), someAddr); code != http.StatusNotFound {
+		t.Errorf("code %d", code)
+	}
+}
+
+func rat2wad(s string) *big.Int {
+	r := rat(s)
+	r.Mul(r, big.NewRat(1e18, 1))
+	return new(big.Int).Quo(r.Num(), r.Denom())
+}
+
+// perpStub serves the recorded perp answer. No test here calls the real API.
+func perpStub(t *testing.T, hits *atomic.Int32) *httptest.Server {
+	t.Helper()
+	body, err := os.ReadFile("../weekend/testdata/metaAndAssetCtxs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}

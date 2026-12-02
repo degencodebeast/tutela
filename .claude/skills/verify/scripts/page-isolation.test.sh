@@ -56,10 +56,16 @@ for d in A B; do
   grep -q ":$other" "$tmp/$d/logs/server.log" && bad "run $d log names the other API port" || ok "run $d log never names the other API port"
   n="$(grep -c ' api GET /api/loan/:address ' "$tmp/$d/logs/server.log")"
   [ "$n" -ge 2 ] && ok "run $d API served $n loan requests" || bad "run $d API served $n loan requests, wanted at least 2"
+  w="$(grep -c ' api GET /api/weekend/:address ' "$tmp/$d/logs/server.log")"
+  [ "$w" -ge 1 ] && ok "run $d API served $w weekend request(s)" || bad "run $d API served no weekend request"
   if grep " api " "$tmp/$d/logs/server.log" | grep -q "0x"; then bad "run $d: an API log line carries an address"; else ok "run $d: no API log line carries an address"; fi
   nonok="$(grep ' api ' "$tmp/$d/logs/server.log" | grep -vc ' 200$')"
   [ "$nonok" = 0 ] && ok "run $d: every API request is a 200 (none refused for a wrong secret)" || bad "run $d: $nonok API request(s) not 200"
 done
+# each run has its own perp stub on its own loopback port: the two addresses differ, and neither is a real host
+sa="$(cat "$tmp/A/logs/perpstub.addr" 2>/dev/null)"; sb="$(cat "$tmp/B/logs/perpstub.addr" 2>/dev/null)"
+case "$sa$sb" in *127.0.0.1*127.0.0.1*) ;; *) bad "a perp stub address is missing or not loopback ($sa, $sb)";; esac
+[ -n "$sa" ] && [ "$sa" != "$sb" ] && ok "each run has its own perp stub address" || bad "the two runs share a perp stub address"
 # the access log is a test-run flag: only page-path.sh sets it, and it never prints an address
 grep -rl 'TUTELA_ACCESS_LOG' "$repo/scripts" "$repo/backend" "$repo/web" --include='*' -I 2>/dev/null | grep -v node_modules | sort | tr '\n' ' ' > "$tmp/flag.txt"
 for f in scripts/page-path.sh backend/cmd/server/main.go; do grep -q "$repo/$f" "$tmp/flag.txt" || bad "$f does not mention TUTELA_ACCESS_LOG"; done

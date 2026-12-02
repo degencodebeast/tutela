@@ -45,7 +45,11 @@ type checkJSON struct {
 }
 
 // New returns the API handler.
-func New(cfg config.Config, reader LoanReader) http.Handler {
+func New(cfg config.Config, reader LoanReader, opts ...Option) http.Handler {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/loan/{address}", func(w http.ResponseWriter, r *http.Request) {
 		if !cfg.GuardDeployed() {
@@ -86,6 +90,9 @@ func New(cfg config.Config, reader LoanReader) http.Handler {
 		writeJSON(w, http.StatusOK, toHealthResponse(cfg, borrower, view))
 	})
 	registerGuardRoutes(mux, cfg, reader)
+	if o.weekend != nil {
+		registerWeekendRoute(mux, cfg, o.weekend)
+	}
 	return mux
 }
 

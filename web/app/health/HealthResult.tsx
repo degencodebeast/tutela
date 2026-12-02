@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import {
   groupThousands,
   railPercent,
@@ -86,10 +87,20 @@ export type LoanHealth = {
 };
 
 /**
- * `dataLabel` is the visible label for fork data; it is null on mainnet. `guardDeployed` is false until a
+ * `dataLabel` is the visible label for fork data; it is null on mainnet. `weekend` is the weekend line panel, placed under the health panel. `guardDeployed` is false until a
  * guard exists: then no control that looks live is shown.
  */
-export function HealthResult({ loan, dataLabel, guardDeployed }: { loan: LoanHealth; dataLabel: string | null; guardDeployed: boolean }) {
+export function HealthResult({
+  loan,
+  dataLabel,
+  guardDeployed,
+  weekend,
+}: {
+  loan: LoanHealth;
+  dataLabel: string | null;
+  guardDeployed: boolean;
+  weekend?: ReactNode;
+}) {
   const status = statusOf(loan.healthFactorWad);
   return (
     <>
@@ -123,6 +134,8 @@ export function HealthResult({ loan, dataLabel, guardDeployed }: { loan: LoanHea
           </Link>
         ) : null}
       </section>
+
+      {weekend}
 
       <section className="t-lower">
         <div className="t-rows">

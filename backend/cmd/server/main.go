@@ -18,6 +18,7 @@ import (
 	"tutela/backend/internal/loan"
 	"tutela/backend/internal/redact"
 	"tutela/backend/internal/server"
+	"tutela/backend/internal/weekend"
 )
 
 func listenAddr() string {
@@ -90,7 +91,19 @@ func main() {
 	if err != nil {
 		log.Fatalf("start failed: %v", err)
 	}
-	api := server.New(cfg, reader)
+	fork := cfg.Mode == config.ModeFork
+	// Fork mode only: a local stub for the perp price API and a fixed clock. Mainnet ignores both values.
+	now, err := weekend.ClockFrom(fork, os.Getenv("TUTELA_NOW"))
+	if err != nil {
+		log.Fatalf("start failed: TUTELA_NOW: %v", err)
+	}
+	weekendLine := weekend.Service{
+		Loans: reader,
+		Perp:  weekend.NewPerpClient(weekend.PerpURL(fork, os.Getenv("TUTELA_PERP_API_URL"))),
+		Chain: ethclient.NewClient(client),
+		Now:   now,
+	}
+	api := server.New(cfg, reader, server.WithWeekend(weekendLine))
 	if cfg.Mode == config.ModeMainnet {
 		// A live chain can stall (a pinned or frozen node): then the API says "Not ready" and never shows stale data.
 		monitor := chaincheck.NewMonitor(client, chaincheck.Env{})
