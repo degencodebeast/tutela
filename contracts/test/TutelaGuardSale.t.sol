@@ -411,6 +411,12 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _guardedNvdacBesideFallingAaplc(1_000e6);
         int56[] memory cumulatives = new int56[](2);
         cumulatives[1] = int56(tick * 60 + int256(rest));
+        // The fee module reads the same history, so the mocked tick would move the fee; keep the fee read at its
+        // value now, as this test is about the TWAP price only.
+        address pool = guard.pool(NVDAC);
+        (bool ok, bytes memory fee) = pool.call(abi.encodeWithSignature("fee()"));
+        assertTrue(ok, "fee read");
+        vm.mockCall(pool, abi.encodeWithSignature("fee()"), fee);
         vm.mockCall(
             guard.pool(NVDAC),
             abi.encodeWithSelector(ICLPool.observe.selector),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
+import {Vm} from "forge-std/Vm.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {TutelaGuard} from "../src/TutelaGuard.sol";
 import {FloorFork} from "./FloorFork.sol";
@@ -128,6 +129,68 @@ contract TutelaGuardBandForkTest is FloorFork {
         assertLt(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debt, "sells once the fee falls");
     }
 
+    /// A real fee rise leaves the floor where it is: the pool's fee goes from its pinned 278 ppm to over 1% after a
+    /// 3% push up two blocks earlier, with the oracle and the TWAP (held by mocks of the oracle and the pool's
+    /// history) unchanged. Only the effective band narrows; the floor, the slice and the repay stay the same.
+    function test_feeRise_movesOnlyTheEffectiveBand_notTheFloor() public {
+        _guardedNvdacBesideFallingAaplc(1_000e6);
+        TutelaGuard.Plan memory before = guard.previewProtect(borrower, false);
+        uint256 bandBefore = guard.effectiveBand(NVDAC);
+        assertEq(bandBefore, 25_000 - 278, "pinned band");
+        address pool = guard.pool(NVDAC);
+        uint32[] memory window = new uint32[](2);
+        window[0] = 60;
+        (bool ok, bytes memory history) = pool.call(abi.encodeWithSignature("observe(uint32[])", window));
+        assertTrue(ok, "history read");
+
+        mover.moveTo(_pool(NVDAC), _sqrtPriceFor(_spot(NVDAC) * 103 / 100));
+        vm.warp(block.timestamp + 4);
+        vm.roll(block.number + 2);
+        vm.mockCall(pool, abi.encodeWithSignature("observe(uint32[])", window), history);
+        uint256 fee = IChargedFeePool(pool).fee();
+        assertGt(fee, 10_000, "the fee rose over 1%");
+
+        TutelaGuard.Plan memory risen = guard.previewProtect(borrower, false);
+        assertEq(guard.effectiveBand(NVDAC), 25_000 - fee, "the band narrowed by the fee");
+        assertLt(guard.effectiveBand(NVDAC), bandBefore, "narrower than before");
+        assertEq(risen.twapPrice, before.twapPrice, "TWAP held");
+        assertEq(risen.oraclePrice, before.oraclePrice, "oracle held");
+        assertEq(risen.floorPrice, before.floorPrice, "the floor did not move");
+        assertEq(risen.slice, before.slice, "the slice did not move");
+        assertEq(risen.repay, before.repay, "the repay did not move");
+    }
+
+    // ---------------------------------------------------------------- the realised price from the receipt
+
+    /// The receipt's own fields prove the sale price: usdcReceived (USDC, 6 decimals) over stockSold (stock, 8
+    /// decimals), scaled to the floorPrice unit (USDC per whole stock, 18 decimals) and rounded down, is at or above
+    /// floorPrice. Each field checked has its own value, so a swap of two fields would fail.
+    function test_receipt_realisedPriceFromItsOwnFields_isAtOrAboveTheFloor() public {
+        // A 50 USDC repay: fee 0.05 and tip 0.10 USDC (the minimum tip) differ.
+        _guardedNvdacBesideFallingAaplc(50e6);
+        vm.recordLogs();
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+        uint256[12] memory f = _receiptFields();
+        (uint256 repay, uint256 withdrawn, uint256 sold, uint256 resupplied) = (f[0], f[1], f[2], f[3]);
+        (uint256 usdcReceived, uint256 oraclePrice, uint256 twapPrice, uint256 floorPrice) = (f[4], f[5], f[6], f[7]);
+        (uint256 fee, uint256 tip) = (f[8], f[9]);
+
+        assertEq(repay, 50e6, "repay: the cap");
+        assertEq(fee, 0.05e6, "fee: 0.1% of 50 USDC");
+        assertEq(tip, 0.1e6, "tip: the 0.10 USDC minimum");
+        assertEq(usdcReceived, 50.15e6, "USDC received = repay + fee + tip");
+        assertEq(withdrawn, sold + resupplied, "withdrawn = sold + resupplied");
+        assertGt(resupplied, 0, "some stock went back");
+        assertGt(twapPrice, oraclePrice, "TWAP above the fallen oracle");
+        assertEq(floorPrice, Math.mulDiv(twapPrice, 975, 1000, Math.Rounding.Ceil), "floor = reference x 0.975");
+
+        // USDC per whole stock, 18 decimals: (usdcReceived / 1e6) / (sold / 1e8) x 1e18, rounded down.
+        uint256 realised = Math.mulDiv(usdcReceived, 1e8 * 1e18, sold * 1e6);
+        assertGe(realised, floorPrice, "realised price at or above the floor");
+        assertLt(realised, twapPrice, "and under the reference: fee and impact paid");
+    }
+
     // ---------------------------------------------------------------- the fee read is a staticcall
 
     /// previewProtect reads the pool's fee inside a static context: the whole call runs under STATICCALL at the
@@ -210,6 +273,18 @@ contract TutelaGuardBandForkTest is FloorFork {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// The data fields of the one Receipt in the recorded logs, in event order (repay ... healthFactorAfter).
+    function _receiptFields() internal returns (uint256[12] memory f) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 found;
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter != address(guard) || logs[i].topics[0] != RECEIPT_TOPIC) continue;
+            found++;
+            f = abi.decode(logs[i].data, (uint256[12]));
+        }
+        assertEq(found, 1, "one receipt");
+    }
 
     /// As `_guardedNvdacBesideFallingAaplc`, with `nvdac` stock units and a slice cap of `cap`.
     function _guardedNvdacBesideFallingAaplcWith(uint256 nvdac, uint256 cap) internal {
