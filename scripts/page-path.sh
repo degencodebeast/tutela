@@ -31,6 +31,10 @@ export TUTELA_API_URL="http://127.0.0.1:${TUTELA_API_PORT}"
 STAGED_BORROWER="$(backend/bin/stage)"
 export STAGED_BORROWER
 echo "Staged loan: $STAGED_BORROWER"
+# A second loan, on Anvil dev account 3, for the loan page controls: that spec changes its loan, so it must not use the first.
+STAGED_GUARD_BORROWER="$(backend/bin/stage -borrower 0x90F79bf6EB2c4f870365E785982E1f101E93b906)"
+export STAGED_GUARD_BORROWER
+echo "Staged loan for the loan page controls: $STAGED_GUARD_BORROWER"
 backend/bin/keeper -borrower "$STAGED_BORROWER"
 
 backend/bin/server > logs/server.log 2>&1 &

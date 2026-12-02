@@ -1,0 +1,370 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { createPublicClient, createWalletClient, encodeFunctionData, http, parseAbi, type Address, type Hex } from "viem";
+
+// Ticket 17 on the local copy of Base: the loan page controls, driven the way a user does, with a wallet that
+// signs on Anvil. scripts/page-path.sh stages a second loan (Anvil dev account 3) in STAGED_GUARD_BORROWER,
+// so these tests never change the loan the walking path reads. The tests run in order and build on each other.
+const RPC = "http://127.0.0.1:8545";
+const borrower = (process.env.STAGED_GUARD_BORROWER ?? "") as Address;
+const CONSENT =
+  "I confirm I am not a US person, am eligible under my local law, and understand the guard sells part of my stock to repay my loan.";
+// ERC-8021 schema 0 for the fork test code "bc_tutela_test", written out by hand: ascii, its length (14), schema 0, marker.
+const SUFFIX = "0x62635f747574656c615f746573740e0080218021802180218021802180218021";
+
+const spoke = "0x17905Db0e4A3514467539956c084180616AE7B8D" as const;
+const giver = "0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08" as const;
+const hub = "0xa4d5947Eb727A052bae69C593FfC84247EC9864E" as const;
+
+const rpcClient = createPublicClient({ transport: http(RPC) });
+
+async function rpc<T>(method: string, params: unknown[]): Promise<T> {
+  const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  const body = (await res.json()) as { result?: T; error?: { message: string } };
+  if (body.error) throw new Error(body.error.message);
+  return body.result as T;
+}
+
+/** A wallet for the page: it signs and sends on Anvil as `account`, and can be told to reject, fail or sit on another chain. */
+async function installWallet(page: Page, account: string) {
+  await page.addInitScript(
+    ({ account, rpc }) => {
+      const handlers: Record<string, Array<() => void>> = {};
+      const state = {
+        rejectNext: false,
+        failNext: false,
+        chain: null as string | null,
+        signed: 0,
+        hashes: [] as string[],
+        accounts: false, // like a real wallet: no account is shared until the user connects
+        emit: (event: string) => (handlers[event] ?? []).forEach((f) => f()),
+      };
+      (window as unknown as { __wallet: typeof state }).__wallet = state;
+      const forward = async (method: string, params: unknown[]) => {
+        const res = await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+        const body = await res.json();
+        if (body.error) throw Object.assign(new Error(body.error.message), { code: body.error.code, data: body.error.data });
+        return body.result;
+      };
+      (window as unknown as { ethereum: unknown }).ethereum = {
+        async request({ method, params }: { method: string; params?: unknown[] }) {
+          const p = params ?? [];
+          switch (method) {
+            case "eth_requestAccounts":
+              state.accounts = true;
+              return [account];
+            case "eth_accounts":
+              return state.accounts ? [account] : [];
+            case "eth_chainId":
+              return state.chain ?? (await forward("eth_chainId", []));
+            case "wallet_switchEthereumChain":
+              state.chain = null;
+              return null;
+            case "eth_signTypedData_v4":
+              if (state.rejectNext) {
+                state.rejectNext = false;
+                throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+              }
+              state.signed += 1;
+              return forward(method, p);
+            case "eth_sendTransaction": {
+              if (state.rejectNext) {
+                state.rejectNext = false;
+                throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+              }
+              if (state.failNext) {
+                state.failNext = false;
+                throw Object.assign(new Error("The wallet could not send the transaction."), { code: -32000 });
+              }
+              // Anvil's estimate on a copy of Base can come out short for the spoke's calls, so send a fixed limit.
+              const tx = { gas: "0x2dc6c0", ...(p[0] as object) };
+              const hash = (await forward(method, [tx])) as string;
+              state.hashes.push(hash);
+              return hash;
+            }
+            default:
+              return forward(method, p);
+          }
+        },
+        on(event: string, f: () => void) {
+          (handlers[event] ??= []).push(f);
+        },
+        removeListener(event: string, f: () => void) {
+          handlers[event] = (handlers[event] ?? []).filter((g) => g !== f);
+        },
+      };
+    },
+    { account, rpc: RPC },
+  );
+}
+
+type WalletState = { rejectNext: boolean; failNext: boolean; chain: string | null; signed: number; hashes: string[]; emit: (event: string) => void };
+const wallet = (page: Page) => page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet);
+const setWallet = (page: Page, patch: Partial<WalletState>) =>
+  page.evaluate((p) => void Object.assign((window as unknown as { __wallet: WalletState }).__wallet, p), patch);
+
+/** Moves a range input the way a keyboard or a drag does: sets the value, then fires the input event. */
+async function setRange(page: Page, selector: string, value: number) {
+  await page.locator(selector).evaluate((el, v) => {
+    const input = el as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, String(v));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, value);
+}
+
+const written: string[] = [];
+async function keepHashes(page: Page) {
+  written.push(...(await wallet(page)).hashes);
+}
+
+async function openLoan(page: Page) {
+  await installWallet(page, borrower);
+  await page.goto(`/loan/${borrower}`);
+  await expect(page.getByTestId("health-factor")).toBeVisible();
+}
+
+async function connectWallet(page: Page) {
+  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await expect(page.getByTestId("wallet-bar")).toContainText(borrower.slice(2, 8));
+}
+
+/** Setup from the form to "Guard on", with the three steps a user clicks. */
+async function runSetup(page: Page, allowance: string | null) {
+  if (allowance !== null) await page.locator("#allowance").fill(allowance);
+  await page.getByLabel(CONSENT).check();
+  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await expect(page.getByTestId("flow-text")).toContainText("Lets Aave's two position managers act for your account on this market. They cannot borrow.");
+  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
+  await expect(page.getByTestId("flow-text")).toContainText("Lets the Tutela guard withdraw up to");
+  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
+  await expect(page.getByTestId("flow-text")).toHaveText("Send 1 transaction to turn the guard on.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is on.");
+}
+
+/** Sends a call from the borrower straight to the chain, as the borrower would from another app. Anvil only. */
+async function asBorrower(to: Address, data: Hex) {
+  await rpc("anvil_impersonateAccount", [borrower]);
+  const hash = await rpc<Hex>("eth_sendTransaction", [{ from: borrower, to, data, gas: "0x2dc6c0" }]);
+  const receipt = await rpc<{ status: string }>("eth_getTransactionReceipt", [hash]);
+  expect(receipt.status).toBe("0x1");
+}
+
+test.describe.configure({ mode: "serial" });
+
+test("the loan has no rule: Guard off, the trigger warning, and setup needs the consent box", async ({ page }) => {
+  expect(borrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
+  await openLoan(page);
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard off");
+  await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
+  // The default trigger 1.15 is above the loan's health factor 1.10 (R53).
+  await expect(page.getByTestId("trigger-warning")).toHaveText("Your health factor is already under this trigger. The guard can act right away.");
+  // The trigger cannot go under 1.12.
+  await setRange(page, "#trigger", 1.05);
+  await expect(page.getByTestId("trigger-value")).toHaveText("1.12");
+  await expect(page.getByTestId("trigger-warning")).toBeVisible();
+  // Not connected: the start button says why it cannot run.
+  await expect(page.getByRole("button", { name: "Connect your wallet to turn the guard on" })).toBeDisabled();
+  await connectWallet(page);
+  await expect(page.getByRole("button", { name: "Turn guard on" })).toBeDisabled();
+  await expect(page.getByText("Tick the box above to continue.")).toBeVisible();
+  await page.getByLabel(CONSENT).check();
+  await expect(page.getByRole("button", { name: "Turn guard on" })).toBeEnabled();
+});
+
+test("setup takes two signatures and one transaction; an allowance under one slice never shows Guard on", async ({ page }) => {
+  await openLoan(page);
+  await connectWallet(page);
+  await runSetup(page, "0.01");
+  await expect(page.getByTestId("plate-trigger")).toHaveText("1.15");
+  await expect(page.getByTestId("plate-target")).toHaveText("1.25");
+  await expect(page.getByTestId("plate-stock")).toHaveText("NVDAc");
+  await expect(page.getByTestId("plate-allowance")).toHaveText("0.01 NVDAc");
+  // Fork case 3: allowance below one minimum slice.
+  await expect(page.getByTestId("guard-plate")).toHaveText("Allowance too low");
+  await expect(page.getByTestId("guard-banner")).toContainText("The allowance is too low for the next rescue. Top it up to keep the guard working.");
+  await expect(page.getByTestId("guard-word")).toHaveCount(0);
+  const state = await wallet(page);
+  expect(state.signed).toBe(2);
+  expect(state.hashes).toHaveLength(1);
+  await keepHashes(page);
+  await page.screenshot({ path: "../logs/loan-guard.png", fullPage: true });
+});
+
+test("top-up takes one signature and one transaction and the status becomes Guard on", async ({ page }) => {
+  await openLoan(page);
+  await connectWallet(page);
+  await page.getByTestId("guard-banner").getByRole("button", { name: "Top up" }).click();
+  await expect(page.locator("#topup")).toHaveValue("10");
+  await page.getByRole("button", { name: "Top up", exact: true }).click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The allowance is now 10 NVDAc.");
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard on");
+  await expect(page.getByTestId("guard-banner")).toHaveCount(0);
+  await expect(page.getByTestId("plate-allowance")).toHaveText("10 NVDAc");
+  const state = await wallet(page);
+  expect(state.signed).toBe(1);
+  expect(state.hashes).toHaveLength(1);
+  await keepHashes(page);
+});
+
+test("change rule is one transaction with no signature; Top up is not offered while the allowance is fine", async ({ page }) => {
+  await openLoan(page);
+  await connectWallet(page);
+  await expect(page.getByRole("button", { name: "Top up" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Change rule" }).click();
+  await setRange(page, "#trigger", 1.2);
+  await page.getByRole("button", { name: "Change rule", exact: true }).last().click();
+  await expect(page.getByTestId("guard-message")).toContainText("trigger 1.20, target 1.25");
+  await expect(page.getByTestId("plate-trigger")).toHaveText("1.20");
+  expect((await wallet(page)).signed).toBe(0);
+  await keepHashes(page);
+});
+
+test("fork case 1: approvals removed shows its own status and Turn off and on again restores the guard", async ({ page }) => {
+  // The borrower removes the Giver's approval on Aave, outside Tutela.
+  await asBorrower(spoke, encodeFunctionData({ abi: parseAbi(["function setUserPositionManager(address positionManager, bool approve)"]), functionName: "setUserPositionManager", args: [giver, false] }));
+  await openLoan(page);
+  await connectWallet(page);
+  await expect(page.getByTestId("guard-plate")).toHaveText("Guard cannot act");
+  await expect(page.getByTestId("guard-word")).toHaveCount(0);
+  await expect(page.getByTestId("guard-banner")).toContainText(
+    "The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Allowance after: 10 NVDAc.",
+  );
+  await page.getByRole("button", { name: "Turn off and on again" }).click();
+  await page.getByRole("button", { name: "Turn guard off" }).click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off. Review the form and turn it on again.");
+  // The old trigger and target are filled in and the allowance is back to the default.
+  await expect(page.getByTestId("trigger-value")).toHaveText("1.20");
+  await expect(page.getByTestId("target-value")).toHaveText("1.25");
+  await expect(page.locator("#allowance")).toHaveValue("10");
+  await expect(page.getByText("Allowance resets to the default")).toBeVisible();
+  await runSetup(page, null);
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard on");
+  await keepHashes(page);
+});
+
+test("fork case 2: stock below one minimum slice shows Not enough stock, with Supply more and Change guarded stock", async ({ page }) => {
+  await prepareSecondStock();
+  await openLoan(page);
+  await connectWallet(page);
+  // Switch the guarded stock: revoke, then setup with the small stock.
+  await page.getByRole("button", { name: "Turn guard off" }).click();
+  await page.getByRole("button", { name: "Turn guard off" }).last().click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.");
+  await page.getByRole("radio", { name: "AAPLc" }).click();
+  await runSetup(page, null);
+  await expect(page.getByTestId("guard-plate")).toHaveText("Not enough stock");
+  await expect(page.getByTestId("guard-word")).toHaveCount(0);
+  const banner = page.getByTestId("guard-banner");
+  await expect(banner).toContainText("Not enough AAPLc left for the next rescue. Supply more AAPLc or choose another guarded stock.");
+  await expect(banner.getByRole("button", { name: "Supply more AAPLc" })).toBeVisible();
+  await expect(banner.getByRole("button", { name: "Change guarded stock" })).toBeVisible();
+  await expect(banner.getByRole("button", { name: "Top up" })).toHaveCount(0);
+  await keepHashes(page);
+});
+
+test("turn guard off: one signature and one transaction", async ({ page }) => {
+  await openLoan(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Turn guard off" }).click();
+  await expect(page.getByTestId("flow-text")).toHaveText("Turn guard off: one signature and one transaction.");
+  await page.getByRole("button", { name: "Turn guard off" }).last().click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.");
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard off");
+  const state = await wallet(page);
+  expect(state.signed).toBe(1);
+  expect(state.hashes).toHaveLength(1);
+  await keepHashes(page);
+});
+
+test("error states: wallet rejected, transaction failed, wrong network", async ({ page }) => {
+  await openLoan(page);
+  await connectWallet(page);
+  await page.getByLabel(CONSENT).check();
+
+  // Rejected in the wallet: nothing changed, and Try again is offered.
+  await setWallet(page, { rejectNext: true });
+  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
+  await expect(page.getByTestId("flow-text")).toHaveText("You rejected the request in your wallet. Nothing changed.");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+
+  // The transaction fails: the page says so with the wallet's reason.
+  await page.getByRole("button", { name: "Back to setup" }).click();
+  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
+  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
+  await setWallet(page, { failNext: true });
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("flow-text")).toContainText("The transaction failed:");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to setup" }).click();
+
+  // Wrong network: writes stay off and the page says what to do.
+  await setWallet(page, { chain: "0x1" });
+  await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
+  await expect(page.getByTestId("wrong-network")).toHaveText("Switch your wallet to Base.");
+  await page.getByLabel(CONSENT).check();
+  await expect(page.getByRole("button", { name: "Connect your wallet to turn the guard on" })).toBeDisabled();
+});
+
+test("withdraw is blocked under 1.4 and allowed above; repay lifts the health factor", async ({ page }) => {
+  await openLoan(page);
+  await connectWallet(page);
+  const before = Number(await page.getByTestId("health-factor").innerText());
+  expect(before).toBeLessThan(1.4);
+
+  await page.getByRole("tab", { name: "Withdraw" }).click();
+  await page.locator("#money-amount").fill("1");
+  await expect(page.getByTestId("withdraw-blocked")).toHaveText("This would take your health factor under 1.4. Withdraw less.");
+  await expect(page.getByRole("button", { name: "Withdraw stock" })).toBeDisabled();
+
+  await page.getByRole("tab", { name: "Repay" }).click();
+  await page.locator("#money-amount").fill("1000");
+  await expect(page.getByTestId("health-after-value")).not.toHaveText("–");
+  await page.getByRole("button", { name: "Repay", exact: true }).click();
+  await expect(page.getByTestId("money-message")).toHaveText("Repay done: 1000 USDC.");
+  await expect.poll(async () => Number(await page.getByTestId("health-factor").innerText())).toBeGreaterThan(1.4);
+
+  await page.getByRole("tab", { name: "Withdraw" }).click();
+  await page.locator("#money-amount").fill("1");
+  await expect(page.getByTestId("health-after-value")).not.toHaveText("–");
+  await expect(page.getByTestId("withdraw-blocked")).toHaveCount(0);
+  await page.getByRole("button", { name: "Withdraw stock" }).click();
+  await expect(page.getByTestId("money-message")).toHaveText("Withdraw done: 1 NVDAc.");
+  await keepHashes(page);
+});
+
+test("the calldata of every write ends with the Builder Code", async () => {
+  expect(written.length).toBeGreaterThanOrEqual(7);
+  for (const hash of written) {
+    const tx = await rpc<{ input: string }>("eth_getTransactionByHash", [hash]);
+    expect(tx.input.toLowerCase().endsWith(SUFFIX.slice(2).toLowerCase()), `transaction ${hash}`).toBe(true);
+  }
+});
+
+/**
+ * Gives the borrower a small supply of a second stock (AAPLc) so the page has a stock whose supply is below one
+ * minimum slice. The fork-only stand-in token replaces the stock's native token, as the stage command does for NVDAc.
+ */
+async function prepareSecondStock() {
+  const reserveAbi = parseAbi(["function getReserve(uint256 reserveId) view returns ((address underlying, address hub, uint16 assetId, uint8 decimals, uint24 collateralRisk, uint8 flags, uint32 dynamicConfigKey))"]);
+  const reserve = await rpcClient.readContract({ address: spoke, abi: reserveAbi, functionName: "getReserve", args: [0n] });
+  const token = reserve.underlying;
+  const artifact = JSON.parse(readFileSync(path.join(process.cwd(), "..", "out", "StandInStockToken.sol", "StandInStockToken.json"), "utf8")) as { deployedBytecode: { object: string } };
+  await rpc("anvil_setCode", [token, artifact.deployedBytecode.object]);
+  const tokenAbi = parseAbi(["function mint(address to, uint256 amount)", "function approve(address spender, uint256 amount) returns (bool)"]);
+  const spokeAbi = parseAbi(["function supply(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)"]);
+  await rpc("anvil_impersonateAccount", [borrower]);
+  const client = createWalletClient({ transport: http(RPC) });
+  const send = async (to: Address, data: Hex) => {
+    const hash = await client.request({ method: "eth_sendTransaction", params: [{ from: borrower, to, data, gas: "0x2dc6c0" }] });
+    const receipt = await rpc<{ status: string }>("eth_getTransactionReceipt", [hash]);
+    expect(receipt.status).toBe("0x1");
+  };
+  await send(token, encodeFunctionData({ abi: tokenAbi, functionName: "mint", args: [hub, 10n ** 18n] }));
+  await send(token, encodeFunctionData({ abi: tokenAbi, functionName: "mint", args: [borrower, 100_000n] })); // 0.001 AAPLc
+  await send(token, encodeFunctionData({ abi: tokenAbi, functionName: "approve", args: [spoke, 2n ** 256n - 1n] }));
+  await send(spoke, encodeFunctionData({ abi: spokeAbi, functionName: "supply", args: [0n, 100_000n, borrower] }));
+}

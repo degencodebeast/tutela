@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"os"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
 
@@ -18,6 +20,12 @@ import (
 )
 
 func main() {
+	// A second page test needs its own loan, so it never changes the loan of the walking path.
+	borrowerFlag := flag.String("borrower", fork.BorrowerAccount.Hex(), "address to stage (an Anvil dev account, so the page test can sign for it)")
+	flag.Parse()
+	if !common.IsHexAddress(*borrowerFlag) {
+		log.Fatal("borrower is not an address")
+	}
 	rpcURL, err := config.RPCURL()
 	if err != nil {
 		log.Fatal(err)
@@ -37,7 +45,7 @@ func main() {
 	if err := loan.RequireGuard(ctx, ethclient.NewClient(client), cfg); err != nil {
 		log.Fatal(err)
 	}
-	borrower, err := fork.StageLoan(ctx, client, config.Root(), cfg, fork.BorrowerAccount, fork.StagedHealthFactor)
+	borrower, err := fork.StageLoan(ctx, client, config.Root(), cfg, common.HexToAddress(*borrowerFlag), fork.StagedHealthFactor)
 	if err != nil {
 		log.Fatalf("stage: %v", err) // RPC errors went through rpcerr.Safe at each call
 	}

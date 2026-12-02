@@ -24,26 +24,27 @@ type GuardReader interface {
 var pageLimitWad = new(big.Int).Mul(big.NewInt(14), new(big.Int).Exp(big.NewInt(10), big.NewInt(17), nil))
 
 type guardResponse struct {
-	Address       string        `json:"address"`
-	Mode          config.Mode   `json:"mode"`
-	Label         string        `json:"label,omitempty"`
-	HasLoan       bool          `json:"hasLoan"`
-	HealthFactor  *string       `json:"healthFactor"`
-	GuardSetup    string        `json:"guardSetup"`
-	Spoke         string        `json:"spoke"`
-	Giver         string        `json:"giver"`
-	Taker         string        `json:"taker"`
-	UsdcToken     string        `json:"usdcToken"`
-	ChainID       uint64        `json:"chainId"`
-	Rule          ruleJSON      `json:"rule"`
-	Approvals     approvalsJSON `json:"approvals"`
-	AllowanceLeft string        `json:"allowanceLeft"`
-	Supplied      string        `json:"supplied"`
-	MinSlice      string        `json:"minSlice"`
-	DebtUnits     string        `json:"debtUnits"`
-	Holdings      []holdingJSON `json:"holdings"`
-	Status        statusJSON    `json:"status"`
-	StuckReason   string        `json:"stuckReason,omitempty"`
+	Address         string        `json:"address"`
+	Mode            config.Mode   `json:"mode"`
+	Label           string        `json:"label,omitempty"`
+	HasLoan         bool          `json:"hasLoan"`
+	HealthFactor    *string       `json:"healthFactor"`
+	HealthFactorWad *string       `json:"healthFactorWad"`
+	GuardSetup      string        `json:"guardSetup"`
+	Spoke           string        `json:"spoke"`
+	Giver           string        `json:"giver"`
+	Taker           string        `json:"taker"`
+	UsdcToken       string        `json:"usdcToken"`
+	ChainID         uint64        `json:"chainId"`
+	Rule            ruleJSON      `json:"rule"`
+	Approvals       approvalsJSON `json:"approvals"`
+	AllowanceLeft   string        `json:"allowanceLeft"`
+	Supplied        string        `json:"supplied"`
+	MinSlice        string        `json:"minSlice"`
+	DebtUnits       string        `json:"debtUnits"`
+	Holdings        []holdingJSON `json:"holdings"`
+	Status          statusJSON    `json:"status"`
+	StuckReason     string        `json:"stuckReason,omitempty"`
 }
 
 type ruleJSON struct {
@@ -160,7 +161,8 @@ func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardVie
 	}
 	if v.HealthFactor != nil {
 		hf := loan.FormatHealthFactor(v.HealthFactor)
-		resp.HealthFactor = &hf
+		wad := v.HealthFactor.String()
+		resp.HealthFactor, resp.HealthFactorWad = &hf, &wad
 	}
 	resp.Rule = ruleJSON{
 		Active: v.Rule.Active, Trigger: exactWad(v.Rule.Trigger), Target: exactWad(v.Rule.Target),
