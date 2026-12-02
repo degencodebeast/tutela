@@ -1,11 +1,19 @@
 import { groupThousands } from "@/lib/health";
-import { estimateText, WEEKEND_LABELS, type WeekendStock } from "@/lib/weekend";
+import { ageText, estimateText, heldWithoutEstimate, WEEKEND_LABELS, type WeekendStock } from "@/lib/weekend";
 import type { WeekendResult } from "@/lib/weekendApi";
+
+function missingText(symbols: string[]): string {
+  const price = symbols.length === 1 ? "its Aave price" : "their Aave price";
+  return `No weekend estimate for ${symbols.join(", ")}. The health factor at the estimate keeps ${price}.`;
+}
 
 function WeekendRow({ stock }: { stock: WeekendStock }) {
   return (
     <div className="t-wk-row" data-testid="weekend-row">
-      <strong className="t-sym">{stock.symbol}</strong>
+      <div className="t-wk-sym">
+        <strong className="t-sym">{stock.symbol}</strong>
+        {stock.held ? <small className="t-tag">in your loan</small> : null}
+      </div>
       <div className="t-cell">
         <small>Aave&apos;s frozen price</small>
         {"$" + groupThousands(stock.aavePriceUsd)}
@@ -13,6 +21,7 @@ function WeekendRow({ stock }: { stock: WeekendStock }) {
       <div className="t-cell">
         <small>Weekend estimate</small>
         <span data-testid="weekend-estimate">{estimateText(stock)}</span>
+        {stock.ageSeconds !== null ? <small data-testid="weekend-age">{ageText(stock.ageSeconds)}</small> : null}
       </div>
     </div>
   );
@@ -60,12 +69,20 @@ export function WeekendPanel({ result }: { result: WeekendResult }) {
           {view.stocks.map((s) => (
             <WeekendRow key={s.symbol} stock={s} />
           ))}
+          {heldWithoutEstimate(view.stocks).length > 0 ? (
+            <p className="t-wk-note" data-testid="weekend-missing">
+              {missingText(heldWithoutEstimate(view.stocks))}
+            </p>
+          ) : null}
           {view.healthFactorAtEstimate !== null ? (
             <div className="t-wk-hf">
               <span>Health factor at the estimate</span>
               <strong data-testid="weekend-health-factor">{view.healthFactorAtEstimate}</strong>
             </div>
           ) : null}
+          <a className="t-link-btn" href="#margin-line" data-testid="weekend-margin-link">
+            Margin line at Aave&apos;s price
+          </a>
         </section>
       );
     default: {

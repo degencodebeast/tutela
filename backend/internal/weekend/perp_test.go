@@ -46,7 +46,7 @@ func TestPerpMarks_readsMarkPxBySymbolName(t *testing.T) {
 		t.Fatalf("got %d symbols, want %d", len(marks), len(want))
 	}
 	for sym, price := range want {
-		if got := marks[sym]; got == nil || got.FloatString(2) != fmtTwo(price) {
+		if got := marks[sym].Price; got == nil || got.FloatString(2) != fmtTwo(price) {
 			t.Errorf("%s = %v, want %s", sym, got, price)
 		}
 	}
@@ -81,6 +81,22 @@ func TestPerpMarks_cachesForThirtySeconds(t *testing.T) {
 	}
 }
 
+func TestPerpMarks_ageIsTheTimeSinceTheFetch(t *testing.T) {
+	var hits atomic.Int32
+	c := NewPerpClient(fixtureServer(t, &hits).URL)
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	c.now = func() time.Time { return now }
+	first, _ := c.Marks(context.Background())
+	if first["NVDA"].Age != 0 {
+		t.Errorf("age at the fetch = %v", first["NVDA"].Age)
+	}
+	now = now.Add(17 * time.Second)
+	later, _ := c.Marks(context.Background())
+	if later["NVDA"].Age != 17*time.Second || hits.Load() != 1 {
+		t.Errorf("cached age = %v, hits %d", later["NVDA"].Age, hits.Load())
+	}
+}
+
 func TestPerpMarks_badAnswersAreErrorsOrSkipped(t *testing.T) {
 	cases := map[string]string{
 		"not json":  `nope`,
@@ -102,7 +118,7 @@ func TestPerpMarks_badAnswersAreErrorsOrSkipped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(marks) != 1 || marks["MSFT"] == nil {
+	if len(marks) != 1 || marks["MSFT"].Price == nil {
 		t.Fatalf("marks = %v, want only MSFT", marks)
 	}
 }

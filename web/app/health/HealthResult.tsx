@@ -143,7 +143,7 @@ export function HealthResult({
             <StockRow key={s.symbol} stock={s} />
           ))}
           {loan.stocks.length > 0 ? (
-            <p className="t-margin" data-testid="margin-line">
+            <p className="t-margin" id="margin-line" data-testid="margin-line">
               Your loan survives a fall of <strong>{loan.marginPercent}%</strong> if all your stock collateral falls together.
             </p>
           ) : null}

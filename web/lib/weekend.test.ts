@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateText, parseWeekendView, WEEKEND_LABELS } from "./weekend";
+import { ageText, estimateText, heldWithoutEstimate, parseWeekendView, WEEKEND_LABELS } from "./weekend";
 
 const closed = {
   address: "0x00000000000000000000000000000000000000a1",
@@ -8,9 +8,9 @@ const closed = {
   healthFactor: "2.01",
   healthFactorAtEstimate: "1.95",
   stocks: [
-    { symbol: "NVDAc", aavePriceUsd: "180.00", estimatePriceUsd: "173.70", source: "perp", changePercent: "-3.5" },
-    { symbol: "TSLAc", aavePriceUsd: "410.00", estimatePriceUsd: "422.39", source: "chainlink", changePercent: "3.0" },
-    { symbol: "AAPLc", aavePriceUsd: "250.00", estimatePriceUsd: null, source: "none", changePercent: null },
+    { symbol: "NVDAc", aavePriceUsd: "180.00", estimatePriceUsd: "173.70", source: "perp", changePercent: "-3.5", held: true, ageSeconds: 7 },
+    { symbol: "TSLAc", aavePriceUsd: "410.00", estimatePriceUsd: "422.39", source: "chainlink", changePercent: "3.0", held: false, ageSeconds: 4000 },
+    { symbol: "AAPLc", aavePriceUsd: "250.00", estimatePriceUsd: null, source: "none", changePercent: null, held: true, ageSeconds: null },
   ],
 };
 
@@ -52,5 +52,32 @@ describe("estimateText", () => {
 describe("labels", () => {
   it("are the spec words", () => {
     expect(WEEKEND_LABELS).toEqual(["estimate from perps, not a stock trade", "the perp price lags on large moves"]);
+  });
+});
+
+describe("held, age and the stocks without an estimate", () => {
+  it("reads the held flag and the age", () => {
+    const v = parseWeekendView(closed);
+    if (v.kind !== "closed") throw new Error("kind");
+    expect(v.stocks.map((s) => [s.held, s.ageSeconds])).toEqual([
+      [true, 7],
+      [false, 4000],
+      [true, null],
+    ]);
+  });
+  it("refuses an age that is not a whole number of seconds", () => {
+    expect(() => parseWeekendView({ ...closed, stocks: [{ ...closed.stocks[0], ageSeconds: -1 }] })).toThrow();
+    expect(() => parseWeekendView({ ...closed, stocks: [{ ...closed.stocks[0], ageSeconds: "7" }] })).toThrow();
+  });
+  it("words the age in minutes", () => {
+    expect(ageText(0)).toBe("updated under 1 min ago");
+    expect(ageText(59)).toBe("updated under 1 min ago");
+    expect(ageText(60)).toBe("updated 1 min ago");
+    expect(ageText(7 * 60 + 59)).toBe("updated 7 min ago");
+  });
+  it("names the held stocks with no estimate, and only those", () => {
+    const v = parseWeekendView(closed);
+    if (v.kind !== "closed") throw new Error("kind");
+    expect(heldWithoutEstimate(v.stocks)).toEqual(["AAPLc"]);
   });
 });

@@ -10,7 +10,10 @@ export TUTELA_ROOT="$ROOT"
 fork_page_ports || exit 1   # FORK_PORT checked first; then TUTELA_WEB_PORT (3000 + N) and TUTELA_API_PORT (8080 + N)
 # Every server start fails loudly on a bound port: refuse to run when either port has a listener (a listener there is
 # another run's, and the page would talk to the wrong API).
-for p in "$TUTELA_WEB_PORT" "$TUTELA_API_PORT"; do
+# The perp price stub (weekend line) takes 8700 + N on 127.0.0.1, N = FORK_PORT - 8600: the API port plus 620. The range
+# collides with no fork (86NN), web (30NN) or API (80NN, 81NN) port.
+TUTELA_PERP_STUB_PORT=$((TUTELA_API_PORT + 620))
+for p in "$TUTELA_WEB_PORT" "$TUTELA_API_PORT" "$TUTELA_PERP_STUB_PORT"; do
   busy="$(lsof -nP -iTCP:"$p" -sTCP:LISTEN -t 2>/dev/null | head -n 1 || true)"
   if [ -n "$busy" ]; then echo "port $p busy: pid $busy" >&2; exit 1; fi
 done
@@ -41,20 +44,18 @@ export STAGED_BORROW_ACCOUNT
 echo "Staged wallet for the borrow screen: $STAGED_BORROW_ACCOUNT"
 backend/bin/keeper -borrower "$STAGED_BORROWER"
 
-# The weekend line fetches perp prices from the server side. No run calls the real API: a local stub serves the recorded
-# answer on a free loopback port (written to a file), and the server, in fork mode only, takes its address and a fixed
-# Saturday clock (the market is closed on any day of the week the run happens).
-rm -f logs/perpstub.addr
-backend/bin/perpstub -fixture backend/internal/weekend/testdata/metaAndAssetCtxs.json -addr-file logs/perpstub.addr > logs/perpstub.log 2>&1 &
+# The weekend line fetches perp prices on the server side. No run calls the real API: a local stub serves the recorded
+# answer on 127.0.0.1, and the server, in fork mode only, takes its address and a fixed Saturday clock (the market is
+# closed on any day of the week the run happens). The stub refuses a busy port itself.
+backend/bin/perpstub -fixture backend/internal/weekend/testdata/metaAndAssetCtxs.json -port "$TUTELA_PERP_STUB_PORT" > logs/perpstub.log 2>&1 &
 STUB_PID=$!
 for _ in $(seq 1 30); do
   kill -0 "$STUB_PID" 2>/dev/null || { echo "perp stub exited at start (see logs/perpstub.log)" >&2; exit 1; }
-  [ -s logs/perpstub.addr ] && break
+  grep -q "perpstub on" logs/perpstub.log && break
   sleep 0.2
 done
-[ -s logs/perpstub.addr ] || { echo "perp stub gave no address" >&2; kill "$STUB_PID" 2>/dev/null || true; exit 1; }
-TUTELA_PERP_API_URL="$(cat logs/perpstub.addr)"
-export TUTELA_PERP_API_URL
+grep -q "perpstub on" logs/perpstub.log || { echo "perp stub did not start" >&2; kill "$STUB_PID" 2>/dev/null || true; exit 1; }
+export TUTELA_PERP_API_URL="http://127.0.0.1:${TUTELA_PERP_STUB_PORT}"
 export TUTELA_NOW="2026-12-05T17:00:00Z"   # Saturday, noon in New York
 
 backend/bin/server > logs/server.log 2>&1 &

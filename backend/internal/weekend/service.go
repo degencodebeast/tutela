@@ -38,7 +38,7 @@ type LoanReader interface {
 
 // PerpPrices gives the perp mark price per stock symbol.
 type PerpPrices interface {
-	Marks(ctx context.Context) (map[string]*big.Rat, error)
+	Marks(ctx context.Context) (map[string]Quote, error)
 }
 
 // Service answers the weekend line. Now is the clock; production passes ClockFrom.
@@ -84,23 +84,20 @@ func (s Service) Read(ctx context.Context, borrower common.Address) (View, error
 		log.Printf("weekend: perp prices failed: %v", err)
 		marks = nil
 	}
-	var feeds map[string]*big.Rat
+	var feeds map[string]Quote
 	if needsFeed(in, marks) {
-		feeds = FeedPrices(ctx, s.Chain)
+		feeds = FeedPrices(ctx, s.Chain, s.Now())
 	}
 	est := Build(in, marks, feeds)
 	view.Stocks, view.HealthFactorAtEstimate = est.Stocks, est.HealthFactorAtEstimate
 	return view, nil
 }
 
-// needsFeed: a held stock has no perp price and has a Chainlink feed.
-func needsFeed(in loan.Inputs, marks map[string]*big.Rat) bool {
-	for _, c := range in.Collateral {
-		if !c.Stock {
-			continue
-		}
-		key := trimToken(c.Symbol)
-		if _, has := Feeds[key]; has && marks[key] == nil {
+// needsFeed: a stock has no perp price and has a Chainlink feed.
+func needsFeed(in loan.Inputs, marks map[string]Quote) bool {
+	for _, p := range in.StockPrices {
+		key := trimToken(p.Symbol)
+		if _, has := Feeds[key]; has && marks[key].Price == nil {
 			return true
 		}
 	}

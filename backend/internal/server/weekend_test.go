@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 
@@ -43,6 +44,8 @@ type weekendJSON struct {
 		EstimateUsd   *string `json:"estimatePriceUsd"`
 		Source        string  `json:"source"`
 		ChangePercent *string `json:"changePercent"`
+		Held          bool    `json:"held"`
+		AgeSeconds    *int64  `json:"ageSeconds"`
 	} `json:"stocks"`
 }
 
@@ -58,7 +61,7 @@ func TestWeekendRoute_closedMarketWithTwoStocks(t *testing.T) {
 		HealthFactorNow:        rat2wad("2.0100"),
 		HealthFactorAtEstimate: rat2wad("1.9584"),
 		Stocks: []weekend.StockEstimate{
-			{Symbol: "NVDAc", Aave: rat("180"), Estimate: rat("173.70"), Source: weekend.SourcePerp, ChangePercent: "-3.5"},
+			{Symbol: "NVDAc", Aave: rat("180"), Estimate: rat("173.70"), Source: weekend.SourcePerp, ChangePercent: "-3.5", Held: true, Age: 125 * time.Second},
 			{Symbol: "AAPLc", Aave: rat("250"), Source: weekend.SourceNone},
 		},
 	}
@@ -80,10 +83,10 @@ func TestWeekendRoute_closedMarketWithTwoStocks(t *testing.T) {
 		t.Fatalf("stocks: %d", len(r.Stocks))
 	}
 	n, a := r.Stocks[0], r.Stocks[1]
-	if n.Symbol != "NVDAc" || n.AavePriceUsd != "180.00" || n.EstimateUsd == nil || *n.EstimateUsd != "173.70" || n.Source != "perp" || n.ChangePercent == nil || *n.ChangePercent != "-3.5" {
+	if n.Symbol != "NVDAc" || n.AavePriceUsd != "180.00" || n.EstimateUsd == nil || *n.EstimateUsd != "173.70" || n.Source != "perp" || n.ChangePercent == nil || *n.ChangePercent != "-3.5" || !n.Held || n.AgeSeconds == nil || *n.AgeSeconds != 125 {
 		t.Errorf("NVDAc = %+v", n)
 	}
-	if a.AavePriceUsd != "250.00" || a.EstimateUsd != nil || a.Source != "none" || a.ChangePercent != nil {
+	if a.AavePriceUsd != "250.00" || a.EstimateUsd != nil || a.Source != "none" || a.ChangePercent != nil || a.Held || a.AgeSeconds != nil {
 		t.Errorf("AAPLc = %+v", a)
 	}
 }

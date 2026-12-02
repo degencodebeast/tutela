@@ -17,8 +17,8 @@ const closed: WeekendResult = {
     healthFactor: "2.01",
     healthFactorAtEstimate: "1.95",
     stocks: [
-      { symbol: "NVDAc", aavePriceUsd: "1180.00", estimatePriceUsd: "1173.70", source: "perp", changePercent: "-3.5" },
-      { symbol: "AAPLc", aavePriceUsd: "250.00", estimatePriceUsd: null, source: "none", changePercent: null },
+      { symbol: "NVDAc", aavePriceUsd: "1180.00", estimatePriceUsd: "1173.70", source: "perp", changePercent: "-3.5", held: true, ageSeconds: 125 },
+      { symbol: "AAPLc", aavePriceUsd: "250.00", estimatePriceUsd: null, source: "none", changePercent: null, held: true, ageSeconds: null },
     ],
   },
 };
@@ -33,8 +33,18 @@ describe("WeekendPanel", () => {
     expect(out).toContain("no weekend estimate for this stock");
     expect(out).toContain("Health factor at the estimate");
     expect(out).toContain(">1.95<");
+    expect(out).toContain("updated 2 min ago");
+    expect(out).toContain("in your loan");
+    expect(out).toContain('href="#margin-line"');
   });
-  it("shows no health factor at the estimate when a stock has none", async () => {
+  it("names the held stocks with no estimate, and does not name a stock the loan does not hold", async () => {
+    if (closed.kind !== "ok" || closed.view.kind !== "closed") throw new Error("fixture");
+    const unheld = { symbol: "TSLAc", aavePriceUsd: "400.00", estimatePriceUsd: null, source: "none" as const, changePercent: null, held: false, ageSeconds: null };
+    const out = await html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, stocks: [...closed.view.stocks, unheld] } }} />);
+    expect(out).toContain("No weekend estimate for AAPLc. The health factor at the estimate keeps its Aave price.");
+    expect(out).not.toContain("No weekend estimate for AAPLc, TSLAc");
+  });
+  it("shows no health factor at the estimate when the server sends none", async () => {
     if (closed.kind !== "ok" || closed.view.kind !== "closed") throw new Error("fixture");
     const out = await html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, healthFactorAtEstimate: null } }} />);
     expect(out).not.toContain("Health factor at the estimate");

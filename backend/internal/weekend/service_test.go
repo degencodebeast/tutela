@@ -3,7 +3,6 @@ package weekend
 import (
 	"context"
 	"errors"
-	"math/big"
 	"testing"
 	"time"
 
@@ -22,12 +21,12 @@ func (f fakeLoans) ReadInputs(context.Context, common.Address) (loan.Inputs, err
 }
 
 type fakePerp struct {
-	marks map[string]*big.Rat
+	marks map[string]Quote
 	err   error
 	calls int
 }
 
-func (f *fakePerp) Marks(context.Context) (map[string]*big.Rat, error) {
+func (f *fakePerp) Marks(context.Context) (map[string]Quote, error) {
 	f.calls++
 	return f.marks, f.err
 }
@@ -40,13 +39,13 @@ func clockAt(t *testing.T, s string) func() time.Time {
 const saturday, wednesday = "2026-12-05T17:00:00Z", "2026-12-02T15:00:00Z"
 
 func TestService_closedMarketBuildsTheLine(t *testing.T) {
-	perp := &fakePerp{marks: map[string]*big.Rat{"NVDA": rat("173.70")}}
+	perp := &fakePerp{marks: map[string]Quote{"NVDA": q("173.70", 0)}}
 	s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: perp, Chain: goodChain(), Now: clockAt(t, saturday)}
 	v, err := s.Read(context.Background(), common.Address{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.State != StateClosed || !v.HasLoan || len(v.Stocks) != 1 || v.Stocks[0].Source != SourcePerp {
+	if v.State != StateClosed || !v.HasLoan || len(v.Stocks) != 8 || byName(v.Stocks)["NVDAc"].Source != SourcePerp {
 		t.Fatalf("view = %+v", v)
 	}
 	if loan.FormatHealthFactor(v.HealthFactorNow) != "2.00" {
@@ -73,15 +72,32 @@ func TestService_perpFailureFallsBackToChainlinkForThreeStocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := byName(Estimates{Stocks: v.Stocks})
+	got := byName(v.Stocks)
 	if got["NVDAc"].Source != SourceChainlink || got["NVDAc"].Estimate.FloatString(2) != "156.26" {
 		t.Errorf("NVDAc = %+v", got["NVDAc"])
 	}
 	if got["AAPLc"].Source != SourceNone {
 		t.Errorf("AAPLc = %+v", got["AAPLc"])
 	}
-	if v.HealthFactorAtEstimate != nil {
-		t.Error("no health number while a stock has no estimate")
+	// NVDAc and AAPLc held: NVDAc moves to the feed price 156.26, AAPLc has none and stays.
+	if v.HealthFactorAtEstimate == nil {
+		t.Error("health at the estimate must be shown: one held stock has a feed estimate")
+	}
+}
+
+func TestService_staleFeedGivesNoEstimate(t *testing.T) {
+	chain := goodChain()
+	for _, f := range Feeds {
+		chain.updated[f.Address] = feedNow.Add(-MaxFeedAge - time.Minute).Unix()
+	}
+	perp := &fakePerp{err: errors.New("down")}
+	s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 1, 180, 7000))}, Perp: perp, Chain: chain, Now: clockAt(t, saturday)}
+	v, err := s.Read(context.Background(), common.Address{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := byName(v.Stocks)["NVDAc"]; n.Source != SourceNone || v.HealthFactorAtEstimate != nil {
+		t.Errorf("NVDAc = %+v, health at estimate %v", n, v.HealthFactorAtEstimate)
 	}
 }
 

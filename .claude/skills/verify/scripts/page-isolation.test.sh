@@ -26,7 +26,7 @@ trap 'exit 143' TERM
 fail=0
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
-for p in $A $B $WA $WB $IA $IB; do
+for p in $A $B $WA $WB $IA $IB $((IA + 620)) $((IB + 620)); do
   [ -z "$(lsof -nP -iTCP:$p -sTCP:LISTEN -t 2>/dev/null | head -n 1)" ] || { echo "port $p is busy, test not run"; exit 1; }
 done
 
@@ -62,10 +62,12 @@ for d in A B; do
   nonok="$(grep ' api ' "$tmp/$d/logs/server.log" | grep -vc ' 200$')"
   [ "$nonok" = 0 ] && ok "run $d: every API request is a 200 (none refused for a wrong secret)" || bad "run $d: $nonok API request(s) not 200"
 done
-# each run has its own perp stub on its own loopback port: the two addresses differ, and neither is a real host
-sa="$(cat "$tmp/A/logs/perpstub.addr" 2>/dev/null)"; sb="$(cat "$tmp/B/logs/perpstub.addr" 2>/dev/null)"
-case "$sa$sb" in *127.0.0.1*127.0.0.1*) ;; *) bad "a perp stub address is missing or not loopback ($sa, $sb)";; esac
-[ -n "$sa" ] && [ "$sa" != "$sb" ] && ok "each run has its own perp stub address" || bad "the two runs share a perp stub address"
+# each run has its own perp stub on 127.0.0.1, on 8700 + N (the API port plus 620), and it logged that address
+for d in A B; do
+  api=$IA; [ "$d" = B ] && api=$IB
+  stub=$((api + 620))
+  grep -q "perpstub on 127.0.0.1:$stub\$" "$tmp/$d/logs/perpstub.log" && ok "run $d perp stub is on 127.0.0.1:$stub" || bad "run $d perp stub line missing for port $stub"
+done
 # the access log is a test-run flag: only page-path.sh sets it, and it never prints an address
 grep -rl 'TUTELA_ACCESS_LOG' "$repo/scripts" "$repo/backend" "$repo/web" --include='*' -I 2>/dev/null | grep -v node_modules | sort | tr '\n' ' ' > "$tmp/flag.txt"
 for f in scripts/page-path.sh backend/cmd/server/main.go; do grep -q "$repo/$f" "$tmp/flag.txt" || bad "$f does not mention TUTELA_ACCESS_LOG"; done

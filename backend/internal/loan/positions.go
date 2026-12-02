@@ -235,7 +235,18 @@ type Inputs struct {
 	HealthFactor *big.Int // WAD
 	Collateral   []health.Collateral
 	Debt         health.Debt
+	// StockPrices are Aave's prices of all the stock reserves, held or not, in a fixed order.
+	StockPrices []StockPrice
 }
+
+// StockPrice is Aave's USD price of one stock reserve with 8 decimals.
+type StockPrice struct {
+	Symbol  string
+	PriceE8 *big.Int
+}
+
+// stockReserveOrder is the order the page lists the stocks in: the reserve ids of every stock on the spoke (not USDC).
+var stockReserveOrder = []int{0, 1, 2, 3, 4, 5, 6, 8}
 
 // ReadInputs reads the loan's collateral, debt and prices live, as ReadHealth does, without computing a view.
 func (r *Reader) ReadInputs(ctx context.Context, borrower common.Address) (Inputs, error) {
@@ -250,5 +261,36 @@ func (r *Reader) ReadInputs(ctx context.Context, borrower common.Address) (Input
 	if err != nil {
 		return Inputs{}, fmt.Errorf("positions: %w", rpcerr.Safe(err))
 	}
-	return Inputs{HasLoan: true, HealthFactor: data.HealthFactor, Collateral: collateral, Debt: debt}, nil
+	prices, err := r.readStockPrices(ctx)
+	if err != nil {
+		return Inputs{}, fmt.Errorf("stock prices: %w", rpcerr.Safe(err))
+	}
+	return Inputs{HasLoan: true, HealthFactor: data.HealthFactor, Collateral: collateral, Debt: debt, StockPrices: prices}, nil
+}
+
+func (r *Reader) readStockPrices(ctx context.Context) ([]StockPrice, error) {
+	oracleOut, err := call(ctx, r.eth, r.cfg.Spoke, "ORACLE")
+	if err != nil {
+		return nil, err
+	}
+	oracle := oracleOut[0].(common.Address)
+	out := make([]StockPrice, len(stockReserveOrder))
+	errs := make([]error, len(stockReserveOrder))
+	var wg sync.WaitGroup
+	for i, id := range stockReserveOrder {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var price *big.Int
+			price, errs[i] = readPrice(ctx, r.eth, oracle, id)
+			out[i] = StockPrice{Symbol: reserveSymbols[id], PriceE8: price}
+		}()
+	}
+	wg.Wait()
+	for _, e := range errs {
+		if e != nil {
+			return nil, e
+		}
+	}
+	return out, nil
 }

@@ -206,3 +206,7 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-wk-hf { display: flex; align-items: baseline; gap: 12px; padding-top: 12px; border-top: 2px solid var(--edge); }
 .t-wk-hf span { font-size: 14px; font-weight: 700; }
 .t-wk-hf strong { font-size: 32px; font-weight: 900; line-height: 1; }
+.t-wk-sym { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.t-wk-note { margin: 0; font-size: 14px; color: var(--ink2); }
+.t-weekend a.t-link-btn { justify-self: start; font-size: 14px; font-weight: 700; color: var(--ink); }
+.t-weekend a.t-link-btn:hover { color: var(--linkHover); }

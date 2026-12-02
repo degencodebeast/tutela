@@ -74,6 +74,8 @@ Proof standards: use the real page path (typed address, button), not a direct AP
 
 Each ticket forks on its own port: `FORK_PORT` unset means 8545 (main checkout and rehearsal), otherwise 8600 to 8699 (`scripts/fork-port.sh`). There is no global lock. `verify.sh` waits until the memory guard is free (`HEAVY_MEM_FREE_PCT` in `scripts/mem-floor.sh`: 30% or more "System-wide memory free percentage" from `memory_pressure`, fail closed), then refuses a busy port and never stops a fork it did not start. Never run two verify runs on one port. `REHEARSAL.lock` (`scripts/rehearsal-lock.sh`) is only for rehearsal 22 and the final gate run.
 
+Perp price stub: `scripts/page-path.sh` starts `backend/bin/perpstub` on `127.0.0.1` only, on port 8700 plus N, with N = FORK_PORT - 8600 (8545 gives 8700; ticket 18 gives 8718). That range collides with no fork port (86NN), web port (30NN) or API port (80NN and 81NN). The stub refuses to start when its port is in use (exit 1, no reuse), and `page-path.sh` also refuses a busy stub port before it starts anything. The server gets `TUTELA_PERP_API_URL` for it and `TUTELA_NOW` (a Saturday); both are read in fork mode only. No run calls the real perp API.
+
 ## Run from a clone or a scratch copy
 
 A copy of the repository has no submodule folders, no `node_modules` and no commit hook file. Before the first run:

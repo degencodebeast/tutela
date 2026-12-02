@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 
@@ -31,6 +32,9 @@ type weekendStockJSON struct {
 	EstimateUsd   *string `json:"estimatePriceUsd"`
 	Source        string  `json:"source"`
 	ChangePercent *string `json:"changePercent"`
+	// Held: the loan holds this stock. AgeSeconds is the age of the estimate, null when there is none.
+	Held       bool   `json:"held"`
+	AgeSeconds *int64 `json:"ageSeconds"`
 }
 
 type weekendResponse struct {
@@ -76,12 +80,14 @@ func toWeekendResponse(cfg config.Config, borrower common.Address, v weekend.Vie
 		resp.HealthFactorAtEstimate = &hf
 	}
 	for _, s := range v.Stocks {
-		row := weekendStockJSON{Symbol: s.Symbol, AavePriceUsd: s.Aave.FloatString(2), Source: string(s.Source)}
+		row := weekendStockJSON{Symbol: s.Symbol, AavePriceUsd: s.Aave.FloatString(2), Source: string(s.Source), Held: s.Held}
 		if s.Estimate != nil {
 			est := s.Estimate.FloatString(2)
 			row.EstimateUsd = &est
 			change := s.ChangePercent
 			row.ChangePercent = &change
+			age := int64(s.Age / time.Second)
+			row.AgeSeconds = &age
 		}
 		resp.Stocks = append(resp.Stocks, row)
 	}

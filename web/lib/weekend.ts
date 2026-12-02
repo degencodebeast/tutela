@@ -13,6 +13,10 @@ export type WeekendStock = {
   estimatePriceUsd: string | null;
   source: WeekendSource;
   changePercent: string | null;
+  /** The loan holds this stock. */
+  held: boolean;
+  /** Age of the estimate in seconds, null when there is none. */
+  ageSeconds: number | null;
 };
 
 export type WeekendView =
@@ -38,6 +42,13 @@ function strOrNull(v: Record<string, unknown>, key: string): string | null {
   return value;
 }
 
+function ageOrNull(v: Record<string, unknown>): number | null {
+  const value = v.ageSeconds;
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) throw new Error("bad server response: ageSeconds");
+  return value;
+}
+
 function parseStock(v: unknown): WeekendStock {
   if (!isRecord(v)) throw new Error("bad server response: stock");
   const source = str(v, "source");
@@ -48,6 +59,8 @@ function parseStock(v: unknown): WeekendStock {
     estimatePriceUsd: strOrNull(v, "estimatePriceUsd"),
     source,
     changePercent: strOrNull(v, "changePercent"),
+    held: v.held === true,
+    ageSeconds: ageOrNull(v),
   };
 }
 
@@ -73,4 +86,15 @@ export function estimateText(s: WeekendStock): string {
   if (s.estimatePriceUsd === null || s.changePercent === null) return "no weekend estimate for this stock";
   const change = s.changePercent.startsWith("-") ? `−${s.changePercent.slice(1)}` : `+${s.changePercent}`;
   return "$" + groupThousands(s.estimatePriceUsd) + ` (${change}%)`;
+}
+
+/** The age text of an estimate: "updated 3 min ago", or "updated under 1 min ago" for the first minute. */
+export function ageText(ageSeconds: number): string {
+  const minutes = Math.floor(ageSeconds / 60);
+  return minutes < 1 ? "updated under 1 min ago" : `updated ${minutes} min ago`;
+}
+
+/** Symbols of the stocks the loan holds that have no estimate: their Aave price stays in the health factor at the estimate. */
+export function heldWithoutEstimate(stocks: WeekendStock[]): string[] {
+  return stocks.filter((s) => s.held && s.estimatePriceUsd === null).map((s) => s.symbol);
 }

@@ -3,9 +3,11 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"math/big"
 	"net/http"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/ethclient"
 
@@ -18,11 +20,18 @@ import (
 
 // WEEKEND_FACTS: the three Chainlink 24/7 feeds are on the fork, their description matches and the answer is positive.
 func TestWeekendFeeds_threeFeedsOnFork(t *testing.T) {
-	client, _ := forktest.Setup(t)
-	prices := weekend.FeedPrices(context.Background(), ethclient.NewClient(client))
+	client, cfg := forktest.Setup(t)
+	eth := ethclient.NewClient(client)
+	// Anvil's next block takes the real clock, so the age is measured from the pinned block's own time.
+	pinned, err := eth.HeaderByNumber(context.Background(), new(big.Int).SetUint64(cfg.ForkBlock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prices := weekend.FeedPrices(context.Background(), eth, time.Unix(int64(pinned.Time), 0))
 	for _, sym := range []string{"NVDA", "TSLA", "GOOGL"} {
-		if prices[sym] == nil || prices[sym].Sign() <= 0 {
-			t.Errorf("%s feed gave no positive price on the fork", sym)
+		q := prices[sym]
+		if q.Price == nil || q.Price.Sign() <= 0 || q.Age <= 0 || q.Age > weekend.MaxFeedAge {
+			t.Errorf("%s feed gave no usable price on the fork: %+v", sym, q)
 		}
 	}
 }
@@ -47,10 +56,23 @@ func TestWeekendRoute_stagedLoanOnFork_usesPerpEstimate(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.State != "closed" || !r.HasLoan || len(r.Stocks) != 1 || r.Stocks[0].Symbol != "NVDAc" || r.Stocks[0].Source != "perp" {
+	if r.State != "closed" || !r.HasLoan || len(r.Stocks) != 8 {
 		t.Fatalf("response wrong: %s", body)
 	}
-	if r.Stocks[0].EstimateUsd == nil || *r.Stocks[0].EstimateUsd != "156.26" || r.HealthFactorAtEstimate == nil || hits.Load() != 1 {
+	held := 0
+	for _, s := range r.Stocks {
+		if s.Held {
+			held++
+			if s.Symbol != "NVDAc" {
+				t.Errorf("held stock %s, want NVDAc", s.Symbol)
+			}
+		}
+		if s.Source != "perp" || s.EstimateUsd == nil || s.AgeSeconds == nil {
+			t.Errorf("%s has no perp estimate: %+v", s.Symbol, s)
+		}
+	}
+	nvda := r.Stocks[5]
+	if held != 1 || nvda.Symbol != "NVDAc" || nvda.EstimateUsd == nil || *nvda.EstimateUsd != "156.26" || r.HealthFactorAtEstimate == nil || hits.Load() != 1 {
 		t.Errorf("estimate or health at estimate missing, stub hits %d: %s", hits.Load(), body)
 	}
 }

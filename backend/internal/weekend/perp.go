@@ -61,19 +61,24 @@ func NewPerpClient(baseURL string) *PerpClient {
 
 // Marks returns markPx per stock symbol without the dex prefix ("NVDA"). A stock the API lacks, or with a null or
 // not positive markPx, is missing from the map. An error means the call failed; the caller falls back per stock.
-func (c *PerpClient) Marks(ctx context.Context) (map[string]*big.Rat, error) {
+func (c *PerpClient) Marks(ctx context.Context) (map[string]Quote, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.cached != nil && c.now().Sub(c.fetched) < perpCacheTTL {
-		return c.cached, nil
+	if c.cached == nil || c.now().Sub(c.fetched) >= perpCacheTTL {
+		marks, err := c.fetch(ctx)
+		if err != nil {
+			c.cached = nil
+			return nil, err
+		}
+		c.cached, c.fetched = marks, c.now()
 	}
-	marks, err := c.fetch(ctx)
-	if err != nil {
-		c.cached = nil
-		return nil, err
+	// The API gives no update time, so the age of a mark is the time since it was fetched (at most the cache time).
+	age := c.now().Sub(c.fetched)
+	out := make(map[string]Quote, len(c.cached))
+	for sym, price := range c.cached {
+		out[sym] = Quote{Price: price, Age: age}
 	}
-	c.cached, c.fetched = marks, c.now()
-	return marks, nil
+	return out, nil
 }
 
 type perpMeta struct {
