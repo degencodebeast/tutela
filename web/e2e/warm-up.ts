@@ -5,7 +5,12 @@ import { webBaseUrl } from "../lib/webPort";
 // opening new routes at once, pages reload under a running test, empty their fields and drop clicks. A request that
 // answers (any status below 500) means the route is compiled; the wait is on that answer, not on a delay.
 const staged = process.env.STAGED_BORROWER ?? "0x000000000000000000000000000000000000dEaD";
-const routes = ["/", "/health", "/loan", "/region", "/terms", `/health/${staged}`, `/loan/${staged}`];
+const guardLoan = process.env.STAGED_GUARD_BORROWER;
+const routes = [
+  "/", "/health", "/loan", "/region", "/terms", `/health/${staged}`, `/loan/${staged}`,
+  // The loan page controls: the page and its health-after route (the second staged loan, when there is one).
+  ...(guardLoan ? [`/loan/${guardLoan}`, `/api/after/${guardLoan}?action=repay&reserve=7&amount=1`] : []),
+];
 
 export default async function warmUp(): Promise<void> {
   const base = webBaseUrl(process.env.TUTELA_WEB_PORT);
