@@ -36,7 +36,12 @@ test.describe("a US visitor", () => {
     }
     const region = await (await request.get("/region", { headers })).text();
     expect(region).toContain('href="/terms"');
-    expect(await (await request.get("/terms", { headers })).text()).toContain("not insurance");
+    const termsHtml = await (await request.get("/terms", { headers })).text();
+    expect(termsHtml).toContain("not insurance");
+    expect(termsHtml).toContain("up to 2.5% below");
+    expect(termsHtml).toContain("at most 0.1% of the repay");
+    expect(termsHtml).toContain("at most 2% of the repay");
+    expect(termsHtml).not.toMatch(/draft/i);
   });
 
   test("makes no request besides the page itself on the region and Terms pages", async ({ page }) => {
@@ -57,6 +62,7 @@ test.describe("a US visitor", () => {
     await expect(page.getByRole("heading", { name: blockedText })).toBeVisible();
     await page.getByRole("link", { name: "Terms" }).click();
     await expect(page).toHaveURL(/\/terms$/);
+    await page.screenshot({ path: "../logs/terms-page.png", fullPage: true });
     await page.goBack();
     await page.screenshot({ path: "../logs/region-page.png", fullPage: true });
   });

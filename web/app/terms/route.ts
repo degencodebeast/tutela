@@ -1,7 +1,8 @@
 import { htmlResponse, termsPageHtml } from "@/lib/staticPages";
+import { readTermsInput } from "@/lib/termsConfig";
 
 export const dynamic = "force-dynamic";
 
-export function GET(): Response {
-  return htmlResponse(termsPageHtml(), 200);
+export async function GET(): Promise<Response> {
+  return htmlResponse(termsPageHtml(await readTermsInput()), 200);
 }

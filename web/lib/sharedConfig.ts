@@ -11,7 +11,7 @@ export type SharedConfig = {
   builderCode: { value: string; isTestValue: boolean };
 };
 
-function repoRoot(): string {
+export function repoRoot(): string {
   return process.env.TUTELA_ROOT ?? path.join(process.cwd(), "..");
 }
 

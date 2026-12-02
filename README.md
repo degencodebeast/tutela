@@ -31,6 +31,8 @@ The site is closed to visitors in the United States and its territories, in OFAC
 
 The IP block is best effort. Some traffic from occupied areas may appear as coming from RU, and a VPN gets around it. It is not a wallet sanctions screen.
 
+The Terms page states the highest band, fee and tip the guard can ever use. It reads them from [docs/guard-limits.json](docs/guard-limits.json), the one place these numbers live.
+
 ## Not in this release
 
 - Wallet address sanctions screening.

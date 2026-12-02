@@ -48,20 +48,36 @@ export function regionPageHtml(reason: BlockReason): string {
   );
 }
 
-export function termsPageHtml(): string {
+/** The highest values the guard code can reach, in basis points. One shared file: docs/guard-limits.json. */
+export type GuardLimits = { bandCeilingBps: number; feeBps: number; tipMaxBps: number };
+
+export type TermsInput = { basescanUrl: string; limits: GuardLimits };
+
+/** 250 gives "2.5", 10 gives "0.1", 200 gives "2". */
+function percent(bps: number): string {
+  return String(bps / 100);
+}
+
+export function termsPageHtml({ basescanUrl, limits }: TermsInput): string {
+  const lines = [
+    "People in the United States, and in OFAC-sanctioned countries and regions, may not use this site.",
+    "Tutela is not insurance.",
+    "Tutela gives no guarantee.",
+    "The contracts are unaudited.",
+    `The guard can sell part of your stock to repay your loan, only within the rule you set. Each protect may sell at up to ${percent(limits.bandCeilingBps)}% below the market price, charges a fee of at most ${percent(limits.feeBps)}% of the repay, and pays the keeper a tip of at most ${percent(limits.tipMaxBps)}% of the repay. The setup screen shows your exact numbers before you sign.`,
+    "The guard can fail to act, for example if Aave pauses a market or a price feed is stale. Your loan can still be liquidated.",
+    "You can turn the guard off at any time.",
+    "Nothing on this site is financial advice. You use it at your own risk.",
+    "You keep your own assets. Tutela never holds your keys.",
+    "The block covers this site, not the chain.",
+  ];
   return document(
     "Tutela Terms",
     `<h1>Terms</h1>
-<p class="tag">Draft for builder review before deploy</p>
 <ul>
-<li>People in the United States, and in OFAC-sanctioned countries and regions, may not use this site.</li>
-<li>Tutela is not insurance.</li>
-<li>Tutela gives no guarantee.</li>
-<li>The contracts are unaudited.</li>
-<li>You keep your own assets. Tutela never holds your keys.</li>
-<li>The block covers this site, not the chain.</li>
+${lines.map((l) => `<li>${l}</li>`).join("\n")}
 </ul>
-<p><a href="https://basescan.org">Basescan</a> shows the contracts on the chain.</p>
+<p><a href="${basescanUrl}">Basescan</a> shows the contracts on the chain.</p>
 <p><a href="/region">Back</a></p>`,
   );
 }
