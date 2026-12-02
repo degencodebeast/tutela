@@ -21,6 +21,9 @@ const view = parseGuardView({
 type Sent = { to: string; data: Hex };
 
 const STATUS_SELECTOR = toFunctionSelector("getUserReserveStatus(uint256,address)");
+const SUPPLIED_SELECTOR = toFunctionSelector("getUserSuppliedAssets(uint256,address)");
+const SUPPLY_SELECTOR = toFunctionSelector("supply(uint256,uint256,address)");
+const SWITCH_SELECTOR = toFunctionSelector("setUsingAsCollateral(uint256,bool,address)");
 const writeAbi = parseAbi([
   "function borrow(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)",
   "function supply(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)",
@@ -28,13 +31,22 @@ const writeAbi = parseAbi([
 ]);
 
 /** A wallet that answers like a chain at time 1,000,000 with nonce 3 on key 0, and records what it was asked. */
-function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex; usdcAllowance?: bigint; usingAsCollateral?: boolean; signError?: unknown; callError?: boolean } = {}) {
+function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex; usdcAllowance?: bigint; usingAsCollateral?: boolean; supplied?: bigint; signError?: unknown; callError?: boolean } = {}) {
   const sent: Sent[] = [];
   const signed: unknown[] = [];
   // What the wallet reports now. Tests change it in the middle of a flow, as a user switching network would.
   let missing = opts.missingReceipts ?? 0;
   let blocks = 0;
-  const live = { chain: "0x2105" as Hex, account: account as string, afterSend: undefined as undefined | (() => void) };
+  const live = {
+    chain: "0x2105" as Hex,
+    account: account as string,
+    afterSend: undefined as undefined | (() => void),
+    // The stock supplied to the spoke: a supply write adds its amount, as the chain does.
+    supplied: opts.supplied ?? 0n,
+    // The next collateral switch is refused, as a user rejecting it in the wallet would.
+    rejectSwitch: false,
+    collateral: opts.usingAsCollateral ?? false,
+  };
   const word = (n: bigint): Hex => toHex(n, { size: 32 });
   const provider: Eip1193 = {
     async request({ method, params }) {
@@ -49,7 +61,8 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
           const call = p[0] as { data: Hex };
           if (call.data.startsWith("0x1626ba7e")) return `0x${"ff".repeat(32)}`;
           if (call.data.startsWith("0xdd62ed3e")) return word(opts.usdcAllowance ?? 0n); // allowance
-          if (call.data.startsWith(STATUS_SELECTOR)) return `0x${word(opts.usingAsCollateral ? 1n : 0n).slice(2)}${word(0n).slice(2)}`; // getUserReserveStatus
+          if (call.data.startsWith(STATUS_SELECTOR)) return `0x${word(live.collateral ? 1n : 0n).slice(2)}${word(0n).slice(2)}`; // getUserReserveStatus
+          if (call.data.startsWith(SUPPLIED_SELECTOR)) return word(live.supplied); // getUserSuppliedAssets
           if (call.data.startsWith("0x70a08231")) return word(5n * 10n ** 9n); // balanceOf
           return word(3n); // nonces(owner, key)
         }
@@ -59,7 +72,14 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
           return `0x${"ab".repeat(65)}`;
         }
         case "eth_sendTransaction": {
+          const data = (p[0] as Sent).data;
+          if (live.rejectSwitch && data.startsWith(SWITCH_SELECTOR)) {
+            live.rejectSwitch = false;
+            throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+          }
           sent.push(p[0] as Sent);
+          if (data.startsWith(SUPPLY_SELECTOR)) live.supplied += BigInt(`0x${data.slice(10 + 64, 10 + 128)}`);
+          if (data.startsWith(SWITCH_SELECTOR)) live.collateral = true;
           live.afterSend?.();
           return word(BigInt(sent.length));
         }
@@ -191,7 +211,7 @@ describe("deposit and borrow (ticket 20)", () => {
   });
   it("a deposit approves the stock, supplies it, and turns collateral on when it is off; every write ends with the suffix", async () => {
     const { wallet, sent } = fakeWallet({ usingAsCollateral: false });
-    await sendDeposit(wallet, nvdac, 3_00000011n);
+    await sendDeposit(wallet, nvdac, 3_00000011n, 0n);
     expect(sent).toHaveLength(3);
     expect(sent[0]!.to.toLowerCase()).toBe(nvdac.underlying.toLowerCase());
     const supply = decodeFunctionData({ abi: writeAbi, data: sent[1]!.data });
@@ -204,8 +224,30 @@ describe("deposit and borrow (ticket 20)", () => {
   });
   it("a deposit does not send the collateral switch when it is already on", async () => {
     const { wallet, sent } = fakeWallet({ usingAsCollateral: true });
-    await sendDeposit(wallet, nvdac, 1n);
+    await sendDeposit(wallet, nvdac, 1n, 0n);
     expect(sent).toHaveLength(2);
+  });
+  it("a retry after the supply went through and the collateral switch was refused sends only the switch", async () => {
+    const { wallet, sent, live } = fakeWallet({ usingAsCollateral: false, usdcAllowance: 10n ** 12n });
+    const before = live.supplied;
+    live.rejectSwitch = true;
+    await expect(sendDeposit(wallet, nvdac, 3_00000011n, before)).rejects.toThrow();
+    expect(sent).toHaveLength(1); // the supply only
+    expect(decodeFunctionData({ abi: writeAbi, data: sent[0]!.data }).functionName).toBe("supply");
+    await sendDeposit(wallet, nvdac, 3_00000011n, before);
+    expect(sent).toHaveLength(2);
+    expect(decodeFunctionData({ abi: writeAbi, data: sent[1]!.data }).functionName).toBe("setUsingAsCollateral");
+    expect(live.supplied).toBe(3_00000011n); // supplied once
+  });
+  it("a retry sends nothing for a deposit that is whole: supplied and switched on already", async () => {
+    const { wallet, sent } = fakeWallet({ usingAsCollateral: true, supplied: 7n, usdcAllowance: 10n ** 12n });
+    await sendDeposit(wallet, nvdac, 5n, 2n); // 2 before the flow, 5 deposited: 7 supplied now
+    expect(sent).toHaveLength(0);
+  });
+  it("a deposit still short of the flow's amount sends the supply again", async () => {
+    const { wallet, sent } = fakeWallet({ usingAsCollateral: true, supplied: 4n, usdcAllowance: 10n ** 12n });
+    await sendDeposit(wallet, nvdac, 5n, 2n);
+    expect(sent).toHaveLength(1);
   });
   it("a borrow is refused on another network, and nothing is sent", async () => {
     const { wallet, sent, live } = fakeWallet();
@@ -220,7 +262,7 @@ describe("deposit and borrow (ticket 20)", () => {
       n += 1;
       if (n === 2) live.chain = "0x1";
     };
-    await expect(sendDeposit(wallet, nvdac, 1n)).rejects.toThrow("Switch your wallet to Base. Nothing was sent.");
+    await expect(sendDeposit(wallet, nvdac, 1n, 0n)).rejects.toThrow("Switch your wallet to Base. Nothing was sent.");
     expect(sent).toHaveLength(2);
   });
   it("reads the wallet's balance of a token", async () => {

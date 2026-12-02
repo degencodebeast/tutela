@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatUnits, type Hex } from "viem";
 import { confirmBeforeSend, gateAfter, type After, type AfterRead } from "@/lib/afterGate";
 import { borrowKey, readBorrowAfter, type DepositLeg, type StockReserve } from "@/lib/borrowApi";
 import type { CostRow } from "@/lib/borrowCost";
 import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
-import { describeFailure, sendBorrow, sendDeposit, tokenBalance } from "@/lib/flows";
+import { describeFailure, sendBorrow, sendDeposit, suppliedAssets, tokenBalance } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
 import { parseAllowance } from "@/lib/ruleInput";
 import { GuardPanel } from "../../loan/[address]/GuardPanel";
@@ -67,6 +67,7 @@ export function BorrowPanel({
   const [busy, setBusy] = useState(false);
   const [depositDone, setDepositDone] = useState<{ reserveId: number; text: string } | null>(null);
   const [borrowed, setBorrowed] = useState(false);
+  const depositAttempt = useRef<{ reserveId: number; units: bigint; before: bigint } | null>(null);
   const [walletStock, setWalletStock] = useState<bigint | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
@@ -104,32 +105,49 @@ export function BorrowPanel({
     if (!wallet || borrowUnits === null || depositUnits === null || !stock) return;
     setBusy(true);
     setMessage(null);
-    let deposited = depositDone !== null;
+    let supplyDone = depositDone !== null;
     try {
-      // The last check: read the health factor after again for exactly what is about to be sent.
-      const fresh = await confirmBeforeSend(() => readBorrowAfter(view.address, borrowUnits, depositLeg), BORROW_LIMIT);
-      if (!fresh.ok) {
-        setMessage({ tone: "error", text: fresh.reason ?? "Nothing was sent." });
-        return;
-      }
       if (depositLeg) {
-        const balance = await tokenBalance(wallet, stock.underlying);
-        if (balance < depositLeg.units) {
-          throw new Error(`Your wallet holds ${formatUnits(balance, stock.decimals)} ${stock.symbol}, less than this deposit`);
+        // What was supplied before this deposit started is kept across retries, so a retry finds what is already done.
+        let attempt = depositAttempt.current;
+        if (!attempt || attempt.reserveId !== depositLeg.reserveId || attempt.units !== depositLeg.units) {
+          attempt = { reserveId: depositLeg.reserveId, units: depositLeg.units, before: await suppliedAssets(wallet, depositLeg.reserveId) };
+          depositAttempt.current = attempt;
         }
-        await sendDeposit(wallet, stock, depositLeg.units);
-        deposited = true;
+        supplyDone = (await suppliedAssets(wallet, attempt.reserveId)) >= attempt.before + attempt.units;
+        if (!supplyDone) {
+          // Nothing is sent yet: read the health factor after again for the deposit and the borrow together.
+          const fresh = await confirmBeforeSend(() => readBorrowAfter(view.address, borrowUnits, depositLeg), BORROW_LIMIT);
+          if (!fresh.ok) {
+            setMessage({ tone: "error", text: fresh.reason ?? "Nothing was sent." });
+            return;
+          }
+          const balance = await tokenBalance(wallet, stock.underlying);
+          if (balance < depositLeg.units) {
+            throw new Error(`Your wallet holds ${formatUnits(balance, stock.decimals)} ${stock.symbol}, less than this deposit`);
+          }
+        }
+        // Each missing step only: the supply, then the collateral switch. A step already done is skipped.
+        await sendDeposit(wallet, stock, depositLeg.units, attempt.before);
+        supplyDone = true;
         setDepositDone({ reserveId, text: depositText });
+      }
+      // The deposit is on the chain now, so the question for the borrow has no deposit leg: read it again, then send.
+      const last = await confirmBeforeSend(() => readBorrowAfter(view.address, borrowUnits, null), BORROW_LIMIT);
+      if (!last.ok) {
+        setMessage({ tone: "error", text: `${last.reason ?? "Nothing was sent."}${supplyDone ? " Your deposit went through." : ""}` });
+        return;
       }
       await sendBorrow(wallet, borrowUnits);
       // Only a confirmed receipt gets here: sendBorrow waits for a successful receipt.
       setBorrowed(true);
+      depositAttempt.current = null;
       setMessage({ tone: "ok", text: `Borrowed ${borrowText} USDC.` });
       router.refresh();
       void refreshWalletStock();
     } catch (err) {
       const failure = describeFailure(err).text;
-      const kept = deposited ? " Your deposit went through. Fix the problem and press the button again to borrow." : "";
+      const kept = supplyDone ? " Your deposit went through. Fix the problem and press the button again to continue." : "";
       setMessage({ tone: "error", text: `${failure}${kept}` });
     } finally {
       setBusy(false);

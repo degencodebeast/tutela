@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createPublicClient, createWalletClient, encodeFunctionData, http, parseAbi, type Address, type Hex } from "viem";
+import { builderCodeSuffix } from "../lib/builderCode";
 import { installWallet, RPC, rpc, setWallet, wallet, type WalletState } from "./wallet";
 
 // Ticket 17 on the local copy of Base: the loan page controls, driven the way a user does, with a wallet that
@@ -11,8 +12,8 @@ import { installWallet, RPC, rpc, setWallet, wallet, type WalletState } from "./
 const borrower = (process.env.STAGED_GUARD_BORROWER ?? "") as Address;
 const CONSENT =
   "I confirm I am not a US person, am eligible under my local law, and understand the guard sells part of my stock to repay my loan.";
-// ERC-8021 schema 0 for the fork test code "bc_tutela_test", written out by hand: ascii, its length (14), schema 0, marker.
-const SUFFIX = "0x62635f747574656c615f746573740e0080218021802180218021802180218021";
+// The suffix every write must end with, built from the Builder Code in the shared config the page reads, not a constant here.
+const SUFFIX = builderCodeSuffix((JSON.parse(readFileSync(path.join(process.cwd(), "..", "config", "tutela.json"), "utf8")) as { builderCode: { value: string } }).builderCode.value);
 
 const spoke = "0x17905Db0e4A3514467539956c084180616AE7B8D" as const;
 const giver = "0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08" as const;

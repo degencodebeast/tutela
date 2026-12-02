@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createPublicClient, http, parseAbi, type Address, type Hex } from "viem";
+import { builderCodeSuffix } from "../lib/builderCode";
 import { installWallet, RPC, rpc, wallet } from "./wallet";
 
 // Ticket 20 on the local copy of Base: the borrow screen, driven the way a user does, with a wallet that signs on
@@ -11,8 +12,10 @@ import { installWallet, RPC, rpc, wallet } from "./wallet";
 const account = (process.env.STAGED_BORROW_ACCOUNT ?? "") as Address;
 const CONSENT =
   "I confirm I am not a US person, am eligible under my local law, and understand the guard sells part of my stock to repay my loan.";
-// ERC-8021 schema 0 for the fork test code "bc_tutela_test", written out by hand: ascii, its length (14), schema 0, marker.
-const SUFFIX = "62635f747574656c615f746573740e0080218021802180218021802180218021";
+// The Builder Code suffix every write must end with: built from the Builder Code in the shared config, the file the page
+// reads (config/tutela.json for the fork), never from a constant here. lib/builderCode.test.ts holds the hand-written encoding.
+const sharedConfig = JSON.parse(readFileSync(path.join(process.cwd(), "..", "config", "tutela.json"), "utf8")) as { builderCode: { value: string } };
+const SUFFIX = builderCodeSuffix(sharedConfig.builderCode.value).slice(2);
 const spoke = "0x17905Db0e4A3514467539956c084180616AE7B8D" as const;
 const hub = "0xa4d5947Eb727A052bae69C593FfC84247EC9864E" as const;
 const NVDAC = 5n;

@@ -53,6 +53,7 @@ const spokeAbi = parseAbi([
   "function supply(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)",
   "function borrow(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)",
   "function setUsingAsCollateral(uint256 reserveId, bool usingAsCollateral, address onBehalfOf)",
+  "function getUserSuppliedAssets(uint256 reserveId, address user) view returns (uint256)",
   "function getUserReserveStatus(uint256 reserveId, address user) view returns (bool usingAsCollateral, bool borrowing)",
 ]);
 
@@ -271,13 +272,22 @@ export async function sendSupply(w: Wallet, h: { reserveId: number; underlying: 
   );
 }
 
+/** The stock the account has supplied to the spoke, read now. */
+export async function suppliedAssets(w: Wallet, reserveId: number): Promise<bigint> {
+  const { pub } = clients(w);
+  return pub.readContract({ address: w.view.spoke, abi: spokeAbi, functionName: "getUserSuppliedAssets", args: [BigInt(reserveId), w.account] });
+}
+
 /**
  * Deposits a stock: approves it to the spoke when needed, supplies it, and turns it on as collateral when it is not
- * yet (Aave does not do that on a supply: FORK_FACTS). The collateral switch is read first, so it is sent once.
- * Each write carries the Builder Code suffix and the chain and owner check. Returns the hash of the last write.
+ * yet (Aave does not do that on a supply: FORK_FACTS). `suppliedBefore` is what the account had supplied before this
+ * deposit started. Before each write the state is read again and a step that is already done is skipped, so a retry
+ * after a failed or refused step sends only what is missing, and never supplies twice. Each write carries the Builder
+ * Code suffix and the chain and owner check. Returns the hash of the last write, or null when nothing was missing.
  */
-export async function sendDeposit(w: Wallet, h: { reserveId: number; underlying: Address }, amount: bigint): Promise<Hex> {
-  let last = await sendSupply(w, h, amount);
+export async function sendDeposit(w: Wallet, h: { reserveId: number; underlying: Address }, amount: bigint, suppliedBefore: bigint): Promise<Hex | null> {
+  let last: Hex | null = null;
+  if ((await suppliedAssets(w, h.reserveId)) < suppliedBefore + amount) last = await sendSupply(w, h, amount);
   const { pub } = clients(w);
   const [usingAsCollateral] = await pub.readContract({ address: w.view.spoke, abi: spokeAbi, functionName: "getUserReserveStatus", args: [BigInt(h.reserveId), w.account] });
   if (!usingAsCollateral) {
