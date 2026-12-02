@@ -229,3 +229,13 @@ Owner: the loan page. Test: `web/e2e/loan-guard.spec.ts` (run by the verify skil
 | Anvil's next block takes the real clock, while the last forked block is old. A signature deadline from the last block time alone has already passed on the fork, so the page uses the later of the chain time and the computer's time, plus 30 minutes. | `web/lib/flows.test.ts`, "deadline" |
 | The spoke's EIP-712 domains are read back and match `("Spoke", "1")` and `("TakerPositionManager", "1")` with chain id 8453. | domain separators compared on the fork |
 | Wagmi 3.6.9 core has no `dataSuffix` option, so the page uses viem and passes `dataSuffix` on every write; the calldata of each write ends with the ERC-8021 Builder Code suffix, read back from the chain. | `loan-guard.spec.ts`, last test |
+
+## Borrow screen
+
+Owner: the borrow screen. Tests: `backend/internal/loan/borrow_fork_test.go` and `web/e2e/borrow.spec.ts`, block 62,300,000.
+
+| Fact | Evidence |
+| --- | --- |
+| A `spoke.supply` does not turn the supplied stock on as collateral: `getUserReserveStatus(reserveId, user)` reads `usingAsCollateral = false` right after a first supply. The borrow screen sends `setUsingAsCollateral(reserveId, true, user)` itself, only when the status reads false. (Stand-in) | `TestReadBorrowAfter_matchesAavesHealthFactorAfterTheRealDepositAndBorrow` (log line) |
+| Aave's variable borrow rate on USDC is `Hub.getAssetDrawnRate(assetId)` in RAY (1e27), with the hub and asset id from `spoke.getReserve(7)`. At this block it is 33325985378565037437534972, about 3.33% a year. The spoke has no rate method. | `TestReadBorrowRate_equalsTheHubsDrawnRateAtThePinnedBlock` |
+| R36: for a new borrower who deposits 5 NVDAc and borrows 400 USDC, the health factor the server computes before the writes differs from Aave's own after the real writes by about 3e-9 (Aave lower): interest accrues on the debt between the read and the borrow block, and Aave rounds share conversions. The test names a tolerance of 1e-6. The page shows the value rounded down to two decimals and reads it again right before the first write. (Stand-in) | `TestReadBorrowAfter_matchesAavesHealthFactorAfterTheRealDepositAndBorrow`, `borrow.spec.ts` |

@@ -78,11 +78,12 @@ export function BorrowPanel({
   const depositUnits = depositText === "" ? 0n : parseAllowance(depositText, stockDecimals);
   const borrowUnits = parseAllowance(borrowText, USDC_DECIMALS);
   const depositLeg: DepositLeg | null = depositUnits !== null && depositUnits > 0n && !depositDone ? { reserveId, units: depositUnits } : null;
-  const key = borrowUnits === null || depositUnits === null ? null : borrowKey(borrowUnits, depositLeg);
+  // Once the borrow is confirmed the question is closed: a new read would add the same borrow to the loan it created.
+  const key = borrowed || borrowUnits === null || depositUnits === null ? null : borrowKey(borrowUnits, depositLeg);
   const read = useBorrowAfter(view.address, key, borrowUnits, depositLeg);
   const gate = gateAfter(read, key, BORROW_LIMIT);
   const shown = read !== null && read.key === key ? read.result : null;
-  const underLimit = shown !== null && shown !== "error" && !shown.allowed;
+  const underLimit = !borrowed && shown !== null && shown !== "error" && !shown.allowed;
   const consentOk = !REQUIRE_CONSENT || consent;
 
   const refreshWalletStock = useCallback(async () => {
@@ -143,7 +144,6 @@ export function BorrowPanel({
       <section className="t-panel" aria-label="Deposit and borrow" data-hydrated={hydrated}>
         <div className="t-top">
           <h2 style={{ margin: 0, fontSize: 24 }}>Deposit and borrow</h2>
-          {view.label ? <span className="t-tag">{view.label}</span> : null}
         </div>
         <div className="t-money">
           <div className="t-fields">
@@ -240,12 +240,16 @@ export function BorrowPanel({
                 <span className="n">
                   <small>after</small>
                   <span className="next" data-testid="health-after-value">
-                    {shown === null ? "–" : shown === "error" ? "?" : (shown.after ?? "no debt")}
+                    {borrowed ? "–" : shown === null ? "–" : shown === "error" ? "?" : (shown.after ?? "no debt")}
                   </span>
                 </span>
               </div>
               <span className="t-sub">
-                {shown === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. This page stops at 1.40."}
+                {borrowed
+                  ? "Borrow done. The health factor now is on the left."
+                  : shown === "error"
+                    ? "The health factor after could not be read. Try again."
+                    : "Liquidation at 1.00. This page stops at 1.40."}
               </span>
             </div>
             <dl className="t-cost" data-testid="cost-box" aria-label="Cost">

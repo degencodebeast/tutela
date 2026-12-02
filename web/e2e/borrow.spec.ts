@@ -139,6 +139,9 @@ test("deposit and borrow: four writes that end with the Builder Code, then Aave'
   const shown = (await page.getByTestId("health-after-value").textContent()) ?? "";
   await page.getByRole("button", { name: "Deposit and borrow" }).click();
   await expect(page.getByTestId("borrow-message")).toHaveText(`Borrowed ${fmt(borrow)} USDC.`, { timeout: 40_000 });
+  // The question is closed after the borrow: no warning, and no new "after" that would add the borrow twice.
+  await expect(page.getByTestId("borrow-blocked")).toHaveCount(0);
+  await expect(page.getByTestId("health-after-value")).toHaveText("–");
   const { hashes } = await wallet(page);
   // approve, supply, collateral switch, borrow.
   expect(hashes).toHaveLength(4);
