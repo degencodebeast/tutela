@@ -12,3 +12,15 @@ fork_port_check() {
   fi
   export FORK_PORT
 }
+
+# Page and API ports for one fork port: web 3000 + N, API 8080 + N, with N = FORK_PORT - 8600; the 8545 fork keeps 3000
+# and 8080. Sets and exports TUTELA_WEB_PORT and TUTELA_API_PORT. The check runs first; N is computed only after it
+# passes, so arithmetic never sees an unchecked value.
+fork_page_ports() {
+  fork_port_check || return 1
+  local n=0
+  if [ "$FORK_PORT" != 8545 ]; then n=$((10#$FORK_PORT - 8600)); fi
+  TUTELA_WEB_PORT=$((3000 + n))
+  TUTELA_API_PORT=$((8080 + n))
+  export TUTELA_WEB_PORT TUTELA_API_PORT
+}

@@ -7,7 +7,13 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 export TUTELA_ROOT="$ROOT"
 . scripts/fork-port.sh
-fork_port_check || exit 1
+fork_page_ports || exit 1   # FORK_PORT checked first; then TUTELA_WEB_PORT (3000 + N) and TUTELA_API_PORT (8080 + N)
+# Every server start fails loudly on a bound port: refuse to run when either port has a listener (a listener there is
+# another run's, and the page would talk to the wrong API).
+for p in "$TUTELA_WEB_PORT" "$TUTELA_API_PORT"; do
+  busy="$(lsof -nP -iTCP:"$p" -sTCP:LISTEN -t 2>/dev/null | head -n 1 || true)"
+  if [ -n "$busy" ]; then echo "port $p busy: pid $busy" >&2; exit 1; fi
+done
 export TUTELA_RPC_URL="http://127.0.0.1:${FORK_PORT}"
 export TUTELA_SERVER_RPC_URL="$TUTELA_RPC_URL"
 export TUTELA_KEEPER_RPC_URL="$TUTELA_RPC_URL"
@@ -17,8 +23,8 @@ TUTELA_SECRET_VALUE="$(openssl rand -hex 16)"
 export TUTELA_SECRET_VALUE
 # Local run: no Vercel, so the page server takes its country from this server-only value.
 export TUTELA_DEV_COUNTRY="DE"
-export TUTELA_SERVER_ADDR="127.0.0.1:8080"
-export TUTELA_API_URL="http://127.0.0.1:8080"
+export TUTELA_SERVER_ADDR="127.0.0.1:${TUTELA_API_PORT}"
+export TUTELA_API_URL="http://127.0.0.1:${TUTELA_API_PORT}"
 
 (cd backend && go build -o bin/ ./cmd/...)
 STAGED_BORROWER="$(backend/bin/stage)"
@@ -30,6 +36,8 @@ backend/bin/server > logs/server.log 2>&1 &
 SERVER_PID=$!
 trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do
+  # The server must be our own process: if it exited (for example on a bound port), stop here, loudly.
+  kill -0 "$SERVER_PID" 2>/dev/null || { echo "server exited at start (see logs/server.log)" >&2; exit 1; }
   curl -sf -o /dev/null -H "$TUTELA_SECRET_HEADER: $TUTELA_SECRET_VALUE" "$TUTELA_API_URL/api/loan/$STAGED_BORROWER" && break
   sleep 1
 done

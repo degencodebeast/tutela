@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { webBaseUrl } from "../lib/webPort";
 
 // Route types against the real dev server, which runs proxy.ts.
 // Host case:   VERCEL=1 npx playwright test e2e/site-block.spec.ts   (the test sends the header as the host would)
@@ -52,7 +53,7 @@ test.describe("a US visitor", () => {
       await page.goto(p);
       await page.waitForLoadState("networkidle");
       page.removeAllListeners("request");
-      expect(urls).toEqual([`http://127.0.0.1:3000${p}`]);
+      expect(urls).toEqual([`${webBaseUrl(process.env.TUTELA_WEB_PORT)}${p}`]);
     }
   });
 

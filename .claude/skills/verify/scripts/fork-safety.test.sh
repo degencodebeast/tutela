@@ -75,7 +75,7 @@ cat > "$tmp/flaky.sh" <<'FAKE'
 #!/bin/sh
 # first run: fails with timeout text; second run: passes. Counts runs in a file.
 n=$(cat "$COUNT" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$COUNT"
-[ "$n" = 1 ] && { echo "panic: test timed out after 10s"; exit 2; }
+[ "$n" = 1 ] && { echo "panic: test timed out after 10s"; echo "running tests:"; echo "	TestSlowThing (10s)"; exit 2; }
 echo "PASS"; exit 0
 FAKE
 chmod +x "$tmp/flaky.sh"
@@ -83,6 +83,7 @@ export COUNT="$tmp/count"; rm -f "$COUNT"
 (cd "$r" && ./scripts/run-test.sh flaky "$tmp/flaky.sh" >/dev/null 2>&1); check "timeout failure reruns and the pass counts" "$?" 0
 check "test ran twice" "$(cat "$COUNT")" 2
 [ -s "$r/logs/flaky.1.log" ] && [ -s "$r/logs/flaky.2.log" ] && ok "both runs logged" || bad "a run log is missing"
+grep -q "TestSlowThing" "$r/logs/flaky.timeouts.log" && ok "the rerun logs which test timed out" || bad "timeouts log lacks the test name"
 grep -q "timed out" "$r/logs/flaky.1.log" && grep -q PASS "$r/logs/flaky.2.log" && ok "logs hold the right runs" || bad "log content wrong"
 cat > "$tmp/slow.sh" <<'FAKE'
 #!/bin/sh
@@ -102,4 +103,33 @@ check "unset = 8545" "$(port_rc)" 8545
 check "8629 accepted" "$(port_rc 8629)" 8629
 check "8700 refused" "$(port_rc 8700)" ""
 check "8590 refused (test ports live in 8680 to 8689)" "$(port_rc 8590)" ""
+
+pp() { env -u FORK_PORT ${1+FORK_PORT="$1"} bash -c '. "$1/scripts/fork-port.sh"; fork_page_ports && echo "$TUTELA_WEB_PORT $TUTELA_API_PORT"' _ "$repo" 2>/dev/null; }
+# shared bad-value list (config/fork-port-bad-values.txt): the Solidity fork helper test reads the same file. The empty
+# value is not in the list: unset or empty means 8545 for the shell scripts (Q44a); its Solidity case waits on the controller.
+while IFS= read -r v; do
+  check "shared bad value '$v' refused by fork_port_check" "$(port_rc "$v")" ""
+  check "shared bad value '$v' gives no page ports" "$(pp "$v")" ""
+done < "$repo/config/fork-port-bad-values.txt"
+
+# --- page and API ports from the fork port: web 3000 + N, API 8080 + N, N = FORK_PORT - 8600; 8545 keeps 3000 and 8080
+check "page ports for unset (8545)" "$(pp)" "3000 8080"
+check "page ports for 8545" "$(pp 8545)" "3000 8080"
+check "page ports for 8600" "$(pp 8600)" "3000 8080"
+check "page ports for 8629" "$(pp 8629)" "3029 8109"
+check "page ports for 8699" "$(pp 8699)" "3099 8179"
+check "page ports for a bad value: none" "$(pp 8700)" ""
+check "page ports for 1@example.com: none" "$(pp 1@example.com)" ""
+# page-path.sh refuses to run when its web or API port has a listener (another run's), before it builds anything
+mkdir -p "$tmp/pp/scripts"; cp "$repo/scripts/page-path.sh" "$repo/scripts/fork-port.sh" "$tmp/pp/scripts/"
+python3 -c 'import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1",3029)); s.listen(); time.sleep(20)' &
+lpid=$!
+sleep 1
+out="$(cd "$tmp/pp" && FORK_PORT=8629 ./scripts/page-path.sh 2>&1)"; rc=$?
+kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null
+check "page-path refuses a bound web port" "$rc" 1
+echo "$out" | grep -q "port 3029 busy: pid $lpid" && ok "refusal names the port and the pid" || bad "refusal text: $out"
+out="$(cd "$tmp/pp" && FORK_PORT=8700 ./scripts/page-path.sh 2>&1)"; rc=$?
+check "page-path refuses a bad fork port" "$rc" 1
+
 exit $fail
