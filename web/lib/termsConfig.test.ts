@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { readTermsInput } from "./termsConfig";
 
 const realRoot = path.join(import.meta.dirname, "..", "..");
@@ -28,7 +28,28 @@ async function fixture(input: {
   return root;
 }
 
+const savedConfig = process.env.TUTELA_CONFIG;
+afterEach(() => {
+  if (savedConfig === undefined) delete process.env.TUTELA_CONFIG;
+  else process.env.TUTELA_CONFIG = savedConfig;
+});
+
 describe("readTermsInput", () => {
+  it("follows TUTELA_CONFIG: the mainnet file picks the mainnet guard link, the fork file does not", async () => {
+    const root = await fixture({ mode: "fork", guard: GUARD });
+    await writeFile(
+      path.join(root, "config", "tutela.mainnet.json"),
+      JSON.stringify({ mode: "mainnet", deployment: "config/deployments/mainnet.json" }),
+    );
+    process.env.TUTELA_CONFIG = "config/tutela.mainnet.json";
+    expect((await readTermsInput(root)).basescanUrl).toBe(`https://basescan.org/address/${GUARD}`);
+    process.env.TUTELA_CONFIG = "config/tutela.json";
+    expect((await readTermsInput(root)).basescanUrl).toBe("https://basescan.org");
+  });
+  it("stops on a TUTELA_CONFIG value outside the fixed list", async () => {
+    process.env.TUTELA_CONFIG = "config/other.json";
+    await expect(readTermsInput(await fixture({ mode: "mainnet" }))).rejects.toThrow("TUTELA_CONFIG must be one of");
+  });
   it("reads the three numbers from the shared limits file", async () => {
     const input = await readTermsInput(await fixture({ mode: "mainnet" }));
     expect(input.limits).toEqual({ bandCeilingBps: 111, feeBps: 22, tipMaxBps: 333 });

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { repoRoot } from "./sharedConfig";
+import { repoRoot, selectConfigPath } from "./sharedConfig";
 import type { GuardLimits, TermsInput } from "./staticPages";
 
 const BASESCAN = "https://basescan.org";
@@ -30,8 +30,10 @@ async function readLimits(root: string): Promise<GuardLimits> {
  * other case the plain Basescan home page, so a fork address or a bad value never reaches the link.
  */
 async function readBasescanUrl(root: string): Promise<string> {
+  // The same file choice as the page and the server (TUTELA_CONFIG). A value outside the list throws here.
+  const configFile = selectConfigPath(process.env);
   try {
-    const config = await readJson(path.join(root, "config", "tutela.json"));
+    const config = await readJson(path.join(root, configFile));
     if (!isRecord(config) || config.mode !== "mainnet" || typeof config.deployment !== "string") return BASESCAN;
     const deployment = await readJson(path.join(root, config.deployment));
     const guard = isRecord(deployment) ? deployment.guard : undefined;

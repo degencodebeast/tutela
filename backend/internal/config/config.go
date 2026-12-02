@@ -4,9 +4,12 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
@@ -58,27 +61,62 @@ type deployment struct {
 	DeployBlock uint64         `json:"deployBlock"`
 }
 
-// Load reads the shared config from the repository root.
+// ConfigVar names the environment variable that picks the shared config file.
+const ConfigVar = "TUTELA_CONFIG"
+
+// ConfigPaths is the fixed list of repository paths that ConfigVar may name. The first is the default.
+var ConfigPaths = []string{"config/tutela.json", "config/tutela.mainnet.json"}
+
+// SelectedPath returns the shared config path that ConfigVar picks. Unset gives the fork config. Set but empty is
+// an error (a blank value from a host form must not pick the fork by accident). A value outside ConfigPaths is an
+// error: the value is never used as a file path.
+func SelectedPath() (string, error) {
+	v, set := os.LookupEnv(ConfigVar)
+	if !set {
+		return ConfigPaths[0], nil
+	}
+	if v == "" {
+		return "", fmt.Errorf("%s is set but empty; unset it to use %s", ConfigVar, ConfigPaths[0])
+	}
+	if slices.Contains(ConfigPaths, v) {
+		return v, nil
+	}
+	return "", fmt.Errorf("%s must be one of %s", ConfigVar, strings.Join(ConfigPaths, ", "))
+}
+
+// GuardDeployed reports whether the config names a guard deployment. A mainnet config can start without one.
+func (c Config) GuardDeployed() bool { return c.Guard != (common.Address{}) }
+
+// Load reads the shared config from the repository root. ConfigVar picks the file.
 func Load(root string) (Config, error) {
+	rel, err := SelectedPath()
+	if err != nil {
+		return Config{}, err
+	}
 	var f file
-	if err := readJSON(filepath.Join(root, "config", "tutela.json"), &f); err != nil {
+	if err := readJSON(filepath.Join(root, rel), &f); err != nil {
 		return Config{}, err
 	}
 	if f.Mode != ModeFork && f.Mode != ModeMainnet {
 		return Config{}, fmt.Errorf("config mode %q is neither fork nor mainnet", f.Mode)
 	}
 	var d deployment
-	if err := readJSON(filepath.Join(root, f.Deployment), &d); err != nil {
-		return Config{}, fmt.Errorf("guard deployment (run scripts/deploy-fork.sh): %w", err)
+	var guardABI abi.ABI
+	if f.Deployment == "" && f.Mode == ModeFork {
+		return Config{}, errors.New("fork config needs a deployment (run scripts/deploy-fork.sh)")
 	}
-	abiFile, err := os.Open(filepath.Join(root, f.GuardABI))
-	if err != nil {
-		return Config{}, err
-	}
-	defer abiFile.Close()
-	guardABI, err := abi.JSON(abiFile)
-	if err != nil {
-		return Config{}, fmt.Errorf("guard ABI: %w", err)
+	if f.Deployment != "" {
+		if err := readJSON(filepath.Join(root, f.Deployment), &d); err != nil {
+			return Config{}, fmt.Errorf("guard deployment (run scripts/deploy-fork.sh): %w", err)
+		}
+		abiFile, err := os.Open(filepath.Join(root, f.GuardABI))
+		if err != nil {
+			return Config{}, err
+		}
+		defer abiFile.Close()
+		if guardABI, err = abi.JSON(abiFile); err != nil {
+			return Config{}, fmt.Errorf("guard ABI: %w", err)
+		}
 	}
 	return Config{
 		Mode:        f.Mode,

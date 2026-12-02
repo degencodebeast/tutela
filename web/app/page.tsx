@@ -1,11 +1,14 @@
 import { ForkLabel } from "./ForkLabel";
+import { readSharedConfig } from "@/lib/sharedConfig";
 
-export default function StartPage() {
+export default async function StartPage() {
+  // While no guard is deployed, Check loan goes to the health page: there is no loan page to open.
+  const { guardDeployed } = await readSharedConfig();
   return (
     <main>
       <h1>Tutela</h1>
       <ForkLabel />
-      <form action="/loan" method="get">
+      <form action={guardDeployed ? "/loan" : "/health"} method="get">
         <label htmlFor="address">Loan address</label>{" "}
         <input id="address" name="address" required pattern="0x[0-9a-fA-F]{40}" size={44} />{" "}
         <button type="submit">Check loan</button>

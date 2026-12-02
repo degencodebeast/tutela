@@ -1,0 +1,142 @@
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/config"
+)
+
+// unsetConfigVar removes TUTELA_CONFIG for the test and puts the old value back after it.
+func unsetConfigVar(t *testing.T) {
+	t.Helper()
+	t.Setenv("TUTELA_CONFIG", "x")
+	if err := os.Unsetenv("TUTELA_CONFIG"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestLoad_noConfigVar_readsForkConfigWithGuard(t *testing.T) {
+	unsetConfigVar(t)
+	cfg, err := config.Load(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Mode != config.ModeFork || !cfg.GuardDeployed() || cfg.ForkLabel == "" {
+		t.Fatalf("fork config: mode %q, guard deployed %v, label %q", cfg.Mode, cfg.GuardDeployed(), cfg.ForkLabel)
+	}
+}
+
+func TestLoad_mainnetConfig_startsWithoutGuardAndWithoutForkLabel(t *testing.T) {
+	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
+	cfg, err := config.Load(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Mode != config.ModeMainnet || cfg.ChainID != 8453 {
+		t.Fatalf("mode %q chain %d", cfg.Mode, cfg.ChainID)
+	}
+	if cfg.GuardDeployed() || cfg.Guard != (common.Address{}) {
+		t.Fatal("mainnet config must have no guard")
+	}
+	if cfg.ForkLabel != "" || cfg.ForkBlock != 0 {
+		t.Fatalf("mainnet config carries fork data: %q %d", cfg.ForkLabel, cfg.ForkBlock)
+	}
+	if cfg.Spoke != common.HexToAddress("0x17905Db0e4A3514467539956c084180616AE7B8D") {
+		t.Fatalf("spoke %s", cfg.Spoke)
+	}
+}
+
+func TestLoad_mainnetAndForkFilesShareSpokeCountryHeaderAndBuilderCode(t *testing.T) {
+	root := repoRoot(t)
+	t.Setenv("TUTELA_CONFIG", "config/tutela.json")
+	fork, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
+	main, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fork.Spoke != main.Spoke || fork.BuilderCode != main.BuilderCode {
+		t.Fatalf("spoke or builder code differ: %v %v", fork.BuilderCode, main.BuilderCode)
+	}
+}
+
+func writeConfig(t *testing.T, body string) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "config", "tutela.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestLoad_forkModeWithoutDeployment_stillFails(t *testing.T) {
+	unsetConfigVar(t)
+	root := writeConfig(t, `{"mode":"fork","chainId":8453,"fork":{"blockNumber":1,"label":"x"},"aave":{"spoke":"0x17905Db0e4A3514467539956c084180616AE7B8D"},"deployment":"config/deployments/missing.json","guardAbi":"config/abi/GuardStub.json"}`)
+	if _, err := config.Load(root); err == nil {
+		t.Fatal("fork mode with a missing deployment must fail")
+	}
+	root = writeConfig(t, `{"mode":"fork","chainId":8453,"fork":{"blockNumber":1,"label":"x"},"aave":{"spoke":"0x17905Db0e4A3514467539956c084180616AE7B8D"}}`)
+	if _, err := config.Load(root); err == nil || !strings.Contains(err.Error(), "deployment") {
+		t.Fatalf("fork mode with no deployment key must fail naming it, got %v", err)
+	}
+}
+
+func TestLoad_configVarOutsideTheFixedList_stopsWithClearMessage(t *testing.T) {
+	for _, bad := range []string{"config/other.json", "../etc/passwd", "/etc/passwd", "config/tutela.json/../x.json", "tutela.json"} {
+		t.Setenv("TUTELA_CONFIG", bad)
+		_, err := config.Load(repoRoot(t))
+		if err == nil || !strings.Contains(err.Error(), "TUTELA_CONFIG") || !strings.Contains(err.Error(), "config/tutela.mainnet.json") {
+			t.Fatalf("value %q: want a message naming TUTELA_CONFIG and the allowed paths, got %v", bad, err)
+		}
+	}
+}
+
+func TestLoad_mainnetModeWithGuardDeployment_readsIt(t *testing.T) {
+	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
+	root := t.TempDir()
+	must := func(p, body string) {
+		full := filepath.Join(root, p)
+		_ = os.MkdirAll(filepath.Dir(full), 0o755)
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must("config/tutela.mainnet.json", `{"mode":"mainnet","chainId":8453,"aave":{"spoke":"0x17905Db0e4A3514467539956c084180616AE7B8D"},"deployment":"config/deployments/mainnet.json","guardAbi":"config/abi/g.json"}`)
+	must("config/deployments/mainnet.json", `{"guard":"0x00000000000000000000000000000000000000AA","deployBlock":77}`)
+	must("config/abi/g.json", `[]`)
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.GuardDeployed() || cfg.DeployBlock != 77 {
+		t.Fatalf("guard %s block %d", cfg.Guard, cfg.DeployBlock)
+	}
+}
+
+func TestLoad_configVarSetButEmpty_isRefusedWithAClearMessage(t *testing.T) {
+	t.Setenv("TUTELA_CONFIG", "")
+	_, err := config.Load(repoRoot(t))
+	if err == nil || !strings.Contains(err.Error(), "TUTELA_CONFIG is set but empty; unset it to use config/tutela.json") {
+		t.Fatalf("got %v", err)
+	}
+}

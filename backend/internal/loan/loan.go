@@ -86,7 +86,13 @@ func Dial(ctx context.Context, rpcURL string, cfg config.Config) (*Reader, error
 	return NewReader(client, cfg), nil
 }
 
+// ErrGuardNotDeployed means the config names no guard. No guard read runs, and no call goes to the zero address.
+var ErrGuardNotDeployed = errors.New("guard not deployed yet")
+
 func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error) {
+	if !r.cfg.GuardDeployed() {
+		return View{}, ErrGuardNotDeployed
+	}
 	data, err := ReadAccountData(ctx, r.eth, r.cfg.Spoke, borrower)
 	if err != nil {
 		return View{}, fmt.Errorf("spoke read: %w", rpcerr.Safe(err))
@@ -166,6 +172,9 @@ func (r *Reader) simulateProtect(ctx context.Context, borrower common.Address) (
 // SimulateProtect runs protect(borrower, false) as an eth_call from the given caller. It returns the decoded
 // revert reason, or "" when the call would succeed. An error means the chain could not be read.
 func SimulateProtect(ctx context.Context, eth *ethclient.Client, cfg config.Config, from, borrower common.Address) (string, error) {
+	if !cfg.GuardDeployed() {
+		return "", ErrGuardNotDeployed
+	}
 	input, err := cfg.GuardABI.Pack("protect", borrower, false)
 	if err != nil {
 		return "", err

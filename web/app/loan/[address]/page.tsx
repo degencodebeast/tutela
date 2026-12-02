@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { ForkLabel } from "../../ForkLabel";
 import { fetchLoan, isAddress, type ProtectCheck } from "@/lib/loanApi";
+import { readSharedConfig } from "@/lib/sharedConfig";
+import { NotDeployed } from "../NotDeployed";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +24,7 @@ function ProtectCheckLine({ check }: { check: ProtectCheck }) {
 }
 
 export default async function LoanPage({ params }: { params: Promise<{ address: string }> }) {
+  if (!(await readSharedConfig()).guardDeployed) return <NotDeployed />;
   const { address } = await params;
   if (!isAddress(address)) notFound();
   const result = await fetchLoan(address);

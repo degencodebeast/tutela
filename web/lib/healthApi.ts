@@ -9,6 +9,7 @@ export async function fetchHealth(address: Address): Promise<HealthResult> {
   const base = process.env.TUTELA_API_URL ?? "http://127.0.0.1:8080";
   try {
     const res = await fetch(`${base}/api/health/${address}`, { cache: "no-store", headers: secretHeaders(process.env) });
+    if (res.status === 503) return { kind: "error", message: "The chain data is not current right now. Try again in a minute." };
     if (!res.ok) return { kind: "error", message: "The loan could not be read. Check the address or try again." };
     return { kind: "ok", view: parseHealthView(await res.json()) };
   } catch {

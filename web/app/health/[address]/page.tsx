@@ -26,7 +26,7 @@ async function Body({ address }: { address: string }) {
   if (result.kind === "error") return <Message text={result.message} retryHref={`/health/${address}`} />;
   if (result.view.kind === "noLoan") return <Message text="This address has no loan on the Aave V4 stock market on Base." />;
   const config = await readSharedConfig();
-  return <HealthResult loan={result.view} dataLabel={config.mode === "fork" ? config.forkLabel : null} />;
+  return <HealthResult loan={result.view} dataLabel={config.mode === "fork" ? config.forkLabel : null} guardDeployed={config.guardDeployed} />;
 }
 
 export default async function HealthPage({ params }: { params: Promise<{ address: string }> }) {

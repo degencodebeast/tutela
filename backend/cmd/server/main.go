@@ -1,8 +1,10 @@
 // Command server serves the API the page reads. RPC from TUTELA_SERVER_RPC_URL (never printed); every request needs the shared secret header.
+// Only GET /livez answers without it. The flag -healthcheck calls /livez on the listen address and exits 0 or 1.
 package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"net/http"
 	"os"
@@ -11,45 +13,95 @@ import (
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
 
+	"tutela/backend/internal/chaincheck"
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/loan"
 	"tutela/backend/internal/redact"
 	"tutela/backend/internal/server"
 )
 
+func listenAddr() string {
+	if addr := os.Getenv("TUTELA_SERVER_ADDR"); addr != "" {
+		return addr
+	}
+	return "127.0.0.1:8080"
+}
+
+// rpcCallTimeout is the limit of one RPC call. A start check or poll has its own, shorter limit on top.
+const rpcCallTimeout = 30 * time.Second
+
+// startCheckTimeout is the limit of the whole start check. TUTELA_START_CHECK_TIMEOUT can only shorten it (the
+// start-path test uses that); a value that is garbage, zero, negative or 30 s or more gives the 30 s default.
+func startCheckTimeout() time.Duration {
+	d, err := time.ParseDuration(os.Getenv("TUTELA_START_CHECK_TIMEOUT"))
+	if err != nil {
+		return chaincheck.DefaultStartTimeout
+	}
+	return chaincheck.ClampStartTimeout(d)
+}
+
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "call /livez on the listen address and exit 0 (live) or 1")
+	flag.Parse()
+	if *healthcheck {
+		if err := server.Healthcheck(context.Background(), listenAddr()); err != nil {
+			log.Print("healthcheck failed: ", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	rpcURL, err := config.ServerRPCURL()
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("start failed: %v", err)
 	}
 	// Second layer after rpcerr.Safe: nothing this process writes can carry the RPC address.
 	log.SetOutput(redact.EnvWriter(os.Stderr))
 	cfg, err := config.Load(config.Root())
 	if err != nil {
-		log.Fatalf("config: %v", err)
+		log.Fatalf("start failed, config: %v", err)
 	}
 	ctx := context.Background()
-	client, err := rpc.DialContext(ctx, rpcURL)
+	// Every RPC call has a limit: a provider that never answers cannot hang a request or the start.
+	client, err := rpc.DialOptions(ctx, rpcURL, rpc.WithHTTPClient(&http.Client{Timeout: rpcCallTimeout}))
 	if err != nil {
-		log.Fatal("rpc dial failed")
+		log.Fatal("start failed: rpc dial failed")
 	}
-	if err := loan.RequireGuard(ctx, ethclient.NewClient(client), cfg); err != nil {
-		log.Fatal(err)
+	startCheck, err := chaincheck.Verify(ctx, client, cfg, chaincheck.Env{StartTimeout: startCheckTimeout()})
+	if err != nil {
+		log.Fatalf("start failed, rpc node: %v", err)
+	}
+	log.Print(startCheck)
+	if cfg.GuardDeployed() {
+		guardCtx, cancelGuard := context.WithTimeout(ctx, chaincheck.DefaultStartTimeout)
+		defer cancelGuard()
+		if err := loan.RequireGuard(guardCtx, ethclient.NewClient(client), cfg); err != nil {
+			log.Fatalf("start failed: %v", err)
+		}
 	}
 	reader := loan.NewReader(client, cfg)
-	addr := os.Getenv("TUTELA_SERVER_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1:8080"
+	addr := listenAddr()
+	if cfg.GuardDeployed() {
+		log.Printf("server on %s, mode %s, guard %s", addr, cfg.Mode, cfg.Guard.Hex())
+	} else {
+		log.Printf("server on %s, mode %s, no guard deployed", addr, cfg.Mode)
 	}
-	log.Printf("server on %s, mode %s, guard %s", addr, cfg.Mode, cfg.Guard.Hex())
 	secretName, secretValue, err := config.Secret()
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("start failed: %v", err)
 	}
-	handler, err := server.RequireSecret(secretName, secretValue, server.New(cfg, reader))
+	api := server.New(cfg, reader)
+	if cfg.Mode == config.ModeMainnet {
+		// A live chain can stall (a pinned or frozen node): then the API says "Not ready" and never shows stale data.
+		monitor := chaincheck.NewMonitor(client, chaincheck.Env{})
+		go monitor.Run(ctx)
+		api = server.RequireReady(monitor.Ready, api)
+	}
+	secured, err := server.RequireSecret(secretName, secretValue, api)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("start failed: %v", err)
 	}
+	handler := server.WithLivez(secured)
 	// The access log is for test runs only (scripts/page-path.sh sets the flag); production never sets it, so no request is recorded.
 	if os.Getenv("TUTELA_ACCESS_LOG") == "1" {
 		handler = server.AccessLog(log.Printf, handler)

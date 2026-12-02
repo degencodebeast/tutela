@@ -85,8 +85,11 @@ export type LoanHealth = {
   stocks: StockLine[];
 };
 
-/** `dataLabel` is the visible label for fork data; it is null on mainnet. */
-export function HealthResult({ loan, dataLabel }: { loan: LoanHealth; dataLabel: string | null }) {
+/**
+ * `dataLabel` is the visible label for fork data; it is null on mainnet. `guardDeployed` is false until a
+ * guard exists: then no control that looks live is shown.
+ */
+export function HealthResult({ loan, dataLabel, guardDeployed }: { loan: LoanHealth; dataLabel: string | null; guardDeployed: boolean }) {
   const status = statusOf(loan.healthFactorWad);
   return (
     <>
@@ -114,9 +117,11 @@ export function HealthResult({ loan, dataLabel }: { loan: LoanHealth; dataLabel:
           </span>
         </div>
         <Rail wad={loan.healthFactorWad} healthFactor={loan.healthFactor} />
-        <Link className="t-cta" href={`/loan/${loan.address}`}>
-          Protect this loan
-        </Link>
+        {guardDeployed ? (
+          <Link className="t-cta" href={`/loan/${loan.address}`}>
+            Protect this loan
+          </Link>
+        ) : null}
       </section>
 
       <section className="t-lower">

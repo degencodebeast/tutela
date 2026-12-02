@@ -4,6 +4,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 
@@ -46,6 +47,10 @@ type checkJSON struct {
 func New(cfg config.Config, reader LoanReader) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/loan/{address}", func(w http.ResponseWriter, r *http.Request) {
+		if !cfg.GuardDeployed() {
+			writeNotDeployed(w)
+			return
+		}
 		raw := r.PathValue("address")
 		if !common.IsHexAddress(raw) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "not an address"})
@@ -53,6 +58,10 @@ func New(cfg config.Config, reader LoanReader) http.Handler {
 		}
 		borrower := common.HexToAddress(raw)
 		view, err := reader.Read(r.Context(), borrower)
+		if errors.Is(err, loan.ErrGuardNotDeployed) {
+			writeNotDeployed(w)
+			return
+		}
 		if err != nil {
 			log.Printf("loan read failed for %s: %v", borrower.Hex(), err)
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
@@ -103,6 +112,11 @@ func toResponse(cfg config.Config, borrower common.Address, v loan.View) loanRes
 		})
 	}
 	return resp
+}
+
+// writeNotDeployed is the answer of every guard route while no guard is deployed. It is never a 500.
+func writeNotDeployed(w http.ResponseWriter) {
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not deployed yet"})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

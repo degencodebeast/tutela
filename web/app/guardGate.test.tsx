@@ -1,0 +1,107 @@
+import path from "node:path";
+import type { ReactNode } from "react";
+import { renderToReadableStream } from "react-dom/server";
+import { afterEach, describe, expect, it } from "vitest";
+import { HealthResult } from "./health/HealthResult";
+import LoanFormTarget from "./loan/page";
+import LoanPage from "./loan/[address]/page";
+import StartPage from "./page";
+import { ForkLabel } from "./ForkLabel";
+
+/** Renders a server component tree, async children included, to its HTML. */
+async function renderToStaticMarkup(node: ReactNode): Promise<string> {
+  const stream = await renderToReadableStream(node);
+  await stream.allReady;
+  return new Response(stream).text();
+}
+
+const repoRoot = path.join(import.meta.dirname, "..", "..");
+const saved = { root: process.env.TUTELA_ROOT, config: process.env.TUTELA_CONFIG };
+
+afterEach(() => {
+  for (const [key, value] of [["TUTELA_ROOT", saved.root], ["TUTELA_CONFIG", saved.config]] as const) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+function useConfig(file: "config/tutela.json" | "config/tutela.mainnet.json") {
+  process.env.TUTELA_ROOT = repoRoot;
+  process.env.TUTELA_CONFIG = file;
+}
+
+const loan = {
+  address: "0x00000000000000000000000000000000000000a1",
+  healthFactor: "1.31",
+  healthFactorWad: 1_310_000_000_000_000_000n,
+  collateralUsd: "1234.56",
+  debtUsdc: "789.01",
+  marginPercent: "17.5",
+  stocks: [],
+};
+
+describe("health result", () => {
+  it("shows Protect this loan when a guard is deployed (fork)", async () => {
+    const html = await renderToStaticMarkup(<HealthResult loan={loan} dataLabel="Replay on a copy of Base" guardDeployed />);
+    expect(html).toContain("Protect this loan");
+    expect(html).toContain(`href="/loan/${loan.address}"`);
+    expect(html).toContain("Replay on a copy of Base");
+  });
+
+  it("hides Protect this loan and its link while no guard is deployed, and shows no fork label", async () => {
+    const html = await renderToStaticMarkup(<HealthResult loan={loan} dataLabel={null} guardDeployed={false} />);
+    expect(html).not.toContain("Protect this loan");
+    expect(html).not.toContain("/loan/");
+    expect(html).not.toContain("Replay on a copy of Base");
+    expect(html).toContain("1.31");
+  });
+});
+
+describe("loan routes while no guard is deployed (mainnet config)", () => {
+  it("/loan/<address> shows a plain Not deployed yet page: no form, no input, no script", async () => {
+    useConfig("config/tutela.mainnet.json");
+    const html = await renderToStaticMarkup(await LoanPage({ params: Promise.resolve({ address: loan.address }) }));
+    expect(html).toContain("Not deployed yet");
+    expect(html).not.toMatch(/<form|<input|<button|<script|wallet/i);
+    expect(html).not.toContain("Protect");
+  });
+
+  it("/loan/<not an address> shows the same page, not a not-found", async () => {
+    useConfig("config/tutela.mainnet.json");
+    const html = await renderToStaticMarkup(await LoanPage({ params: Promise.resolve({ address: "word" }) }));
+    expect(html).toContain("Not deployed yet");
+  });
+
+  it("/loan?address=... shows the page instead of redirecting to the loan", async () => {
+    useConfig("config/tutela.mainnet.json");
+    const html = await renderToStaticMarkup(await LoanFormTarget({ searchParams: Promise.resolve({ address: loan.address }) }));
+    expect(html).toContain("Not deployed yet");
+  });
+});
+
+describe("start page", () => {
+  it("fork mode: Check loan goes to /loan, as today", async () => {
+    useConfig("config/tutela.json");
+    const html = await renderToStaticMarkup(await StartPage());
+    expect(html).toContain('action="/loan"');
+  });
+
+  it("mainnet mode: Check loan goes to the health page", async () => {
+    useConfig("config/tutela.mainnet.json");
+    const html = await renderToStaticMarkup(await StartPage());
+    expect(html).toContain('action="/health"');
+    expect(html).not.toContain('action="/loan"');
+  });
+});
+
+describe("fork label", () => {
+  it("is not shown in mainnet mode", async () => {
+    useConfig("config/tutela.mainnet.json");
+    expect(await ForkLabel()).toBeNull();
+  });
+
+  it("is shown in fork mode", async () => {
+    useConfig("config/tutela.json");
+    expect(await renderToStaticMarkup((await ForkLabel())!)).toContain("Replay on a copy of Base");
+  });
+});
