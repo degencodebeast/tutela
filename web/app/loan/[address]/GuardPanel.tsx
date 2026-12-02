@@ -1,0 +1,705 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatUnits, type Hex } from "viem";
+import {
+  checkWallet,
+  connect,
+  describeFailure,
+  reasonOf,
+  sendRevoke,
+  sendSetRule,
+  sendSetup,
+  sendTopUp,
+  signManagers,
+  signPermit,
+  switchChain,
+  type Connection,
+  type Eip1193,
+  type SignedManagers,
+  type SignedPermit,
+  type Wallet,
+} from "@/lib/flows";
+import { railPercent } from "@/lib/health";
+import {
+  bannerFor,
+  guardWord,
+  plateFor,
+  ruleThresholds,
+  type BannerAction,
+  type GuardView,
+} from "@/lib/guardView";
+import {
+  checkRule,
+  DEFAULT_TARGET,
+  DEFAULT_TRIGGER,
+  defaultAllowance,
+  parseAllowance,
+  parseHundredths,
+  toWad,
+} from "@/lib/ruleInput";
+import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
+import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
+
+type Flow = "setup" | "turnOff" | "topUp" | "changeRule";
+type Phase = "check" | "checkFail" | "sig1" | "sig2" | "send" | "confirm" | "form" | "working" | "rejected" | "failed";
+type Step = { kind: "idle" } | { kind: "flow"; flow: Flow; phase: Phase; detail?: string };
+
+const IDLE: Step = { kind: "idle" };
+const WAD = 10n ** 18n;
+
+function decimalPercent(decimal: string): number {
+  return Math.min(100, Math.max(0, ((Number(decimal) - 1) / 0.6) * 100));
+}
+
+function Rail({ view }: { view: GuardView }) {
+  const { trigger, target } = ruleThresholds(view);
+  const hf = view.healthFactorWad ?? WAD;
+  return (
+    <div
+      className="t-rail"
+      role="img"
+      aria-label={`Rail from 1.00 to 1.60. Liquidation at 1.00. Trigger at ${trigger}, target at ${target}, health factor now ${view.healthFactor ?? "none"}.`}
+    >
+      <span className="lbl" style={{ left: `${decimalPercent(target)}%`, top: 0 }}>
+        target {target}
+      </span>
+      <span className="tmark" style={{ left: `${decimalPercent(target)}%` }} aria-hidden="true" />
+      <div className="slot">
+        <span className="hatch" style={{ width: `${decimalPercent(trigger)}%` }} />
+      </div>
+      <span className="trip" style={{ left: `${decimalPercent(trigger)}%` }} aria-hidden="true" />
+      <span className="knob" style={{ left: `${railPercent(hf)}%` }} aria-hidden="true" />
+      <span className="end" style={{ left: 0 }}>
+        1.00
+      </span>
+      <span className="lbl" style={{ left: `${decimalPercent(trigger)}%`, top: 58 }}>
+        trigger {trigger}
+      </span>
+      <span className="end" style={{ right: 0 }}>
+        1.60
+      </span>
+    </div>
+  );
+}
+
+const BANNER_LABELS: Record<BannerAction, (v: GuardView) => string> = {
+  turnOnAgain: () => "Turn it on again",
+  leaveOff: () => "Leave it off",
+  offAndOn: () => "Turn off and on again",
+  supplyMore: (v) => `Supply more ${v.rule.stockSymbol}`,
+  changeStock: () => "Change guarded stock",
+  topUp: () => "Top up",
+};
+
+function initialDraft(view: GuardView): SetupDraft {
+  const first = view.holdings[0];
+  return {
+    reserveId: first?.reserveId ?? 0,
+    trigger: DEFAULT_TRIGGER,
+    target: DEFAULT_TARGET,
+    allowance: first ? defaultAllowance(first.supplied, first.decimals) : "",
+    consent: false,
+  };
+}
+
+function providerOrNull(): Eip1193 | null {
+  return (window as { ethereum?: Eip1193 }).ethereum ?? null;
+}
+
+/**
+ * The loan page's controls: setup, rule, top-up, revoke, repay, withdraw and supply, and the guard status.
+ * Every write goes through lib/flows.ts, which appends the Builder Code suffix (`suffix`, from the shared config).
+ * Nothing here looks live unless it is: a button that cannot run is disabled and says why.
+ */
+export function GuardPanel({ view, suffix }: { view: GuardView; suffix: Hex }) {
+  const router = useRouter();
+  const [provider, setProvider] = useState<Eip1193 | null>(null);
+  const [conn, setConn] = useState<Connection | null>(null);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [step, setStep] = useState<Step>(IDLE);
+  const [message, setMessage] = useState<string | null>(null);
+  const [draft, setDraft] = useState<SetupDraft>(() => initialDraft(view));
+  const [notice, setNotice] = useState<string | null>(null);
+  const [topUpText, setTopUpText] = useState("");
+  const [ruleDraft, setRuleDraft] = useState({ trigger: DEFAULT_TRIGGER, target: DEFAULT_TARGET });
+  const [dismissed, setDismissed] = useState(false);
+  const [moneyTab, setMoneyTab] = useState<MoneyTab>("repay");
+  const signed = useRef<{ managers?: SignedManagers; permit?: SignedPermit }>({});
+  const afterOff = useRef<"restart" | null>(null);
+  const moneyRef = useRef<HTMLDivElement>(null);
+
+  const rule = view.rule;
+  const stockHolding = view.holdings.find((h) => h.reserveId === rule.stockReserveId);
+  const stockDecimals = stockHolding?.decimals ?? 8;
+
+  // A rule that changes under the page (a refresh after a write) resets the screen's own state.
+  useEffect(() => {
+    setDismissed(false);
+  }, [view.status.kind]);
+
+  const refresh = useCallback(() => router.refresh(), [router]);
+
+  // Follow the wallet when the account or the network changes.
+  useEffect(() => {
+    const p = providerOrNull();
+    if (!p) return;
+    setProvider(p);
+    const events = p as unknown as { on?: (e: string, f: (...a: never[]) => void) => void; removeListener?: (e: string, f: (...a: never[]) => void) => void };
+    const reload = () => {
+      p.request({ method: "eth_accounts" })
+        .then(async (accounts) => {
+          if (!Array.isArray(accounts) || accounts.length === 0) return setConn(null);
+          setConn(await connect(p));
+        })
+        .catch(() => setConn(null));
+    };
+    reload();
+    events.on?.("accountsChanged", reload);
+    events.on?.("chainChanged", reload);
+    return () => {
+      events.removeListener?.("accountsChanged", reload);
+      events.removeListener?.("chainChanged", reload);
+    };
+  }, []);
+
+  const onRightNetwork = conn !== null && conn.chainId === view.chainId;
+  const isOwner = conn !== null && conn.account.toLowerCase() === view.address.toLowerCase();
+  const walletReady = onRightNetwork && isOwner;
+  const wallet: Wallet | null = provider && conn && walletReady ? { provider, account: conn.account, view, suffix } : null;
+
+  async function onConnect() {
+    const p = providerOrNull();
+    setConnectError(null);
+    if (!p) return setConnectError("No wallet found in this browser. Install a wallet that works with Base, then reload.");
+    try {
+      setProvider(p);
+      setConn(await connect(p));
+    } catch (err) {
+      setConnectError(describeFailure(err).kind === "rejected" ? "You rejected the connection in your wallet. Nothing changed." : `Could not connect: ${reasonOf(err)}.`);
+    }
+  }
+
+  async function onSwitch() {
+    if (!provider) return;
+    try {
+      await switchChain(provider, view.chainId);
+      setConn(await connect(provider));
+    } catch (err) {
+      setConnectError(`Could not switch the network: ${reasonOf(err)}.`);
+    }
+  }
+
+  function fail(flow: Flow, err: unknown) {
+    const f = describeFailure(err);
+    setStep({ kind: "flow", flow, phase: f.kind, detail: f.text });
+  }
+
+  function done(text: string) {
+    setStep(IDLE);
+    setMessage(text);
+    setNotice(null);
+    refresh();
+  }
+
+  // ---- setup -------------------------------------------------------------------------------------------------
+  async function startSetup() {
+    if (!wallet) return;
+    signed.current = {};
+    setMessage(null);
+    setStep({ kind: "flow", flow: "setup", phase: "check" });
+    try {
+      const check = await checkWallet(wallet);
+      setStep(check.ok ? { kind: "flow", flow: "setup", phase: "sig1" } : { kind: "flow", flow: "setup", phase: "checkFail", detail: check.reason });
+    } catch (err) {
+      setStep({ kind: "flow", flow: "setup", phase: "checkFail", detail: reasonOf(err) });
+    }
+  }
+
+  const draftStock = view.holdings.find((h) => h.reserveId === draft.reserveId);
+  const draftAllowance = draftStock ? parseAllowance(draft.allowance, draftStock.decimals) : null;
+
+  async function signFirst() {
+    if (!wallet) return;
+    try {
+      signed.current.managers = await signManagers(wallet);
+      setStep({ kind: "flow", flow: "setup", phase: "sig2" });
+    } catch (err) {
+      fail("setup", err);
+    }
+  }
+
+  async function signSecond() {
+    if (!wallet || draftAllowance === null) return;
+    try {
+      signed.current.permit = await signPermit(wallet, draft.reserveId, draftAllowance);
+      setStep({ kind: "flow", flow: "setup", phase: "send" });
+    } catch (err) {
+      fail("setup", err);
+    }
+  }
+
+  async function sendSetupTx() {
+    const { managers, permit } = signed.current;
+    if (!wallet || !managers || !permit) return;
+    setStep({ kind: "flow", flow: "setup", phase: "working" });
+    try {
+      await sendSetup(wallet, { managers, permit, trigger: toWad(draft.trigger), target: toWad(draft.target) });
+      done("The guard is on.");
+    } catch (err) {
+      fail("setup", err);
+    }
+  }
+
+  // ---- turn guard off (one signature, one transaction) ---------------------------------------------------------
+  async function turnOff() {
+    if (!wallet) return;
+    setStep({ kind: "flow", flow: "turnOff", phase: "working" });
+    try {
+      await sendRevoke(wallet, await signPermit(wallet, rule.stockReserveId, 0n));
+      if (afterOff.current === "restart") {
+        afterOff.current = null;
+        const stock = view.holdings.find((h) => h.reserveId === rule.stockReserveId);
+        setDraft({
+          reserveId: rule.stockReserveId,
+          trigger: parseHundredths(rule.trigger) ?? DEFAULT_TRIGGER,
+          target: parseHundredths(rule.target) ?? DEFAULT_TARGET,
+          allowance: stock ? defaultAllowance(stock.supplied, stock.decimals) : "",
+          consent: false,
+        });
+        setNotice(
+          `Allowance resets to the default: all your ${rule.stockSymbol} supplied (${stock ? defaultAllowance(stock.supplied, stock.decimals) : "0"}). Trigger ${rule.trigger} and target ${rule.target} are filled in.`,
+        );
+        setStep(IDLE);
+        setMessage("The guard is off. Review the form and turn it on again.");
+        refresh();
+        return;
+      }
+      done("The guard is off.");
+    } catch (err) {
+      fail("turnOff", err);
+    }
+  }
+
+  // ---- top-up (one permit, one transaction) --------------------------------------------------------------------
+  const topUpUnits = parseAllowance(topUpText, stockDecimals);
+
+  function openTopUp() {
+    setTopUpText(defaultAllowance(view.supplied, stockDecimals));
+    setStep({ kind: "flow", flow: "topUp", phase: "form" });
+  }
+
+  async function topUp() {
+    if (!wallet || topUpUnits === null) return;
+    setStep({ kind: "flow", flow: "topUp", phase: "working" });
+    try {
+      await sendTopUp(wallet, await signPermit(wallet, rule.stockReserveId, topUpUnits));
+      done(`The allowance is now ${topUpText} ${rule.stockSymbol}.`);
+    } catch (err) {
+      fail("topUp", err);
+    }
+  }
+
+  // ---- change rule (one transaction, no signature) ------------------------------------------------------------
+  function openChangeRule() {
+    setRuleDraft({ trigger: parseHundredths(rule.trigger) ?? DEFAULT_TRIGGER, target: parseHundredths(rule.target) ?? DEFAULT_TARGET });
+    setStep({ kind: "flow", flow: "changeRule", phase: "form" });
+  }
+
+  async function changeRule() {
+    if (!wallet) return;
+    setStep({ kind: "flow", flow: "changeRule", phase: "working" });
+    try {
+      await sendSetRule(wallet, toWad(ruleDraft.trigger), toWad(ruleDraft.target));
+      done(`The rule is now trigger ${(ruleDraft.trigger / 100).toFixed(2)}, target ${(ruleDraft.target / 100).toFixed(2)}.`);
+    } catch (err) {
+      fail("changeRule", err);
+    }
+  }
+
+  // ---- banner actions -----------------------------------------------------------------------------------------
+  function openMoney(tab: MoneyTab) {
+    setMoneyTab(tab);
+    moneyRef.current?.scrollIntoView({ block: "start" });
+  }
+
+  function onBannerAction(a: BannerAction) {
+    switch (a) {
+      case "turnOnAgain":
+      case "topUp":
+        return openTopUp();
+      case "leaveOff":
+        return setDismissed(true);
+      case "offAndOn":
+      case "changeStock":
+        afterOff.current = "restart";
+        return setStep({ kind: "flow", flow: "turnOff", phase: "confirm" });
+      case "supplyMore":
+        return openMoney("supply");
+      default: {
+        const _exhaustive: never = a;
+        return _exhaustive;
+      }
+    }
+  }
+
+  // ---- view ---------------------------------------------------------------------------------------------------
+  const on = rule.active;
+  const plate = plateFor(view);
+  const word = guardWord(view);
+  const banner = bannerFor(view);
+  const stopped = view.status.kind === "stopped";
+  const flow = step.kind === "flow" ? step : null;
+
+  const stepIndex: Record<string, number> = { sig1: 0, sig2: 1, send: 2, working: 2 };
+  const chip = (i: number, label: string) => {
+    const at = flow?.flow === "setup" ? stepIndex[flow.phase] : undefined;
+    const cls = at === undefined || i > at ? "" : i < at ? "done" : "now";
+    return (
+      <li key={label} className={cls}>
+        {at !== undefined && i < at ? `${label}, done` : label}
+      </li>
+    );
+  };
+
+  const connectBar = (
+    <div className="t-wallet" data-testid="wallet-bar">
+      {conn ? (
+        <>
+          <span>
+            Wallet <span className="mono">{conn.account}</span>
+          </span>
+          {!isOwner ? <span role="status">This wallet is not the owner of this loan. Connect {view.address} to change it.</span> : null}
+        </>
+      ) : (
+        <button type="button" className="t-key" onClick={onConnect}>
+          Connect wallet
+        </button>
+      )}
+      {conn && !onRightNetwork ? (
+        <>
+          <span role="alert" data-testid="wrong-network">
+            Switch your wallet to Base.
+          </span>
+          <button type="button" className="t-key" onClick={onSwitch}>
+            Switch network
+          </button>
+        </>
+      ) : null}
+      {connectError ? <span role="alert">{connectError}</span> : null}
+    </div>
+  );
+
+  return (
+    <>
+      <section className="t-panel" aria-label="Health and guard">
+        <span className="screw tl" aria-hidden="true" />
+        <span className="screw tr" aria-hidden="true" />
+        <span className="screw bl" aria-hidden="true" />
+        <span className="screw br" aria-hidden="true" />
+        <div className="t-top">
+          <div className="t-well">
+            <div className="top">
+              <span className="label">Health factor</span>
+              {view.label ? <span className="t-tag">{view.label}</span> : null}
+            </div>
+            <div className="t-hf-row">
+              <span className="t-hf" data-testid="health-factor">
+                {view.healthFactor}
+              </span>
+              <span className={`t-status ${plate.tone}`} data-testid="guard-plate">
+                <i aria-hidden="true" />
+                {plate.word}
+              </span>
+            </div>
+            <span className="t-sub">Your loan. Liquidation at 1.00.</span>
+          </div>
+          <div className="t-switchbox">
+            {on ? (
+              <>
+                <div className="t-switch" role="group" aria-label="Guard switch">
+                  <button type="button" aria-pressed={!stopped} onClick={() => (stopped ? openTopUp() : undefined)}>
+                    On
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={stopped}
+                    onClick={() => (stopped ? undefined : setStep({ kind: "flow", flow: "turnOff", phase: "confirm" }))}
+                  >
+                    Off
+                  </button>
+                </div>
+                {word ? (
+                  <strong className="t-word" data-testid="guard-word">
+                    {word}
+                  </strong>
+                ) : null}
+              </>
+            ) : (
+              <strong className="t-offtag" data-testid="guard-word">
+                Guard off
+              </strong>
+            )}
+          </div>
+        </div>
+        <Rail view={view} />
+        {connectBar}
+      </section>
+
+      {banner && !dismissed ? (
+        <div className="t-banner" role="status" data-testid="guard-banner">
+          <p>{banner.text}</p>
+          {banner.actions.map((a) => (
+            <button key={a} type="button" disabled={a !== "leaveOff" && a !== "supplyMore" && !walletReady} onClick={() => onBannerAction(a)}>
+              {BANNER_LABELS[a](view)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {message ? (
+        <p className="t-alert" role="status" data-testid="guard-message">
+          {message}
+        </p>
+      ) : null}
+
+      {flow ? (
+        <FlowPanel
+          flow={flow}
+          view={view}
+          draft={draft}
+          draftAllowance={draftAllowance}
+          chips={[chip(0, "Sign 1 of 2"), chip(1, "Sign 2 of 2"), chip(2, "Send")]}
+          topUpText={topUpText}
+          topUpUnits={topUpUnits}
+          onTopUpText={setTopUpText}
+          ruleDraft={ruleDraft}
+          onRuleDraft={setRuleDraft}
+          walletReady={walletReady}
+          restart={afterOff.current === "restart"}
+          actions={{ startSetup, signFirst, signSecond, sendSetupTx, turnOff, topUp, changeRule }}
+          onBack={() => {
+            afterOff.current = null;
+            setStep(IDLE);
+          }}
+        />
+      ) : !on ? (
+        <SetupForm
+          stocks={view.holdings}
+          draft={draft}
+          healthFactor={view.healthFactor}
+          canStart={walletReady && view.holdings.length > 0}
+          startLabel={walletReady ? "Turn guard on" : "Connect your wallet to turn the guard on"}
+          notice={notice ?? (view.holdings.length === 0 ? "This loan has no stock collateral for the guard to sell." : null)}
+          onDraft={(next) => {
+            const stock = view.holdings.find((h) => h.reserveId === next.reserveId);
+            setDraft(next.reserveId !== draft.reserveId && stock ? { ...next, allowance: defaultAllowance(stock.supplied, stock.decimals) } : next);
+          }}
+          onStart={startSetup}
+        />
+      ) : (
+        <section className="t-section" aria-label="Guard rule">
+          <dl className="t-plates">
+            <div>
+              <dt>Trigger</dt>
+              <dd data-testid="plate-trigger">{rule.trigger}</dd>
+            </div>
+            <div>
+              <dt>Target</dt>
+              <dd data-testid="plate-target">{rule.target}</dd>
+            </div>
+            <div>
+              <dt>Guarded stock</dt>
+              <dd data-testid="plate-stock">{rule.stockSymbol}</dd>
+            </div>
+            <div>
+              <dt>Allowance left</dt>
+              <dd data-testid="plate-allowance">
+                {formatUnits(view.allowanceLeft, stockDecimals)} {rule.stockSymbol}
+              </dd>
+            </div>
+          </dl>
+          <div className="t-actions">
+            <button type="button" className="t-key" disabled={!walletReady} onClick={openChangeRule}>
+              Change rule
+            </button>
+            <button type="button" className="t-key" onClick={() => openMoney("repay")}>
+              Repay the rest
+            </button>
+            <button type="button" className="t-key" onClick={() => openMoney("withdraw")}>
+              Withdraw stock
+            </button>
+            <button type="button" className="t-key" disabled={!walletReady} onClick={() => setStep({ kind: "flow", flow: "turnOff", phase: "confirm" })}>
+              Turn guard off
+            </button>
+          </div>
+        </section>
+      )}
+
+      <div ref={moneyRef}>
+        <MoneyPanel view={view} wallet={wallet} walletReady={walletReady} tab={moneyTab} onTab={setMoneyTab} onChanged={refresh} />
+      </div>
+    </>
+  );
+}
+
+type Actions = {
+  startSetup: () => void;
+  signFirst: () => void;
+  signSecond: () => void;
+  sendSetupTx: () => void;
+  turnOff: () => void;
+  topUp: () => void;
+  changeRule: () => void;
+};
+
+/** The step panel of one flow: a plain summary of what is signed or sent, and the button for it. */
+function FlowPanel(props: {
+  flow: { flow: Flow; phase: Phase; detail?: string };
+  view: GuardView;
+  draft: SetupDraft;
+  draftAllowance: bigint | null;
+  chips: React.ReactNode[];
+  topUpText: string;
+  topUpUnits: bigint | null;
+  onTopUpText: (v: string) => void;
+  ruleDraft: { trigger: number; target: number };
+  onRuleDraft: (v: { trigger: number; target: number }) => void;
+  walletReady: boolean;
+  restart: boolean;
+  actions: Actions;
+  onBack: () => void;
+}) {
+  const { flow, view, draft, actions } = props;
+  const symbol = flow.flow === "setup" ? (view.holdings.find((h) => h.reserveId === draft.reserveId)?.symbol ?? "") : view.rule.stockSymbol;
+  const retry: Record<Flow, () => void> = {
+    setup: actions.startSetup,
+    turnOff: actions.turnOff,
+    topUp: actions.topUp,
+    changeRule: actions.changeRule,
+  };
+
+  let text: string;
+  let note: string | null = null;
+  let button: { label: string; on: () => void; disabled?: boolean } | null = null;
+
+  switch (flow.phase) {
+    case "check":
+      text = "Checking that your wallet can sign the two permissions";
+      break;
+    case "checkFail":
+      text = `Your wallet cannot sign the two permissions: ${flow.detail ?? "unknown reason"}.`;
+      button = { label: "Try again", on: actions.startSetup };
+      break;
+    case "sig1":
+      text = "Lets Aave's two position managers act for your account on this market. They cannot borrow.";
+      note = "Your wallet shows Aave's contract.";
+      button = { label: "Sign 1 of 2", on: actions.signFirst };
+      break;
+    case "sig2":
+      text = `Lets the Tutela guard withdraw up to ${props.draft.allowance} ${symbol} from your loan, only to repay it.`;
+      note = "Your wallet shows Aave's contract.";
+      button = { label: "Sign 2 of 2", on: actions.signSecond };
+      break;
+    case "send":
+      text = "Send 1 transaction to turn the guard on.";
+      button = { label: "Send", on: actions.sendSetupTx };
+      break;
+    case "confirm":
+      text = "Turn guard off: one signature and one transaction.";
+      note = "You sign a permit that sets the guard's allowance to 0. Your Aave approvals stay, because other apps may use them.";
+      button = { label: "Turn guard off", on: actions.turnOff, disabled: !props.walletReady };
+      break;
+    case "form":
+      text = "";
+      break;
+    case "working":
+      text = flow.flow === "setup" ? "Sending the transaction. Confirm it in your wallet." : "Confirm the request in your wallet.";
+      break;
+    case "rejected":
+    case "failed":
+      text = flow.detail ?? "";
+      button = { label: "Try again", on: retry[flow.flow] };
+      break;
+    default: {
+      const _exhaustive: never = flow.phase;
+      return _exhaustive;
+    }
+  }
+
+  if (flow.flow === "topUp" && flow.phase === "form") {
+    const valid = props.topUpUnits !== null;
+    return (
+      <section className="t-card t-steps" aria-label="Top up the allowance">
+        <p>Top up: one signature and one transaction.</p>
+        <div className="t-field">
+          <label htmlFor="topup">New allowance</label>
+          <div className="t-input">
+            <input id="topup" inputMode="decimal" value={props.topUpText} onChange={(e) => props.onTopUpText(e.target.value)} />
+            <span>{view.rule.stockSymbol}</span>
+          </div>
+          <span className="help">The most {view.rule.stockSymbol} the guard may withdraw in total. This replaces the allowance left.</span>
+        </div>
+        <p className="note">Lets the Tutela guard withdraw up to {props.topUpText || "0"} {view.rule.stockSymbol} from your loan, only to repay it.</p>
+        <div className="t-actions">
+          <button type="button" className="t-cta-btn" disabled={!valid || !props.walletReady} onClick={actions.topUp}>
+            Top up
+          </button>
+          <button type="button" className="t-key" onClick={props.onBack}>
+            Cancel
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (flow.flow === "changeRule" && flow.phase === "form") {
+    const check = checkRule(props.ruleDraft.trigger, props.ruleDraft.target);
+    return (
+      <section className="t-card t-steps" aria-label="Change the rule">
+        <p>Change rule: one transaction, no signature.</p>
+        <div className="t-fields">
+          <RuleFields
+            trigger={props.ruleDraft.trigger}
+            target={props.ruleDraft.target}
+            healthFactor={view.healthFactor}
+            disabled={false}
+            onChange={props.onRuleDraft}
+          />
+        </div>
+        <RuleStatement trigger={props.ruleDraft.trigger} target={props.ruleDraft.target} symbol={view.rule.stockSymbol} />
+        <div className="t-actions">
+          <button type="button" className="t-cta-btn" disabled={!check.ok || !props.walletReady} onClick={actions.changeRule}>
+            Change rule
+          </button>
+          <button type="button" className="t-key" onClick={props.onBack}>
+            Cancel
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="t-card t-steps" aria-label={flow.flow === "turnOff" ? "Turn guard off" : "Turn the guard on"}>
+      {flow.flow === "setup" ? <ol className="t-chips" aria-label="Steps">{props.chips}</ol> : null}
+      <p role="status" data-testid="flow-text">
+        {text}
+      </p>
+      {note ? <p className="note">{note}</p> : null}
+      <div className="t-actions">
+        {button ? (
+          <button type="button" className="t-cta-btn" disabled={button.disabled} onClick={button.on}>
+            {button.label}
+          </button>
+        ) : null}
+        {flow.phase !== "check" && flow.phase !== "working" ? (
+          <button type="button" className="t-key" onClick={props.onBack}>
+            {flow.flow === "setup" ? "Back to setup" : "Keep guard on"}
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}

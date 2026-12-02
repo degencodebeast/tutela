@@ -1,0 +1,217 @@
+"use client";
+
+import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
+import type { Holding } from "@/lib/guardView";
+import {
+  checkRule,
+  formatHundredths,
+  MAX_TARGET,
+  MAX_TRIGGER,
+  MIN_TARGET_GAP,
+  MIN_TRIGGER,
+  parseAllowance,
+  triggerAboveHealth,
+} from "@/lib/ruleInput";
+
+export type SetupDraft = { reserveId: number; trigger: number; target: number; allowance: string; consent: boolean };
+
+/** The rule fields: trigger, target and the R53 warning. Shared by setup and change rule. */
+export function RuleFields({
+  trigger,
+  target,
+  healthFactor,
+  disabled,
+  onChange,
+}: {
+  trigger: number;
+  target: number;
+  healthFactor: string | null;
+  disabled: boolean;
+  onChange: (next: { trigger: number; target: number }) => void;
+}) {
+  const targetMin = trigger + MIN_TARGET_GAP;
+  return (
+    <>
+      <div className="t-field">
+        <div className="line">
+          <label htmlFor="trigger">Trigger</label>
+          <span className="big" data-testid="trigger-value">
+            {formatHundredths(trigger)}
+          </span>
+        </div>
+        <input
+          id="trigger"
+          type="range"
+          min={MIN_TRIGGER / 100}
+          max={MAX_TRIGGER / 100}
+          step={0.01}
+          value={trigger / 100}
+          disabled={disabled}
+          onChange={(e) => {
+            const t = Math.round(Number(e.target.value) * 100);
+            onChange({ trigger: t, target: Math.max(target, t + MIN_TARGET_GAP) });
+          }}
+        />
+        <div className="ends">
+          <span>{formatHundredths(MIN_TRIGGER)}</span>
+          <span>{formatHundredths(MAX_TRIGGER)}</span>
+        </div>
+        <span className="help">The guard can act when your health factor falls under this.</span>
+      </div>
+      {triggerAboveHealth(trigger, healthFactor) ? (
+        <p className="t-warn" role="status" data-testid="trigger-warning">
+          <i aria-hidden="true" />
+          Your health factor is already under this trigger. The guard can act right away.
+        </p>
+      ) : null}
+      <div className="t-field">
+        <div className="line">
+          <label htmlFor="target">Target</label>
+          <span className="big" data-testid="target-value">
+            {formatHundredths(target)}
+          </span>
+        </div>
+        <input
+          id="target"
+          type="range"
+          min={targetMin / 100}
+          max={MAX_TARGET / 100}
+          step={0.01}
+          value={target / 100}
+          disabled={disabled}
+          onChange={(e) => onChange({ trigger, target: Math.max(targetMin, Math.round(Number(e.target.value) * 100)) })}
+        />
+        <div className="ends">
+          <span>{formatHundredths(targetMin)}</span>
+          <span>{formatHundredths(MAX_TARGET)}</span>
+        </div>
+        <span className="help">The guard repays your loan up to this health factor.</span>
+      </div>
+    </>
+  );
+}
+
+/** One-line summary of what the guard does at the user's own numbers. The sold amount needs a pool quote and is not shown. */
+export function RuleStatement({ trigger, target, symbol }: { trigger: number; target: number; symbol: string }) {
+  return (
+    <p className="statement" data-testid="rule-statement">
+      If your loan falls to {formatHundredths(trigger)}, the guard repays part of your loan, sells only what it needs of {symbol}, and returns you to about{" "}
+      {formatHundredths(target)}.
+    </p>
+  );
+}
+
+export const COST_LINE = "Tutela fee: 0.1% of each repay. Tip to whoever runs the protect: about 0.1% of each repay.";
+
+export function SetupForm({
+  stocks,
+  draft,
+  healthFactor,
+  canStart,
+  startLabel,
+  notice,
+  onDraft,
+  onStart,
+}: {
+  stocks: Holding[];
+  draft: SetupDraft;
+  healthFactor: string | null;
+  canStart: boolean;
+  startLabel: string;
+  notice: string | null;
+  onDraft: (next: SetupDraft) => void;
+  onStart: () => void;
+}) {
+  const stock = stocks.find((s) => s.reserveId === draft.reserveId);
+  const rule = checkRule(draft.trigger, draft.target);
+  const allowance = stock ? parseAllowance(draft.allowance, stock.decimals) : null;
+  const consentOk = !REQUIRE_CONSENT || draft.consent;
+  const ready = canStart && stock !== undefined && rule.ok && allowance !== null && consentOk;
+  return (
+    <section className="t-form" aria-label="Set up the guard">
+      <div className="t-fields">
+        <h2>Set up the guard</h2>
+        <div className="t-field">
+          <span className="lbl" id="stock-label">
+            Guarded stock
+          </span>
+          <div className="t-radios" role="radiogroup" aria-labelledby="stock-label">
+            {stocks.map((s) => (
+              <button
+                key={s.reserveId}
+                type="button"
+                role="radio"
+                aria-checked={s.reserveId === draft.reserveId}
+                onClick={() => onDraft({ ...draft, reserveId: s.reserveId, allowance: "" })}
+              >
+                {s.symbol}
+              </button>
+            ))}
+          </div>
+          <span className="help">The one stock the guard may sell for this loan.</span>
+        </div>
+        <RuleFields
+          trigger={draft.trigger}
+          target={draft.target}
+          healthFactor={healthFactor}
+          disabled={false}
+          onChange={(next) => onDraft({ ...draft, ...next })}
+        />
+        <div className="t-field">
+          <label htmlFor="allowance">Allowance</label>
+          <div className="t-input">
+            <input
+              id="allowance"
+              inputMode="decimal"
+              value={draft.allowance}
+              onChange={(e) => onDraft({ ...draft, allowance: e.target.value })}
+            />
+            <span>{stock?.symbol ?? ""}</span>
+          </div>
+          {draft.allowance !== "" && allowance === null ? (
+            <span className="help" role="alert">
+              Enter an amount above 0 with at most {stock?.decimals ?? 8} decimals.
+            </span>
+          ) : null}
+          <span className="help">The most guarded stock the guard may withdraw in total. You can top it up.</span>
+        </div>
+        {!rule.ok ? (
+          <p className="t-warn" role="alert">
+            <i aria-hidden="true" />
+            {rule.message}
+          </p>
+        ) : null}
+      </div>
+      <div className="t-card">
+        <div>
+          <span className="t-tag">estimate</span>
+          <RuleStatement trigger={draft.trigger} target={draft.target} symbol={stock?.symbol ?? "your stock"} />
+        </div>
+        <p className="costs">{COST_LINE}</p>
+        {REQUIRE_CONSENT ? (
+          <label className="consent">
+            <input type="checkbox" checked={draft.consent} onChange={(e) => onDraft({ ...draft, consent: e.target.checked })} />
+            <span>{CONSENT_TEXT}</span>
+          </label>
+        ) : null}
+        <ol className="t-chips" aria-label="Steps">
+          <li>Sign 1 of 2</li>
+          <li>Sign 2 of 2</li>
+          <li>Send</li>
+        </ol>
+        <p className="t-note">Two signatures and one transaction, from your own wallet.</p>
+        {notice ? (
+          <p className="t-note" role="status">
+            {notice}
+          </p>
+        ) : null}
+        <div>
+          <button type="button" className="t-cta-btn" disabled={!ready} onClick={onStart}>
+            {startLabel}
+          </button>
+          {canStart && !consentOk ? <p className="t-note">Tick the box above to continue.</p> : null}
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -110,3 +110,76 @@
 /* Pages not yet in the design: a plain column. */
 body { margin: 0; font-family: system-ui, sans-serif; }
 body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
+
+/* Loan page (design export v4, loan page): switch, banner, setup form, steps, plates, money panel. */
+.t-status.stopped { background: var(--stopped); color: var(--stoppedInk); }
+.stopped i { width: 14px; height: 14px; border: 3px solid #0A0B0D; border-radius: 2px; }
+.t-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); align-items: stretch; }
+@media (min-width: 1180px) { .t-top { grid-template-columns: minmax(0, 9fr) minmax(0, 3fr); } }
+.t-switchbox { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.t-switch { flex: none; width: 120px; background: var(--slot); border-radius: 12px; padding: 5px; display: grid; grid-template-rows: 1fr 1fr; gap: 5px; }
+.t-switch button { display: grid; place-items: center; min-height: 44px; border-radius: 8px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; background: transparent; color: #B1B7C3; border: 1.5px solid #5B616E; }
+.t-switch button[aria-pressed="true"] { background: #FFFFFF; color: #0A0B0D; border: 2px solid #0A0B0D; font-weight: 800; box-shadow: 0 4px 0 var(--keyShadow); }
+.tutela .t-switch button:focus { outline: 3px solid #4684FF; outline-offset: 2px; }
+.t-offtag { font-size: 18px; font-weight: 800; padding: 10px 16px; border: 2px dashed var(--ink2); border-radius: 10px; }
+.t-word { font-size: 20px; font-weight: 800; }
+.t-banner { margin-top: 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 16px; background: var(--near); color: var(--nearInk); border: 2px solid #0A0B0D; border-radius: 12px; }
+.t-banner p { margin: 0; flex: 1; min-width: 220px; font-size: 16px; font-weight: 700; line-height: 1.4; }
+.t-banner button, .t-banner a { height: 46px; padding: 0 18px; border: 2px solid #0A0B0D; background: #FFFFFF; color: #0A0B0D; border-radius: 10px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 var(--keyShadow); }
+.tutela .t-banner button:focus, .tutela .t-banner a:focus { outline: 3px solid #0A0B0D; outline-offset: 2px; }
+.t-alert { margin: 16px 0 0; padding: 12px 16px; background: var(--tagBg); color: var(--tagInk); border-radius: 10px; font-size: 16px; font-weight: 700; }
+.t-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); padding-top: 32px; align-items: start; }
+@media (min-width: 1180px) { .t-form { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } }
+.t-fields { display: grid; gap: 26px; }
+.t-fields h2, .t-section h2 { margin: 0; font-size: var(--h3); font-weight: 900; }
+.t-field { display: grid; gap: 4px; }
+.t-field .line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.t-field label, .t-field .lbl { font-size: 15px; font-weight: 700; }
+.t-field .big { font-size: 32px; font-weight: 900; line-height: 1; }
+.t-field input[type="range"] { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); }
+.t-field .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink2); }
+.t-field .help { font-size: 14px; color: var(--ink2); }
+.t-input { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border: 2px solid var(--edge); border-radius: 10px; background: var(--well); max-width: 360px; }
+.t-input input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font-family: "Overpass Mono", ui-monospace, monospace; font-size: 16px; height: 40px; }
+.t-input span { font-weight: 700; }
+.t-radios { display: flex; gap: 8px; flex-wrap: wrap; }
+.t-radios button { height: 48px; padding: 0 18px; border-radius: 10px; font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; background: var(--well); color: var(--ink); border: 2px solid var(--edge); }
+.t-radios button[aria-checked="true"] { background: var(--tagBg); color: var(--tagInk); border-color: var(--edge2); box-shadow: 0 4px 0 var(--shadow); }
+.t-warn { margin: 0; display: flex; gap: 10px; align-items: center; padding: 12px 14px; background: var(--near); color: var(--nearInk); border: 2px solid #0A0B0D; border-radius: 10px; font-size: 15px; font-weight: 700; }
+.t-warn i { flex: none; width: 16px; height: 14px; background: #0A0B0D; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.t-card { display: grid; gap: 18px; background: var(--plate); border: 2px solid var(--edge); border-radius: 18px; box-shadow: 0 6px 0 var(--shadow); padding: var(--ppad); }
+.t-card .statement { margin: 0; font-size: 19px; line-height: 1.4; font-weight: 700; text-wrap: pretty; }
+.t-card .costs { margin: 0; font-size: 15px; line-height: 1.5; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.t-card .consent { display: flex; gap: 12px; align-items: flex-start; font-size: 15px; line-height: 1.45; cursor: pointer; }
+.t-card .consent input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--ink); }
+.t-chips { margin: 0; padding: 0; list-style: none; display: flex; gap: 8px; flex-wrap: wrap; font-size: 14px; font-weight: 700; }
+.t-chips li { padding: 6px 10px; border: 2px dashed var(--ink2); border-radius: 8px; color: var(--ink2); }
+.t-chips li.done { border: 2px solid var(--edge2); background: var(--tagBg); color: var(--tagInk); }
+.t-chips li.now { border: 2px solid var(--ink); background: var(--well); color: var(--ink); box-shadow: 0 3px 0 var(--shadow); }
+.t-cta-btn { height: 54px; padding: 0 26px; border: 2px solid var(--edge2); background: var(--tagBg); color: var(--tagInk); border-radius: 12px; font: inherit; font-size: 17px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); }
+.t-cta-btn:disabled, .t-key:disabled { background: var(--stopped); color: var(--stoppedInk); border-color: var(--stopped); box-shadow: none; cursor: not-allowed; }
+.t-key { height: 46px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); }
+.t-key.dark { background: var(--tagBg); color: var(--tagInk); border-color: var(--edge2); }
+.t-key.plain { box-shadow: none; }
+.t-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.t-steps { margin-top: 28px; max-width: 720px; }
+.t-steps p { margin: 0; font-size: 20px; line-height: 1.4; font-weight: 700; text-wrap: pretty; }
+.t-steps p.note { font-size: 15px; font-weight: 400; color: var(--ink2); }
+.t-section { display: grid; gap: 20px; padding-top: 32px; }
+.t-plates { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; }
+.t-plates div { display: grid; gap: 2px; padding: 12px 14px; background: var(--panel); border: 2px solid var(--edge); border-radius: 12px; }
+.t-plates dt { font-size: 13px; color: var(--ink2); }
+.t-plates dd { margin: 0; font-size: 18px; font-weight: 800; overflow-wrap: anywhere; }
+.t-tabs { display: flex; gap: 6px; background: var(--slot); border-radius: 12px; padding: 5px; width: fit-content; }
+.t-tabs button { min-height: 44px; padding: 0 16px; border-radius: 8px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; background: transparent; color: #B1B7C3; border: 1.5px solid #5B616E; }
+.t-tabs button[aria-selected="true"] { background: #FFFFFF; color: #0A0B0D; border: 2px solid #0A0B0D; font-weight: 800; }
+.tutela .t-tabs button:focus { outline: 3px solid #4684FF; outline-offset: 2px; }
+.t-after { background: var(--well); border: 3px solid var(--edge); border-radius: 14px; padding: var(--wpad); display: grid; gap: 8px; }
+.t-after .pair { display: flex; align-items: end; gap: 14px; }
+.t-after .pair span.n { display: grid; gap: 2px; }
+.t-after small { font-size: 12px; color: var(--ink2); }
+.t-after .now { font-size: 28px; font-weight: 800; line-height: 1; color: var(--ink2); }
+.t-after .next { font-size: 40px; font-weight: 900; line-height: 1; color: var(--blueText); }
+.t-money { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); align-items: start; }
+@media (min-width: 720px) { .t-money { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.t-wallet { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; }

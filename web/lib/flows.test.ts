@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeFunctionData, toHex, type Hex } from "viem";
 import { builderCodeSuffix, endsWithSuffix } from "./builderCode";
-import { checkWallet, guardAbi, isRejection, reasonOf, sendRepay, sendRevoke, sendSetRule, sendSetup, sendTopUp, sendWithdraw, signManagers, signPermit, type Eip1193, type Wallet } from "./flows";
+import { checkWallet, describeFailure, guardAbi, isRejection, reasonOf, sendRepay, sendRevoke, sendSetRule, sendSetup, sendTopUp, sendWithdraw, signManagers, signPermit, type Eip1193, type Wallet } from "./flows";
 import { parseGuardView } from "./guardView";
 
 const account = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as const;
@@ -158,5 +158,7 @@ describe("errors", () => {
     await expect(signManagers(wallet)).rejects.toSatisfy(isRejection);
     expect(isRejection(new Error("execution reverted"))).toBe(false);
     expect(reasonOf(new Error("boom\nstack"))).toBe("boom");
+    expect(describeFailure(rejection)).toEqual({ kind: "rejected", text: "You rejected the request in your wallet. Nothing changed." });
+    expect(describeFailure(new Error("reverted\nat x"))).toEqual({ kind: "failed", text: "The transaction failed: reverted." });
   });
 });

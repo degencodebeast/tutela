@@ -75,6 +75,14 @@ export function reasonOf(err: unknown): string {
   return "unknown error";
 }
 
+export type Failure = { kind: "rejected" | "failed"; text: string };
+
+/** The screen text for a failed wallet call. A rejection changed nothing; any other failure shows its short reason. */
+export function describeFailure(err: unknown): Failure {
+  if (isRejection(err)) return { kind: "rejected", text: "You rejected the request in your wallet. Nothing changed." };
+  return { kind: "failed", text: `The transaction failed: ${reasonOf(err)}.` };
+}
+
 // ---- wallet check (story 49) -------------------------------------------------------------------------------
 
 export type WalletCheck = { ok: true; kind: "plain" | "smart" } | { ok: false; reason: string };

@@ -1,8 +1,11 @@
 import { notFound } from "next/navigation";
 import { ForkLabel } from "../../ForkLabel";
-import { fetchLoan, isAddress, type ProtectCheck } from "@/lib/loanApi";
+import { SiteHeader } from "../../SiteHeader";
+import { GuardPanel } from "./GuardPanel";
+import { builderCodeSuffix } from "@/lib/builderCode";
+import { fetchGuard } from "@/lib/guardApi";
+import { fetchLoan, isAddress, type ProtectCheck, type Receipt } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
-import { NotDeployed } from "../NotDeployed";
 
 export const dynamic = "force-dynamic";
 
@@ -23,44 +26,77 @@ function ProtectCheckLine({ check }: { check: ProtectCheck }) {
   }
 }
 
-export default async function LoanPage({ params }: { params: Promise<{ address: string }> }) {
-  if (!(await readSharedConfig()).guardDeployed) return <NotDeployed />;
-  const { address } = await params;
-  if (!isAddress(address)) notFound();
-  const result = await fetchLoan(address);
-
+function Receipts({ receipts }: { receipts: Receipt[] }) {
   return (
-    <main>
-      <h1 style={{ overflowWrap: "anywhere" }}>Loan {address}</h1>
-      <ForkLabel />
-      {result.kind === "error" ? (
-        <p role="alert">{result.message}</p>
-      ) : result.view.kind === "noLoan" ? (
-        <>
+    <section className="t-section" aria-label="Receipts">
+      <h2>Receipts</h2>
+      {receipts.length === 0 ? (
+        <p className="t-note">No receipts yet.</p>
+      ) : (
+        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 12 }}>
+          {receipts.map((r) => (
+            <li key={r.txHash} data-testid="receipt" className="t-tile" style={{ overflowWrap: "anywhere" }}>
+              Stub receipt: protect by {r.caller} at health factor {r.healthFactor}, block {r.blockNumber}, transaction{" "}
+              <code>{r.txHash}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+async function Body({ address }: { address: `0x${string}` & { readonly __brand: "Address" } }) {
+  const [result, guard, config] = await Promise.all([fetchLoan(address), fetchGuard(address), readSharedConfig()]);
+
+  if (result.kind === "error") {
+    return (
+      <section className="t-panel t-msg" role="alert">
+        <p>{result.message}</p>
+      </section>
+    );
+  }
+  if (result.view.kind === "noLoan") {
+    return (
+      <>
+        <ForkLabel />
+        <section className="t-panel t-msg" role="status">
           <p>This address has no loan on the spoke.</p>
-          <ProtectCheckLine check={result.view.protectCheck} />
+        </section>
+        <ProtectCheckLine check={result.view.protectCheck} />
+      </>
+    );
+  }
+  return (
+    <>
+      {guard.kind === "error" ? (
+        <>
+          <ForkLabel />
+          <section className="t-panel t-msg" role="alert">
+            <p>{guard.message}</p>
+          </section>
         </>
       ) : (
-        <>
-          <p>
-            Health factor <strong data-testid="health-factor">{result.view.healthFactor}</strong>
-          </p>
-          <ProtectCheckLine check={result.view.protectCheck} />
-          <h2>Receipts</h2>
-          {result.view.receipts.length === 0 ? (
-            <p>No receipts yet.</p>
-          ) : (
-            <ul>
-              {result.view.receipts.map((r) => (
-                <li key={r.txHash} data-testid="receipt">
-                  Stub receipt: protect by {r.caller} at health factor {r.healthFactor}, block {r.blockNumber},
-                  transaction <code>{r.txHash}</code>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
+        <GuardPanel view={guard.view} suffix={builderCodeSuffix(config.builderCode.value)} />
       )}
-    </main>
+      <ProtectCheckLine check={result.view.protectCheck} />
+      <Receipts receipts={result.view.receipts} />
+    </>
+  );
+}
+
+export default async function LoanPage({ params }: { params: Promise<{ address: string }> }) {
+  const { address } = await params;
+  if (!isAddress(address)) notFound();
+  return (
+    <div className="tutela">
+      <SiteHeader current={null} />
+      <main className="t-main">
+        <h1 style={{ overflowWrap: "anywhere", fontSize: 20, margin: "0 0 4px" }}>
+          Loan <span className="mono">{address}</span>
+        </h1>
+        <Body address={address} />
+      </main>
+    </div>
   );
 }

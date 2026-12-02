@@ -25,6 +25,8 @@ export type GuardView = {
   hasLoan: boolean;
   /** Health factor, rounded down to two decimals; null when the address has no loan. */
   healthFactor: string | null;
+  /** The exact health factor, 18 decimals; null when the address has no loan. */
+  healthFactorWad: bigint | null;
   chainId: number;
   guardSetup: Address;
   spoke: Address;
@@ -83,6 +85,7 @@ export function parseGuardView(raw: unknown): GuardView {
     label: typeof raw.label === "string" ? raw.label : null,
     hasLoan: raw.hasLoan,
     healthFactor: typeof raw.healthFactor === "string" ? raw.healthFactor : null,
+    healthFactorWad: typeof raw.healthFactorWad === "string" && /^\d+$/.test(raw.healthFactorWad) ? BigInt(raw.healthFactorWad) : null,
     chainId: num(raw.chainId, "chainId"),
     guardSetup: addr(raw.guardSetup, "guardSetup"),
     spoke: addr(raw.spoke, "spoke"),
@@ -148,5 +151,67 @@ export function bannerFor(v: GuardView): Banner | null {
       const _exhaustive: never = v.status.kind;
       return _exhaustive;
     }
+  }
+}
+
+export type Plate = { tone: "under" | "near" | "healthy" | "stopped"; word: string };
+
+const WAD = 10n ** 18n;
+
+/** Trigger and target the plate and the rail compare with: the rule's, or the defaults 1.15 and 1.25 when the guard is off. */
+export function ruleThresholds(v: GuardView): { trigger: string; target: string } {
+  return v.rule.active ? { trigger: v.rule.trigger, target: v.rule.target } : { trigger: "1.15", target: "1.25" };
+}
+
+function wadOf(decimal: string): bigint {
+  const [whole = "0", frac = ""] = decimal.split(".");
+  return BigInt(whole) * WAD + BigInt(frac.padEnd(18, "0").slice(0, 18));
+}
+
+/** The plate beside the health factor: the loan's own state, or the guard problem when one holds. */
+export function plateFor(v: GuardView): Plate {
+  switch (v.status.kind) {
+    case "stopped":
+      return { tone: "stopped", word: "Guard stopped" };
+    case "stockPaused":
+      return { tone: "stopped", word: "Stock paused" };
+    case "pricesTooOld":
+      return { tone: "stopped", word: "Prices too old" };
+    case "approvalsRemoved":
+      return { tone: "near", word: "Guard cannot act" };
+    case "notEnoughStock":
+      return { tone: "near", word: "Not enough stock" };
+    case "allowanceTooLow":
+      return { tone: "near", word: "Allowance too low" };
+    case "stuck":
+      return { tone: "near", word: "Protect stuck" };
+    case "on":
+    case "off": {
+      const { trigger, target } = ruleThresholds(v);
+      const hf = v.healthFactorWad ?? WAD * 2n;
+      if (hf < wadOf(trigger)) return { tone: "under", word: "Under trigger" };
+      if (hf < wadOf(target)) return { tone: "near", word: "Near trigger" };
+      return { tone: "healthy", word: "Healthy" };
+    }
+    default: {
+      const _exhaustive: never = v.status.kind;
+      return _exhaustive;
+    }
+  }
+}
+
+/** The word beside the guard switch; null while a problem word is shown. */
+export function guardWord(v: GuardView): string | null {
+  switch (v.status.kind) {
+    case "off":
+      return null;
+    case "stopped":
+      return "Guard stopped";
+    case "on":
+    case "stockPaused":
+    case "pricesTooOld":
+      return "Guard on";
+    default:
+      return null;
   }
 }

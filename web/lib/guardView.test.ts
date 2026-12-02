@@ -67,3 +67,29 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
     expect(bannerFor(view({ status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)" }))?.text).toContain("RepayBelowMinimum(repay=1)");
   });
 });
+
+import { guardWord, plateFor } from "./guardView";
+
+describe("plateFor", () => {
+  const hf = (wad: string, rule: Partial<{ active: boolean }> = {}, status = "on") =>
+    view({ healthFactorWad: wad, status: { kind: status }, rule: { ...body.rule, ...rule } });
+  it("compares the health factor with the rule's trigger and target", () => {
+    expect(plateFor(hf("1100000000000000000")).tone).toBe("under");
+    expect(plateFor(hf("1200000000000000000")).tone).toBe("near");
+    expect(plateFor(hf("1250000000000000000")).tone).toBe("healthy");
+  });
+  it("uses 1.15 and 1.25 when no rule is on", () => {
+    expect(plateFor(hf("1149999999999999999", { active: false }, "off")).tone).toBe("under");
+  });
+  it("shows the guard problem word in place of the health word", () => {
+    expect(plateFor(view({ status: { kind: "notEnoughStock" } }))).toEqual({ tone: "near", word: "Not enough stock" });
+    expect(plateFor(view({ status: { kind: "stopped" } }))).toEqual({ tone: "stopped", word: "Guard stopped" });
+  });
+  it("shows Guard on beside the switch only when it is on, paused, too old or stopped", () => {
+    expect(guardWord(view({}))).toBe("Guard on");
+    expect(guardWord(view({ status: { kind: "stockPaused" } }))).toBe("Guard on");
+    expect(guardWord(view({ status: { kind: "stopped" } }))).toBe("Guard stopped");
+    expect(guardWord(view({ status: { kind: "allowanceTooLow" } }))).toBeNull();
+    expect(guardWord(view({ status: { kind: "off" } }))).toBeNull();
+  });
+});
