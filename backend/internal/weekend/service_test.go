@@ -3,6 +3,8 @@ package weekend
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -127,5 +129,36 @@ func TestClockFrom_overrideOnlyInFork(t *testing.T) {
 	}
 	if _, err := ClockFrom(true, "tomorrow"); err == nil {
 		t.Error("a bad override must be an error")
+	}
+}
+
+// A perp call that times out, or fails, gives the Chainlink 24/7 price for NVDA, TSLA and GOOGL, and no estimate for the others.
+func TestService_perpTimeoutOrErrorFallsToChainlinkOrNone(t *testing.T) {
+	release := make(chan struct{})
+	silent := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer silent.Close()
+	defer close(release)
+	timedOut := NewPerpClient(silent.URL)
+	timedOut.http.Timeout = 100 * time.Millisecond
+	for name, perp := range map[string]PerpPrices{"timeout": timedOut, "error": &fakePerp{err: errors.New("403")}} {
+		s := Service{
+			Loans: fakeLoans{in: inputs(stock("NVDAc", 1, 180, 7000), stock("TSLAc", 1, 410, 7000), stock("GOOGLc", 1, 300, 7000), stock("AAPLc", 1, 250, 6000))},
+			Perp:  perp, Chain: goodChain(), Now: clockAt(t, saturday),
+		}
+		v, err := s.Read(context.Background(), common.Address{})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got := byName(v.Stocks)
+		for _, sym := range []string{"NVDAc", "TSLAc", "GOOGLc"} {
+			if got[sym].Source != SourceChainlink || got[sym].Estimate == nil {
+				t.Errorf("%s: %s = %+v, want a Chainlink estimate", name, sym, got[sym])
+			}
+		}
+		for _, sym := range []string{"AAPLc", "AMZNc", "METAc", "MSFTc", "SPCXc"} {
+			if got[sym].Source != SourceNone || got[sym].Estimate != nil {
+				t.Errorf("%s: %s = %+v, want no estimate", name, sym, got[sym])
+			}
+		}
 	}
 }
