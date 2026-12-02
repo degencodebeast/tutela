@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {console2} from "forge-std/console2.sol";
 import {PoolFork, ICLPool} from "./PoolFork.sol";
+import {ForkPort} from "../fork/ForkPort.sol";
 
 /// R48: replays each stock's pool price around its worst 5-minute oracle fall (Aave feed rounds, Sep 1 to
 /// Dec 1 2026) from the pool's own history, read at a block 1,200 s after the fall started. For each TWAP window
@@ -61,11 +62,11 @@ contract TwapReplayForkTest is PoolFork {
         (uint24 baseFee, uint24 feeCap, uint64 scalingFactor) = FEE_MODULE.dynamicFeeConfig(address(pool));
         FeeRule memory rule = FeeRule(baseFee, feeCap, scalingFactor, FEE_MODULE.SCALING_PRECISION());
 
-        vm.createSelectFork("fork", f.forkBlock);
+        ForkPort.select(f.forkBlock);
         assertEq(block.timestamp, f.start + AFTER, name);
         if (address(pool).code.length == 0) {
             console2.log(string.concat(name, " pool did not exist yet at this fall: no pool history"));
-            vm.createSelectFork("fork", forkBlock);
+            ForkPort.select(forkBlock);
             return;
         }
 
@@ -79,7 +80,7 @@ contract TwapReplayForkTest is PoolFork {
             c = cumulatives;
         } catch {
             console2.log(string.concat(name, " pool history is shorter than this replay: no lag measured"));
-            vm.createSelectFork("fork", forkBlock);
+            ForkPort.select(forkBlock);
             return;
         }
 
@@ -96,7 +97,7 @@ contract TwapReplayForkTest is PoolFork {
         console2.log("  max fee ppm on this path", maxFee);
         if (_poolFallBps(c) == 0) console2.log("  the pool price did not move in this replay: no lag measured");
 
-        vm.createSelectFork("fork", forkBlock);
+        ForkPort.select(forkBlock);
     }
 
     /// Evaluates every second from BEFORE seconds before the fall start to the fork block.

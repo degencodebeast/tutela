@@ -14,6 +14,7 @@ import {ISpoke} from "../src/ISpoke.sol";
 import {ISpokeLoan} from "../src/AaveV4Money.sol";
 import {ForkPools} from "./GuardFork.sol";
 import {StandInStockToken} from "../src/fork/StandInStockToken.sol";
+import {ForkPort} from "./fork/ForkPort.sol";
 
 /// Seam 1 on the local copy of Base (scripts/start-fork.sh), at the pinned block in config/tutela.json.
 /// Setup, rule, top-up and revoke through the guard against the real spoke, Giver and Taker.
@@ -51,7 +52,7 @@ contract TutelaGuardSetupForkTest is Test {
 
     function setUp() public {
         uint256 forkBlock = vm.parseJsonUint(vm.readFile("config/tutela.json"), ".fork.blockNumber");
-        vm.createSelectFork("fork", forkBlock);
+        ForkPort.select(forkBlock);
         vm.prank(deployer);
         guard = new TutelaGuard(
             SPOKE, GIVER, TAKER, MORPHO, ForkPools.stockPools(ISpokeLoan(SPOKE)), _caps(), feeRecipient, deployer

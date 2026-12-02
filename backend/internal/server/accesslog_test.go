@@ -38,6 +38,10 @@ func (stubReader) Read(_ context.Context, _ common.Address) (loan.View, error) {
 	return loan.View{}, nil
 }
 
+func (stubReader) ReadHealth(_ context.Context, _ common.Address) (loan.HealthView, error) {
+	return loan.HealthView{}, nil
+}
+
 func TestAccessLogOffWhenNoLogFunction(t *testing.T) {
 	lines, _ := capture()
 	h := chain(t, nil)

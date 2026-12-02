@@ -14,6 +14,7 @@ import {
 import {ISpokeLoan, ISpokeOracle} from "../src/AaveV4Money.sol";
 import {ISpoke} from "../src/ISpoke.sol";
 import {StandInStockToken} from "../src/fork/StandInStockToken.sol";
+import {ForkPort} from "./fork/ForkPort.sol";
 
 interface ICLFactoryPools {
     function getPool(address tokenA, address tokenB, int24 tickSpacing) external view returns (address);
@@ -72,7 +73,7 @@ abstract contract GuardFork is Test {
 
     function setUp() public virtual {
         uint256 forkBlock = vm.parseJsonUint(vm.readFile("config/tutela.json"), ".fork.blockNumber");
-        vm.createSelectFork("fork", forkBlock);
+        ForkPort.select(forkBlock);
         (borrower, borrowerKey) = makeAddrAndKey("borrower");
         spokeDomain = ISpokePermits(SPOKE).DOMAIN_SEPARATOR();
         takerDomain = ITakerPermits(TAKER).DOMAIN_SEPARATOR();

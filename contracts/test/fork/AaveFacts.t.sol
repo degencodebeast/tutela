@@ -14,6 +14,7 @@ import {
     ITakerPositionManager
 } from "./AaveV4.sol";
 import {MoneyPathProbe} from "./MoneyPathProbe.sol";
+import {ForkPort} from "./ForkPort.sol";
 
 /// Aave facts on the local copy of Base (scripts/start-fork.sh) at the pinned block in config/tutela.json.
 /// Bare Aave behaviour that the money path assumes; no guard logic. Results go to FORK_FACTS.md, Aave section.
@@ -35,7 +36,7 @@ contract AaveFactsForkTest is Test {
 
     function setUp() public {
         uint256 forkBlock = vm.parseJsonUint(vm.readFile("config/tutela.json"), ".fork.blockNumber");
-        vm.createSelectFork("fork", forkBlock);
+        ForkPort.select(forkBlock);
         probe = new MoneyPathProbe(SPOKE, GIVER, TAKER);
         oracle = IAaveOracle(SPOKE.ORACLE());
         usdc = IERC20(SPOKE.getReserve(USDC).underlying);

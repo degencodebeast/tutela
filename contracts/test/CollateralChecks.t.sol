@@ -8,6 +8,7 @@ import {ISpoke} from "../src/ISpoke.sol";
 import {StandInStockToken} from "../src/fork/StandInStockToken.sol";
 import {EtchedFeed} from "./EtchedFeed.sol";
 import {IAaveSpoke, IAccessManagerCanCall} from "./fork/AaveV4.sol";
+import {ForkPort} from "./fork/ForkPort.sol";
 
 /// Calls the checks the way the guard will: one external call, so a test can expect its revert.
 contract CollateralChecksCaller {
@@ -50,7 +51,7 @@ contract CollateralChecksForkTest is Test {
 
     function setUp() public {
         uint256 forkBlock = vm.parseJsonUint(vm.readFile("config/tutela.json"), ".fork.blockNumber");
-        vm.createSelectFork("fork", forkBlock);
+        ForkPort.select(forkBlock);
         checks = new CollateralChecksCaller();
     }
 

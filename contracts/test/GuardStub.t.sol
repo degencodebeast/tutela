@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {GuardStub} from "../src/GuardStub.sol";
 import {ISpoke} from "../src/ISpoke.sol";
 import {StandInStockToken} from "../src/fork/StandInStockToken.sol";
+import {ForkPort} from "./fork/ForkPort.sol";
 
 /// Seam 1 on the local copy of Base (scripts/start-fork.sh), at the pinned block in config/tutela.json.
 contract GuardStubForkTest is Test {
@@ -22,7 +23,7 @@ contract GuardStubForkTest is Test {
 
     function setUp() public {
         uint256 forkBlock = vm.parseJsonUint(vm.readFile("config/tutela.json"), ".fork.blockNumber");
-        vm.createSelectFork("fork", forkBlock);
+        ForkPort.select(forkBlock);
         guard = new GuardStub(SPOKE);
         vm.etch(address(NVDAC), address(new StandInStockToken()).code);
         // The hub checks its token balance against its own books, which the stand-in starts without.

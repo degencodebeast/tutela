@@ -34,9 +34,8 @@ run() { # value-or-UNSET -> sets rc, out, and log
   fi
 }
 
-# unset and empty mean 8545; 8600 is accepted. The fake forge fails on purpose, after the checks pass.
+# unset means 8545 (Q44c: set but empty is refused, below); 8600 is accepted. The fake forge fails on purpose, after the checks pass.
 run UNSET; if grep -q 'forge script.*127.0.0.1:8545' "$FAKE_LOG"; then ok "unset = 8545"; else bad "unset is not 8545"; fi
-run ""; if grep -q 'forge script.*127.0.0.1:8545' "$FAKE_LOG"; then ok "empty = 8545"; else bad "empty is not 8545"; fi
 run 8600; if grep -q 'forge script.*127.0.0.1:8600' "$FAKE_LOG"; then ok "8600 accepted"; else bad "8600 not accepted"; fi
 run 8699; if grep -q 'forge script.*127.0.0.1:8699' "$FAKE_LOG"; then ok "8699 accepted"; else bad "8699 not accepted"; fi
 
@@ -45,6 +44,8 @@ reject() { # label value
   run "$2"
   if [ "$rc" = 1 ] && [ ! -s "$FAKE_LOG" ]; then ok "$1 rejected"; else bad "$1 not rejected (rc $rc, calls: $(wc -l < "$FAKE_LOG"))"; fi
 }
+reject "set but empty" ""
+run ""; echo "$out" | grep -q "FORK_PORT is set but empty; unset it to use 8545" && ok "empty gives the clear message" || bad "empty message wrong: $out"
 reject "08600" "08600"
 reject "leading space" " 8600"
 reject "trailing space" "8600 "

@@ -100,13 +100,16 @@ check "a real failure is not rerun" "$(cat "$COUNT")" 1
 # --- port rule, shared function
 port_rc() { env -u FORK_PORT ${1+FORK_PORT="$1"} bash -c '. "$1/scripts/fork-port.sh"; fork_port_check && echo "$FORK_PORT"' _ "$repo" 2>/dev/null; }
 check "unset = 8545" "$(port_rc)" 8545
+out="$(FORK_PORT= bash -c '. "$1/scripts/fork-port.sh"; fork_port_check' _ "$repo" 2>&1)"; rc=$?
+check "set but empty is refused" "$rc" 1
+check "set but empty: clear message" "$out" "FORK_PORT is set but empty; unset it to use 8545."
 check "8629 accepted" "$(port_rc 8629)" 8629
 check "8700 refused" "$(port_rc 8700)" ""
 check "8590 refused (test ports live in 8680 to 8689)" "$(port_rc 8590)" ""
 
 pp() { env -u FORK_PORT ${1+FORK_PORT="$1"} bash -c '. "$1/scripts/fork-port.sh"; fork_page_ports && echo "$TUTELA_WEB_PORT $TUTELA_API_PORT"' _ "$repo" 2>/dev/null; }
-# shared bad-value list (scripts/fork-port-bad-values.txt): the Solidity fork helper test reads the same file. The empty
-# value is not in the list: unset or empty means 8545 for the shell scripts (Q44a); its Solidity case waits on the controller.
+# shared bad-value list (scripts/fork-port-bad-values.txt): the Solidity fork helper test reads the same file. An empty line is the
+# "set but empty" value (Q44c): refused, while an unset FORK_PORT means 8545.
 while IFS= read -r v; do
   check "shared bad value '$v' refused by fork_port_check" "$(port_rc "$v")" ""
   check "shared bad value '$v' gives no page ports" "$(pp "$v")" ""

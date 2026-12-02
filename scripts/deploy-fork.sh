@@ -25,9 +25,17 @@ if [ "$is_anvil" != 1 ]; then
   exit 1
 fi
 
-forge script contracts/script/DeployFork.s.sol:DeployFork \
-  --rpc-url "$FORK_RPC" --broadcast --unlocked --sender "$DEPLOYER" > logs/deploy-fork.log 2>&1 \
-  || { tail -20 logs/deploy-fork.log >&2; exit 1; }
+# The receipt wait has a timeout (seconds, forge's broadcast timeout): a fork that stops answering fails this step once,
+# with a message that names it, instead of hanging the run.
+RECEIPT_TIMEOUT=120
+if ! forge script contracts/script/DeployFork.s.sol:DeployFork \
+  --rpc-url "$FORK_RPC" --broadcast --unlocked --sender "$DEPLOYER" --timeout "$RECEIPT_TIMEOUT" > logs/deploy-fork.log 2>&1; then
+  if grep -qiE 'timed out|timeout' logs/deploy-fork.log; then
+    echo "Deploy step 'forge script' (waiting for a transaction receipt) failed by timeout after ${RECEIPT_TIMEOUT} s: the fork stopped answering. Not retrying." >&2
+  fi
+  tail -20 logs/deploy-fork.log >&2
+  exit 1
+fi
 jq '.abi' out/GuardStub.sol/GuardStub.json > config/abi/GuardStub.json
 jq '.abi' out/TutelaGuard.sol/TutelaGuard.json > config/abi/TutelaGuard.json
 echo "Guard deployed to the fork: $(jq -r '.guard' config/deployments/fork.json) (block $(jq -r '.deployBlock' config/deployments/fork.json))."

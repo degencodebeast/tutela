@@ -13,13 +13,11 @@ remappings = [
 ]
 fs_permissions = [
   { access = "read", path = "./config" },
+  { access = "read", path = "./scripts/fork-port-bad-values.txt" },
   { access = "write", path = "./config/deployments" },
 ]
 
-# fork: the local Anvil fork started by scripts/start-fork.sh, on port ${FORK_PORT}. scripts/test.sh checks FORK_PORT first
-# (8545, or 8600 to 8699; scripts/fork-port.sh) and exports it. The host is written here; a run of forge outside the
-# scripts must set FORK_PORT to such a port itself, and forge stops with "environment variable FORK_PORT not found" if it is unset.
+# The fork address is not set here: every fork test takes it from contracts/test/fork/ForkPort.sol, which reads FORK_PORT and checks it.
 # fork_source: the mainnet fork source, read from BASE_RPC_URL; only scripts/start-fork.sh uses it.
 [rpc_endpoints]
-fork = "http://127.0.0.1:${FORK_PORT}"
 fork_source = "${BASE_RPC_URL}"

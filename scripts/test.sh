@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run the contract and server tests on the local fork, and type-check the page.
 # Needs scripts/start-fork.sh and scripts/deploy-fork.sh first, on the same FORK_PORT (8545 when unset; see
-# scripts/fork-port.sh). The forge fork tests read the port from FORK_PORT through foundry.toml, so it is checked and
-# exported here first. A test that fails by timeout runs once more, alone (scripts/run-test.sh); both runs are logged.
+# scripts/fork-port.sh). The forge fork tests read FORK_PORT through contracts/test/fork/ForkPort.sol (which checks it itself); it is also
+# checked and exported here first. A test that fails by timeout runs once more, alone (scripts/run-test.sh); both runs are logged.
 # The page path is scripts/page-path.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."

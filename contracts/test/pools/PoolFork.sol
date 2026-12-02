@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {StandInStockToken} from "../../src/fork/StandInStockToken.sol";
+import {ForkPort} from "../fork/ForkPort.sol";
 
 /// @notice The parts of a stock/USDC pool of the newer Aerodrome CL factory that the measurements use.
 /// `fee()` is not a view on these pools: it asks the factory's fee module.
@@ -96,7 +97,7 @@ abstract contract PoolFork is Test {
 
     function setUp() public virtual {
         forkBlock = vm.parseJsonUint(vm.readFile("config/tutela.json"), ".fork.blockNumber");
-        vm.createSelectFork("fork", forkBlock);
+        ForkPort.select(forkBlock);
     }
 
     function _stock(uint256 i) internal pure returns (string memory name, address token) {
