@@ -292,7 +292,7 @@ func reserveIsPaused(v any) bool {
 // previewProtect asks the guard what protect would do now. It returns the decoded refusal, or "" when
 // protect would run. "Health factor above trigger" and "rule off" are not market causes and give "".
 func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (string, error) {
-	input, err := r.cfg.GuardSetupABI.Pack("previewProtect", borrower, false)
+	input, err := previewProtectInput(r.cfg.GuardSetupABI, borrower)
 	if err != nil {
 		return "", err
 	}
@@ -310,6 +310,16 @@ func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (s
 		}
 	}
 	return reason, nil
+}
+
+// largestRepay is the caller repay amount that leaves the size to the guard: it repays the smaller of the
+// caller amount and its own computed repay, so 2^256 - 1 always gives the computed repay.
+var largestRepay = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
+
+// previewProtectInput is the previewProtect call data for the borrower: no zero-tip request, and the largest
+// caller repay amount, so the preview shows the guard's own plan.
+func previewProtectInput(guardABI abi.ABI, borrower common.Address) ([]byte, error) {
+	return guardABI.Pack("previewProtect", borrower, false, largestRepay)
 }
 
 func readRule(ctx context.Context, eth *ethclient.Client, a abi.ABI, guard, borrower common.Address) (Rule, error) {
