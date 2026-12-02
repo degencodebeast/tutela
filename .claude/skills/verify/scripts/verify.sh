@@ -92,7 +92,7 @@ fi
 # A mainnet READ (eth_getLogs and eth_call on Base, no write, no key): rebuild the gap history over the pinned window and
 # compare the bytes with the committed result. The same bytes are a PASS. The fork is not used for this step.
 step "gap history bytes (mainnet read)"
-if run "$EVD/gaphistory.log" bash -c 'cd backend && go run ./cmd/gaphistory -range-size "${GAP_RANGE_SIZE:-20000}" -check internal/gap/gap-history.json'; then
+if run "$EVD/gaphistory.log" bash -c 'cd backend && go run ./cmd/gaphistory -range-size "${GAP_RANGE_SIZE:-5000}" -check internal/gap/gap-history.json'; then
   green; grep -E "^(largest|SAME)" "$EVD/gaphistory.log" | sed 's/^/  /'
 else red "see $EVD/gaphistory.log"; tail -5 "$EVD/gaphistory.log"; fi
 

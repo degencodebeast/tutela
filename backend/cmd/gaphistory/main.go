@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ethereum/go-ethereum"
@@ -69,7 +70,7 @@ func main() {
 	fromFlag := flag.String("from", "2026-09-01T00:00:00Z", "window start (UTC, RFC 3339), included")
 	toFlag := flag.String("to", "2026-12-01T00:00:00Z", "window end (UTC, RFC 3339), excluded")
 	toLatest := flag.Bool("to-latest", false, "end the window at the latest block (a refresh; the result is a different, labelled run)")
-	rangeSize := flag.Uint64("range-size", 2000, "blocks per eth_getLogs call")
+	rangeSize := flag.Uint64("range-size", 5000, "blocks per eth_getLogs call")
 	out := flag.String("out", "", "write the result to this file")
 	check := flag.String("check", "", "rebuild and compare with this file (exit 1 when the bytes differ)")
 	flag.Parse()
@@ -117,6 +118,9 @@ func main() {
 	res, err := gaphistory.Build(ctx, n, gaphistory.Params{Spoke: cfg.Spoke, From: from, To: to, RangeSize: *rangeSize, Windows: weekend.PauseWindows})
 	if err != nil {
 		fmt.Fprintln(stderr, "build:", err)
+		if strings.Contains(err.Error(), "status 413") {
+			fmt.Fprintf(stderr, "the node refused a range of %d blocks as too large: run again with a smaller -range-size (nothing was retried)\n", *rangeSize)
+		}
 		os.Exit(1)
 	}
 	body, err := gaphistory.Encode(res)

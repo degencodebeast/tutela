@@ -15,6 +15,7 @@ import (
 
 	"tutela/backend/internal/chaincheck"
 	"tutela/backend/internal/config"
+	"tutela/backend/internal/gap"
 	"tutela/backend/internal/loan"
 	"tutela/backend/internal/redact"
 	"tutela/backend/internal/server"
@@ -103,7 +104,15 @@ func main() {
 		Chain: ethclient.NewClient(client),
 		Now:   now,
 	}
-	api := server.New(cfg, reader, server.WithWeekend(weekendLine))
+	gapResult, err := gap.Embedded()
+	if err != nil {
+		log.Fatalf("start failed: gap history: %v", err)
+	}
+	gapSource, err := gap.FromResult(gapResult)
+	if err != nil {
+		log.Fatalf("start failed: gap history: %v", err)
+	}
+	api := server.New(cfg, reader, server.WithWeekend(weekendLine), server.WithGaps(gapSource))
 	if cfg.Mode == config.ModeMainnet {
 		// A live chain can stall (a pinned or frozen node): then the API says "Not ready" and never shows stale data.
 		monitor := chaincheck.NewMonitor(client, chaincheck.Env{})
