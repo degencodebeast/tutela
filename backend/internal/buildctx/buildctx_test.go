@@ -90,6 +90,7 @@ func TestBuildContext_secretsAndPrivateFoldersCannotEnter(t *testing.T) {
 		"config/tutela.json", "config/deployments/fork.json", "docs/guard-limits.json",
 		"backend/internal/config/config_test.go", "backend/bin/server", "backend/Dockerfile.dockerignore.bak",
 		"id_rsa", "backend/id_ed25519",
+		"backend/internal/.hidden-notes/notes.md", "backend/cmd/server/.hidden-notes/notes.md", "backend/internal/config/.dotfile", "backend/.hidden/x",
 	}
 	for _, p := range denied {
 		if included(rules, p) {
