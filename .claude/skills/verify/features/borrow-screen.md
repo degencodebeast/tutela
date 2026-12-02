@@ -1,0 +1,26 @@
+# Borrow screen
+
+## Sub-features
+
+- Entry at `/borrow`: a connect prompt and no form. A connected wallet goes to `/borrow/<its address>`.
+- Deposit a stock and borrow USDC in one button (`Deposit and borrow`; only `Borrow` when nothing is deposited). The writes are the stock approval, the supply, the collateral switch (Aave does not turn it on at a supply) and the borrow.
+- `Health factor after` from a simulation of the deposit and the borrow, read again right before the first write.
+- The 1.4 page limit: a borrow that would end under 1.4 is blocked with `This would take your health factor under 1.4. Borrow less or add stock.`
+- Cost box: Aave's variable borrow rate (read from the Aave hub), the Tutela fee and the tip (from `docs/guard-limits.json`).
+- The eligibility box (same text as the guard setup). Deposit, borrow and setup stay off until it is ticked.
+- After a confirmed borrow receipt, the loan page's guard setup shows on the same screen.
+
+## How to get to it (user POV)
+
+Open `/borrow`, press `Connect wallet`, tick the box, type a deposit and a borrow, press `Deposit and borrow`, then `Turn guard on`.
+
+## Driving it with Playwright
+
+`web/e2e/borrow.spec.ts`, run by `./.claude/skills/verify/scripts/verify.sh`. The staged new borrower is on Anvil dev account 4 (`STAGED_BORROW_ACCOUNT`, 10 stand-in NVDAc in its wallet, no loan). Handles: `deposit-amount`, `borrow-amount`, `borrow-blocked`, `borrow-message`, `health-after-value`, `cost-box`, `guard-setup-offer`. Proof: every write ends with the Builder Code suffix, read back from the chain; Aave's own health factor after the real writes equals the number shown before. Screenshots: `logs/verify/borrow.png`, `logs/verify/borrow-guard.png`.
+
+The US block: `TUTELA_DEV_COUNTRY=US npx playwright test e2e/site-block.spec.ts` (own build and start) shows the region page on `/borrow` and `/borrow/<address>` and a 403 on the after route. Ticket 30 owns it; this screen has no US screen of its own.
+
+## Gotchas
+
+- Aave does not turn a supplied stock on as collateral. The page sends the switch itself (FORK_FACTS).
+- The 7702 code of the dev account is cleared on the fork, as for the loan page.

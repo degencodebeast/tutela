@@ -183,3 +183,9 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-money { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); align-items: start; }
 @media (min-width: 720px) { .t-money { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .t-wallet { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.t-cost { margin: 0; display: grid; background: var(--plate); border: 2px solid var(--edge); border-radius: 14px; padding: 4px 16px; font-size: 15px; }
+.t-cost div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.t-cost div + div { border-top: 1px solid var(--line); }
+.t-cost dt { color: var(--ink2); }
+.t-cost dd { margin: 0; font-weight: 700; text-align: right; }
+.t-cost dd small { display: block; font-size: 12px; font-weight: 400; color: var(--ink2); }

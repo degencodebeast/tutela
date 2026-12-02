@@ -54,6 +54,17 @@ describe("apiRequest", () => {
     const urls = (fetchMock.mock.calls as unknown as [string, RequestInit][]).map(([url]) => url);
     expect(urls).toEqual([`http://api.test:9/api/guard/${address}`, `http://api.test:9/api/after/${address}?action=withdraw&reserve=5&amount=7`]);
   });
+  it("calls the borrow route with the address in its path and no query", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok-123");
+    vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await apiRequest("borrow", address);
+    const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0]!;
+    expect(url).toBe(`http://api.test:9/api/borrow/${address}`);
+    expect(init.headers).toEqual({ Authorization: "Bearer tok-123" });
+    expect(init.redirect).toBe("error");
+  });
   it("refuses an endpoint name or an address that is not on the fixed map", async () => {
     vi.stubEnv("TUTELA_API_TOKEN", "tok-123");
     const fetchMock = vi.fn(async () => new Response("{}"));

@@ -1,7 +1,7 @@
 import type { GuardLimits } from "./staticPages";
 
 /** 250 gives "2.5", 10 gives "0.1", 200 gives "2". */
-function percent(bps: number): string {
+export function percent(bps: number): string {
   return String(bps / 100);
 }
 

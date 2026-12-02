@@ -19,6 +19,11 @@ export default async function StartPage() {
       <p>
         <a href="/health">Check the health of any loan</a>
       </p>
+      {guardDeployed ? (
+        <p>
+          <a href="/borrow">Borrow against your stock</a>
+        </p>
+      ) : null}
     </main>
   );
 }

@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatUnits, type Hex } from "viem";
 import {
   checkWallet,
-  connect,
   describeFailure,
   reasonOf,
   sentence,
@@ -15,12 +14,8 @@ import {
   sendTopUp,
   signManagers,
   signPermit,
-  switchChain,
-  type Connection,
-  type Eip1193,
   type SignedManagers,
   type SignedPermit,
-  type Wallet,
 } from "@/lib/flows";
 import { railPercent } from "@/lib/health";
 import {
@@ -40,6 +35,7 @@ import {
   parseHundredths,
   toWad,
 } from "@/lib/ruleInput";
+import { useWalletConnection, WalletBar } from "../../WalletConnection";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
 
@@ -105,10 +101,6 @@ function initialDraft(view: GuardView): SetupDraft {
   };
 }
 
-function providerOrNull(): Eip1193 | null {
-  return (window as { ethereum?: Eip1193 }).ethereum ?? null;
-}
-
 /**
  * The loan page's controls: setup, rule, top-up, revoke, repay, withdraw and supply, and the guard status.
  * Every write goes through lib/flows.ts, which appends the Builder Code suffix (`suffix`, from the shared config).
@@ -119,9 +111,8 @@ export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suff
   // True once the page is interactive; the page tests wait for it before they click.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
-  const [provider, setProvider] = useState<Eip1193 | null>(null);
-  const [conn, setConn] = useState<Connection | null>(null);
-  const [connectError, setConnectError] = useState<string | null>(null);
+  const walletConn = useWalletConnection(view, suffix);
+  const { walletReady, wallet } = walletConn;
   const [step, setStep] = useState<Step>(IDLE);
   const [message, setMessage] = useState<string | null>(null);
   const [draft, setDraft] = useState<SetupDraft>(() => initialDraft(view));
@@ -144,56 +135,6 @@ export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suff
   }, [view.status.kind]);
 
   const refresh = useCallback(() => router.refresh(), [router]);
-
-  // Follow the wallet when the account or the network changes.
-  useEffect(() => {
-    const p = providerOrNull();
-    if (!p) return;
-    setProvider(p);
-    const events = p as unknown as { on?: (e: string, f: (...a: never[]) => void) => void; removeListener?: (e: string, f: (...a: never[]) => void) => void };
-    const reload = () => {
-      p.request({ method: "eth_accounts" })
-        .then(async (accounts) => {
-          if (!Array.isArray(accounts) || accounts.length === 0) return setConn(null);
-          setConn(await connect(p));
-        })
-        .catch(() => setConn(null));
-    };
-    reload();
-    events.on?.("accountsChanged", reload);
-    events.on?.("chainChanged", reload);
-    return () => {
-      events.removeListener?.("accountsChanged", reload);
-      events.removeListener?.("chainChanged", reload);
-    };
-  }, []);
-
-  const onRightNetwork = conn !== null && conn.chainId === view.chainId;
-  const isOwner = conn !== null && conn.account.toLowerCase() === view.address.toLowerCase();
-  const walletReady = onRightNetwork && isOwner;
-  const wallet: Wallet | null = provider && conn && walletReady ? { provider, account: conn.account, view, suffix } : null;
-
-  async function onConnect() {
-    const p = providerOrNull();
-    setConnectError(null);
-    if (!p) return setConnectError("No wallet found in this browser. Install a wallet that works with Base, then reload.");
-    try {
-      setProvider(p);
-      setConn(await connect(p));
-    } catch (err) {
-      setConnectError(describeFailure(err).kind === "rejected" ? "You rejected the connection in your wallet. Nothing changed." : `Could not connect: ${sentence(reasonOf(err))}`);
-    }
-  }
-
-  async function onSwitch() {
-    if (!provider) return;
-    try {
-      await switchChain(provider, view.chainId);
-      setConn(await connect(provider));
-    } catch (err) {
-      setConnectError(`Could not switch the network: ${sentence(reasonOf(err))}`);
-    }
-  }
 
   function fail(flow: Flow, err: unknown) {
     const f = describeFailure(err);
@@ -367,33 +308,7 @@ export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suff
     );
   };
 
-  const connectBar = (
-    <div className="t-wallet" data-testid="wallet-bar">
-      {conn ? (
-        <>
-          <span>
-            Wallet <span className="mono">{conn.account}</span>
-          </span>
-          {!isOwner ? <span role="status">This wallet is not the owner of this loan. Connect {view.address} to change it.</span> : null}
-        </>
-      ) : (
-        <button type="button" className="t-key" onClick={onConnect}>
-          Connect wallet
-        </button>
-      )}
-      {conn && !onRightNetwork ? (
-        <>
-          <span role="alert" data-testid="wrong-network">
-            Switch your wallet to Base.
-          </span>
-          <button type="button" className="t-key" onClick={onSwitch}>
-            Switch network
-          </button>
-        </>
-      ) : null}
-      {connectError ? <span role="alert">{connectError}</span> : null}
-    </div>
-  );
+  const connectBar = <WalletBar w={walletConn} address={view.address} />;
 
   return (
     <>

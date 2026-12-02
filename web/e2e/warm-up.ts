@@ -6,10 +6,13 @@ import { webBaseUrl } from "../lib/webPort";
 // answers (any status below 500) means the route is compiled; the wait is on that answer, not on a delay.
 const staged = process.env.STAGED_BORROWER ?? "0x000000000000000000000000000000000000dEaD";
 const guardLoan = process.env.STAGED_GUARD_BORROWER;
+const borrowAccount = process.env.STAGED_BORROW_ACCOUNT;
 const routes = [
-  "/", "/health", "/loan", "/region", "/terms", `/health/${staged}`, `/loan/${staged}`,
+  "/", "/health", "/loan", "/borrow", "/region", "/terms", `/health/${staged}`, `/loan/${staged}`,
   // The loan page controls: the page and its health-after route (the second staged loan, when there is one).
   ...(guardLoan ? [`/loan/${guardLoan}`, `/api/after/${guardLoan}?action=repay&reserve=7&amount=1`] : []),
+  // The borrow screen: a new borrower (wallet only, no loan), its page and its borrow read.
+  ...(borrowAccount ? [`/borrow/${borrowAccount}`, `/api/after/${borrowAccount}?action=borrow&reserve=7&amount=1`] : []),
 ];
 
 export default async function warmUp(): Promise<void> {

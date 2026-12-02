@@ -14,18 +14,32 @@ export type Gate = { ok: true; reason: null } | { ok: false; reason: string | nu
  * read is pending (the read on screen is for an older amount), or after a failed read, the button stays off with
  * a plain reason. `current` is null while nothing valid is typed.
  */
-export function gateAfter(read: AfterRead | null, current: AfterKey | null): Gate {
+export function gateAfter(
+  read: AfterRead | null,
+  current: AfterKey | null,
+  limitReason = "This would take your health factor under 1.4. Withdraw less.",
+): Gate {
   if (current === null) return { ok: false, reason: null };
   if (read === null || read.key !== current) return { ok: false, reason: "Reading the health factor after." };
   if (read.result === "error") return { ok: false, reason: "The health factor after could not be read. Try again." };
-  if (!read.result.allowed) return { ok: false, reason: "This would take your health factor under 1.4. Withdraw less." };
+  if (!read.result.allowed) return { ok: false, reason: limitReason };
   return { ok: true, reason: null };
 }
 
+/** Reads the body of the page server's /api/after answer. "error" for a body of the wrong shape. */
+export function parseAfterBody(body: unknown): After | "error" {
+  if (typeof body !== "object" || body === null) return "error";
+  const b = body as { now?: unknown; after?: unknown; allowed?: unknown };
+  if (typeof b.now !== "string" || typeof b.allowed !== "boolean") return "error";
+  return { now: b.now, after: typeof b.after === "string" ? b.after : null, allowed: b.allowed };
+}
+
 /** The last check before a withdraw is sent: a fresh read for the amount being sent. */
-export async function confirmBeforeSend(read: () => Promise<After | "error">): Promise<Gate> {
+export async function confirmBeforeSend(read: () => Promise<After | "error">, limitReason?: string): Promise<Gate> {
   const result = await read();
   if (result === "error") return { ok: false, reason: "The health factor after could not be read. Nothing was sent." };
-  if (!result.allowed) return { ok: false, reason: "This would take your health factor under 1.4. Nothing was sent." };
+  if (!result.allowed) {
+    return { ok: false, reason: limitReason ? `${limitReason} Nothing was sent.` : "This would take your health factor under 1.4. Nothing was sent." };
+  }
   return { ok: true, reason: null };
 }

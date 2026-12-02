@@ -51,6 +51,9 @@ const spokeAbi = parseAbi([
   "function repay(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)",
   "function withdraw(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)",
   "function supply(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)",
+  "function borrow(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)",
+  "function setUsingAsCollateral(uint256 reserveId, bool usingAsCollateral, address onBehalfOf)",
+  "function getUserReserveStatus(uint256 reserveId, address user) view returns (bool usingAsCollateral, bool borrowing)",
 ]);
 
 const takerAbi = parseAbi(["function nonces(address owner, uint192 key) view returns (uint256)"]);
@@ -268,12 +271,36 @@ export async function sendSupply(w: Wallet, h: { reserveId: number; underlying: 
   );
 }
 
+/**
+ * Deposits a stock: approves it to the spoke when needed, supplies it, and turns it on as collateral when it is not
+ * yet (Aave does not do that on a supply: FORK_FACTS). The collateral switch is read first, so it is sent once.
+ * Each write carries the Builder Code suffix and the chain and owner check. Returns the hash of the last write.
+ */
+export async function sendDeposit(w: Wallet, h: { reserveId: number; underlying: Address }, amount: bigint): Promise<Hex> {
+  let last = await sendSupply(w, h, amount);
+  const { pub } = clients(w);
+  const [usingAsCollateral] = await pub.readContract({ address: w.view.spoke, abi: spokeAbi, functionName: "getUserReserveStatus", args: [BigInt(h.reserveId), w.account] });
+  if (!usingAsCollateral) {
+    last = await send(w, w.view.spoke, encodeFunctionData({ abi: spokeAbi, functionName: "setUsingAsCollateral", args: [BigInt(h.reserveId), true, w.account] }));
+  }
+  return last;
+}
+
+/** Borrows USDC from the spoke for the connected owner. The caller reads the health factor after right before. */
+export async function sendBorrow(w: Wallet, amount: bigint): Promise<Hex> {
+  return send(w, w.view.spoke, encodeFunctionData({ abi: spokeAbi, functionName: "borrow", args: [USDC_RESERVE, amount, w.account] }));
+}
+
 /** The USDC reserve on the Coinbase Stocks spoke (spec 4.1). */
 export const USDC_RESERVE = 7n;
 
-export async function usdcBalance(w: Wallet): Promise<bigint> {
+export async function tokenBalance(w: Wallet, token: Address): Promise<bigint> {
   const { pub } = clients(w);
-  return pub.readContract({ address: w.view.usdcToken, abi: erc20Abi, functionName: "balanceOf", args: [w.account] });
+  return pub.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [w.account] });
+}
+
+export async function usdcBalance(w: Wallet): Promise<bigint> {
+  return tokenBalance(w, w.view.usdcToken);
 }
 
 // ---- connection ---------------------------------------------------------------------------------------------

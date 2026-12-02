@@ -8,6 +8,7 @@ const ENDPOINTS = {
   loan: (address: Address) => `/api/loan/${address}`,
   guard: (address: Address) => `/api/guard/${address}`,
   after: (address: Address) => `/api/after/${address}`,
+  borrow: (address: Address) => `/api/borrow/${address}`,
 } as const;
 
 export type Endpoint = keyof typeof ENDPOINTS;

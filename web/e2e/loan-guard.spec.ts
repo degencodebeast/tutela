@@ -2,13 +2,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createPublicClient, createWalletClient, encodeFunctionData, http, parseAbi, type Address, type Hex } from "viem";
+import { installWallet, RPC, rpc, setWallet, wallet, type WalletState } from "./wallet";
 
 // Ticket 17 on the local copy of Base: the loan page controls, driven the way a user does, with a wallet that
 // signs on Anvil. scripts/page-path.sh stages a second loan (Anvil dev account 3) in STAGED_GUARD_BORROWER,
 // so these tests never change the loan the walking path reads. The tests run in order and build on each other.
 // The fork of this ticket: page-path.sh exports its address from FORK_PORT.
-const RPC = process.env.TUTELA_RPC_URL ?? "";
-if (!RPC) throw new Error("TUTELA_RPC_URL is not set: run this spec through scripts/page-path.sh (it sets the fork address from FORK_PORT)");
 const borrower = (process.env.STAGED_GUARD_BORROWER ?? "") as Address;
 const CONSENT =
   "I confirm I am not a US person, am eligible under my local law, and understand the guard sells part of my stock to repay my loan.";
@@ -20,103 +19,6 @@ const giver = "0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08" as const;
 const hub = "0xa4d5947Eb727A052bae69C593FfC84247EC9864E" as const;
 
 const rpcClient = createPublicClient({ transport: http(RPC) });
-
-async function rpc<T>(method: string, params: unknown[]): Promise<T> {
-  const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-  const body = (await res.json()) as { result?: T; error?: { message: string } };
-  if (body.error) throw new Error(body.error.message);
-  return body.result as T;
-}
-
-/** A wallet for the page: it signs and sends on Anvil as `account`, and can be told to reject, fail or sit on another chain. */
-async function installWallet(page: Page, account: string) {
-  await page.addInitScript(
-    ({ account, rpc }) => {
-      const handlers: Record<string, Array<() => void>> = {};
-      const state = {
-        rejectNext: false,
-        failNext: false,
-        chain: null as string | null,
-        // A network switch that happens right after the next signature or transaction, as a user switching in the wallet would.
-        chainAfterSign: null as string | null,
-        chainAfterSend: null as string | null,
-        signed: 0,
-        hashes: [] as string[],
-        accounts: false, // like a real wallet: no account is shared until the user connects
-        emit: (event: string) => (handlers[event] ?? []).forEach((f) => f()),
-      };
-      (window as unknown as { __wallet: typeof state }).__wallet = state;
-      const forward = async (method: string, params: unknown[]) => {
-        const res = await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-        const body = await res.json();
-        if (body.error) throw Object.assign(new Error(body.error.message), { code: body.error.code, data: body.error.data });
-        return body.result;
-      };
-      (window as unknown as { ethereum: unknown }).ethereum = {
-        async request({ method, params }: { method: string; params?: unknown[] }) {
-          const p = params ?? [];
-          switch (method) {
-            case "eth_requestAccounts":
-              state.accounts = true;
-              return [account];
-            case "eth_accounts":
-              return state.accounts ? [account] : [];
-            case "eth_chainId":
-              return state.chain ?? (await forward("eth_chainId", []));
-            case "wallet_switchEthereumChain":
-              state.chain = null;
-              return null;
-            case "eth_signTypedData_v4":
-              if (state.rejectNext) {
-                state.rejectNext = false;
-                throw Object.assign(new Error("User rejected the request."), { code: 4001 });
-              }
-              state.signed += 1;
-              const signature = await forward(method, p);
-              if (state.chainAfterSign) {
-                state.chain = state.chainAfterSign;
-                state.chainAfterSign = null;
-              }
-              return signature;
-            case "eth_sendTransaction": {
-              if (state.rejectNext) {
-                state.rejectNext = false;
-                throw Object.assign(new Error("User rejected the request."), { code: 4001 });
-              }
-              if (state.failNext) {
-                state.failNext = false;
-                throw Object.assign(new Error("The wallet could not send the transaction."), { code: -32000 });
-              }
-              // Anvil's estimate on a copy of Base can come out short for the spoke's calls, so send a fixed limit.
-              const tx = { gas: "0x2dc6c0", ...(p[0] as object) };
-              const hash = (await forward(method, [tx])) as string;
-              state.hashes.push(hash);
-              if (state.chainAfterSend) {
-                state.chain = state.chainAfterSend;
-                state.chainAfterSend = null;
-              }
-              return hash;
-            }
-            default:
-              return forward(method, p);
-          }
-        },
-        on(event: string, f: () => void) {
-          (handlers[event] ??= []).push(f);
-        },
-        removeListener(event: string, f: () => void) {
-          handlers[event] = (handlers[event] ?? []).filter((g) => g !== f);
-        },
-      };
-    },
-    { account, rpc: RPC },
-  );
-}
-
-type WalletState = { rejectNext: boolean; failNext: boolean; chain: string | null; chainAfterSign: string | null; chainAfterSend: string | null; signed: number; hashes: string[]; emit: (event: string) => void };
-const wallet = (page: Page) => page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet);
-const setWallet = (page: Page, patch: Partial<WalletState>) =>
-  page.evaluate((p) => void Object.assign((window as unknown as { __wallet: WalletState }).__wallet, p), patch);
 
 /** Moves a range input the way a keyboard or a drag does: sets the value, then fires the input event. */
 async function setRange(page: Page, selector: string, value: number) {

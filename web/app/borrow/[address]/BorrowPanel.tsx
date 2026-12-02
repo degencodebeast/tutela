@@ -1,0 +1,274 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { formatUnits, type Hex } from "viem";
+import { confirmBeforeSend, gateAfter, type After, type AfterRead } from "@/lib/afterGate";
+import { borrowKey, readBorrowAfter, type DepositLeg, type StockReserve } from "@/lib/borrowApi";
+import type { CostRow } from "@/lib/borrowCost";
+import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
+import { describeFailure, sendBorrow, sendDeposit, tokenBalance } from "@/lib/flows";
+import type { GuardView } from "@/lib/guardView";
+import { parseAllowance } from "@/lib/ruleInput";
+import { GuardPanel } from "../../loan/[address]/GuardPanel";
+import { useWalletConnection, WalletBar } from "../../WalletConnection";
+
+const USDC_DECIMALS = 6;
+const BORROW_LIMIT = "This would take your health factor under 1.4. Borrow less or add stock.";
+
+/** The read for the question asked now. It keeps the question with the answer, so an older answer never passes for a newer one. */
+function useBorrowAfter(address: string, key: string | null, borrowUnits: bigint | null, deposit: DepositLeg | null): AfterRead | null {
+  const [read, setRead] = useState<AfterRead | null>(null);
+  useEffect(() => {
+    if (key === null || borrowUnits === null) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const result = await readBorrowAfter(address, borrowUnits, deposit, controller.signal);
+      if (!controller.signal.aborted) setRead({ key, result });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // `deposit` is an object made each render; the key already names its two numbers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, key, borrowUnits]);
+  return read;
+}
+
+/**
+ * Deposit stock and borrow USDC, with the 1.4 page limit, the cost box and, after a confirmed borrow, the guard
+ * setup of the loan page on the same screen. Every write goes through lib/flows.ts, which appends the Builder Code
+ * suffix (`suffix`, from the shared config) and checks the chain and the owner right before the wallet call.
+ */
+export function BorrowPanel({
+  view,
+  suffix,
+  stocks,
+  costRows,
+  limitsText,
+}: {
+  view: GuardView;
+  suffix: Hex;
+  stocks: StockReserve[];
+  costRows: CostRow[];
+  limitsText: string;
+}) {
+  const router = useRouter();
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
+  const walletConn = useWalletConnection(view, suffix);
+  const { wallet, walletReady } = walletConn;
+
+  const [reserveId, setReserveId] = useState<number>(stocks.find((s) => s.symbol === "NVDAc")?.reserveId ?? stocks[0]?.reserveId ?? 0);
+  const [depositText, setDepositText] = useState("");
+  const [borrowText, setBorrowText] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [depositDone, setDepositDone] = useState<{ reserveId: number; text: string } | null>(null);
+  const [borrowed, setBorrowed] = useState(false);
+  const [walletStock, setWalletStock] = useState<bigint | null>(null);
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  const stock = stocks.find((s) => s.reserveId === reserveId);
+  const stockDecimals = stock?.decimals ?? 8;
+  const supplied = view.holdings.find((h) => h.reserveId === reserveId)?.supplied ?? 0n;
+
+  // An empty deposit box means "no deposit": a borrower who already supplied stock only borrows.
+  const depositUnits = depositText === "" ? 0n : parseAllowance(depositText, stockDecimals);
+  const borrowUnits = parseAllowance(borrowText, USDC_DECIMALS);
+  const depositLeg: DepositLeg | null = depositUnits !== null && depositUnits > 0n && !depositDone ? { reserveId, units: depositUnits } : null;
+  const key = borrowUnits === null || depositUnits === null ? null : borrowKey(borrowUnits, depositLeg);
+  const read = useBorrowAfter(view.address, key, borrowUnits, depositLeg);
+  const gate = gateAfter(read, key, BORROW_LIMIT);
+  const shown = read !== null && read.key === key ? read.result : null;
+  const underLimit = shown !== null && shown !== "error" && !shown.allowed;
+  const consentOk = !REQUIRE_CONSENT || consent;
+
+  const refreshWalletStock = useCallback(async () => {
+    if (!wallet || !stock) return setWalletStock(null);
+    try {
+      setWalletStock(await tokenBalance(wallet, stock.underlying));
+    } catch {
+      setWalletStock(null);
+    }
+  }, [wallet, stock]);
+  useEffect(() => {
+    void refreshWalletStock();
+  }, [refreshWalletStock]);
+
+  const ready = walletReady && wallet !== null && consentOk && gate.ok && !busy && !borrowed;
+
+  async function submit() {
+    if (!wallet || borrowUnits === null || depositUnits === null || !stock) return;
+    setBusy(true);
+    setMessage(null);
+    let deposited = depositDone !== null;
+    try {
+      // The last check: read the health factor after again for exactly what is about to be sent.
+      const fresh = await confirmBeforeSend(() => readBorrowAfter(view.address, borrowUnits, depositLeg), BORROW_LIMIT);
+      if (!fresh.ok) {
+        setMessage({ tone: "error", text: fresh.reason ?? "Nothing was sent." });
+        return;
+      }
+      if (depositLeg) {
+        const balance = await tokenBalance(wallet, stock.underlying);
+        if (balance < depositLeg.units) {
+          throw new Error(`Your wallet holds ${formatUnits(balance, stock.decimals)} ${stock.symbol}, less than this deposit`);
+        }
+        await sendDeposit(wallet, stock, depositLeg.units);
+        deposited = true;
+        setDepositDone({ reserveId, text: depositText });
+      }
+      await sendBorrow(wallet, borrowUnits);
+      // Only a confirmed receipt gets here: sendBorrow waits for a successful receipt.
+      setBorrowed(true);
+      setMessage({ tone: "ok", text: `Borrowed ${borrowText} USDC.` });
+      router.refresh();
+      void refreshWalletStock();
+    } catch (err) {
+      const failure = describeFailure(err).text;
+      const kept = deposited ? " Your deposit went through. Fix the problem and press the button again to borrow." : "";
+      setMessage({ tone: "error", text: `${failure}${kept}` });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const label = depositLeg ? "Deposit and borrow" : "Borrow";
+  const hasStocks = stocks.length > 0;
+
+  return (
+    <>
+      <section className="t-panel" aria-label="Deposit and borrow" data-hydrated={hydrated}>
+        <div className="t-top">
+          <h2 style={{ margin: 0, fontSize: 24 }}>Deposit and borrow</h2>
+          {view.label ? <span className="t-tag">{view.label}</span> : null}
+        </div>
+        <div className="t-money">
+          <div className="t-fields">
+            <div className="t-field">
+              <span className="lbl" id="deposit-stock">
+                Stock
+              </span>
+              <div className="t-radios" role="radiogroup" aria-labelledby="deposit-stock">
+                {stocks.map((s) => (
+                  <button
+                    key={s.reserveId}
+                    type="button"
+                    role="radio"
+                    aria-checked={s.reserveId === reserveId}
+                    disabled={depositDone !== null || borrowed}
+                    onClick={() => {
+                      setReserveId(s.reserveId);
+                      setDepositText("");
+                    }}
+                  >
+                    {s.symbol}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="t-field">
+              <label htmlFor="deposit-amount">Deposit</label>
+              <div className="t-input">
+                <input
+                  id="deposit-amount"
+                  inputMode="decimal"
+                  value={depositDone ? depositDone.text : depositText}
+                  disabled={depositDone !== null || borrowed}
+                  onChange={(e) => setDepositText(e.target.value)}
+                />
+                <span>{stock?.symbol ?? ""}</span>
+              </div>
+              <span className="help" data-testid="deposit-help">
+                {depositDone
+                  ? "Deposit done."
+                  : `In your wallet: ${walletStock === null ? "unknown until you connect" : formatUnits(walletStock, stockDecimals)} ${stock?.symbol ?? ""}. Already supplied: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against what you supplied.`}
+              </span>
+            </div>
+            <div className="t-field">
+              <label htmlFor="borrow-amount">Borrow</label>
+              <div className="t-input">
+                <input id="borrow-amount" inputMode="decimal" value={borrowText} disabled={borrowed} onChange={(e) => setBorrowText(e.target.value)} />
+                <span>USDC</span>
+              </div>
+            </div>
+            {underLimit ? (
+              <p className="t-warn" role="status" data-testid="borrow-blocked">
+                <i aria-hidden="true" />
+                {BORROW_LIMIT}
+              </p>
+            ) : null}
+            {REQUIRE_CONSENT ? (
+              <label className="consent t-field" style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ width: 24, height: 24, flex: "none" }} />
+                <span>{CONSENT_TEXT}</span>
+              </label>
+            ) : null}
+            <div>
+              <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
+                {busy ? "Working" : label}
+              </button>
+              {!hasStocks ? (
+                <p className="t-note">The server returned no stock to deposit.</p>
+              ) : !walletReady ? (
+                <p className="t-note">Connect your wallet on the right network to continue.</p>
+              ) : !consentOk ? (
+                <p className="t-note">Tick the box above to continue.</p>
+              ) : gate.reason && !underLimit && !borrowed ? (
+                <p className="t-note" data-testid="borrow-reason">
+                  {gate.reason}
+                </p>
+              ) : null}
+            </div>
+            {message ? (
+              <p className="t-note" role={message.tone === "error" ? "alert" : "status"} data-testid="borrow-message">
+                {message.text}
+              </p>
+            ) : null}
+          </div>
+          <div className="t-fields">
+            <div className="t-after" data-testid="health-after">
+              <span className="label">Health factor after</span>
+              <div className="pair">
+                <span className="n">
+                  <small>now</small>
+                  <span className="now">{view.healthFactor ?? "none"}</span>
+                </span>
+                <span aria-label="to">→</span>
+                <span className="n">
+                  <small>after</small>
+                  <span className="next" data-testid="health-after-value">
+                    {shown === null ? "–" : shown === "error" ? "?" : (shown.after ?? "no debt")}
+                  </span>
+                </span>
+              </div>
+              <span className="t-sub">
+                {shown === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. This page stops at 1.40."}
+              </span>
+            </div>
+            <dl className="t-cost" data-testid="cost-box" aria-label="Cost">
+              {costRows.map((row) => (
+                <div key={row.label}>
+                  <dt>{row.label}</dt>
+                  <dd>
+                    {row.value}
+                    {row.note ? <small> {row.note}</small> : null}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
+        <WalletBar w={walletConn} address={view.address} />
+      </section>
+      {borrowed && view.hasLoan ? (
+        <section aria-label="Turn the guard on" data-testid="guard-setup-offer">
+          <p className="t-note">Your loan is open. Turn the guard on for it below, or skip this and come back from the loan page.</p>
+          <GuardPanel view={view} suffix={suffix} limitsText={limitsText} />
+        </section>
+      ) : null}
+    </>
+  );
+}

@@ -41,3 +41,14 @@ describe("confirmBeforeSend: the read is made again for the amount being sent", 
     expect(await confirmBeforeSend(async () => ({ now: "1.5", after: "1.41", allowed: true }))).toEqual({ ok: true, reason: null });
   });
 });
+
+describe("the limit reason can be replaced for another screen", () => {
+  it("gateAfter and confirmBeforeSend keep the withdraw words by default and take another reason when given", async () => {
+    const under: AfterRead = { key: key(7n), result: { now: "1.5", after: "1.3", allowed: false } };
+    expect(gateAfter(under, key(7n), "Other words.")).toEqual({ ok: false, reason: "Other words." });
+    expect(await confirmBeforeSend(async () => ({ now: "1.5", after: "1.3", allowed: false }), "Other words.")).toEqual({
+      ok: false,
+      reason: "Other words. Nothing was sent.",
+    });
+  });
+});

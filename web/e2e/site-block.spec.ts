@@ -8,6 +8,7 @@ const onHost = process.env.VERCEL === "1";
 const devCountry = process.env.TUTELA_DEV_COUNTRY;
 const HEADER = "x-vercel-ip-country";
 const loan = "/loan/0x000000000000000000000000000000000000dEaD";
+const borrow = "/borrow/0x000000000000000000000000000000000000dEaD";
 const blockedText = "Tutela is not available in your region";
 
 test.describe("a US visitor", () => {
@@ -15,7 +16,7 @@ test.describe("a US visitor", () => {
   const headers: Record<string, string> = onHost ? { [HEADER]: "US" } : {};
 
   test("gets the region page on a page route", async ({ request }) => {
-    for (const p of ["/", loan]) {
+    for (const p of ["/", loan, "/borrow", borrow]) {
       const res = await request.get(p, { headers });
       expect(res.status()).toBe(451);
       expect(await res.text()).toContain(blockedText);
@@ -23,7 +24,11 @@ test.describe("a US visitor", () => {
   });
 
   test("gets 403 on /api and on _next paths", async ({ request }) => {
-    for (const p of ["/api/gate?action=repay", "/_next/static/chunks/nope.js", "/_next/image?url=%2Fx.png&w=64&q=75"]) {
+    for (const p of [
+      "/api/gate?action=repay",
+      "/api/after/0x000000000000000000000000000000000000dEaD?action=borrow&reserve=7&amount=1",
+      "/_next/static/chunks/nope.js", "/_next/image?url=%2Fx.png&w=64&q=75",
+    ]) {
       expect((await request.get(p, { headers })).status()).toBe(403);
     }
   });

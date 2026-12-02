@@ -1,0 +1,61 @@
+import { notFound } from "next/navigation";
+import { ForkLabel } from "../../ForkLabel";
+import { SiteHeader } from "../../SiteHeader";
+import { NotDeployed } from "../../loan/NotDeployed";
+import { BorrowPanel } from "./BorrowPanel";
+import { builderCodeSuffix } from "@/lib/builderCode";
+import { fetchBorrowInfo } from "@/lib/borrowApi";
+import { costRows } from "@/lib/borrowCost";
+import { fetchGuard } from "@/lib/guardApi";
+import { limitsSummary } from "@/lib/guardLimits";
+import { isAddress } from "@/lib/loanApi";
+import { readSharedConfig } from "@/lib/sharedConfig";
+import { guardLimits } from "@/lib/termsConfig";
+
+// TUTELA_CONFIG picks the config at run time, so this page is rendered per request.
+export const dynamic = "force-dynamic";
+
+async function Body({ address }: { address: `0x${string}` & { readonly __brand: "Address" } }) {
+  const [guard, info, config] = await Promise.all([fetchGuard(address), fetchBorrowInfo(address), readSharedConfig()]);
+  const failure = guard.kind === "error" ? guard.message : info.kind === "error" ? info.message : null;
+  if (guard.kind === "error" || info.kind === "error") {
+    return (
+      <>
+        <ForkLabel />
+        <section className="t-panel t-msg" role="alert">
+          <p>{failure}</p>
+        </section>
+      </>
+    );
+  }
+  const limits = guardLimits();
+  return (
+    <>
+      <ForkLabel />
+      <BorrowPanel
+        view={guard.view}
+        suffix={builderCodeSuffix(config.builderCode.value)}
+        stocks={info.info.stocks}
+        costRows={costRows({ aprPercent: info.info.aprPercent, limits })}
+        limitsText={limitsSummary(limits)}
+      />
+    </>
+  );
+}
+
+export default async function BorrowPage({ params }: { params: Promise<{ address: string }> }) {
+  if (!(await readSharedConfig()).guardDeployed) return <NotDeployed />;
+  const { address } = await params;
+  if (!isAddress(address)) notFound();
+  return (
+    <div className="tutela">
+      <SiteHeader current={null} />
+      <main className="t-main">
+        <h1 style={{ overflowWrap: "anywhere", fontSize: 20, margin: "0 0 4px" }}>
+          Borrow <span className="mono">{address}</span>
+        </h1>
+        <Body address={address} />
+      </main>
+    </div>
+  );
+}

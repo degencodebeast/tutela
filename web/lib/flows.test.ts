@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ChainMismatchError, decodeFunctionData, toHex, type Hex } from "viem";
+import { ChainMismatchError, decodeFunctionData, parseAbi, toFunctionSelector, toHex, type Hex } from "viem";
 import { builderCodeSuffix, endsWithSuffix } from "./builderCode";
-import { checkWallet, describeFailure, NotReadyError, guardAbi, isRejection, reasonOf, sendRepay, sendRevoke, sendSetRule, sendSetup, sendTopUp, sendWithdraw, signManagers, signPermit, type Eip1193, type Wallet } from "./flows";
+import { checkWallet, describeFailure, sendBorrow, sendDeposit, tokenBalance, NotReadyError, guardAbi, isRejection, reasonOf, sendRepay, sendRevoke, sendSetRule, sendSetup, sendTopUp, sendWithdraw, signManagers, signPermit, type Eip1193, type Wallet } from "./flows";
 import { parseGuardView } from "./guardView";
 
 const account = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as const;
@@ -20,8 +20,15 @@ const view = parseGuardView({
 
 type Sent = { to: string; data: Hex };
 
+const STATUS_SELECTOR = toFunctionSelector("getUserReserveStatus(uint256,address)");
+const writeAbi = parseAbi([
+  "function borrow(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)",
+  "function supply(uint256 reserveId, uint256 amount, address onBehalfOf) returns (uint256, uint256)",
+  "function setUsingAsCollateral(uint256 reserveId, bool usingAsCollateral, address onBehalfOf)",
+]);
+
 /** A wallet that answers like a chain at time 1,000,000 with nonce 3 on key 0, and records what it was asked. */
-function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex; usdcAllowance?: bigint; signError?: unknown; callError?: boolean } = {}) {
+function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex; usdcAllowance?: bigint; usingAsCollateral?: boolean; signError?: unknown; callError?: boolean } = {}) {
   const sent: Sent[] = [];
   const signed: unknown[] = [];
   // What the wallet reports now. Tests change it in the middle of a flow, as a user switching network would.
@@ -42,6 +49,7 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
           const call = p[0] as { data: Hex };
           if (call.data.startsWith("0x1626ba7e")) return `0x${"ff".repeat(32)}`;
           if (call.data.startsWith("0xdd62ed3e")) return word(opts.usdcAllowance ?? 0n); // allowance
+          if (call.data.startsWith(STATUS_SELECTOR)) return `0x${word(opts.usingAsCollateral ? 1n : 0n).slice(2)}${word(0n).slice(2)}`; // getUserReserveStatus
           if (call.data.startsWith("0x70a08231")) return word(5n * 10n ** 9n); // balanceOf
           return word(3n); // nonces(owner, key)
         }
@@ -159,6 +167,65 @@ describe("repay and withdraw", () => {
     await sendWithdraw(wallet, 5, 400_000n);
     expect(sent).toHaveLength(1);
     expect(endsWithSuffix(sent[0]!.data, suffix)).toBe(true);
+  });
+});
+
+describe("deposit and borrow (ticket 20)", () => {
+  const nvdac = { reserveId: 5, underlying: "0xb20000000000000000000078ee7ce2fE4908108C" as const };
+  it("borrow is one write to the spoke for the USDC reserve and the owner, with distinct values, ending with the suffix", async () => {
+    const { wallet, sent } = fakeWallet();
+    await sendBorrow(wallet, 25_000_007n);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to.toLowerCase()).toBe(view.spoke.toLowerCase());
+    const decoded = decodeFunctionData({ abi: writeAbi, data: sent[0]!.data });
+    expect(decoded.functionName).toBe("borrow");
+    expect(decoded.args).toEqual([7n, 25_000_007n, account]);
+    expect(endsWithSuffix(sent[0]!.data, suffix)).toBe(true);
+  });
+  it("the suffix is the one the wallet was given: another code gives another ending", async () => {
+    const other = builderCodeSuffix("bc_other");
+    const { wallet, sent } = fakeWallet();
+    await sendBorrow({ ...wallet, suffix: other }, 1n);
+    expect(endsWithSuffix(sent[0]!.data, other)).toBe(true);
+    expect(endsWithSuffix(sent[0]!.data, suffix)).toBe(false);
+  });
+  it("a deposit approves the stock, supplies it, and turns collateral on when it is off; every write ends with the suffix", async () => {
+    const { wallet, sent } = fakeWallet({ usingAsCollateral: false });
+    await sendDeposit(wallet, nvdac, 3_00000011n);
+    expect(sent).toHaveLength(3);
+    expect(sent[0]!.to.toLowerCase()).toBe(nvdac.underlying.toLowerCase());
+    const supply = decodeFunctionData({ abi: writeAbi, data: sent[1]!.data });
+    expect(supply.functionName).toBe("supply");
+    expect(supply.args).toEqual([5n, 3_00000011n, account]);
+    const flag = decodeFunctionData({ abi: writeAbi, data: sent[2]!.data });
+    expect(flag.functionName).toBe("setUsingAsCollateral");
+    expect(flag.args).toEqual([5n, true, account]);
+    for (const tx of sent) expect(endsWithSuffix(tx.data, suffix)).toBe(true);
+  });
+  it("a deposit does not send the collateral switch when it is already on", async () => {
+    const { wallet, sent } = fakeWallet({ usingAsCollateral: true });
+    await sendDeposit(wallet, nvdac, 1n);
+    expect(sent).toHaveLength(2);
+  });
+  it("a borrow is refused on another network, and nothing is sent", async () => {
+    const { wallet, sent, live } = fakeWallet();
+    live.chain = "0x1";
+    await expect(sendBorrow(wallet, 1n)).rejects.toThrow("Switch your wallet to Base. Nothing was sent.");
+    expect(sent).toHaveLength(0);
+  });
+  it("the deposit stops before the collateral switch when the network changes after the supply", async () => {
+    const { wallet, sent, live } = fakeWallet({ usingAsCollateral: false, usdcAllowance: 0n });
+    let n = 0;
+    live.afterSend = () => {
+      n += 1;
+      if (n === 2) live.chain = "0x1";
+    };
+    await expect(sendDeposit(wallet, nvdac, 1n)).rejects.toThrow("Switch your wallet to Base. Nothing was sent.");
+    expect(sent).toHaveLength(2);
+  });
+  it("reads the wallet's balance of a token", async () => {
+    const { wallet } = fakeWallet();
+    expect(await tokenBalance(wallet, nvdac.underlying)).toBe(5n * 10n ** 9n);
   });
 });
 

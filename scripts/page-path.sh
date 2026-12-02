@@ -35,6 +35,10 @@ echo "Staged loan: $STAGED_BORROWER"
 STAGED_GUARD_BORROWER="$(backend/bin/stage -borrower 0x90F79bf6EB2c4f870365E785982E1f101E93b906)"
 export STAGED_GUARD_BORROWER
 echo "Staged loan for the loan page controls: $STAGED_GUARD_BORROWER"
+# A new borrower for the borrow screen, on Anvil dev account 4: stand-in NVDAc in its wallet, no deposit, no debt.
+STAGED_BORROW_ACCOUNT="$(backend/bin/stage -borrower 0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65 -wallet-stock 1000000000)"
+export STAGED_BORROW_ACCOUNT
+echo "Staged wallet for the borrow screen: $STAGED_BORROW_ACCOUNT"
 backend/bin/keeper -borrower "$STAGED_BORROWER"
 
 backend/bin/server > logs/server.log 2>&1 &
