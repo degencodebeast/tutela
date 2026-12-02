@@ -81,7 +81,7 @@ The USDC one **Protect** must raise: the repay plus the **Fee** plus the **Tip**
 _Avoid_: Proceeds, amount out
 
 **Floor**:
-The lowest price **Protect** accepts for the **Guarded stock**: the higher of the oracle price and the **TWAP**, less the **Effective band**.
+The lowest price **Protect** accepts for the **Guarded stock**: the higher of the oracle price and the **TWAP**, less the band ceiling (2.5%).
 _Avoid_: Minimum price, slippage limit
 
 **TWAP**:
@@ -92,7 +92,7 @@ _Avoid_: Average price, moving average
 The length of time the **TWAP** averages over.
 
 **Effective band**:
-How far under the reference price the **Floor** sits: a base band plus the pool's charged fee, never above the band ceiling.
+The room the sale has for price impact: the band ceiling less the pool's charged fee, read live at each **Protect**. The **Floor** sits the band ceiling under the reference price, so the fee and the impact together never take more than the ceiling. A fee at or above the ceiling makes **Protect** refuse and wait.
 _Avoid_: Slippage, tolerance, spread
 
 **Fee**:
