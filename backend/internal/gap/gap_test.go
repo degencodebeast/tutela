@@ -38,18 +38,18 @@ func TestWorstTakesLargestMoveAcrossAPauseWindow(t *testing.T) {
 	}
 }
 
-func TestPauseWindowEndIsInclusiveForTheNextUpdateAndStartIsExclusiveForTheLast(t *testing.T) {
+func TestPauseWindowUsesLastBeforeStartAndFirstAtOrAfterEnd(t *testing.T) {
 	w := gap.AcrossPauses([][2]time.Time{{at(day1 + 10*h), at(day1 + 16*h)}})
-	// the update at the start itself is not "before" the window
-	if w(gap.Update{Time: day1 + 10*h}, gap.Update{Time: day1 + 16*h}) {
-		t.Fatal("update at window start counted as before it")
+	ups := []gap.Update{
+		{Time: day1 + 9*h, Price: 1},
+		{Time: day1 + 10*h, Price: 2},     // at the start: not "before"
+		{Time: day1 + 16*h - 1, Price: 3}, // one second before the end: not "after"
+		{Time: day1 + 16*h, Price: 4},     // at the end: "after"
+		{Time: day1 + 20*h, Price: 5},
 	}
-	// the update one second before the end is still inside the pause
-	if w(gap.Update{Time: day1 + 9*h}, gap.Update{Time: day1 + 16*h - 1}) {
-		t.Fatal("update inside the window counted as after it")
-	}
-	if !w(gap.Update{Time: day1 + 10*h - 1}, gap.Update{Time: day1 + 16*h}) {
-		t.Fatal("step across the window not counted")
+	steps := w(ups)
+	if len(steps) != 1 || steps[0].Before.Price != 1 || steps[0].After.Price != 4 {
+		t.Fatalf("steps %+v", steps)
 	}
 }
 
@@ -73,8 +73,8 @@ func TestWorstNoWindowCrossedGivesNoGap(t *testing.T) {
 
 func TestWorstUsesAnyRuleThatIsPluggedIn(t *testing.T) {
 	ups := []gap.Update{{Time: day1, Price: 10}, {Time: day1 + h, Price: 12}, {Time: day1 + 2*h, Price: 11}}
-	everyPair := func(prev, next gap.Update) bool { return true }
-	g, _ := gap.Worst(ups, everyPair)
+	firstPair := func(u []gap.Update) []gap.Step { return []gap.Step{{Before: u[0], After: u[1]}} }
+	g, _ := gap.Worst(ups, firstPair)
 	if g.Before != 10 || g.After != 12 {
 		t.Fatalf("%+v", g)
 	}

@@ -3,6 +3,7 @@ package gap
 
 import (
 	"math"
+	"sort"
 	"time"
 )
 
@@ -12,19 +13,29 @@ type Update struct {
 	Price float64
 }
 
-// Rule says whether the step from prev to next crosses a market break (a night, weekend or holiday).
-type Rule func(prev, next Update) bool
+// Step is one move across a market break: the update before it and the update after it.
+type Step struct{ Before, After Update }
 
-// AcrossPauses counts a step as a gap when the update before it came before a pause window start and the update
-// after it came at or after that window's end. The windows come from the weekend package ([start, end) each).
+// Rule lists the steps of a time-ordered list of updates that cross a market break (a night, weekend or holiday).
+type Rule func(updates []Update) []Step
+
+// AcrossPauses gives one step for each pause window [start, end): Before is the last update with Time < start and After
+// is the first update with Time >= end. An update stamped inside a window changes neither. A window with no update on
+// one side is skipped. The windows come from the weekend package.
 func AcrossPauses(windows [][2]time.Time) Rule {
-	return func(prev, next Update) bool {
+	return func(updates []Update) []Step {
+		var steps []Step
 		for _, w := range windows {
-			if prev.Time < w[0].Unix() && next.Time >= w[1].Unix() {
-				return true
+			start, end := w[0].Unix(), w[1].Unix()
+			// first index with Time >= start, and first index with Time >= end (the list is time-ordered)
+			i := sort.Search(len(updates), func(k int) bool { return updates[k].Time >= start })
+			j := sort.Search(len(updates), func(k int) bool { return updates[k].Time >= end })
+			if i == 0 || j == len(updates) {
+				continue
 			}
+			steps = append(steps, Step{Before: updates[i-1], After: updates[j]})
 		}
-		return false
+		return steps
 	}
 }
 
@@ -51,14 +62,13 @@ func WorstFall(updates []Update, rule Rule) (Gap, bool) {
 func pick(updates []Update, rule Rule, better func(pct, best float64) bool) (Gap, bool) {
 	var best Gap
 	found := false
-	for i := 1; i < len(updates); i++ {
-		prev, next := updates[i-1], updates[i]
-		if prev.Price <= 0 || !rule(prev, next) {
+	for _, st := range rule(updates) {
+		if st.Before.Price <= 0 {
 			continue
 		}
-		pct := (next.Price - prev.Price) / prev.Price * 100
+		pct := (st.After.Price - st.Before.Price) / st.Before.Price * 100
 		if !found || better(pct, best.Percent) {
-			best = Gap{Percent: pct, Date: dateOf(next.Time), Before: prev.Price, After: next.Price}
+			best = Gap{Percent: pct, Date: dateOf(st.After.Time), Before: st.Before.Price, After: st.After.Price}
 			found = true
 		}
 	}
