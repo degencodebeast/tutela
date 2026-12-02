@@ -339,10 +339,10 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await expect(page.getByRole("button", { name: "Withdraw stock" })).toBeDisabled();
 
   await page.getByRole("tab", { name: "Repay" }).click();
-  await page.locator("#money-amount").fill("1000");
+  await page.locator("#money-amount").fill("900");
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–");
   await page.getByRole("button", { name: "Repay", exact: true }).click();
-  await expect(page.getByTestId("money-message")).toHaveText("Repay done: 1000 USDC.");
+  await expect(page.getByTestId("money-message")).toHaveText("Repay done: 900 USDC.");
   await expect.poll(async () => Number(await page.getByTestId("health-factor").innerText())).toBeGreaterThan(1.4);
 
   await page.getByRole("tab", { name: "Withdraw" }).click();
