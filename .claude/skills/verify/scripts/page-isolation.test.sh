@@ -2,7 +2,7 @@
 # Test: two page-path runs at once, in two checkouts on two fork ports, each page reaches only its own API.
 # Heavy: two mainnet forks (needs BASE_RPC_URL; the fork source is never printed), two builds, two page runs. Not part of
 # the quick set. It copies the committed and edited tracked files of this checkout; run it after you commit or stage.
-# Proof: every API request is logged by the API server it reached (method, path, status; no header, no query). The two
+# Proof: every API request is logged by the API server it reached (method, route pattern, status; no address, no header, no query). The two
 # runs use different shared secrets, so a request that reached the other run's API would be refused with 401 and logged
 # there. The test asserts, for each run: its server log names its own API port, holds loan requests, and every request
 # line is a 200; and that both API ports listened at the same time.
@@ -47,9 +47,13 @@ for d in A B; do
   [ "$(cat "$tmp/$d/logs/rc" 2>/dev/null)" = 0 ] && ok "run $d passed" || bad "run $d failed (see its log: $(tail -5 "$tmp/$d/logs/run.log" | tr '\n' ' '))"
   grep -q ":$api," "$tmp/$d/logs/server.log" && ok "run $d server is on its own API port $api" || bad "run $d server port line missing"
   grep -q ":$other" "$tmp/$d/logs/server.log" && bad "run $d log names the other API port" || ok "run $d log never names the other API port"
-  n="$(grep -c '^.* api GET /api/loan/0x[0-9a-fA-F]* ' "$tmp/$d/logs/server.log")"
+  n="$(grep -c ' api GET /api/loan/:address ' "$tmp/$d/logs/server.log")"
   [ "$n" -ge 2 ] && ok "run $d API served $n loan requests" || bad "run $d API served $n loan requests, wanted at least 2"
   nonok="$(grep ' api ' "$tmp/$d/logs/server.log" | grep -vc ' 200$')"
   [ "$nonok" = 0 ] && ok "run $d: every API request is a 200 (none refused for a wrong secret)" || bad "run $d: $nonok API request(s) not 200"
 done
+# the access log is a test-run flag: only page-path.sh sets it, and it never prints an address
+grep -rl 'TUTELA_ACCESS_LOG' "$repo/scripts" "$repo/backend" "$repo/web" --include='*' -I 2>/dev/null | grep -v node_modules | sort | tr '\n' ' ' > "$tmp/flag.txt"
+for f in scripts/page-path.sh backend/cmd/server/main.go; do grep -q "$repo/$f" "$tmp/flag.txt" || bad "$f does not mention TUTELA_ACCESS_LOG"; done
+[ "$(wc -w < "$tmp/flag.txt" | tr -d ' ')" = 2 ] && ok "TUTELA_ACCESS_LOG appears only in page-path.sh and the server main" || bad "TUTELA_ACCESS_LOG appears in: $(cat "$tmp/flag.txt")"
 exit $fail

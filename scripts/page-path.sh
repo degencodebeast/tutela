@@ -23,6 +23,8 @@ TUTELA_SECRET_VALUE="$(openssl rand -hex 16)"
 export TUTELA_SECRET_VALUE
 # Local run: no Vercel, so the page server takes its country from this server-only value.
 export TUTELA_DEV_COUNTRY="DE"
+# Test runs only: the API server logs method, route pattern and status per request (no address, no header, no query).
+export TUTELA_ACCESS_LOG=1
 export TUTELA_SERVER_ADDR="127.0.0.1:${TUTELA_API_PORT}"
 export TUTELA_API_URL="http://127.0.0.1:${TUTELA_API_PORT}"
 

@@ -50,6 +50,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := &http.Server{Addr: addr, Handler: server.AccessLog(log.Printf, handler), ReadHeaderTimeout: 10 * time.Second}
+	// The access log is for test runs only (scripts/page-path.sh sets the flag); production never sets it, so no request is recorded.
+	if os.Getenv("TUTELA_ACCESS_LOG") == "1" {
+		handler = server.AccessLog(log.Printf, handler)
+	}
+	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }

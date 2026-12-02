@@ -1,36 +1,78 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/config"
+	"tutela/backend/internal/loan"
 )
 
-func TestAccessLogRecordsMethodPathAndStatusOnly(t *testing.T) {
+func capture() (*[]string, func(string, ...any)) {
 	var lines []string
-	logf := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
-	h := AccessLog(logf, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/denied" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		_, _ = w.Write([]byte("ok"))
-	}))
+	return &lines, func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
+}
 
-	req := httptest.NewRequest("GET", "/api/loan/0xabc?x=secretquery", nil)
-	req.Header.Set("x-tutela-secret", "SECRETVALUE")
-	h.ServeHTTP(httptest.NewRecorder(), req)
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/denied", nil))
+const secretName, secretValue = "x-tutela-secret", "SECRETVALUE"
+const someAddress = "0x00000000000000000000000000000000000dEaD1"
 
-	want := []string{"api GET /api/loan/0xabc 200", "api GET /denied 401"}
-	if len(lines) != 2 || lines[0] != want[0] || lines[1] != want[1] {
-		t.Fatalf("log lines = %q, want %q", lines, want)
+func chain(t *testing.T, logf func(string, ...any)) http.Handler {
+	t.Helper()
+	inner := New(config.Config{}, stubReader{})
+	guarded, err := RequireSecret(secretName, secretValue, inner)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, l := range lines {
-		if strings.Contains(l, "SECRETVALUE") || strings.Contains(l, "secretquery") {
-			t.Errorf("log line carries a header value or a query: %q", l)
+	return AccessLog(logf, guarded)
+}
+
+type stubReader struct{}
+
+func (stubReader) Read(_ context.Context, _ common.Address) (loan.View, error) {
+	return loan.View{}, nil
+}
+
+func TestAccessLogOffWhenNoLogFunction(t *testing.T) {
+	lines, _ := capture()
+	h := chain(t, nil)
+	req := httptest.NewRequest("GET", "/api/loan/"+someAddress, nil)
+	req.Header.Set(secretName, secretValue)
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if len(*lines) != 0 {
+		t.Fatalf("logged with no log function: %q", *lines)
+	}
+}
+
+func TestAccessLogRecordsRoutePatternAndStatusNeverAnAddress(t *testing.T) {
+	lines, logf := capture()
+	h := chain(t, logf)
+
+	ok := httptest.NewRequest("GET", "/api/loan/"+someAddress+"?x=secretquery", nil)
+	ok.Header.Set(secretName, secretValue)
+	h.ServeHTTP(httptest.NewRecorder(), ok)
+	refused := httptest.NewRequest("GET", "/api/loan/"+someAddress, nil) // no secret: 401, never reaches the mux
+	h.ServeHTTP(httptest.NewRecorder(), refused)
+	other := httptest.NewRequest("GET", "/somewhere/"+someAddress, nil)
+	other.Header.Set(secretName, secretValue)
+	h.ServeHTTP(httptest.NewRecorder(), other)
+
+	want := []string{"api GET /api/loan/:address 200", "api GET /api/loan/:address 401", "api GET (unmatched) 404"}
+	if len(*lines) != 3 {
+		t.Fatalf("log lines = %q, want %q", *lines, want)
+	}
+	for i, l := range *lines {
+		if l != want[i] {
+			t.Errorf("line %d = %q, want %q", i, l, want[i])
+		}
+		low := strings.ToLower(l)
+		if strings.Contains(low, "dead") || strings.Contains(l, "SECRETVALUE") || strings.Contains(l, "secretquery") {
+			t.Errorf("log line carries an address, a header value or a query: %q", l)
 		}
 	}
 }
