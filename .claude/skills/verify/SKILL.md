@@ -60,6 +60,7 @@ Parallel writes: `loan-guard.spec` and `borrow.spec` both write to one fork, and
 
 - `logs/verify/page-path.png`: full-page screenshot of the loan page after the staged protect. Stable path. This is the done-line proof for page tickets.
 - `logs/verify/health-page.png`: full-page screenshot of the health page for the staged loan.
+- `logs/verify/weekend-page.png`: the weekend panel on the same page, with stub prices and the fixed clock (see Isolation).
 - `logs/verify/loan-guard.png`: the loan page after the guard is on.
 - `logs/verify/borrow.png` and `logs/verify/borrow-guard.png`: the borrow screen after the borrow, and with the guard setup shown on the same screen.
 - `logs/verify/region-page.png` and `logs/verify/terms-page.png`: the region page and the Terms page, seen as a US visitor. `logs/verify/region.log` holds the Playwright result of the region step.
@@ -74,7 +75,9 @@ Proof standards: use the real page path (typed address, button), not a direct AP
 
 Each ticket forks on its own port: `FORK_PORT` unset means 8545 (main checkout and rehearsal), otherwise 8600 to 8699 (`scripts/fork-port.sh`). There is no global lock. `verify.sh` waits until the memory guard is free (`HEAVY_MEM_FREE_PCT` in `scripts/mem-floor.sh`: 30% or more "System-wide memory free percentage" from `memory_pressure`, fail closed), then refuses a busy port and never stops a fork it did not start. Never run two verify runs on one port. `REHEARSAL.lock` (`scripts/rehearsal-lock.sh`) is only for rehearsal 22 and the final gate run.
 
-Perp price stub: `scripts/page-path.sh` starts `backend/bin/perpstub` on `127.0.0.1` only, on port 8700 plus N, with N = FORK_PORT - 8600 (8545 gives 8700; ticket 18 gives 8718). That range collides with no fork port (86NN), web port (30NN) or API port (80NN and 81NN). The stub refuses to start when its port is in use (exit 1, no reuse), and `page-path.sh` also refuses a busy stub port before it starts anything. The server gets `TUTELA_PERP_API_URL` for it and `TUTELA_NOW` (Thanksgiving 2026: market closed, feeds inside the age limit); both are read in fork mode only. The stub leaves NVDA out (`-omit NVDA`), so the staged NVDAc takes the Chainlink price and the other 7 stocks the perp price. No run calls the real perp API.
+Perp price stub and fixed clock (fork only): what a verify run shows is not live. `scripts/page-path.sh` starts `backend/bin/perpstub` on `127.0.0.1` only, on port 8700 plus N, with N = FORK_PORT - 8600 (8545 gives 8700; FORK_PORT 8690 gives 8790). That range collides with no fork port (86NN), web port (30NN) or API port (80NN and 81NN). The stub refuses to start when its port is in use (exit 1, no reuse), and `page-path.sh` also refuses a busy stub port before it starts anything. The server gets `TUTELA_PERP_API_URL` for it and `TUTELA_NOW=2026-11-26T17:00:00Z` (Thanksgiving 2026: market closed, Chainlink feeds inside the age limit); both are read in fork mode only and ignored on any other run. So the prices on screen are a recording of 2026-12-02 and the date is a fixed holiday, not today. No run calls the real perp API.
+
+The stub leaves NVDA out (`-omit NVDA`). A driver sees the Chainlink fallback on the staged loan's `NVDAc` row: a Chainlink price with an age of about 1,050 min, while the other 7 stocks show the perp price and "updated under 1 min ago". Details, and how to see the no-estimate row and the market-open line, are in `features/weekend-line.md`.
 
 ## Run from a clone or a scratch copy
 

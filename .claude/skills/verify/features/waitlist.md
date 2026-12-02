@@ -14,7 +14,16 @@ Open `/` or `/health/<address>` and scroll to the bottom. Press `Join the waitli
 
 ## Driving it with Playwright
 
-`web/e2e/waitlist.spec.ts`. With the committed empty link it expects no section. To see the section, run verify in a scratch copy of the checkout with a test link (for example `https://tally.so/r/test01`) written in that copy's `config/tutela.json`; never edit the committed file. Proof then: link attributes, no request to tally.so, the section below the margin line, screenshots `logs/waitlist-light.png` and `logs/waitlist-dark.png`.
+`web/e2e/waitlist.spec.ts`. With the committed empty link it expects no section and no "Join the waitlist" text on `/` and on `/health/<address>`; the run makes no request to tally.so.
+
+To see the section, run verify in a scratch copy with a test link. Do not edit the committed file:
+
+1. From the checkout, `git worktree add --detach <scratch path> HEAD`. Note the path; later remove only that path (`git worktree remove --force <scratch path>`).
+2. `rsync -a --exclude .git lib/ <scratch path>/lib/`, link `web/node_modules`, set the clone variables in SKILL.md ("Run from a clone or a scratch copy").
+3. In the copy, change only `waitlistUrl` in `config/tutela.json`, for example to `https://tally.so/r/test01`. Check with `git diff --stat` in the copy: one file, one line.
+4. Run `FORK_PORT=<your port> ./.claude/skills/verify/scripts/verify.sh` in the copy.
+
+Proof: the link attributes (`href`, `target="_blank"`, `rel="noopener noreferrer"`), zero requests to tally.so, no iframe and no Tally script, the section below the margin line, screenshots `logs/verify/waitlist-light.png` and `logs/verify/waitlist-dark.png` (the start page's `logs/waitlist-start-dark.png` stays in `logs/`).
 
 ## Gotchas
 
