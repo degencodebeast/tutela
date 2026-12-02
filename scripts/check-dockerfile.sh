@@ -36,25 +36,31 @@ grep -q '@sha256:\[0-9a-f\]{64}' "$file" || bad "no sha256 digest pattern check"
 grep -q 'exit 1' "$file" || bad "the digest check does not stop the build"
 grep -q 'GO_IMAGE' "$file" && grep -q 'RUNTIME_IMAGE' "$file" || bad "the digest check does not name both args"
 
-# Non-root runtime user.
-user=$(grep -E '^USER[[:space:]]' "$norm" | tail -1 | awk '{print $2}')
-case "$user" in
-  ""|root|0|0:*|root:*) bad "USER is missing or root ($user)" ;;
-esac
-
-# No secret-looking ENV or ARG names. Every name on each line counts: "ENV a=b c=d", "ENV a b", "ARG a b" and
-# lines joined with a trailing backslash.
-names=$(awk '
-  /^(ENV|ARG)[[:space:]]/ {
-    n = split($0, t, /[[:space:]]+/)
-    for (i = 2; i <= n; i++) {
-      if (t[i] == "") continue
-      if (i == 2 || t[i] ~ /=/) { name = t[i]; sub(/=.*/, "", name); print name }
-    }
-  }' "$norm")
-if printf '%s\n' "$names" | grep -Eiq '(SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE|API_?KEY|RPC_URL|MNEMONIC|KEYSTORE)'; then
-  bad "an ENV or ARG name looks like a secret"
+# Tiny rules, no attempt to parse every Docker syntax.
+# 1. An ARG or ENV instruction (any letter case, any indentation, continued lines included) may not hold KEY, SECRET (also PRIVATE, PASSWD and RPC_URL),
+#    TOKEN, PASSWORD or MNEMONIC anywhere in its text, in any letter case. Blank and comment lines inside a continued
+#    instruction do not end it. A continuation ends with a backslash or a backtick.
+if awk '
+  { text = tolower($0); stripped = text; sub(/^[[:space:]]+/, "", stripped) }
+  inblock && (stripped == "" || stripped ~ /^#/) { next }
+  !inblock && stripped ~ /^(arg|env)([[:space:]]|$)/ { inblock = 1 }
+  inblock {
+    if (text ~ /(key|secret|token|password|passwd|private|rpc_url|mnemonic)/) found = 1
+    if (text !~ /[\\`][[:space:]]*$/) inblock = 0
+  }
+  END { exit found ? 0 : 1 }' "$file"; then
+  bad "an ARG or ENV line holds KEY, SECRET (also PRIVATE, PASSWD and RPC_URL), TOKEN, PASSWORD or MNEMONIC"
 fi
+
+# 2. The last stage (the lines after the last FROM) ends as a non-root USER. root, 0 and 0:0 are refused.
+user=$(awk '
+  { l = tolower($0); sub(/^[[:space:]]+/, "", l) }
+  l ~ /^from([[:space:]]|$)/ { user = "" }
+  l ~ /^user([[:space:]]|$)/ { split(l, t, /[[:space:]]+/); user = t[2] }
+  END { print user }' "$file")
+case "$user" in
+  ""|root|root:*|0|0:*) bad "the final stage has no non-root USER (found '$user')" ;;
+esac
 
 # Static build, amd64.
 grep -q 'CGO_ENABLED=0' "$file" || bad "no CGO_ENABLED=0"

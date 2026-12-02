@@ -46,4 +46,6 @@ awk '/^ENV TUTELA_ROOT=\/app$/ {print "env TUTELA_ROOT=/app \\"; print "    A=1 
 expect fail "lowercase env, secret name on the third continued line" "$tmp/cont2"
 expect fail "ENV a b form, lowercase, secret name" "$(mutate lcold 's|^ENV TUTELA_ROOT=/app|env GITHUB_TOKEN abc|')"
 expect pass "TUTELA_ROOT and TUTELA_CONFIG are not secrets" "$real"
+# Every saved bad copy must fail (gate evidence from earlier rounds).
+for f in "$here"/fixtures/dockerfile-bad/*; do expect fail "saved bad copy $(basename "$f")" "$f"; done
 exit $status
