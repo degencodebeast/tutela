@@ -101,8 +101,6 @@ export function RuleStatement({ trigger, target, symbol }: { trigger: number; ta
   );
 }
 
-export const COST_LINE = "Tutela fee: 0.1% of each repay. Tip to whoever runs the protect: about 0.1% of each repay.";
-
 export function SetupForm({
   stocks,
   draft,
@@ -110,6 +108,7 @@ export function SetupForm({
   canStart,
   startLabel,
   notice,
+  limitsText,
   onDraft,
   onStart,
 }: {
@@ -119,6 +118,7 @@ export function SetupForm({
   canStart: boolean;
   startLabel: string;
   notice: string | null;
+  limitsText: string;
   onDraft: (next: SetupDraft) => void;
   onStart: () => void;
 }) {
@@ -187,11 +187,18 @@ export function SetupForm({
           <span className="t-tag">estimate</span>
           <RuleStatement trigger={draft.trigger} target={draft.target} symbol={stock?.symbol ?? "your stock"} />
         </div>
-        <p className="costs">{COST_LINE}</p>
+        <p className="costs" data-testid="limits-text">
+          {limitsText}
+        </p>
         {REQUIRE_CONSENT ? (
           <label className="consent">
             <input type="checkbox" checked={draft.consent} onChange={(e) => onDraft({ ...draft, consent: e.target.checked })} />
-            <span>{CONSENT_TEXT}</span>
+            <span>
+              {CONSENT_TEXT}{" "}
+              <a href="/terms" target="_blank" rel="noreferrer">
+                Terms
+              </a>
+            </span>
           </label>
         ) : null}
         <ol className="t-chips" aria-label="Steps">

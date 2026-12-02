@@ -139,6 +139,7 @@ async function runSetup(page: Page, allowance: string | null) {
   await page.getByLabel(CONSENT).check();
   await page.getByRole("button", { name: "Turn guard on" }).click();
   await expect(page.getByTestId("flow-text")).toContainText("Lets Aave's two position managers act for your account on this market. They cannot borrow.");
+  await expect(page.getByTestId("flow-note")).toContainText("below the market price");
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
   await expect(page.getByTestId("flow-text")).toContainText("Lets the Tutela guard withdraw up to");
   await page.getByRole("button", { name: "Sign 2 of 2" }).click();
@@ -186,8 +187,19 @@ test("the loan has no rule: Guard off, the trigger warning, and setup needs the 
   await connectWallet(page);
   await expect(page.getByRole("button", { name: "Turn guard on" })).toBeDisabled();
   await expect(page.getByText("Tick the box above to continue.")).toBeVisible();
-  await page.getByLabel(CONSENT).check();
+  // The consent box: unchecked by default, the exact text, and a link to the Terms page.
+  const box = page.getByLabel(CONSENT);
+  await expect(box).not.toBeChecked();
+  await expect(page.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+  await box.check();
   await expect(page.getByRole("button", { name: "Turn guard on" })).toBeEnabled();
+  await box.uncheck();
+  await expect(page.getByRole("button", { name: "Turn guard on" })).toBeDisabled();
+  // The three caps come from docs/guard-limits.json (distinct numbers: band, fee, tip).
+  const limits = JSON.parse(readFileSync(path.join(process.cwd(), "..", "docs", "guard-limits.json"), "utf8")) as { bandCeilingBps: number; feeBps: number; tipMaxBps: number };
+  await expect(page.getByTestId("limits-text")).toHaveText(
+    `The guard may sell up to ${limits.bandCeilingBps / 100}% below the market price, with a fee of at most ${limits.feeBps / 100}% of the repay and a keeper tip of at most ${limits.tipMaxBps / 100}% of the repay.`,
+  );
 });
 
 test("setup takes two signatures and one transaction; an allowance under one slice never shows Guard on", async ({ page }) => {

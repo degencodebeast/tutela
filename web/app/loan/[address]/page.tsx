@@ -3,6 +3,9 @@ import { ForkLabel } from "../../ForkLabel";
 import { SiteHeader } from "../../SiteHeader";
 import { GuardPanel } from "./GuardPanel";
 import { builderCodeSuffix } from "@/lib/builderCode";
+import { limitsSummary } from "@/lib/guardLimits";
+import { readLimits } from "@/lib/termsConfig";
+import { repoRoot } from "@/lib/sharedConfig";
 import { fetchGuard } from "@/lib/guardApi";
 import { fetchLoan, isAddress, type ProtectCheck, type Receipt } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
@@ -77,7 +80,11 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
           </section>
         </>
       ) : (
-        <GuardPanel view={guard.view} suffix={builderCodeSuffix(config.builderCode.value)} />
+        <GuardPanel
+          view={guard.view}
+          suffix={builderCodeSuffix(config.builderCode.value)}
+          limitsText={limitsSummary(await readLimits(repoRoot()))}
+        />
       )}
       <ProtectCheckLine check={result.view.protectCheck} />
       <Receipts receipts={result.view.receipts} />

@@ -113,7 +113,7 @@ function providerOrNull(): Eip1193 | null {
  * Every write goes through lib/flows.ts, which appends the Builder Code suffix (`suffix`, from the shared config).
  * Nothing here looks live unless it is: a button that cannot run is disabled and says why.
  */
-export function GuardPanel({ view, suffix }: { view: GuardView; suffix: Hex }) {
+export function GuardPanel({ view, suffix, limitsText }: { view: GuardView; suffix: Hex; limitsText: string }) {
   const router = useRouter();
   // True once the page is interactive; the page tests wait for it before they click.
   const [hydrated, setHydrated] = useState(false);
@@ -480,6 +480,7 @@ export function GuardPanel({ view, suffix }: { view: GuardView; suffix: Hex }) {
           ruleDraft={ruleDraft}
           onRuleDraft={setRuleDraft}
           walletReady={walletReady}
+          limitsText={limitsText}
           restart={afterOff.current === "restart"}
           actions={{ startSetup, signFirst, signSecond, sendSetupTx, turnOff, topUp, changeRule }}
           onBack={() => {
@@ -494,6 +495,7 @@ export function GuardPanel({ view, suffix }: { view: GuardView; suffix: Hex }) {
           healthFactor={view.healthFactor}
           canStart={walletReady && view.holdings.length > 0}
           startLabel={walletReady ? "Turn guard on" : "Connect your wallet to turn the guard on"}
+          limitsText={limitsText}
           notice={notice ?? (view.holdings.length === 0 ? "This loan has no stock collateral for the guard to sell." : null)}
           onDraft={(next) => {
             const stock = view.holdings.find((h) => h.reserveId === next.reserveId);
@@ -571,6 +573,7 @@ function FlowPanel(props: {
   onRuleDraft: (v: { trigger: number; target: number }) => void;
   walletReady: boolean;
   restart: boolean;
+  limitsText: string;
   actions: Actions;
   onBack: () => void;
 }) {
@@ -597,7 +600,7 @@ function FlowPanel(props: {
       break;
     case "sig1":
       text = "Lets Aave's two position managers act for your account on this market. They cannot borrow.";
-      note = "Your wallet shows Aave's contract.";
+      note = `Your wallet shows Aave's contract. ${props.limitsText}`;
       button = { label: "Sign 1 of 2", on: actions.signFirst };
       break;
     case "sig2":
@@ -690,7 +693,11 @@ function FlowPanel(props: {
       <p role="status" data-testid="flow-text">
         {text}
       </p>
-      {note ? <p className="note">{note}</p> : null}
+      {note ? (
+        <p className="note" data-testid="flow-note">
+          {note}
+        </p>
+      ) : null}
       <div className="t-actions">
         {button ? (
           <button type="button" className="t-cta-btn" disabled={button.disabled} onClick={button.on}>
