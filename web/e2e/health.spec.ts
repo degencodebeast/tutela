@@ -8,11 +8,19 @@ const FOLD = 844;
 
 test("an address typed on the health page shows health factor, liquidation price and the margin line", async ({ page }) => {
   expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
+  const healthUrl = new RegExp(`/health/${stagedBorrower}$`, "i");
   await page.goto("/health");
-  await page.getByLabel("Base address").fill(stagedBorrower);
-  await page.getByRole("button", { name: "Check loan" }).click();
-
-  await expect(page).toHaveURL(new RegExp(`/health/${stagedBorrower}$`, "i"));
+  // The dev server can reload the page once after it connects (Fast Refresh), which empties the field and drops a click
+  // that came just before. The wait is on the outcome, not a delay: fill, check the field, click, expect the URL; if a
+  // reload got in the way, the whole step runs again.
+  await expect(async () => {
+    if (healthUrl.test(page.url())) return;
+    const field = page.getByLabel("Base address");
+    await field.fill(stagedBorrower);
+    await expect(field).toHaveValue(stagedBorrower, { timeout: 2000 });
+    await page.getByRole("button", { name: "Check loan" }).click();
+    await expect(page).toHaveURL(healthUrl, { timeout: 5000 });
+  }).toPass({ timeout: 30_000 });
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   await expect(page.getByTestId("health-factor")).toHaveText("1.10");
   await expect(page.getByTestId("status")).toHaveText("Under trigger");
