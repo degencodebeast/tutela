@@ -42,4 +42,11 @@ describe("PauseWarning", () => {
     expect(out).not.toContain("Raise my trigger");
     expect(out).toContain("Your current trigger is already above the estimate used here");
   });
+  it("during the pause shows the pause text and no button and no no-raise line", async () => {
+    const paused: WeekendWarning = { ...warning, paused: true, healthFactorAtEstimate: "1.17", stress: null };
+    const out = await html(<PauseWarning warning={paused} rule={rule} bounds={bounds} walletReady formOpen={false} onRaise={() => {}} />);
+    expect(out).toContain("weekend perp prices, your health factor would be about 1.17");
+    expect(out).not.toContain("Raise my trigger");
+    expect(out).not.toContain("raise-trigger");
+  });
 });

@@ -73,13 +73,14 @@ export function warningApplies(w: WeekendWarning, trigger: string): boolean {
 
 /** The prefilled trigger sits this far above the number the warning is about, in hundredths. */
 const PREFILL_MARGIN = 5;
+/** The prefilled target sits this far above the prefilled trigger, in hundredths. */
+const TARGET_ABOVE_TRIGGER = 10;
 
 export type RaisePrefill = { kind: "raise"; trigger: number; target: number } | { kind: "none" };
 
 /**
  * The values the "Raise my trigger" button fills in: the trigger is the lower of the estimate plus 0.05 and the
- * contract's largest trigger. The target stays the borrower's own when it still fits above the new trigger,
- * else it moves to the trigger plus the least gap. "none" when the new trigger would not be above the current
+ * contract's largest trigger. The target is the new trigger plus 0.10, at most the largest target. "none" when the new trigger would not be above the current
  * one (the button would lower or keep it), or the values fail the contract's bounds.
  */
 export function raiseTriggerPrefill(
@@ -89,11 +90,11 @@ export function raiseTriggerPrefill(
 ): RaisePrefill {
   const est = parseHundredths(healthFactorAtEstimate);
   const current = parseHundredths(rule.trigger);
-  const currentTarget = parseHundredths(rule.target);
-  if (est === null || current === null || currentTarget === null) return { kind: "none" };
+  if (est === null || current === null) return { kind: "none" };
   const trigger = Math.min(est + PREFILL_MARGIN, bounds.maxTrigger);
   if (trigger <= current) return { kind: "none" };
-  const target = Math.max(currentTarget, trigger + bounds.minTargetGap);
+  // The target is the new trigger plus 0.10, capped at the largest target (checked against the contract's bounds below).
+  const target = Math.min(trigger + TARGET_ABOVE_TRIGGER, bounds.maxTarget);
   if (!checkRule(trigger, target, bounds).ok) return { kind: "none" };
   return { kind: "raise", trigger, target };
 }
@@ -113,10 +114,10 @@ export function etText(iso: string): string {
  * in-pause variant is a separate text: two sentences of the first one are untrue while the prices are frozen.
  */
 export function warningText(w: WeekendWarning, trigger: string): string {
-  if (w.paused || w.stress === null) {
-    return `Aave's stock prices are paused until ${etText(w.pauseEnd)}. Your health factor at ${etText(w.asOf)} is ${w.healthFactorNow}. At the weekend estimate it is ${w.healthFactorAtEstimate ?? "not known"}. Your trigger is ${trigger}. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. Past moves do not limit future ones.`;
-  }
   const s = w.stress;
+  if (w.paused || s === null) {
+    return `Aave's stock prices are paused until ${etText(w.pauseEnd)}. On weekend perp prices, your health factor would be about ${w.healthFactorAtEstimate ?? "unknown"}. This is an estimate, not Aave's number. Your trigger is ${trigger}. Aave's health factor does not change until the reopen, so the guard waits for it. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. Past moves do not limit future ones.`;
+  }
   const text = `Aave's stock prices pause at ${etText(w.pauseStart)} and resume at ${etText(w.pauseEnd)}. Your health factor at ${etText(w.asOf)} is ${w.healthFactorNow}. If your stocks reopened ${s.percent}% lower (the largest reopen move of any of the 8 stocks, ${s.window}), it would be ${s.healthFactorStressed}. Your trigger is ${trigger}. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. A higher trigger makes the guard act while prices are still live. Past moves do not limit future ones.`;
   const stressed = parseHundredths(s.healthFactorStressed);
   return stressed !== null && stressed < 100 ? `${text} After that fall, this loan could be liquidated at the reopen.` : text;

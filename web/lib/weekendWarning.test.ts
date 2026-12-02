@@ -82,14 +82,14 @@ describe("warningApplies", () => {
 });
 
 describe("raiseTriggerPrefill", () => {
-  it("sets the trigger to the base plus 0.05 and keeps a target that still fits", () => {
-    expect(raiseTriggerPrefill("1.19", { trigger: "1.20", target: "1.30" }, bounds)).toEqual({ kind: "raise", trigger: 124, target: 130 });
-  });
-  it("lifts the target to the trigger plus the least gap when the old target no longer fits", () => {
-    expect(raiseTriggerPrefill("1.19", { trigger: "1.20", target: "1.25" }, bounds)).toEqual({ kind: "raise", trigger: 124, target: 129 });
+  it("sets the trigger to the base plus 0.05 and the target to the trigger plus 0.10", () => {
+    expect(raiseTriggerPrefill("1.19", { trigger: "1.20", target: "1.30" }, bounds)).toEqual({ kind: "raise", trigger: 124, target: 134 });
   });
   it("caps the trigger at the contract's largest trigger", () => {
-    expect(raiseTriggerPrefill("1.40", { trigger: "1.20", target: "1.30" }, bounds)).toEqual({ kind: "raise", trigger: 135, target: 140 });
+    expect(raiseTriggerPrefill("1.40", { trigger: "1.20", target: "1.30" }, bounds)).toEqual({ kind: "raise", trigger: 135, target: 145 });
+  });
+  it("caps the target at the largest target", () => {
+    expect(raiseTriggerPrefill("1.45", { trigger: "1.20", target: "1.30" }, { ...bounds, maxTrigger: 150 })).toEqual({ kind: "raise", trigger: 150, target: 160 });
   });
   it("offers nothing when the formula gives a trigger at or below the current one", () => {
     expect(raiseTriggerPrefill("1.19", { trigger: "1.24", target: "1.30" }, bounds)).toEqual({ kind: "none" });
@@ -98,7 +98,7 @@ describe("raiseTriggerPrefill", () => {
   it("offers nothing when the trigger is already the largest", () => {
     expect(raiseTriggerPrefill("1.50", { trigger: "1.35", target: "1.45" }, bounds)).toEqual({ kind: "none" });
   });
-  it("offers nothing when the target would pass the largest target", () => {
+  it("offers nothing when the values fail the contract's bounds", () => {
     expect(raiseTriggerPrefill("1.40", { trigger: "1.20", target: "1.30" }, { ...bounds, maxTarget: 138 })).toEqual({ kind: "none" });
   });
   it("offers nothing for text that is not a health factor", () => {
@@ -139,11 +139,10 @@ describe("warning words", () => {
     const text = warningText(warn({ ...before, healthFactorStressed: "0.97" }), "1.20");
     expect(text.endsWith("After that fall, this loan could be liquidated at the reopen.")).toBe(true);
   });
-  it("has its own text during the pause, with no claim that prices are live", () => {
-    const t = warningText(warn(during), "1.20");
-    expect(t).toContain("paused until Sunday 20:00 ET");
-    expect(t).toContain("weekend estimate it is 1.17");
-    expect(t).not.toContain("still live");
+  it("is the ticket text during the pause, with the perp estimate and no claim that prices are live", () => {
+    expect(warningText(warn(during), "1.20")).toBe(
+      "Aave's stock prices are paused until Sunday 20:00 ET. On weekend perp prices, your health factor would be about 1.17. This is an estimate, not Aave's number. Your trigger is 1.20. Aave's health factor does not change until the reopen, so the guard waits for it. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. Past moves do not limit future ones.",
+    );
   });
   it("never uses safe, guaranteed, insured or protected, and never says will about the weekend", () => {
     for (const t of [warningText(warn(before), "1.20"), warningText(warn({ ...before, healthFactorStressed: "0.97" }), "1.20"), warningText(warn(during), "1.20"), NO_RAISE_TEXT]) {

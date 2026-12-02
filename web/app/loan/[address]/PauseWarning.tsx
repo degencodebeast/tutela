@@ -10,7 +10,8 @@ export function PauseWarning(props: {
   formOpen: boolean;
   onRaise: (trigger: number, target: number) => void;
 }) {
-  const prefill = raiseTriggerPrefill(warningBase(props.warning) ?? "", props.rule, props.bounds);
+  // The button exists only before the pause, while prices are live; during the pause the text stands alone.
+  const prefill = props.warning.paused ? ({ kind: "none" } as const) : raiseTriggerPrefill(warningBase(props.warning) ?? "", props.rule, props.bounds);
   return (
     <div className="t-banner" role="status" data-testid="weekend-warning">
       <p>{warningText(props.warning, props.rule.trigger)}</p>
@@ -23,7 +24,7 @@ export function PauseWarning(props: {
         >
           Raise my trigger
         </button>
-      ) : (
+      ) : props.warning.paused ? null : (
         <p data-testid="raise-trigger-none">
           {NO_RAISE_TEXT}
         </p>
