@@ -52,15 +52,17 @@ if awk '
   bad "an ARG or ENV line holds KEY, SECRET (also PRIVATE, PASSWD and RPC_URL), TOKEN, PASSWORD or MNEMONIC"
 fi
 
-# 2. The last stage (the lines after the last FROM) ends as a non-root USER. root, 0 and 0:0 are refused.
+# 2. The last stage (the lines after the last FROM, on the normalised copy: continuations joined, any letter case) ends
+#    with a USER that is a plain number, or number:number, with no leading zero and not 0. "root", "0", "00", "+0",
+#    "0:0" and a ${VARIABLE} are all refused.
 user=$(awk '
-  { l = tolower($0); sub(/^[[:space:]]+/, "", l) }
-  l ~ /^from([[:space:]]|$)/ { user = "" }
-  l ~ /^user([[:space:]]|$)/ { split(l, t, /[[:space:]]+/); user = t[2] }
-  END { print user }' "$file")
-case "$user" in
-  ""|root|root:*|0|0:*) bad "the final stage has no non-root USER (found '$user')" ;;
-esac
+  /^FROM([[:space:]]|$)/ { user = "" }
+  /^USER([[:space:]]|$)/ { split($0, t, /[[:space:]]+/); user = t[2] }
+  END { print user }' "$norm")
+printf '%s\n' "$user" | grep -Eq '^[1-9][0-9]*(:[1-9][0-9]*)?$' || bad "the final stage has no numeric non-root USER (found '$user')"
+
+# 3. ONBUILD is refused: an ONBUILD instruction can hide an ARG or ENV or a USER from the rules above.
+grep -Eq '^ONBUILD([[:space:]]|$)' "$norm" && bad "ONBUILD is not allowed"
 
 # Static build, amd64.
 grep -q 'CGO_ENABLED=0' "$file" || bad "no CGO_ENABLED=0"

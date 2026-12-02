@@ -17,7 +17,7 @@ Run from the repository root:
 - Neither build arg has a default. The build stops with a message unless both are full `name@sha256:<64 hex>`
   references.
 - The image is a static linux/amd64 build and runs as `USER 65532:65532`. The build context is deny-all
-  (`backend/Dockerfile.dockerignore`): only the Go sources and `config/tutela.mainnet.json` enter it.
+  (`backend/Dockerfile.dockerignore`, which needs BuildKit, the default builder; the classic builder ignores it): only the Go sources and `config/tutela.mainnet.json` enter it.
 
 ## Run-time settings
 
