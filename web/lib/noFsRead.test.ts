@@ -4,17 +4,20 @@ import { describe, expect, it } from "vitest";
 
 const webDir = path.join(import.meta.dirname, "..");
 
+const isSource = (name: string): boolean => /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(name) && !/\.test\./.test(name);
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) return sourceFiles(full);
-    return /\.(ts|tsx|mts|js|mjs)$/.test(entry.name) && !/\.test\./.test(entry.name) ? [full] : [];
+    return isSource(entry.name) ? [full] : [];
   });
 }
 
 // A Vercel build traces only what the code imports. A file read by path at run time is not in the trace, so it fails
 // there with ENOENT. Page and server code therefore reads shared files with `import`, never from disk.
-const FS_MODULE = /(?:from|import|require)\s*\(?\s*["'](?:node:)?fs(?:\/promises)?["']/;
+// Any string literal naming the module counts, whatever comes before it (import, require, getBuiltinModule, a variable).
+const FS_MODULE = /["'`](?:node:)?fs(?:\/promises)?["'`]|\bgetBuiltinModule\b/;
 const FS_CALL = /\b(?:readFile|readFileSync|createReadStream|readdir|readdirSync)\s*\(/;
 
 const guarded = (): string[] => [
@@ -42,9 +45,16 @@ describe("no file read by path under web/app, web/lib and web/proxy.ts", () => {
       'const m = await import("fs/promises");',
       "const t = readFileSync(p, 'utf8');",
       "await readFile(p);",
+      'const { readFile: r } = process.getBuiltinModule("fs/promises"); r("a")',
+      'const m = "node:fs"; import(m).then(({ readFileSync: r }) => r("a"))',
+      'const fs = require("node:fs").readFileSync("a");',
     ]) {
       expect(FS_MODULE.test(bad) || FS_CALL.test(bad), bad).toBe(true);
     }
+  });
+  it("scans every script extension, tests excluded", () => {
+    for (const name of ["a.ts", "a.tsx", "a.mts", "a.cts", "a.js", "a.jsx", "a.mjs", "a.cjs"]) expect(isSource(name), name).toBe(true);
+    for (const name of ["a.test.ts", "a.json", "a.css"]) expect(isSource(name), name).toBe(false);
   });
   it("uses no NEXT_PUBLIC value, so no address reaches the browser through the environment", () => {
     for (const file of guarded()) {
