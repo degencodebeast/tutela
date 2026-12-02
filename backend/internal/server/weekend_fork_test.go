@@ -76,3 +76,35 @@ func TestWeekendRoute_stagedLoanOnFork_usesPerpEstimate(t *testing.T) {
 		t.Errorf("estimate or health at estimate missing, stub hits %d: %s", hits.Load(), body)
 	}
 }
+
+// Friday 15:00 New York time: the feeds are still live, the pause starts at 20:00, so the warning window is open. The
+// route gives the estimate and the pause times while the state stays "live".
+func TestWeekendRoute_stagedLoanOnFork_fridayWindowGivesEstimateWhileLive(t *testing.T) {
+	client, cfg := forktest.Setup(t)
+	borrower, err := fork.StageLoan(context.Background(), client, forktest.RepoRoot(), cfg, forktest.FreshAddress(t), fork.StagedHealthFactor)
+	if err != nil {
+		t.Fatalf("stage loan: %v", err)
+	}
+	var hits atomic.Int32
+	stub := perpStub(t, &hits)
+	reader := loan.NewReader(client, cfg)
+	now, _ := weekend.ClockFrom(true, "2026-12-04T20:00:00Z")
+	svc := weekend.Service{Loans: reader, Perp: weekend.NewPerpClient(stub.URL), Chain: ethclient.NewClient(client), Now: now}
+	code, body := get(t, server.New(cfg, reader, server.WithWeekend(svc)), "/api/weekend/"+borrower.Hex())
+	if code != http.StatusOK {
+		t.Fatalf("status %d: %s", code, body)
+	}
+	var r weekendJSON
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.State != "live" || !r.WarningWindow || !r.HasLoan {
+		t.Fatalf("state, window or loan wrong: %s", body)
+	}
+	if r.PauseStart == nil || *r.PauseStart != "2026-12-05T01:00:00Z" || r.PauseEnd == nil || *r.PauseEnd != "2026-12-07T01:00:00Z" {
+		t.Errorf("pause times: %v to %v", r.PauseStart, r.PauseEnd)
+	}
+	if r.HealthFactor == nil || r.HealthFactorAtEstimate == nil || *r.HealthFactorAtEstimate == *r.HealthFactor || hits.Load() != 1 {
+		t.Errorf("health now %v, at the estimate %v, stub hits %d", r.HealthFactor, r.HealthFactorAtEstimate, hits.Load())
+	}
+}
