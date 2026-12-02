@@ -93,12 +93,47 @@ contract TutelaGuardProtectForkTest is GuardFork {
         }
     }
 
-    /// Spec 4.4, R52: with zero tip the allowance and balance limits size the need as repay plus the fee alone,
-    /// so a binding limit shows the fee. The largest repay whose full withdrawal fits `stockLimit`: the need the
-    /// limit allows at the floor price, rounded down, then divided by (1 + fee), rounded down.
-    function _repayLimitFor(uint256 stockLimit, uint256 floorPrice, uint256 feeBps) internal pure returns (uint256) {
+    /// Spec 4.4, R52: the allowance and balance limits size the need as repay x (1 + fee + X%), with X% = 2%
+    /// for the tip, or 0 when the caller asks for no tip. The largest repay whose full withdrawal fits
+    /// `stockLimit`: the need the limit allows at the floor price, rounded down, then divided by that factor,
+    /// rounded down.
+    function _repayLimitFor(uint256 stockLimit, uint256 floorPrice, uint256 feeAndTipBps)
+        internal
+        pure
+        returns (uint256)
+    {
         uint256 needLimit = stockLimit * floorPrice * 1e6 / (1e8 * 1e18);
-        return needLimit * 10_000 / (10_000 + feeBps);
+        return needLimit * 10_000 / (10_000 + feeAndTipBps);
+    }
+
+    /// R52 (gate round 3 proof): with the tip on, the limits size the tip at its 2% maximum, not at its 0.1%
+    /// share: on an allowance-bound loan the repay is the limit with fee + 2%, and the slice fits.
+    function test_protect_tipOn_allowanceBinds_repayIsTheLimitWithTheMaximumTip() public {
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 5e8);
+        _priceFallsTo(NVDAC, 1.1e18);
+
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        assertEq(plan.repay, _repayLimitFor(5e8, plan.floorPrice, 10 + 200), "the limit with fee + 2% tip");
+        assertLe(plan.slice, 5e8, "the slice fits the allowance");
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+        assertEq(5e8 - _allowanceLeft(NVDAC), plan.slice, "withdrew the slice");
+    }
+
+    /// R52 (gate round 3 proof): an allowance worth about $50 of stock, the tip on: protect succeeds inside it.
+    function test_protect_tipOn_smallAllowance_succeedsInsideTheAllowance() public {
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 100e8);
+        _priceFallsTo(NVDAC, 1.1e18);
+        uint256 allowance = 50e8 * 1e8 / ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
+        _topUp(NVDAC, allowance);
+
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false);
+        assertLe(plan.slice, allowance, "the slice fits the allowance");
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+        assertEq(allowance - _allowanceLeft(NVDAC), plan.slice, "withdrew the slice");
     }
 
     function test_protect_zeroTip_allowanceBinds_repayIsTheLimitWithTheFee() public {

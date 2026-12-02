@@ -34,6 +34,17 @@ contract PoolPricePusher {
     }
 }
 
+/// Test only: a contract with a pool's two token reads and nothing else.
+contract PoolTokensStandIn {
+    address public token0;
+    address public token1;
+
+    constructor(address token0_, address token1_) {
+        token0 = token0_;
+        token1 = token1_;
+    }
+}
+
 contract TutelaGuardSaleForkTest is GuardFork {
     /// Whole-stock prices from $1 (tick 46,054) to $100,000 (tick -69,078): stock units per USDC unit = 100 / price.
     int256 constant MIN_TICK = -69_078;
@@ -114,7 +125,8 @@ contract TutelaGuardSaleForkTest is GuardFork {
     /// price for the need: the sale uses the whole slice, nothing is resupplied, and Morpho, the fee and the tip
     /// are all paid. One price unit higher, the pool asks for one stock unit more than the floor allows.
     function test_protect_saleExactlyAtTheFloor_usesTheWholeSlice_andPaysMorphoFeeAndTip() public {
-        _guardedNvdacBesideFallingAaplc(1_000e6);
+        // A 50 USDC repay: fee 0.05 and tip 0.10 USDC differ, so a swap of the two would show.
+        _guardedNvdacBesideFallingAaplc(50e6);
         uint256 twapEquivalent = _nvdacOracleAtTwapTimes(10_000);
         uint256 low = twapEquivalent * 9_900 / 10_000;
         uint256 high = twapEquivalent * 10_500 / 10_000;
@@ -139,11 +151,11 @@ contract TutelaGuardSaleForkTest is GuardFork {
         guard.protect(borrower, false);
         GuardReceipt memory r = _receipt();
 
-        assertEq(r.repay, 1_000e6, "the slice cap set the repay");
+        assertEq(r.repay, 50e6, "the slice cap set the repay");
         assertEq(r.stockSold, r.stockWithdrawn, "the sale used the whole slice");
         assertEq(r.stockResupplied, 0, "nothing left to resupply");
-        assertEq(_usdcOf(feeRecipient) - feeBefore, 1e6, "fee: 0.1% of 1,000 USDC");
-        assertEq(_usdcOf(keeper) - keeperBefore, 1e6, "tip: 0.1% of 1,000 USDC");
+        assertEq(_usdcOf(feeRecipient) - feeBefore, 0.05e6, "fee: 0.1% of 50 USDC");
+        assertEq(_usdcOf(keeper) - keeperBefore, 0.1e6, "tip: the 0.10 USDC minimum");
         _assertGuardHoldsNothing(NVDAC);
     }
 
@@ -200,9 +212,10 @@ contract TutelaGuardSaleForkTest is GuardFork {
     // ---------------------------------------------------------------- payout (R43)
 
     /// Payout order after the sale: Morpho takes the flash loan back, then the fee, the tip, and the USDC left
-    /// over to the borrower. Here 0.5 USDC sent to the guard before the call is the left-over USDC.
+    /// over to the borrower. Here 0.5 USDC sent to the guard before the call is the left-over USDC. A 50 USDC
+    /// repay gives four distinct amounts: 50, 0.05, 0.10 and 0.5 USDC.
     function test_payout_inOrder_morphoFeeTipThenDustToTheBorrower_andTheGuardHoldsNothing() public {
-        _guardedNvdacBesideFallingAaplc(1_000e6);
+        _guardedNvdacBesideFallingAaplc(50e6);
         vm.prank(MORPHO);
         assertTrue(IERC20(USDC).transfer(address(guard), 0.5e6), "stray USDC on the guard");
         uint256 borrowerBefore = _usdcOf(borrower);
@@ -214,12 +227,13 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
         assertEq(n, 4, "four payouts after the sale");
         assertEq(to[0], MORPHO, "1: Morpho");
-        assertEq(amount[0], 1_000e6, "Morpho gets the flash loan back");
+        assertEq(amount[0], 50e6, "Morpho gets the flash loan back");
         assertEq(to[1], feeRecipient, "2: fee");
-        assertEq(amount[1], 1e6, "fee 0.1% of the repay");
+        assertEq(amount[1], 0.05e6, "fee 0.1% of the repay");
         assertEq(to[2], keeper, "3: tip to the caller");
-        assertEq(amount[2], 1e6, "tip 0.1% of the repay");
+        assertEq(amount[2], 0.1e6, "tip: the 0.10 USDC minimum");
         assertEq(to[3], borrower, "4: left-over USDC to the borrower");
+        assertEq(amount[3], 0.5e6, "the left-over USDC");
         assertEq(_usdcOf(borrower) - borrowerBefore, 0.5e6, "the borrower gets the left-over USDC");
         _assertGuardHoldsNothing(NVDAC);
     }
@@ -423,8 +437,10 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
     // ---------------------------------------------------------------- receipt (R30)
 
+    /// Every field has its own value: a 50 USDC repay gives fee 0.05 and tip 0.10 USDC, some stock goes back so
+    /// withdrawn, sold and resupplied differ, and the three prices and two health factors differ.
     function test_receipt_carriesEveryFieldOfTheProtect() public {
-        _guardedNvdacBesideFallingAaplc(1_000e6);
+        _guardedNvdacBesideFallingAaplc(50e6);
         address pool = guard.pool(NVDAC);
         IERC20 stock = IERC20(LOAN.getReserve(NVDAC).underlying);
         uint256 poolUsdcBefore = _usdcOf(pool);
@@ -444,7 +460,8 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
         assertEq(r.borrower, borrower, "borrower");
         assertEq(r.stock, NVDAC, "stock");
-        assertEq(r.repay, 1_000e6, "repay");
+        assertEq(r.repay, 50e6, "repay");
+        assertGt(r.stockResupplied, 0, "some stock went back");
         uint256 sold = stock.balanceOf(pool) - poolStockBefore;
         assertEq(r.stockSold, sold, "stock sold = what the pool got");
         assertEq(r.stockWithdrawn - r.stockResupplied, sold, "withdrawn - resupplied = sold");
@@ -452,16 +469,34 @@ contract TutelaGuardSaleForkTest is GuardFork {
             suppliedBefore - LOAN.getUserSuppliedAssets(NVDAC, borrower), sold, "the loan lost only the sold stock"
         );
         assertEq(r.usdcReceived, poolUsdcBefore - _usdcOf(pool), "USDC received = what the pool paid");
-        assertEq(r.usdcReceived, 1_002e6, "repay + fee + tip");
+        assertEq(r.usdcReceived, 50.15e6, "repay + fee + tip");
         assertEq(r.oraclePrice, oraclePrice, "oracle price, USDC per stock, rounded up");
         assertGt(r.twapPrice, r.oraclePrice, "the pool's TWAP is above the fallen oracle");
         assertEq(r.floorPrice, Math.ceilDiv(r.twapPrice * 9_750, 10_000), "floor = max(oracle, TWAP) less 2.5%");
         assertGe(r.usdcReceived * 1e8 * 1e18 / (r.stockSold * 1e6), r.floorPrice, "sold at or above the floor");
-        assertEq(r.fee, _usdcOf(feeRecipient) - feeBefore, "fee");
-        assertEq(r.tip, _usdcOf(keeper) - keeperBefore, "tip");
+        assertEq(r.fee, 0.05e6, "fee: 0.1% of 50 USDC");
+        assertEq(r.tip, 0.1e6, "tip: the 0.10 USDC minimum");
+        assertEq(r.fee, _usdcOf(feeRecipient) - feeBefore, "fee paid");
+        assertEq(r.tip, _usdcOf(keeper) - keeperBefore, "tip paid");
         assertEq(r.healthFactorBefore, hfBefore, "health factor before");
+        assertGt(r.healthFactorAfter, r.healthFactorBefore, "the health factor rose");
         assertEq(r.healthFactorAfter, LOAN.getUserAccountData(borrower).healthFactor, "health factor after");
         assertEq(r.caller, keeper, "caller");
+    }
+
+    /// R30 (gate round 3 proof): fee and tip have different values, and each receipt field carries its own.
+    function test_receipt_feeAndTipDiffer_eachFieldIsItsOwnAmount() public {
+        _guardedNvdacBesideFallingAaplc(50e6);
+        uint256 feeBefore = _usdcOf(feeRecipient);
+        uint256 keeperBefore = _usdcOf(keeper);
+        vm.recordLogs();
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+        GuardReceipt memory r = _receipt();
+        assertEq(r.fee, 0.05e6, "fee field");
+        assertEq(r.tip, 0.1e6, "tip field");
+        assertEq(r.fee, _usdcOf(feeRecipient) - feeBefore, "fee paid");
+        assertEq(r.tip, _usdcOf(keeper) - keeperBefore, "tip paid");
     }
 
     // ---------------------------------------------------------------- guards on the money path (R12, R31)
@@ -490,15 +525,26 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
     /// A stock token that calls protect again while the guard moves it: the inner call is refused.
     function test_protect_reenteredDuringTheSale_reverts() public {
-        ReentrantStockToken hostile = new ReentrantStockToken(guard, borrower);
-        address token = LOAN.getReserve(NVDAC).underlying;
-        vm.etch(token, address(hostile).code);
-        ReentrantStockToken(token).mint(LOAN.getReserve(NVDAC).hub, 1e18);
-        _openLoan(NVDAC, 100e8, 1.5e18);
-        _setup(NVDAC, 100e8);
-        _priceFallsTo(NVDAC, 1.1e18);
-
+        _hostileGuardedLoan(ReentrantStockToken.Reentry.Protect);
         vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+    }
+
+    /// R12 (gate round 3 proof): a hostile token calls the Morpho callback while protect runs (the reentrancy
+    /// guard is entered): the callback still refuses a sender that is not Morpho.
+    function test_morphoCallback_fromAHostileTokenDuringProtect_reverts() public {
+        _hostileGuardedLoan(ReentrantStockToken.Reentry.MorphoCallback);
+        vm.expectRevert(TutelaGuard.NotMorpho.selector);
+        vm.prank(keeper);
+        guard.protect(borrower, false);
+    }
+
+    /// R12 (gate round 3 proof): a hostile token calls the swap callback while a sale is in progress: only the
+    /// sale's pool may call it.
+    function test_swapCallback_fromAHostileTokenDuringTheSale_reverts() public {
+        _hostileGuardedLoan(ReentrantStockToken.Reentry.SwapCallback);
+        vm.expectRevert(TutelaGuard.NotThePool.selector);
         vm.prank(keeper);
         guard.protect(borrower, false);
     }
@@ -534,6 +580,14 @@ contract TutelaGuardSaleForkTest is GuardFork {
         address[9] memory pools = _pools();
         pools[USDC_RESERVE] = pools[NVDAC];
         vm.expectRevert(abi.encodeWithSelector(TutelaGuard.WrongPool.selector, USDC_RESERVE));
+        new TutelaGuard(SPOKE, GIVER, TAKER, MORPHO, pools, _caps(1e6), feeRecipient, deployer);
+    }
+
+    /// R49 (gate round 3 proof): a pool whose token1 is the stock but whose token0 is not USDC is refused.
+    function test_constructor_refusesAPoolWhoseToken0IsNotUsdc() public {
+        address[9] memory pools = _pools();
+        pools[NVDAC] = address(new PoolTokensStandIn(address(0xBEEF), LOAN.getReserve(NVDAC).underlying));
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.WrongPool.selector, NVDAC));
         new TutelaGuard(SPOKE, GIVER, TAKER, MORPHO, pools, _caps(1e6), feeRecipient, deployer);
     }
 
@@ -590,6 +644,17 @@ contract TutelaGuardSaleForkTest is GuardFork {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// A guarded NVDAc loan whose stock token is the hostile test token.
+    function _hostileGuardedLoan(ReentrantStockToken.Reentry reentry) internal {
+        ReentrantStockToken hostile = new ReentrantStockToken(guard, borrower, reentry);
+        address token = LOAN.getReserve(NVDAC).underlying;
+        vm.etch(token, address(hostile).code);
+        ReentrantStockToken(token).mint(LOAN.getReserve(NVDAC).hub, 1e18);
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 100e8);
+        _priceFallsTo(NVDAC, 1.1e18);
+    }
 
     /// Sells stand-in stock into the stock's pool until its price is the oracle's, then lets 150 s pass, so the
     /// 60 s TWAP and the fee module's 120 s mean tick both sit at the new price.
