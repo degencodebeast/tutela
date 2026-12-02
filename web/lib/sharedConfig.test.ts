@@ -90,3 +90,21 @@ describe("config choice", () => {
     expect(selectConfigPath({ TUTELA_CONFIG: "config/tutela.mainnet.json" })).toBe("config/tutela.mainnet.json");
   });
 });
+
+describe("waitlistUrl in the shared config", () => {
+  it("is empty for both committed files", async () => {
+    for (const file of ["config/tutela.json", "config/tutela.mainnet.json"] as const) {
+      process.env.TUTELA_CONFIG = file;
+      expect((await readSharedConfig()).waitlistUrl).toBe("");
+    }
+  });
+
+  it("carries a valid Tally link through", () => {
+    const parsed = parseSharedConfig(forkWith((c) => { c.waitlistUrl = "https://tally.so/r/Qz81mN"; }), "config/tutela.json");
+    expect(parsed.waitlistUrl).toBe("https://tally.so/r/Qz81mN");
+  });
+
+  it("refuses a bad link, so the start check stops the server", () => {
+    expect(() => parseSharedConfig(forkWith((c) => { c.waitlistUrl = "http://tally.so/r/Qz81mN"; }), "config/tutela.json")).toThrow("waitlistUrl");
+  });
+});

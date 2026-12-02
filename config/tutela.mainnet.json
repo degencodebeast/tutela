@@ -2,6 +2,7 @@
   "mode": "mainnet",
   "chainId": 8453,
   "countryHeader": "x-vercel-ip-country",
+  "waitlistUrl": "",
   "builderCode": {
     "value": "bc_tutela_test",
     "isTestValue": true,

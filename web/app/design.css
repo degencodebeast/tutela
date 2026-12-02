@@ -189,3 +189,10 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-cost dt { color: var(--ink2); }
 .t-cost dd { margin: 0; font-weight: 700; text-align: right; }
 .t-cost dd small { display: block; font-size: 12px; font-weight: 400; color: var(--ink2); }
+
+/* Waitlist section (a plain link to the Tally form). The start page wraps it in .tutela.t-inline for the tokens only. */
+.tutela.t-inline { min-height: 0; margin-top: 24px; }
+.t-waitlist { display: grid; justify-items: start; gap: 12px; margin-top: 40px; padding: var(--ppad); background: var(--plate); border: 2px solid var(--edge); border-radius: 14px; box-shadow: 0 4px 0 var(--shadow); max-width: 640px; }
+.t-waitlist h2 { margin: 0; font-size: var(--h3); }
+.t-waitlist p { margin: 0; }
+.t-waitlist small { color: var(--ink2); font-size: 13px; }

@@ -1,6 +1,7 @@
 // The build imports both files, so a missing file stops `next build`, never a request. Imports are bundled; nothing is read by path.
 import forkFile from "../../config/tutela.json";
 import mainnetFile from "../../config/tutela.mainnet.json";
+import { parseWaitlistUrl } from "./waitlistUrl";
 
 export type Mode = "fork" | "mainnet";
 
@@ -29,6 +30,8 @@ export type SharedConfig = {
   /** The request header in which the page host (Vercel) sets the visitor's country. Read only by the page server. */
   countryHeader: string;
   builderCode: { value: string; isTestValue: boolean };
+  /** The Tally form link, or "" when no waitlist section is shown. */
+  waitlistUrl: string;
 };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -60,7 +63,8 @@ export function parseSharedConfig(raw: unknown, file: string): SharedConfig {
   }
   const guardDeployed = typeof raw.deployment === "string" && raw.deployment !== "";
   if (mode === "fork" && !guardDeployed) throw new Error(`${file} needs a deployment in fork mode`);
-  return { mode, forkLabel, guardDeployed, countryHeader, builderCode: { value, isTestValue } };
+  const waitlistUrl = parseWaitlistUrl(raw.waitlistUrl, file);
+  return { mode, forkLabel, guardDeployed, countryHeader, builderCode: { value, isTestValue }, waitlistUrl };
 }
 
 /** The shared config that TUTELA_CONFIG picks (default config/tutela.json), the config the server, page and keeper share. Server side only. */

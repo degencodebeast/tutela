@@ -20,4 +20,9 @@ describe("checkConfigAtStart", () => {
     }
     expect(stop).not.toHaveBeenCalled();
   });
+  it("stops with a clear message when a waitlist link is bad", async () => {
+    const stop = vi.fn();
+    await checkConfigAtStart({}, stop, { "config/tutela.json": { waitlistUrl: "https://example.com/r/x" } });
+    expect(stop.mock.calls[0]?.[0]).toContain("waitlistUrl");
+  });
 });
