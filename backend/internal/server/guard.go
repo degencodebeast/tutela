@@ -94,6 +94,10 @@ type afterResponse struct {
 
 func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardReader) {
 	mux.HandleFunc("GET /api/guard/{address}", func(w http.ResponseWriter, r *http.Request) {
+		if !cfg.GuardDeployed() {
+			writeNotDeployed(w)
+			return
+		}
 		borrower, ok := addressParam(w, r)
 		if !ok {
 			return
@@ -107,6 +111,10 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 		writeJSON(w, http.StatusOK, toGuardResponse(cfg, borrower, view))
 	})
 	mux.HandleFunc("GET /api/after/{address}", func(w http.ResponseWriter, r *http.Request) {
+		if !cfg.GuardDeployed() {
+			writeNotDeployed(w)
+			return
+		}
 		borrower, ok := addressParam(w, r)
 		if !ok {
 			return

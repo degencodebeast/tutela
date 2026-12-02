@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"errors"
+	"math/big"
 	"net/http"
 	"strings"
 	"testing"
@@ -26,6 +27,16 @@ func (f failingReader) ReadHealth(context.Context, common.Address) (loan.HealthV
 	return loan.HealthView{}, nil
 }
 
+func (f failingReader) ReadGuard(context.Context, common.Address) (loan.GuardView, error) {
+	f.t.Error("the guard route read the chain while no guard is deployed")
+	return loan.GuardView{}, errors.New("must not be called")
+}
+
+func (f failingReader) ReadAfter(context.Context, common.Address, string, int, *big.Int) (loan.AfterView, error) {
+	f.t.Error("the after route read the chain while no guard is deployed")
+	return loan.AfterView{}, errors.New("must not be called")
+}
+
 func mainnetNoGuard() config.Config {
 	return config.Config{Mode: config.ModeMainnet, ChainID: 8453}
 }
@@ -38,6 +49,19 @@ func TestLoanRoute_noGuardDeployed_answersNotDeployedYet(t *testing.T) {
 	}
 	if !strings.Contains(body, "Not deployed yet") {
 		t.Fatalf("body %q", body)
+	}
+}
+
+func TestGuardAndAfterRoutes_noGuardDeployed_answerNotDeployedYetAndReadNothing(t *testing.T) {
+	h := server.New(mainnetNoGuard(), failingReader{t})
+	for _, path := range []string{
+		"/api/guard/0x00000000000000000000000000000000000000a1",
+		"/api/after/0x00000000000000000000000000000000000000a1?action=withdraw&reserve=5&amount=1",
+	} {
+		code, body := get(t, h, path)
+		if code != http.StatusNotFound || !strings.Contains(body, "Not deployed yet") {
+			t.Errorf("%s: status %d body %q", path, code, body)
+		}
 	}
 }
 

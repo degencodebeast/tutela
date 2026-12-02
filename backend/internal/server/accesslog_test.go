@@ -95,7 +95,7 @@ func TestAccessLogNamesTheGuardAndAfterRoutesByPattern(t *testing.T) {
 	h := chain(t, logf)
 	for _, path := range []string{"/api/guard/" + someAddress, "/api/after/" + someAddress + "?action=withdraw&reserve=5&amount=1"} {
 		req := httptest.NewRequest("GET", path, nil)
-		req.Header.Set(secretName, secretValue)
+		req.Header.Set("Authorization", "Bearer "+secretValue)
 		h.ServeHTTP(httptest.NewRecorder(), req)
 	}
 	want := []string{"api GET /api/guard/:address 200", "api GET /api/after/:address 200"}

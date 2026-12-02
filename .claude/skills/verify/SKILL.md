@@ -23,7 +23,7 @@ Exit 0 and a final `verify: PASS` mean every step is green. The script wraps the
 | fork port and memory guard | `scripts/fork-port.sh` rule, then wait for `HEAVY_MEM_FREE_PCT` (see Isolation) |
 | fork start | `scripts/start-fork.sh` |
 | guard deploy | `scripts/deploy-fork.sh` |
-| page path | `scripts/page-path.sh` (stages a loan, runs the keeper once, starts the server, runs `web/e2e/walking-path.spec.ts`) |
+| page path | `scripts/page-path.sh` (stages a loan, runs the keeper once, starts the API server, then Playwright, which runs `next build` and `next start` on the worktree's web port before any test; the page tests only read the built app) |
 | screenshot | copies `logs/walking-path.png` to `logs/verify/page-path.png` |
 | skill scan | `scripts/scan.sh` |
 

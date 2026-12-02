@@ -124,9 +124,13 @@ func Load(root string) (Config, error) {
 			return Config{}, fmt.Errorf("guard ABI: %w", err)
 		}
 	}
-	setupABI, err := loadABI(filepath.Join(root, f.GuardSetupABI))
-	if err != nil {
-		return Config{}, fmt.Errorf("guard setup ABI: %w", err)
+	// The ABI of the guard with setup, rule, top-up and revoke. A config with no guard yet (mainnet before the
+	// deploy) or no such ABI file named has none.
+	var setupABI abi.ABI
+	if f.Deployment != "" && f.GuardSetupABI != "" {
+		if setupABI, err = loadABI(filepath.Join(root, f.GuardSetupABI)); err != nil {
+			return Config{}, fmt.Errorf("guard setup ABI: %w", err)
+		}
 	}
 	return Config{
 		GuardSetup:    d.GuardSetup,

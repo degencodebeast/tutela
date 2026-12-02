@@ -11,6 +11,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 
+	"tutela/backend/internal/config"
 	"tutela/backend/internal/loan"
 	"tutela/backend/internal/server"
 )
@@ -102,9 +103,16 @@ func activeGuard() loan.GuardView {
 	}
 }
 
+// deployedCfg is a config with a guard deployed: the guard routes answer nothing without one.
+func deployedCfg() config.Config {
+	c := testCfg()
+	c.Guard = common.HexToAddress("0xAA")
+	return c
+}
+
 func guardGet(t *testing.T, r guardReader, path string) (int, guardJSON, string) {
 	t.Helper()
-	code, body := get(t, server.New(testCfg(), r), path)
+	code, body := get(t, server.New(deployedCfg(), r), path)
 	var out guardJSON
 	_ = json.Unmarshal([]byte(body), &out)
 	return code, out, body
@@ -167,7 +175,7 @@ func TestGuardRoute_readErrorNeverLeaksTheRPCAddress(t *testing.T) {
 func TestAfterRoute_withdrawShowsNowAndAfterRoundedDown(t *testing.T) {
 	var seen afterCall
 	r := guardReader{after: loan.AfterView{HasLoan: true, Now: wad("1500000000000000000"), After: wad("1399999999999999999")}, seen: &seen}
-	code, body := get(t, server.New(testCfg(), r), "/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=5&amount=40000000")
+	code, body := get(t, server.New(deployedCfg(), r), "/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=5&amount=40000000")
 	if code != http.StatusOK {
 		t.Fatalf("code %d: %s", code, body)
 	}
@@ -190,7 +198,7 @@ func TestAfterRoute_withdrawShowsNowAndAfterRoundedDown(t *testing.T) {
 
 func TestAfterRoute_exactlyAtTheLimitIsAllowed(t *testing.T) {
 	r := guardReader{after: loan.AfterView{HasLoan: true, Now: wad("1500000000000000000"), After: wad("1400000000000000000")}}
-	_, body := get(t, server.New(testCfg(), r), "/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=5&amount=1")
+	_, body := get(t, server.New(deployedCfg(), r), "/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=5&amount=1")
 	var out struct {
 		Allowed bool `json:"allowed"`
 	}
@@ -202,7 +210,7 @@ func TestAfterRoute_exactlyAtTheLimitIsAllowed(t *testing.T) {
 
 func TestAfterRoute_repayToZeroDebtIsAllowedAndHasNoHealthFactor(t *testing.T) {
 	r := guardReader{after: loan.AfterView{HasLoan: true, Now: wad("1100000000000000000")}}
-	_, body := get(t, server.New(testCfg(), r), "/api/after/0x000000000000000000000000000000000000dEaD?action=repay&reserve=7&amount=5")
+	_, body := get(t, server.New(deployedCfg(), r), "/api/after/0x000000000000000000000000000000000000dEaD?action=repay&reserve=7&amount=5")
 	var out struct {
 		After   *string `json:"after"`
 		Allowed bool    `json:"allowed"`
@@ -220,7 +228,7 @@ func TestAfterRoute_badInput(t *testing.T) {
 		"/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=5&amount=-1",
 		"/api/after/0x000000000000000000000000000000000000dEaD?action=withdraw&reserve=5&amount=abc",
 	} {
-		if code, _ := get(t, server.New(testCfg(), guardReader{}), path); code != http.StatusBadRequest {
+		if code, _ := get(t, server.New(deployedCfg(), guardReader{}), path); code != http.StatusBadRequest {
 			t.Errorf("%s: code %d", path, code)
 		}
 	}

@@ -21,4 +21,4 @@ Open `/loan/<address>` for a loan on the fork, press `Connect wallet`, fill the 
 
 - Every Anvil dev account carries an EIP-7702 delegation on Base, so Aave refuses its signatures. The spec clears the code of its borrower on the fork (`anvil_setCode`).
 - The spec sets up the second stock (AAPLc) with the fork-only stand-in token, as the stage command does for NVDAc.
-- Run `rm -rf web/.next` before the verify run if `npm run build` ran in the same folder: a production build in `.next` makes the dev server reload the page in a loop.
+- The page tests run on a production build (`next build`, then `next start`), after the fork deploy. No page is compiled during a test. A dev server reloaded pages under the tests, because every fork deploy rewrites files in `config/abi` while `next dev` watches `config/`.
