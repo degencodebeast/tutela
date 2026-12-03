@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 
@@ -46,7 +47,7 @@ type checkJSON struct {
 
 // New returns the API handler.
 func New(cfg config.Config, reader LoanReader, opts ...Option) http.Handler {
-	var o options
+	o := options{readDeadline: ReadDeadline}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -94,7 +95,7 @@ func New(cfg config.Config, reader LoanReader, opts ...Option) http.Handler {
 	if o.weekend != nil {
 		registerWeekendRoute(mux, cfg, o.weekend)
 	}
-	return mux
+	return withReadDeadline(o.readDeadline, mux)
 }
 
 func toResponse(cfg config.Config, borrower common.Address, v loan.View) loanResponse {
@@ -129,15 +130,38 @@ func writeNotDeployed(w http.ResponseWriter) {
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not deployed yet"})
 }
 
+// ReadDeadline is how long one request may run before the server ends its chain reads itself. It is below the page server's call limit
+// for the fork (FORK_CALL_TIMEOUT_MS, 30 s, web/lib/apiClient.ts; a test checks it), so a fork that hangs ends here first with a deadline (502) and
+// not with the caller's abort (499). A cold fork read takes 7 s alone; the value leaves room for that.
+const ReadDeadline = 25 * time.Second
+
+type startedKey struct{}
+
+// withReadDeadline gives every request one context that ends after d. Every read route uses it, because it wraps the whole mux.
+// The mux sets r.Pattern on the copy the handlers see; it is copied back so the access log still names the route.
+func withReadDeadline(d time.Duration, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), startedKey{}, time.Now()), d)
+		defer cancel()
+		inner := r.WithContext(ctx)
+		next.ServeHTTP(w, inner)
+		r.Pattern = inner.Pattern
+	})
+}
+
 // StatusClientClosed is the status for a request its own caller cancelled (the nginx convention). Nobody reads it; it keeps
 // a page that dropped its own read out of the failures a run counts.
 const StatusClientClosed = 499
 
 // chainReadFailed answers a failed chain read. It is 499 only when the incoming request's own context was cancelled by its caller;
-// a server deadline and a real failure of the chain read stay 502.
+// the server's own deadline (ReadDeadline) and a real failure of the chain read stay 502.
 func chainReadFailed(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(r.Context().Err(), context.Canceled) {
-		log.Printf("client closed request")
+		if started, ok := r.Context().Value(startedKey{}).(time.Time); ok {
+			log.Printf("client closed request after %dms", time.Since(started).Milliseconds())
+		} else {
+			log.Printf("client closed request")
+		}
 		writeJSON(w, StatusClientClosed, map[string]string{"error": "client closed request"})
 		return
 	}

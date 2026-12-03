@@ -27,10 +27,15 @@ type Option func(*options)
 type options struct {
 	weekend WeekendSource
 	gaps    gap.Source
+	// readDeadline is how long one request may run before its chain reads are ended with a deadline (502, not 499).
+	readDeadline time.Duration
 }
 
 // WithGaps serves GET /api/gap from the given source.
 func WithGaps(g gap.Source) Option { return func(o *options) { o.gaps = g } }
+
+// WithReadDeadline sets the time one request may run (tests use a short one); the default is ReadDeadline.
+func WithReadDeadline(d time.Duration) Option { return func(o *options) { o.readDeadline = d } }
 
 // WithWeekend serves GET /api/weekend/{address}.
 func WithWeekend(w WeekendSource) Option { return func(o *options) { o.weekend = w } }
