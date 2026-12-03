@@ -40,6 +40,8 @@ import { afterSetRuleText, raiseEffectText, stressReachesTrigger, stressStillRea
 import { PauseWarning } from "./PauseWarning";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
+import { useEstimate } from "./useEstimate";
+import { estimateSentence, type EstimateState } from "@/lib/estimateText";
 
 type Flow = "setup" | "turnOff" | "topUp" | "changeRule";
 type Phase = "check" | "checkFail" | "sig1" | "sig2" | "send" | "confirm" | "form" | "working" | "rejected" | "failed";
@@ -132,6 +134,8 @@ export function GuardPanel({
   const [message, setMessage] = useState<string | null>(null);
   const [draft, setDraft] = useState<SetupDraft>(() => initialDraft(view));
   const [notice, setNotice] = useState<string | null>(null);
+  // The setup estimate follows the draft's own stock, trigger and target; it is read only while setup is on screen.
+  const estimate = useEstimate(view.address, draft.reserveId, draft.trigger, draft.target, !view.rule.active && view.holdings.length > 0);
   const [topUpText, setTopUpText] = useState("");
   const [ruleDraft, setRuleDraft] = useState({ trigger: DEFAULT_TRIGGER, target: DEFAULT_TARGET });
   const [dismissed, setDismissed] = useState(false);
@@ -440,6 +444,7 @@ export function GuardPanel({
           view={view}
           draft={draft}
           draftAllowance={draftAllowance}
+          estimate={estimate}
           chips={[chip(0, "Sign 1 of 2"), chip(1, "Sign 2 of 2"), chip(2, "Send")]}
           topUpText={topUpText}
           topUpUnits={topUpUnits}
@@ -474,6 +479,7 @@ export function GuardPanel({
           canStart={walletReady && view.holdings.length > 0}
           startLabel={walletReady ? "Turn guard on" : "Connect your wallet to turn the guard on"}
           limitsText={limitsText}
+          estimate={estimate}
           notice={notice ?? (view.holdings.length === 0 ? "This loan has no stock collateral for the guard to sell." : null)}
           onDraft={(next) => {
             const stock = view.holdings.find((h) => h.reserveId === next.reserveId);
@@ -543,6 +549,8 @@ function FlowPanel(props: {
   view: GuardView;
   draft: SetupDraft;
   draftAllowance: bigint | null;
+  /** The setup estimate at the draft's trigger and target. */
+  estimate: EstimateState;
   chips: React.ReactNode[];
   topUpText: string;
   topUpUnits: bigint | null;
@@ -694,6 +702,11 @@ function FlowPanel(props: {
       {note ? (
         <p className="note" data-testid="flow-note">
           {note}
+        </p>
+      ) : null}
+      {flow.flow === "setup" && (flow.phase === "sig1" || flow.phase === "sig2" || flow.phase === "send") ? (
+        <p className="note" data-testid="flow-estimate">
+          <span className="t-tag">estimate</span> {estimateSentence(props.estimate, draft.trigger)}
         </p>
       ) : null}
       <div className="t-actions">

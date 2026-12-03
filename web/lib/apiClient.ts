@@ -8,6 +8,7 @@ const ENDPOINTS = {
   loan: (address: Address) => `/api/loan/${address}`,
   guard: (address: Address) => `/api/guard/${address}`,
   after: (address: Address) => `/api/after/${address}`,
+  estimate: (address: Address) => `/api/estimate/${address}`,
   borrow: (address: Address) => `/api/borrow/${address}`,
   weekend: (address: Address) => `/api/weekend/${address}`,
 } as const;

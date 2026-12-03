@@ -1,6 +1,7 @@
 "use client";
 
 import { ruleStatement } from "@/lib/ruleStatement";
+import { estimateSentence, type EstimateState } from "@/lib/estimateText";
 import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
 import type { Holding } from "@/lib/guardView";
 import {
@@ -109,6 +110,7 @@ export function SetupForm({
   startLabel,
   notice,
   limitsText,
+  estimate,
   onDraft,
   onStart,
 }: {
@@ -120,6 +122,8 @@ export function SetupForm({
   startLabel: string;
   notice: string | null;
   limitsText: string;
+  /** The setup estimate at the draft's own trigger and target. */
+  estimate: EstimateState;
   onDraft: (next: SetupDraft) => void;
   onStart: () => void;
 }) {
@@ -188,6 +192,12 @@ export function SetupForm({
         <div>
           <span className="t-tag">limit</span>
           <RuleStatement trigger={draft.trigger} target={draft.target} allowance={allowance === null ? "" : draft.allowance} symbol={stock?.symbol ?? "your stock"} />
+        </div>
+        <div>
+          <span className="t-tag">estimate</span>
+          <p className="statement" data-testid="setup-estimate">
+            {estimateSentence(estimate, draft.trigger)}
+          </p>
         </div>
         <p className="costs" data-testid="limits-text">
           {limitsText}

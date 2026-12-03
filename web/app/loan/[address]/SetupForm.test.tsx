@@ -1,0 +1,45 @@
+import type { ReactNode } from "react";
+import { renderToReadableStream } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { EstimateState } from "@/lib/estimateText";
+import { SetupForm } from "./SetupForm";
+
+async function html(node: ReactNode): Promise<string> {
+  const stream = await renderToReadableStream(node);
+  await stream.allReady;
+  return new Response(stream).text();
+}
+
+const stocks = [{ reserveId: 5, symbol: "NVDAc", decimals: 8, supplied: 1_000_000_000n, underlying: "0xb20000000000000000000078ee7ce2fE4908108C" as const }];
+
+function form(estimate: EstimateState): Promise<string> {
+  return html(
+    <SetupForm
+      stocks={stocks}
+      bounds={{ minTrigger: 113, maxTrigger: 136, minTargetGap: 6, maxTarget: 161 }}
+      draft={{ reserveId: 5, trigger: 118, target: 133, allowance: "7.5", consent: false }}
+      healthFactor="1.40"
+      canStart
+      startLabel="Turn guard on"
+      notice={null}
+      limitsText="limits"
+      estimate={estimate}
+      onDraft={() => {}}
+      onStart={() => {}}
+    />,
+  );
+}
+
+describe("SetupForm estimate", () => {
+  it("labels the estimate and keeps the limit sentence beside it", async () => {
+    const out = await form({ kind: "ok", symbol: "NVDAc", priceAtTrigger: "150.00", repayUsdc: "439.64", stockSold: "2.99540000", healthFactorAfter: "1.31" });
+    expect(out).toContain("sells at most 7.5 NVDAc");
+    expect(out).toContain('data-testid="setup-estimate"');
+    expect(out).toContain("Estimate: if your loan falls to 1.18, the guard sells up to 2.9954 NVDAc and returns you to about 1.31.");
+    expect(out).toContain(">estimate<");
+  });
+  it("says why there is no estimate", async () => {
+    const out = await form({ kind: "none", reason: "this address has no loan" });
+    expect(out).toContain("No estimate: this address has no loan.");
+  });
+});
