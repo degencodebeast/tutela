@@ -106,7 +106,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// together. The floor sits this far under the reference price.
     uint256 public constant BAND_CEILING_BPS = 250;
     /// Tip = min(max(share x repay, minimum tip), ceiling, TIP_MAX_BPS x repay); on a call the caller cut under the
-    /// guard's own repay, min(share x repay, ceiling) with no minimum tip. Starting values.
+    /// guard's own repay and the budget left, min(share x repay, ceiling) with no minimum tip. Starting values.
     uint256 public constant TIP_SHARE_BPS = 10;
     /// The minimum tip at deploy. The one in force is `minTip`, which the owner can set only between MIN_TIP_LOW and
     /// MIN_TIP_HIGH.
@@ -370,7 +370,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// @param zeroTip The caller asks for no tip.
     /// @param maxRepay The most USDC the caller wants repaid (6 decimals). The repay is the smaller of this and the
     /// guard's own computed repay, also after the dust rule; the cap, floor and band stay the guard's. An amount
-    /// under the guard's repay cuts the call, and a cut call tips the share with no minimum tip.
+    /// under both the guard's repay and the window's budget left cuts the call, and a cut call tips the share with
+    /// no minimum tip.
     function protect(address borrower, bool zeroTip, uint256 maxRepay) external nonReentrant {
         Plan memory plan = _plan(borrower, zeroTip, maxRepay);
         morpho.flashLoan(address(usdc), plan.repay, abi.encode(plan));
@@ -491,9 +492,9 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         ) {
             repay = reads.liveDebt;
         }
-        // The caller's amount is a hard ceiling, also over the dust rule. A call under the guard's own repay is cut.
-        bool cut = maxRepay < repay;
-        if (cut) repay = maxRepay;
+        // The caller's amount is a hard ceiling, also over the dust rule.
+        bool cut = _isCut(borrower, repay, maxRepay, cap);
+        repay = Math.min(repay, maxRepay);
         if (repay == 0 || (repay < minimumRepay && repay != toTarget && repay != reads.liveDebt)) {
             revert RepayBelowMinimum(repay, minimumRepay);
         }
@@ -516,6 +517,14 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     function _checkCooldown(address borrower) private view {
         uint256 cooldownEnds = _budgets[borrower].cooldownEnds;
         if (block.timestamp < cooldownEnds) revert InCooldown(cooldownEnds);
+    }
+
+    /// A call is cut when the caller's amount is under both the guard's own repay and the budget left in the window,
+    /// so a call for the budget left is uncut. After it the window is full: at most one such call per window.
+    function _isCut(address borrower, uint256 repay, uint256 maxRepay, uint256 cap) private view returns (bool) {
+        uint256 used = _repaidInWindow(borrower);
+        uint256 left = cap > used ? cap - used : 0;
+        return maxRepay < Math.min(repay, left);
     }
 
     /// Refuses a repay that would take the window's repays above the slice cap. It never shrinks the repay.
@@ -708,7 +717,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         return Math.min(Math.min(tip, TIP_CEILING), repay * TIP_MAX_BPS / BPS);
     }
 
-    /// The tip of a call the caller cut under the guard's own repay: the share, with no minimum tip, so many small
+    /// The tip of a call the caller cut under the guard's own repay and the budget left: the share, with no minimum tip, so many small
     /// calls cost the borrower no more than one call of their sum. min(share x repay, ceiling); the share is under
     /// TIP_MAX_BPS x repay, so that bound holds too.
     /// TIP_SHARE_BPS and TIP_MAX_BPS are constants, with no setter and no constructor input
