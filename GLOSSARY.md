@@ -76,6 +76,14 @@ _Avoid_: Chunk, tranche
 The largest repay one **Protect** may make for a given stock, set so that its **Slice** sells within the **Effective band**.
 _Avoid_: Max size, sale limit
 
+**Volume budget**:
+The most a **Loan** may be repaid by **Protect** in one short window, from every caller together: the **Slice cap**. A **Protect** that would pass it is refused until the next window.
+_Avoid_: Short cooldown, rate limit
+
+**Full cooldown**:
+The 15 minutes after a **Protect** that brings the **Health factor** to the **Target** or above, in which no **Protect** runs for that **Loan**.
+_Avoid_: Lockout, pause
+
 **Need**:
 The USDC one **Protect** must raise: the repay plus the **Fee** plus the **Tip**.
 _Avoid_: Proceeds, amount out
