@@ -122,7 +122,7 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 		view, err := reader.ReadGuard(r.Context(), borrower)
 		if err != nil {
 			log.Printf("guard read failed for %s after %s: %v", borrower.Hex(), time.Since(started).Round(time.Millisecond), err)
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			chainReadFailed(w, r)
 			return
 		}
 		writeJSON(w, http.StatusOK, toGuardResponse(cfg, borrower, view))
@@ -160,7 +160,7 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 		}
 		if err != nil {
 			log.Printf("after read failed for %s after %s: %v", borrower.Hex(), time.Since(started).Round(time.Millisecond), err)
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			chainReadFailed(w, r)
 			return
 		}
 		writeJSON(w, http.StatusOK, toAfterResponse(action, view))
@@ -172,13 +172,13 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 		rate, err := reader.ReadBorrowRate(r.Context())
 		if err != nil || rate == nil {
 			log.Printf("borrow rate read failed: %v", err)
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			chainReadFailed(w, r)
 			return
 		}
 		reserves, err := reader.ReadStockReserves(r.Context())
 		if err != nil {
 			log.Printf("stock reserves read failed: %v", err)
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			chainReadFailed(w, r)
 			return
 		}
 		resp := borrowInfoResponse{DrawnRateRay: rate.String(), AprPercent: aprPercent(rate), Stocks: []stockReserveJSON{}}

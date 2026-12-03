@@ -80,7 +80,7 @@ func registerWeekendRoute(mux *http.ServeMux, cfg config.Config, src WeekendSour
 		view, err := src.Read(r.Context(), borrower)
 		if err != nil {
 			log.Printf("weekend read failed for %s: %v", borrower.Hex(), err)
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			chainReadFailed(w, r)
 			return
 		}
 		writeJSON(w, http.StatusOK, toWeekendResponse(cfg, borrower, view))

@@ -69,7 +69,7 @@ func New(cfg config.Config, reader LoanReader, opts ...Option) http.Handler {
 		}
 		if err != nil {
 			log.Printf("loan read failed for %s: %v", borrower.Hex(), err)
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			chainReadFailed(w, r)
 			return
 		}
 		writeJSON(w, http.StatusOK, toResponse(cfg, borrower, view))
@@ -84,7 +84,7 @@ func New(cfg config.Config, reader LoanReader, opts ...Option) http.Handler {
 		view, err := reader.ReadHealth(r.Context(), borrower)
 		if err != nil {
 			log.Printf("health read failed for %s: %v", borrower.Hex(), err)
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
+			chainReadFailed(w, r)
 			return
 		}
 		writeJSON(w, http.StatusOK, toHealthResponse(cfg, borrower, view))
@@ -127,6 +127,21 @@ func toResponse(cfg config.Config, borrower common.Address, v loan.View) loanRes
 // writeNotDeployed is the answer of every guard route while no guard is deployed. It is never a 500.
 func writeNotDeployed(w http.ResponseWriter) {
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not deployed yet"})
+}
+
+// StatusClientClosed is the status for a request its own caller cancelled (the nginx convention). Nobody reads it; it keeps
+// a page that dropped its own read out of the failures a run counts.
+const StatusClientClosed = 499
+
+// chainReadFailed answers a failed chain read. It is 499 only when the incoming request's own context was cancelled by its caller;
+// a server deadline and a real failure of the chain read stay 502.
+func chainReadFailed(w http.ResponseWriter, r *http.Request) {
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		log.Printf("client closed request")
+		writeJSON(w, StatusClientClosed, map[string]string{"error": "client closed request"})
+		return
+	}
+	writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
