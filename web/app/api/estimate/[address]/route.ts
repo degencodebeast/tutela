@@ -11,6 +11,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ addr
   const { searchParams } = new URL(request.url);
   const query = new URLSearchParams();
   for (const key of ["reserve", "trigger", "target"]) query.set(key, searchParams.get(key) ?? "");
+  // The typed allowance in token units: passed only when the caller sent it, so "absent" stays different from "empty".
+  const allowance = searchParams.get("allowance");
+  if (allowance !== null) query.set("allowance", allowance);
   try {
     const res = await apiRequest("estimate", address, undefined, query);
     return Response.json(await res.json(), { status: res.status });

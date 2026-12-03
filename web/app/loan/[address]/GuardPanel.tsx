@@ -134,8 +134,6 @@ export function GuardPanel({
   const [message, setMessage] = useState<string | null>(null);
   const [draft, setDraft] = useState<SetupDraft>(() => initialDraft(view));
   const [notice, setNotice] = useState<string | null>(null);
-  // The setup estimate follows the draft's own stock, trigger and target; it is read only while setup is on screen.
-  const estimate = useEstimate(view.address, draft.reserveId, draft.trigger, draft.target, !view.rule.active && view.holdings.length > 0);
   const [topUpText, setTopUpText] = useState("");
   const [ruleDraft, setRuleDraft] = useState({ trigger: DEFAULT_TRIGGER, target: DEFAULT_TARGET });
   const [dismissed, setDismissed] = useState(false);
@@ -187,6 +185,8 @@ export function GuardPanel({
 
   const draftStock = view.holdings.find((h) => h.reserveId === draft.reserveId);
   const draftAllowance = draftStock ? parseAllowance(draft.allowance, draftStock.decimals) : null;
+  // The setup estimate follows the draft's own stock, trigger, target and allowance; it is read only while setup is on screen.
+  const estimate = useEstimate(view.address, draft.reserveId, draft.trigger, draft.target, draftAllowance, !view.rule.active && view.holdings.length > 0);
 
   async function signFirst() {
     if (!wallet) return;

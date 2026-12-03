@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateSentence, estimateWad, parseEstimateBody } from "./estimateText";
+import { estimateKey, estimatePath, estimateSentence, estimateWad, parseEstimateBody } from "./estimateText";
 
 const body = { stockSymbol: "NVDAc", priceAtTrigger: "150.00", repayUsdc: "439.64", stockSold: "2.99540000", healthFactorAfter: "1.49", capped: false, mode: "fork" };
 
@@ -37,5 +37,17 @@ describe("estimateWad", () => {
   it("writes hundredths as an 18-decimal integer string", () => {
     expect(estimateWad(115)).toBe("1150000000000000000");
     expect(estimateWad(161)).toBe("1610000000000000000");
+  });
+});
+
+describe("the allowance is part of the question", () => {
+  it("changes the key when only the allowance changes, so an older answer never shows for a new allowance", () => {
+    expect(estimateKey(5, 115, 125, 1_000_000n)).not.toBe(estimateKey(5, 115, 125, 10_00000000n));
+    expect(estimateKey(5, 115, 125, 1_000_000n)).not.toBe(estimateKey(5, 115, 125, null));
+    expect(estimateKey(5, 115, 125, 7n)).toBe(estimateKey(5, 115, 125, 7n));
+  });
+  it("puts the allowance in token units into the request, and leaves it out when none is typed", () => {
+    expect(estimatePath("0xabc", 5, 115, 125, 1_000_000n)).toBe("/api/estimate/0xabc?reserve=5&trigger=1150000000000000000&target=1250000000000000000&allowance=1000000");
+    expect(estimatePath("0xabc", 5, 115, 125, null)).not.toContain("allowance");
   });
 });

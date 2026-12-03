@@ -50,3 +50,14 @@ export function estimateSentence(state: EstimateState, triggerHundredths: number
     }
   }
 }
+
+/** The question the estimate answers. The allowance is part of it: the guard caps the repay by it. */
+export function estimateKey(reserveId: number, trigger: number, target: number, allowance: bigint | null): string {
+  return `${reserveId}:${trigger}:${target}:${allowance === null ? "none" : allowance}`;
+}
+
+/** The page server route for one estimate. The allowance (token units) is sent only when a valid one is typed. */
+export function estimatePath(address: string, reserveId: number, trigger: number, target: number, allowance: bigint | null): string {
+  const base = `/api/estimate/${address}?reserve=${reserveId}&trigger=${estimateWad(trigger)}&target=${estimateWad(target)}`;
+  return allowance === null ? base : `${base}&allowance=${allowance}`;
+}

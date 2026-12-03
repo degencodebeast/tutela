@@ -18,6 +18,7 @@ const SUFFIX = builderCodeSuffix((JSON.parse(readFileSync(path.join(process.cwd(
 
 const spoke = "0x17905Db0e4A3514467539956c084180616AE7B8D" as const;
 const giver = "0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08" as const;
+const taker = "0x8481204E528735aF2F3391AD98f36E757A56D695" as const;
 const hub = "0xa4d5947Eb727A052bae69C593FfC84247EC9864E" as const;
 
 const rpcClient = createPublicClient({ transport: http(RPC) });
@@ -321,6 +322,23 @@ test("fork case 1: approvals removed shows its own status and Turn off and on ag
   await expect(page.getByTestId("target-value")).toHaveText("1.25");
   await expect(page.locator("#allowance")).toHaveValue("10");
   await expect(page.getByText("Allowance resets to the default")).toBeVisible();
+  await runSetup(page, null);
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard on", { timeout: 20_000 });
+  await keepHashes(page);
+});
+
+test("fork case 1b: the Taker approval removed alone says the guard is off and why, and Turn off and on again restores it", async ({ page }) => {
+  // Only the Taker's approval goes; the Giver's stays.
+  await asBorrower(spoke, encodeFunctionData({ abi: parseAbi(["function setUserPositionManager(address positionManager, bool approve)"]), functionName: "setUserPositionManager", args: [taker, false] }));
+  await openLoan(page);
+  await connectWallet(page);
+  await expect(page.getByTestId("guard-plate")).toHaveText("Guard cannot act", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-banner")).toContainText(
+    "The guard is off: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Allowance after: 10 NVDAc.",
+  );
+  await page.getByRole("button", { name: "Turn off and on again" }).click();
+  await page.getByRole("button", { name: "Turn guard off" }).click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off. Review the form and turn it on again.", { timeout: 20_000 });
   await runSetup(page, null);
   await expect(page.getByTestId("guard-word")).toHaveText("Guard on", { timeout: 20_000 });
   await keepHashes(page);
