@@ -1,0 +1,68 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GuardView } from "@/lib/guardView";
+import { find, mount } from "../../hookHarness";
+
+vi.mock("react", async (importOriginal) => (await import("../../hookHarness")).reactWithRuntime(await importOriginal<object>()));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("../../WalletConnection", () => ({ useWalletConnection: () => ({ wallet: {}, walletReady: true }), WalletBar: () => null }));
+vi.mock("../../loan/[address]/GuardPanel", () => ({ GuardPanel: () => null }));
+const sendBorrow = vi.fn();
+vi.mock("@/lib/flows", () => ({
+  describeFailure: (e: unknown) => ({ text: String(e) }),
+  sendBorrow: (...a: unknown[]) => sendBorrow(...a),
+  sendDeposit: vi.fn(),
+  suppliedAssets: vi.fn(async () => 0n),
+  tokenBalance: vi.fn(async () => 0n),
+}));
+
+const { BorrowPanel } = await import("./BorrowPanel");
+
+const view = { address: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65", holdings: [], healthFactor: null, hasLoan: false } as unknown as GuardView;
+const stocks = [{ reserveId: 5, symbol: "NVDAc", decimals: 8, underlying: "0x0000000000000000000000000000000000000005" as const }];
+
+describe("BorrowPanel and the health factor after read", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fetchMock.mockReset().mockImplementation(async () => new Response(JSON.stringify({ now: "1.50", after: "1.50", allowed: true })));
+    vi.stubGlobal("fetch", fetchMock);
+    sendBorrow.mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const readsFor = (units: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(`amount=${units}&`) || String(url).endsWith(`amount=${units}`)).length;
+
+  it("starts no read while a borrow is being sent, and one fresh read when the send ends", async () => {
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const input = (id: string) => find(panel.tree(), (p) => p.id === id).props as { onChange: (e: unknown) => void };
+    input("borrow-amount").onChange({ target: { value: "1" } });
+    await panel.settle();
+    vi.advanceTimersByTime(300);
+    await panel.settle();
+    expect(readsFor("1000000")).toBe(1);
+
+    (find(panel.tree(), (p) => p.type === "checkbox").props as { onChange: (e: unknown) => void }).onChange({ target: { checked: true } });
+    await panel.settle();
+    let failSend: (e: Error) => void = () => {};
+    sendBorrow.mockReturnValue(new Promise((_, reject) => (failSend = reject)));
+    void (find(panel.tree(), (p) => p.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
+    await panel.settle();
+    expect(sendBorrow).toHaveBeenCalledTimes(1);
+    expect(readsFor("1000000")).toBe(2); // the send's own fresh read
+
+    // The user changes the amount while the send is pending: no read for the new amount may start.
+    input("borrow-amount").onChange({ target: { value: "2" } });
+    await panel.settle();
+    vi.advanceTimersByTime(5_000);
+    await panel.settle();
+    expect(readsFor("2000000")).toBe(0);
+
+    failSend(new Error("rejected"));
+    await panel.settle();
+    vi.advanceTimersByTime(300);
+    await panel.settle();
+    expect(readsFor("2000000")).toBe(1);
+  });
+});
