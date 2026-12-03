@@ -36,6 +36,35 @@ contract TutelaGuardCooldownForkTest is GuardFork {
         assertGt(LOAN.getUserAccountData(borrower).healthFactor, hfBefore, "runs again when the cooldown ends");
     }
 
+    /// A health factor after the call exactly at the target starts the cooldown: the target counts as reached. A
+    /// capped slice is measured once with a far target, then the target is set to the health factor it gave. The
+    /// guard sizes at the floor, so its repay to that target is above the cap and the same capped slice runs again.
+    function test_healthFactorAfterExactlyAtTheTarget_startsTheFullCooldown() public {
+        uint256 cap = 2_000e6;
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 100e8);
+        _priceFallsTo(NVDAC, 1.1e18);
+        vm.prank(deployer);
+        guard.lowerSliceCap(NVDAC, cap);
+        vm.prank(borrower);
+        guard.setRule(1.15e18, 1.6e18);
+
+        uint256 snap = vm.snapshotState();
+        vm.prank(keeper);
+        guard.protect(borrower, false, type(uint256).max);
+        uint256 reached = LOAN.getUserAccountData(borrower).healthFactor;
+        vm.revertToState(snap);
+        assertGe(reached, 1.2e18, "a target the rule allows");
+
+        vm.prank(borrower);
+        guard.setRule(1.15e18, reached);
+        assertEq(guard.previewProtect(borrower, false, type(uint256).max).repay, cap, "the cap still binds");
+        vm.prank(keeper);
+        guard.protect(borrower, false, type(uint256).max);
+        assertEq(LOAN.getUserAccountData(borrower).healthFactor, reached, "exactly at the target");
+        assertEq(guard.budgetOf(borrower).cooldownEnds, block.timestamp + guard.FULL_COOLDOWN(), "cooldown starts");
+    }
+
     /// A repay that leaves the loan under the target starts no cooldown: only the window's budget waits.
     function test_repayUnderTheTarget_startsNoCooldown() public {
         guard = _deployGuard(_caps(1_000e6));
