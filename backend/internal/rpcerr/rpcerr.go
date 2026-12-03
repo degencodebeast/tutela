@@ -5,6 +5,7 @@
 package rpcerr
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -30,7 +31,14 @@ func Safe(err error) error {
 	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
-		return &safeError{"rpc transport error: " + urlErr.Op}
+		msg := "rpc transport error: " + urlErr.Op
+		switch {
+		case errors.Is(urlErr.Err, context.Canceled):
+			msg += " (request canceled)"
+		case errors.Is(urlErr.Err, context.DeadlineExceeded):
+			msg += " (deadline exceeded)"
+		}
+		return &safeError{msg}
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) {
