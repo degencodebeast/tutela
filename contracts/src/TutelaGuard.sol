@@ -271,11 +271,11 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         return _budgets[borrower];
     }
 
-    /// The repay still allowed in the borrower's current window: the guarded stock's slice cap less the repay
-    /// counted in the window. 0 with no rule on.
+    /// The repay a protect may make now: the guarded stock's slice cap less the repay counted in the borrower's
+    /// current window. 0 with no rule on, and 0 during the full cooldown, when no protect runs.
     function budgetLeft(address borrower) external view returns (uint256) {
         Rule memory rule = _rules[borrower];
-        if (!rule.active) return 0;
+        if (!rule.active || block.timestamp < _budgets[borrower].cooldownEnds) return 0;
         uint256 cap = _sliceCaps[rule.guardedStock];
         uint256 used = _repaidInWindow(borrower);
         return cap > used ? cap - used : 0;
