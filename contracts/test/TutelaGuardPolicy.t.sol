@@ -268,6 +268,27 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         guard.protect(borrower, false, 5e6);
     }
 
+    /// Farming one window: twenty cut 5 USDC calls, one cut 895 USDC call, then the 5 USDC budget left, uncut. The
+    /// borrower pays 1.095000 USDC of tips for 1,000 repaid: the share of 1,000 (1.000000) and less than one minimum
+    /// tip more (0.095000). Then the window is full and every call is refused.
+    function test_tip_farmingOneWindow_costsTheBorrowerAtMostOneMinimumTipOverTheShare() public {
+        _bigLoanUnderTrigger();
+        uint256 before = _usdcOf(stranger);
+        for (uint256 i; i < 20; i++) {
+            assertEq(_tipPaidTo(stranger, 5e6), 5_000, "cut: 0.005");
+        }
+        assertEq(_tipPaidTo(stranger, 895e6), 895_000, "cut: the share of 895");
+        assertEq(guard.budgetLeft(borrower), 5e6, "5 left");
+        assertEq(_tipPaidTo(stranger, 5e6), guard.minTip(), "the budget left: uncut, the minimum tip");
+        uint256 tips = _usdcOf(stranger) - before;
+        assertEq(tips, 1_095_000, "1.095000 USDC for 1,000 repaid");
+        assertLe(tips - CAP * 10 / 10_000, guard.minTip(), "at most one minimum tip over the share");
+        assertEq(guard.budgetLeft(borrower), 0, "the window is full");
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.WindowBudgetUsed.selector, CAP, 5e6, CAP));
+        vm.prank(stranger);
+        guard.protect(borrower, false, 5e6);
+    }
+
     /// In a fresh window the budget left is the whole cap, so the rule is the guard's own repay: on the cap path
     /// (cap lowered to 50), 50 is uncut and pays the minimum tip, 50 less one unit is cut and pays the share.
     function test_tip_capPath_freshWindow_amountAtTheCapIsUncut_oneUnitUnderIsCut() public {

@@ -249,14 +249,22 @@ Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block:
 - If the owner raises the minimum tip above 0.10 (it can go to 1.00), a 5 USDC repay falls under it: the X% limit holds
   the tip to 0.10.
 - The minimum repay (5 USDC) is checked against the same gas line: its 0.10 tip covers the minimum-size protect.
-- A call is cut when the caller's amount is under the guard's own repay (after the slice cap, the allowance and the
-  dust rule). A cut call tips only the share, min(0.10% x repay, 25 USDC), with no minimum tip; an amount equal to or
-  above the guard's repay is uncut and keeps the minimum tip (`TutelaGuardPolicy.t.sol`, `test_tip_*`;
-  `TutelaGuardSale.t.sol`, `test_dustRule_tip_*`). The preview gives the tip protect pays, cut or uncut.
+- A call is cut when the caller's amount is under both the guard's own repay (after the slice cap, the allowance and
+  the dust rule) and the budget left in the window. A cut call tips only the share, min(0.10% x repay, 25 USDC), with
+  no minimum tip; a cut call of 26,000 USDC tips the 25 USDC ceiling. An amount equal to or above the smaller of the
+  two is uncut and keeps the minimum tip (`TutelaGuardPolicy.t.sol`, `test_tip_*`; `TutelaGuardSale.t.sol`,
+  `test_dustRule_tip_*`, `test_fullDebt_tip_*`). The preview gives the tip protect pays, cut or uncut.
+- With 990 of a 1,000 USDC cap used, a call for the 10 USDC left is uncut and tips the 0.10 minimum; one unit less is
+  cut and tips 0.009999. At most one such budget-left call per window gets the minimum tip, because the budget left is
+  then 0 and every later call in the window is refused.
 - Farming the borrower with small calls loses money. Twenty cut 5 USDC calls in one window tip 0.100000 USDC in total
   (20 x 0.005), the same as one 100 USDC call's share, where before each paid the 0.10 minimum (2.00 USDC). At the pinned
   block a cut 5 USDC call costs 0.011252 USDC and tips 0.005000: the caller nets -0.006252 USDC per call. The share
   covers the L2 cost of that call only under a base fee of about 0.0022 gwei, under half the pinned block's. (Stand-in)
+- One window farmed in full, cap 1,000 USDC: twenty cut 5 USDC calls (0.005 each), one cut 895 USDC call (0.895), then
+  the 5 USDC budget left, uncut (0.10). The borrower pays 1.095000 USDC of tips for 1,000 repaid: the 1.000000 share
+  and 0.095000 more, under one minimum tip (`test_tip_farmingOneWindow_*`). With the gas above, the farmer's one
+  budget-left call nets at most 0.10 - 0.011255 = 0.088745 USDC per window, and each cut 5 USDC call loses 0.006252.
 
 ### Volume budget, full cooldown and the highest trigger (R2, R27)
 
