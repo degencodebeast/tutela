@@ -145,7 +145,7 @@ test("setup takes two signatures and one transaction; an allowance under one sli
   await expect(page.getByTestId("plate-allowance")).toHaveText("0.01 NVDAc", { timeout: 20_000 });
   // Fork case 3: allowance below one minimum slice.
   await expect(page.getByTestId("guard-plate")).toHaveText("Allowance too low", { timeout: 20_000 });
-  await expect(page.getByTestId("guard-banner")).toContainText("The allowance is too low for the next rescue. Top it up to keep the guard working.", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-banner")).toContainText("The guard is off: its allowance (0.01 NVDAc) is below one minimum slice (", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveCount(0, { timeout: 20_000 });
   const state = await wallet(page);
   expect(state.signed).toBe(2);
@@ -311,7 +311,7 @@ test("fork case 1: approvals removed shows its own status and Turn off and on ag
   await expect(page.getByTestId("guard-plate")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByTestId("guard-banner")).toContainText(
-    "The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Allowance after: 10 NVDAc.",
+    "The guard is off: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Allowance after: 10 NVDAc.",
   );
   await page.getByRole("button", { name: "Turn off and on again" }).click();
   await page.getByRole("button", { name: "Turn guard off" }).click();

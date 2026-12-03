@@ -9,12 +9,18 @@ export type StatusKind =
   | "allowanceTooLow"
   | "stockPaused"
   | "pricesTooOld"
+  | "waiting"
   | "stuck"
   | "on";
 
 const STATUS_KINDS: readonly StatusKind[] = [
-  "off", "stopped", "approvalsRemoved", "notEnoughStock", "allowanceTooLow", "stockPaused", "pricesTooOld", "stuck", "on",
+  "off", "stopped", "approvalsRemoved", "notEnoughStock", "allowanceTooLow", "stockPaused", "pricesTooOld", "waiting", "stuck", "on",
 ];
+
+/** A normal wait of the guard: the cooldown after a protect that reached the target, or a window whose repay budget is used. */
+export type Wait =
+  | { kind: "cooldown"; endsAt: number }
+  | { kind: "window"; endsAt: number; budgetLeft: bigint; minRepay: bigint };
 
 export type Holding = { reserveId: number; symbol: string; decimals: number; supplied: bigint; underlying: Address };
 
@@ -44,6 +50,8 @@ export type GuardView = {
   holdings: Holding[];
   status: { kind: StatusKind; stock?: string };
   stuckReason: string | null;
+  /** Set exactly when the status is "waiting". */
+  wait: Wait | null;
   /** What protect would repay (USDC units) and sell (stock units) right now, from the guard's own previewProtect; null when it would not run. */
   protectPreview: { repay: bigint; slice: bigint } | null;
 };
@@ -72,6 +80,14 @@ function units(v: unknown, what: string): bigint {
 function num(v: unknown, what: string): number {
   if (typeof v !== "number" || !Number.isInteger(v)) throw new Error(`bad ${what} in server response`);
   return v;
+}
+
+function parseWait(v: unknown): Wait {
+  if (!isRecord(v)) throw new Error("bad wait in server response");
+  const endsAt = num(v.endsAt, "wait.endsAt");
+  if (v.kind === "cooldown") return { kind: "cooldown", endsAt };
+  if (v.kind === "window") return { kind: "window", endsAt, budgetLeft: units(v.budgetLeft, "wait.budgetLeft"), minRepay: units(v.minRepay, "wait.minRepay") };
+  throw new Error("bad wait kind in server response");
 }
 
 /** Parses the Go server's /api/guard response at the boundary. */
@@ -122,14 +138,50 @@ export function parseGuardView(raw: unknown): GuardView {
     }),
     status: { kind: kind as StatusKind, ...(typeof raw.status.stock === "string" ? { stock: raw.status.stock } : {}) },
     stuckReason: typeof raw.stuckReason === "string" ? raw.stuckReason : null,
+    wait: parseWait_(raw, kind),
     protectPreview: isRecord(raw.protectPreview) ? { repay: units(raw.protectPreview.repay, "protectPreview.repay"), slice: units(raw.protectPreview.slice, "protectPreview.slice") } : null,
   };
+}
+
+function parseWait_(raw: Record<string, unknown>, kind: string): Wait | null {
+  if (kind === "waiting") return parseWait(raw.wait);
+  return null;
+}
+
+/** USDC units as text with two decimals, rounded down; a whole amount drops its zeros ("5", "4.25"). */
+export function usdcText(units: bigint): string {
+  const cents = units / 10_000n;
+  const whole = cents / 100n;
+  const frac = (cents % 100n).toString().padStart(2, "0").replace(/0+$/, "");
+  return frac === "" ? `${whole}` : `${whole}.${frac}`;
+}
+
+/** A Unix time as UTC text, the same on the server and in the browser. */
+export function utcText(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+}
+
+/** Stock units as text without trailing zeros. */
+function stockText(units: bigint, decimals: number): string {
+  const base = 10n ** BigInt(decimals);
+  const frac = (units % base).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return frac === "" ? `${units / base}` : `${units / base}.${frac}`;
 }
 
 /** The button a banner offers. The page decides what each one does. */
 export type BannerAction = "turnOnAgain" | "leaveOff" | "offAndOn" | "supplyMore" | "changeStock" | "topUp";
 
 export type Banner = { text: string; actions: BannerAction[] };
+
+function waitText(wait: Wait | null): string {
+  if (wait === null) return "The guard is waiting.";
+  const at = utcText(wait.endsAt);
+  if (wait.kind === "cooldown") return `The guard is waiting. It brought your loan to its target a short time ago, so it rests until ${at}. It can act again then.`;
+  if (wait.budgetLeft < wait.minRepay) {
+    return `The guard is waiting for the next window. This window's repay budget is used: ${usdcText(wait.budgetLeft)} USDC left, under the ${usdcText(wait.minRepay)} USDC minimum repay. It can act again at ${at}.`;
+  }
+  return `The guard is waiting. It can repay up to ${usdcText(wait.budgetLeft)} USDC now, and the rest after this window ends at ${at}.`;
+}
 
 /** The one banner for a status (ticket 17 wording). "Top up" shows only when the allowance is the cause. */
 export function bannerFor(v: GuardView): Banner | null {
@@ -143,14 +195,21 @@ export function bannerFor(v: GuardView): Banner | null {
     case "approvalsRemoved": {
       const after = `${defaultAllowance(v.supplied, v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8)} ${stock}`;
       return {
-        text: `The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger ${v.rule.trigger} and target ${v.rule.target} stay. Allowance after: ${after}.`,
+        text: `The guard is off: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger ${v.rule.trigger} and target ${v.rule.target} stay. Allowance after: ${after}.`,
         actions: ["offAndOn"],
       };
     }
     case "notEnoughStock":
       return { text: `Not enough ${stock} left for the next rescue. Supply more ${stock} or choose another guarded stock.`, actions: ["supplyMore", "changeStock"] };
-    case "allowanceTooLow":
-      return { text: "The allowance is too low for the next rescue. Top it up to keep the guard working.", actions: ["topUp"] };
+    case "allowanceTooLow": {
+      const decimals = v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8;
+      return {
+        text: `The guard is off: its allowance (${stockText(v.allowanceLeft, decimals)} ${stock}) is below one minimum slice (${stockText(v.minSlice, decimals)} ${stock}). Top it up to turn it on again.`,
+        actions: ["topUp"],
+      };
+    }
+    case "waiting":
+      return { text: waitText(v.wait), actions: [] };
     case "stockPaused":
       return { text: `Aave paused ${v.status.stock ?? stock}. The guard is waiting.`, actions: [] };
     case "pricesTooOld":
@@ -199,6 +258,7 @@ export function plateFor(v: GuardView): Plate {
     case "stuck":
       return { tone: "near", word: "Protect stuck" };
     case "on":
+    case "waiting":
     case "off": {
       const { trigger, target } = ruleThresholds(v);
       const hf = v.healthFactorWad ?? WAD * 2n;
@@ -223,6 +283,7 @@ export function guardWord(v: GuardView): string | null {
     case "on":
     case "stockPaused":
     case "pricesTooOld":
+    case "waiting":
       return "Guard on";
     default:
       return null;

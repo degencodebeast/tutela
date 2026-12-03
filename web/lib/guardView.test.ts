@@ -37,6 +37,30 @@ describe("parseGuardView", () => {
 
 const view = (over: Partial<Record<string, unknown>>): GuardView => parseGuardView({ ...body, ...over });
 
+describe("normal waits are a wait, never stuck or an error", () => {
+  const when = new Date(1795651425 * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+  it("a cooldown wait says when the guard can act again", () => {
+    const b = bannerFor(view({ status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1795651425 } }));
+    expect(b?.text).toBe(`The guard is waiting. It brought your loan to its target a short time ago, so it rests until ${when}. It can act again then.`);
+    expect(b?.actions).toEqual([]);
+    expect(b?.text).not.toMatch(/stuck|error|failed/i);
+  });
+  it("a window wait with budget left under the minimum repay waits for the next window", () => {
+    const b = bannerFor(view({ status: { kind: "waiting" }, wait: { kind: "window", endsAt: 1795651425, budgetLeft: "4250000", minRepay: "5000000" } }));
+    expect(b?.text).toBe(
+      `The guard is waiting for the next window. This window's repay budget is used: 4.25 USDC left, under the 5 USDC minimum repay. It can act again at ${when}.`,
+    );
+    expect(b?.text).not.toMatch(/stuck|error|failed/i);
+  });
+  it("a window wait with budget left at or above the minimum repay says what the guard can repay now", () => {
+    const b = bannerFor(view({ status: { kind: "waiting" }, wait: { kind: "window", endsAt: 1795651425, budgetLeft: "7250000", minRepay: "5000000" } }));
+    expect(b?.text).toBe(`The guard is waiting. It can repay up to 7.25 USDC now, and the rest after this window ends at ${when}.`);
+  });
+  it("a waiting status without a wait is a bad server answer", () => {
+    expect(() => view({ status: { kind: "waiting" } })).toThrow();
+  });
+});
+
 describe("bannerFor (one banner per status, the ticket's wording)", () => {
   it("has no banner when the guard is on or off", () => {
     expect(bannerFor(view({}))).toBeNull();
@@ -50,7 +74,7 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   it("approvals removed names the old trigger and target and the default allowance after", () => {
     const b = bannerFor(view({ status: { kind: "approvalsRemoved" }, approvals: { giver: false, taker: true } }));
     expect(b?.text).toBe(
-      "The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.15 and target 1.25 stay. Allowance after: 10 NVDAc.",
+      "The guard is off: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.15 and target 1.25 stay. Allowance after: 10 NVDAc.",
     );
     expect(b?.actions).toEqual(["offAndOn"]);
   });
@@ -60,8 +84,8 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
     expect(b?.actions).toEqual(["supplyMore", "changeStock"]);
   });
   it("allowance too low is the only status that offers Top up", () => {
-    const b = bannerFor(view({ status: { kind: "allowanceTooLow" } }));
-    expect(b?.text).toBe("The allowance is too low for the next rescue. Top it up to keep the guard working.");
+    const b = bannerFor(view({ status: { kind: "allowanceTooLow" }, allowanceLeft: "500000000", minSlice: "2617949000" }));
+    expect(b?.text).toBe("The guard is off: its allowance (5 NVDAc) is below one minimum slice (26.17949 NVDAc). Top it up to turn it on again.");
     expect(b?.actions).toEqual(["topUp"]);
     for (const kind of ["on", "off", "stopped", "approvalsRemoved", "notEnoughStock", "stockPaused", "pricesTooOld", "stuck"]) {
       expect(bannerFor(view({ status: { kind } }))?.actions ?? []).not.toContain("topUp");

@@ -53,8 +53,9 @@ describe("WeekendPanel", () => {
   });
   it("a fallback row stays in minutes at 120 min and shows hours above", async () => {
     if (closed.kind !== "ok" || closed.view.kind !== "paused") throw new Error("fixture");
+    const paused = closed.view;
     const at = (ageSeconds: number) => ({ symbol: "TSLAc", aavePriceUsd: "400.00", estimatePriceUsd: "401.00", source: "chainlink" as const, changePercent: "0.3", held: false, ageSeconds });
-    const render = (ageSeconds: number) => html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, stocks: [at(ageSeconds)] } }} />);
+    const render = (ageSeconds: number) => html(<WeekendPanel result={{ kind: "ok", view: { ...paused, stocks: [at(ageSeconds)] } }} />);
     expect(await render(120 * 60)).toContain("updated 120 min ago");
     expect(await render(121 * 60)).toContain("updated 2 h ago");
   });

@@ -67,3 +67,8 @@ export async function fetchLoan(address: Address): Promise<LoanResult> {
     return { kind: "error", message: "The server is not reachable." };
   }
 }
+
+/** The guard refuses for a normal wait (cooldown or the window's repay budget): a wait, not a fault. */
+export function isWaitRefusal(reason: string): boolean {
+  return reason.startsWith("InCooldown(") || reason.startsWith("WindowBudgetUsed(");
+}

@@ -10,7 +10,7 @@ import { limitsSummary, percent } from "@/lib/guardLimits";
 import { guardLimits } from "@/lib/termsConfig";
 import { fetchGuard } from "@/lib/guardApi";
 import { fetchWeekendWarning } from "@/lib/weekendApi";
-import { fetchLoan, isAddress, type ProtectCheck, type Receipt } from "@/lib/loanApi";
+import { fetchLoan, isAddress, isWaitRefusal, type ProtectCheck, type Receipt } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +20,7 @@ function ProtectCheckLine({ check }: { check: ProtectCheck }) {
     case "wouldSucceed":
       return <p>Protect would run now.</p>;
     case "wouldRevert":
+      if (isWaitRefusal(check.reason)) return <p data-testid="protect-waits">Protect would wait: the guard is resting. Its status above says until when.</p>;
       return (
         <p>
           Protect would revert: <code data-testid="revert-reason">{check.reason}</code>
