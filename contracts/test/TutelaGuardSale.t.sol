@@ -493,6 +493,7 @@ contract TutelaGuardSaleForkTest is GuardFork {
         assertEq(IERC20(USDC).balanceOf(keeper) - before, cut.tip, "protect pays the preview's tip");
     }
 
+    /// Covers: own repay under the budget left.
     /// Dust path at the edge: an amount equal to the guard's repay (the whole debt) is uncut and pays the minimum
     /// tip; one unit under it is cut and pays the share.
     function test_dustRule_tip_amountEqualToTheFullRepayIsUncut_oneUnitUnderIsCut() public {
@@ -510,6 +511,35 @@ contract TutelaGuardSaleForkTest is GuardFork {
         assertEq(_keeperTip(liveDebt - 1), (liveDebt - 1) / 1_000, "one unit under: cut, the share");
     }
 
+    /// Covers: tiny remainder. Boundary pin: a 1 USDC debt with the slice cap lowered to that debt, so the budget
+    /// left is 1 USDC. A stranger's call for the budget left is uncut, and its tip is held to X% (2%): 0.020000 USDC,
+    /// not the minimum tip. A remainder this small is only allowed when it is the full debt.
+    function test_fullDebt_tip_tinyBudgetLeft_callForItIsUncut_tipIsTwoPercent() public {
+        address stranger = makeAddr("stranger");
+        uint256 price = ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
+        _supply(NVDAC, 2e8 * 1e8 / price);
+        _borrowExactly(1e6);
+        _setup(NVDAC, type(uint256).max);
+        _priceFallsTo(NVDAC, 0.85e18);
+        _poolFollowsOracle(NVDAC);
+        uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        // The spoke adds the borrow's first interest unit, so the debt is 1 USDC plus at most 1 unit.
+        assertApproxEqAbs(liveDebt, 1e6, 1, "a 1 USDC debt");
+        vm.prank(deployer);
+        guard.lowerSliceCap(NVDAC, liveDebt);
+        uint256 left = guard.budgetLeft(borrower);
+        assertEq(left, liveDebt, "1 USDC of budget left");
+        uint256 previewTip = guard.previewProtect(borrower, false, left).tip;
+        uint256 before = IERC20(USDC).balanceOf(stranger);
+        vm.prank(stranger);
+        guard.protect(borrower, false, left);
+        uint256 tip = IERC20(USDC).balanceOf(stranger) - before;
+        assertEq(tip, 20_000, "uncut, held to 2%: 0.020000 USDC");
+        assertEq(previewTip, tip, "the preview's tip is the tip paid");
+        assertEq(guard.budgetLeft(borrower), 0, "nothing left");
+    }
+
+    /// Covers: own repay under the budget left (the full debt, an exception to the minimum repay).
     /// Full-debt path: a debt under the minimum repay is repaid in full. The amount equal to it is uncut (its tip is
     /// the X% bound, 2% of the debt); one unit under it is refused by the minimum repay, by protect and preview alike.
     function test_fullDebt_tip_amountEqualToTheDebtIsUncut_oneUnitUnderIsRefused() public {

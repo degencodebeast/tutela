@@ -226,6 +226,7 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(_usdcOf(stranger) - before, 100_000, "0.100000 USDC for 100 USDC repaid");
     }
 
+    /// Covers: the edge of the min (own-repay side); own repay under the budget left.
     /// An uncut call on a small loan still pays the minimum tip. Here the guard's own repay is smaller than the
     /// budget left (the whole cap), so it is the bound: an amount equal to it is uncut and one unit under it is cut
     /// (the edge on the own-repay side of the min); an amount between the own repay and the budget left is uncut too.
@@ -250,6 +251,7 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(_tipPaidTo(stranger, cut), cut * 10 / 10_000, "cut: the share, no minimum");
     }
 
+    /// Covers: the edge of the min (budget-left side); refused after the budget is used.
     /// A call is uncut when its amount reaches the smaller of the guard's own repay and the budget left. With 990 of
     /// the 1,000 cap used, the budget left is the bound: a call for the 10 left is uncut and pays the minimum tip; one
     /// unit less is cut and pays the share (the edge on the budget-left side of the min). After it the budget left is
@@ -274,6 +276,7 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         guard.protect(borrower, false, 5e6);
     }
 
+    /// Covers: tiny remainder (under the minimum repay; the paid case is in TutelaGuardSale.t.sol).
     /// A tiny remainder: with 1 USDC of budget left, a call for it is refused by the minimum repay (5 USDC) before any
     /// tip, whether cut or uncut, so it pays no tip. A tip held to X% (2%) of the repay is only reachable on the
     /// full-debt path (TutelaGuardSale.t.sol, test_fullDebt_tip_*).
@@ -291,6 +294,7 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         guard.protect(borrower, false, 1e6);
     }
 
+    /// Covers: order of calls.
     /// Order in one window: a keeper's cut call, then a stranger's call for the remainder. Exactly one minimum tip
     /// is paid in the window: the cut call tips its share, the remainder call the minimum.
     function test_tip_keeperCutThenRemainder_paysExactlyOneMinimumTipInTheWindow() public {
@@ -319,6 +323,7 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(_tipPaidTo(stranger, repay - 1), (repay - 1) / 1_000, "one unit under: cut");
     }
 
+    /// Covers: order of calls; refused after the budget is used.
     /// Farming one window: twenty cut 5 USDC calls, one cut 895 USDC call, then the 5 USDC budget left, uncut. The
     /// borrower pays 1.095000 USDC of tips for 1,000 repaid: the share of 1,000 (1.000000) and less than one minimum
     /// tip more (0.095000). Then the window is full and every call is refused.
@@ -340,6 +345,7 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         guard.protect(borrower, false, 5e6);
     }
 
+    /// Covers: own repay under (here equal to) the budget left.
     /// In a fresh window the budget left is the whole cap, so the rule is the guard's own repay: on the cap path
     /// (cap lowered to 50), 50 is uncut and pays the minimum tip, 50 less one unit is cut and pays the share.
     function test_tip_capPath_freshWindow_amountAtTheCapIsUncut_oneUnitUnderIsCut() public {
