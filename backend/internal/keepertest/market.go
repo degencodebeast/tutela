@@ -9,11 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
 
@@ -53,6 +55,9 @@ type Market struct {
 	pool   common.Address
 	oracle common.Address
 	round  *big.Int
+	// who sends the scripted transactions. It is random for each market: a fixed sender would make the same transaction
+	// (same hash) in every test, and the fork can refuse a hash it has seen before a snapshot revert.
+	who common.Address
 }
 
 // NewMarket etches the stock's feed (keeping its current price, update time now) and the pool mover.
@@ -63,7 +68,11 @@ func NewMarket(ctx context.Context, client *rpc.Client, cfg config.Config, root 
 	if err := fork.InstallStandIn(ctx, client, root, cfg); err != nil {
 		return nil, err
 	}
-	m := &Market{Client: client, Cfg: cfg, Root: root, Stock: stock}
+	k, err := crypto.GenerateKey()
+	if err != nil {
+		return nil, err
+	}
+	m := &Market{Client: client, Cfg: cfg, Root: root, Stock: stock, who: crypto.PubkeyToAddress(k.PublicKey)}
 	oracle, err := m.callAddr(ctx, cfg.Spoke, "ORACLE")
 	if err != nil {
 		return nil, err
@@ -140,15 +149,33 @@ func (m *Market) send(ctx context.Context, to common.Address, method string, arg
 	if err != nil {
 		return err
 	}
-	who := common.HexToAddress("0x0000000000000000000000000000000000f00d01")
+	who := m.who
 	if err := m.Client.CallContext(ctx, nil, "anvil_setBalance", who, hexutil.EncodeBig(big.NewInt(1e18))); err != nil {
 		return errors.New("fund scripter failed")
 	}
 	if err := m.Client.CallContext(ctx, nil, "anvil_impersonateAccount", who); err != nil {
 		return errors.New("impersonate scripter failed")
 	}
-	_, err = fork.Send(ctx, m.Client, who, to, data)
-	return err
+	hash, err := fork.Send(ctx, m.Client, who, to, data)
+	if err != nil {
+		return fmt.Errorf("%w; %s", err, m.diagnose(hash, who))
+	}
+	return nil
+}
+
+// diagnose says what the node knows about a transaction that got no receipt: whether it holds the transaction, the
+// sender's nonce (latest and pending) and the pool counts.
+func (m *Market) diagnose(hash common.Hash, who common.Address) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var tx map[string]any
+	_ = m.Client.CallContext(ctx, &tx, "eth_getTransactionByHash", hash)
+	var latest, pending hexutil.Uint64
+	_ = m.Client.CallContext(ctx, &latest, "eth_getTransactionCount", who, "latest")
+	_ = m.Client.CallContext(ctx, &pending, "eth_getTransactionCount", who, "pending")
+	var pool map[string]any
+	_ = m.Client.CallContext(ctx, &pool, "txpool_status")
+	return fmt.Sprintf("diagnosis: node has tx=%v blockNumber=%v nonce latest=%d pending=%d txpool=%v", tx != nil, tx["blockNumber"], latest, pending, pool)
 }
 
 // OraclePrice is the Aave oracle's price of the stock now (8 decimals).
@@ -203,11 +230,30 @@ func (m *Market) PoolPrice(ctx context.Context) (*big.Int, error) {
 	return num.Div(num, new(big.Int).Mul(sqrt, sqrt)), nil
 }
 
-// MovePool trades the pool to usdcPerStock (18 decimals): stock is sold into it to lower the price.
+// MovePool trades the pool to usdcPerStock (18 decimals): stock is sold into it to lower the price. A move of more than
+// 3% goes in steps of at most 3%, each its own transaction with no time between: one large swap crosses many cold
+// price ticks and can take the fork longer than the 60 s that Send waits for a receipt.
 func (m *Market) MovePool(ctx context.Context, usdcPerStock *big.Int) error {
-	num := new(big.Int).Lsh(big.NewInt(1), 192)
-	num.Mul(num, new(big.Int).Exp(big.NewInt(10), big.NewInt(20), nil)).Div(num, usdcPerStock)
-	return m.send(ctx, moverAddress, "moveTo", m.pool, new(big.Int).Sqrt(num))
+	for {
+		now, err := m.PoolPrice(ctx)
+		if err != nil {
+			return err
+		}
+		step := new(big.Int).Set(usdcPerStock)
+		floor := new(big.Int).Mul(now, big.NewInt(97))
+		floor.Div(floor, big.NewInt(100))
+		if now.Cmp(usdcPerStock) > 0 && floor.Cmp(usdcPerStock) > 0 {
+			step = floor
+		}
+		num := new(big.Int).Lsh(big.NewInt(1), 192)
+		num.Mul(num, new(big.Int).Exp(big.NewInt(10), big.NewInt(20), nil)).Div(num, step)
+		if err := m.send(ctx, moverAddress, "moveTo", m.pool, new(big.Int).Sqrt(num)); err != nil {
+			return err
+		}
+		if step.Cmp(usdcPerStock) == 0 {
+			return nil
+		}
+	}
 }
 
 // PoolAtOracle moves the pool to the oracle price (USDC per whole stock = stock price / USDC price).
