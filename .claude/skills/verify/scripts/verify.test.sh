@@ -103,13 +103,15 @@ mkdir -p ../logs; echo png > ../logs/region-page.png; echo png > ../logs/terms-p
 echo "${FAKE_NPX_LINE:-  5 passed (1s)}"
 FAKE
 chmod +x "$tmp/fakenpx/npx"
+# verify.sh also parses the gap history file with `cd backend && go test ...`: the stand-in repo gets an empty backend/ and a go that passes.
+printf '#!/bin/sh\nexit 0\n' > "$tmp/fakenpx/go"; chmod +x "$tmp/fakenpx/go"
 page_ok='#!/usr/bin/env bash
 cd "$(dirname "$0")/.."
 echo "Staged loan: x"; echo "  2 passed"; echo png > logs/walking-path.png
 mkdir -p web/.next; echo id > web/.next/BUILD_ID
 '
 r="$(new_repo full 'echo $$ > logs/anvil.pid; exit 0')"
-printf '%s' "$page_ok" > "$r/scripts/page-path.sh"
+printf '%s' "$page_ok" > "$r/scripts/page-path.sh"; mkdir -p "$r/backend"
 cp "$here/scan.sh" "$r/.claude/skills/verify/scripts/"
 printf "PATTERN='zzmadeupname'\n" > "$r/pattern.sh"
 out="$(cd "$r" && PATH="$tmp/fakenpx:$PATH" SCAN_PATTERN_FILE="$r/pattern.sh" BASE_RPC_URL=x ./.claude/skills/verify/scripts/verify.sh 2>&1)"; rc=$?
