@@ -37,4 +37,14 @@ describe("redactSecrets", () => {
   it("with no source value set it still removes non-local URLs", () => {
     expect(redactSecrets("x https://rpc.example.invalid/v2/key y", "")).toBe("x <redacted> y");
   });
+
+  it("removes a URL whose slashes are escaped, with another host", () => {
+    const out = redactSecrets('{"error":"https:\\/\\/other.invalid\\/v2\\/KEYESC1234 end"}', SOURCE);
+    expect(out).not.toMatch(/other|KEYESC1234/);
+  });
+
+  it("removes a URL that puts a local name and port before an @ and another host", () => {
+    const out = redactSecrets("a http://localhost:80@evil.invalid/K b http://127.0.0.1:8649@evil.invalid/K2 c", SOURCE);
+    expect(out).not.toMatch(/evil|K2/);
+  });
 });

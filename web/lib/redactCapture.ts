@@ -18,5 +18,6 @@ export function redactSecrets(text: string, source: string): string {
       if (piece.length >= 8 && piece.toLowerCase() !== host.toLowerCase()) out = out.replace(new RegExp(escape(piece), "gi"), "<redacted>");
     }
   }
-  return out.replace(/(?:https?|wss?):\/\/(?!127\.0\.0\.1(?:[:/\s"',)]|$)|localhost(?:[:/\s"',)]|$))[^\s"',)]+/gi, "<redacted>");
+  // Any URL (its slashes may be escaped) unless its host is exactly 127.0.0.1 or localhost, with an optional port, then a path or the end.
+  return out.replace(/(?:https?|wss?):(?:\\?\/){2}(?!(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\\?\/|[\s"',)\\]|$))(?:\\\/|[^\s"',)\\])+/gi, "<redacted>");
 }
