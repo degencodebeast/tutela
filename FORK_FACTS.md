@@ -218,6 +218,55 @@ event.
   stays in the holder. The highest gas is the MSFTc call (3,161,648), not the largest cap. (Stand-in)
 - No test ran out of gas; the default test gas limit was enough.
 
+## Guard policy
+
+Owner: the guard policy tests. Block 62,300,000, run with `FORK_PORT=<port> ./scripts/with-fork.sh forge test -j 1
+--match-path contracts/test/<file> -vv`. Real guard and real pools unless a row says otherwise. (Stand-in) as above.
+
+### Tip X% and the gas of the real protect (R28)
+
+Test: `TutelaGuardTipGas.t.sol`. Each protect is uncut (the caller amount is above the guard's own repay). Before the
+measured call the test marks everything protect touches as cold again (`vm.cool`), so the gas includes first touches.
+Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block: base fee 5,000,000 wei (0.005 gwei,
+`block.basefee`); ETH/USD 1,689.45 from Chainlink ETH/USD on Base 0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70
+(`latestRoundData`, 8 decimals); L1 fee from Base's gas price oracle 0x420000000000000000000000000000000000000F
+(`getL1Fee(calldata)`). Cost = (transaction gas x base fee + L1 fee) x ETH/USD.
+
+| Protect | Repay (USDC) | Execution gas | Transaction gas | L1 fee (wei) | Cost (USDC) | Tip (USDC) | Tip / cost | Base fee where the tip only covers the L2 cost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| NVDAc, minimum size, `test_minimumSizeProtect_tipCoversItsGas` | 5 | 1,310,605 (Stand-in) | 1,332,341 | 508,634,543 | 0.011255 | 0.10 | 8.9 | 0.044 gwei |
+| NVDAc at its cap, `test_nvdacCapProtect_tipCoversItsGas` | 217,916 | 2,385,412 (Stand-in) | 2,407,148 | 508,634,543 | 0.020334 | 25 | 1,229 | 6.1 gwei |
+| MSFTc at its cap, `test_msftcCapProtect_tipCoversItsGas` | 160,765 | 3,883,782 (Stand-in) | 3,905,530 | 508,634,543 | 0.032991 | 25 | 758 | 3.8 gwei |
+
+- X = 2% (`TIP_MAX_BPS` 200) = the minimum tip over the minimum repay (0.10 / 5), so a minimum-size (5 USDC) repay gets
+  the whole 0.10 minimum tip and does not fall under it (`test_tipX_isTheMinimumTipOverTheMinimumRepay`). Repays under
+  5 USDC (only the repay-to-target and full-debt exceptions) get 2% of the repay, under the minimum tip.
+- Each tip covers at least 5 times the transaction's cost at the pinned block (the tests assert it). The minimum-size
+  margin is the smallest: the 0.10 tip stops covering the L2 cost above a base fee of about 0.044 gwei (8.9 times the
+  pinned block's). (Stand-in)
+- If the owner raises the minimum tip above 0.10 (it can go to 1.00), a 5 USDC repay falls under it: the X% limit holds
+  the tip to 0.10.
+- The minimum repay (5 USDC) is checked against the same gas line: its 0.10 tip covers the minimum-size protect.
+
+### Volume budget, full cooldown and the highest trigger (R2, R27, Q62)
+
+| Fact | Test |
+| --- | --- |
+| Per borrower, every caller's repays in one short window (`BUDGET_WINDOW`) add up to at most the guarded stock's slice cap. A protect that would pass it is refused with `WindowBudgetUsed(repaidInWindow, repay, cap)`; the guard never shrinks the repay. A new window starts with the first protect after the old one ends. The window counts the repay the guard made, never the caller's amount. `budgetLeft(borrower)` reads what is left. | `TutelaGuardPolicy.t.sol` (`test_budget_*`), `TutelaGuardCooldown.t.sol` (`test_budget_*`) |
+| A protect after which Aave's health factor is at or above the rule's target stops every protect for that borrower for 15 minutes (`InCooldown(endsAt)`); from `endsAt` on it runs again. A protect that leaves the loan under the target starts no cooldown. The budget and the cooldown belong to the borrower and stay through revoke and setup again. (Stand-in) | `TutelaGuardCooldown.t.sol` |
+| The highest trigger, 1.35, works: with the closest target (1.40) and the highest (1.60), protect from just under 1.35 brings the loan to the target. 1.35 is under the page's 1.4 safe limit and 1.35 + 0.05 fits under the 1.6 highest target. (Stand-in) | `TutelaGuardRefusals.t.sol`, `test_highestTrigger_*` |
+
+### Refusals and the guard off from the wallet alone (Q30, Q39, Q42)
+
+Test: `TutelaGuardRefusals.t.sol`. (Stand-in) for every row.
+
+| Fact | Test |
+| --- | --- |
+| The borrower removes the Giver or the Taker with `spoke.setUserPositionManager(manager, false)`: protect reverts `Unauthorized()` and nothing moves. `previewProtect` still returns a plan: it reads no approval. | `test_giverApprovalRemoved_*`, `test_takerApprovalRemoved_*` |
+| Guarded stock supplied, or the allowance left, under one minimum slice: protect and the preview refuse `RepayBelowMinimum(repay, 5e6)` with repay under 5 USDC. | `test_guardedStockUnderOneMinimumSlice_isRefused`, `test_allowanceLeftUnderOneMinimumSlice_isRefused` |
+| Guard off with no Tutela site, one call from the borrower's wallet: TakerPositionManager 0x8481204E528735aF2F3391AD98f36E757A56D695 `approveWithdraw(spoke 0x17905Db0e4A3514467539956c084180616AE7B8D, reserveId of the guarded stock, spender = the guard, amount 0)`. The allowance left becomes 0 and every protect refuses `RepayBelowMinimum(0, 5e6)`. The guard's rule stays on (`ruleOf(borrower).active`), so a status must read the allowance too. | `test_guardOffWithNoSite_takerApproveWithdrawZero_protectIsRefused` |
+| The borrower supplies then withdraws all of a non-guarded stock and turns its collateral flag off with `spoke.setUsingAsCollateral(reserveId, false, borrower)`. A stranger's 1 unit supplied on the borrower's behalf through the Giver leaves the flag off, and a pause of that stock does not stop protect. With the flag left on (Aave keeps it on after a full withdraw), the stranger's 1 unit makes protect refuse `ReservePaused` during the pause. | `test_flagTurnedOff_*`, `test_flagLeftOn_*` |
+
 ## Page and wallet
 
 Owner: the loan page. Test: `web/e2e/loan-guard.spec.ts` (run by the verify skill), block 62,300,000.
