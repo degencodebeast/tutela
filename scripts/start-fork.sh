@@ -39,10 +39,19 @@ if [ -n "$busy_pid" ]; then
   exit 1
 fi
 
-nohup anvil --quiet --host 127.0.0.1 --port "$FORK_PORT" \
+# FORK_LOG=1 (off by default): anvil logs its requests to logs/anvil.log. Its output goes through a named pipe into
+# scripts/fork-log-filter.sh, which replaces every URL that is not 127.0.0.1 before a byte is written; the unredacted text
+# never touches the disk. Only the output destination and --quiet change; host, port, block and source stay as they are.
+quiet=--quiet fork_out=/dev/null
+if [ -n "${FORK_LOG:-}" ]; then
+  quiet="" fork_out=logs/anvil.fifo
+  rm -f "$fork_out"; mkfifo "$fork_out"
+  nohup scripts/fork-log-filter.sh < "$fork_out" >> logs/anvil.log 2>&1 &
+fi
+nohup anvil $quiet --host 127.0.0.1 --port "$FORK_PORT" \
   --fork-url fork_source --fork-block-number "$FORK_BLOCK" \
   ${FORK_CUPS:+--compute-units-per-second "$FORK_CUPS"} --retries "$FORK_RETRIES" --timeout "$FORK_TIMEOUT_MS" \
-  --fork-retry-backoff "$FORK_RETRY_BACKOFF_MS" >/dev/null 2>&1 &
+  --fork-retry-backoff "$FORK_RETRY_BACKOFF_MS" > "$fork_out" 2>&1 &
 anvil_pid=$!
 echo "$anvil_pid" > "$PID_FILE"
 

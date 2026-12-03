@@ -63,6 +63,12 @@ echo "$out" | grep -q "swap used unknown" && ok "failing sysctl is logged as unk
 echo "vm.swapusage: total = 18432.00M  used = 18400.00M  free = 32.00M  (encrypted)" > "$SW_OUT"; printf '#!/bin/sh\ncat "$SW_OUT"\n' > "$tmp/fakebin/sysctl"
 mp 29; timeout 3 env PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1
 check "high swap with 29% free still waits (swap is no trigger)" "$?" 124
+# FORK_LOG filter: a fork source URL in anvil output is redacted in the stream; a local URL stays.
+out="$(printf 'Fork url: https://example-secret.invalid/abc\nws: wss://other.invalid/k?x=1,\nlisten http://127.0.0.1:8638/x\n' | "$repo/scripts/fork-log-filter.sh")"
+echo "$out" | grep -q "example-secret\|abc\|other.invalid" && bad "fork log filter leaked: $out" || ok "fork log filter redacts non-local URLs"
+echo "$out" | grep -q "^Fork url: <redacted>$" && ok "fork log filter keeps the rest of the line" || bad "fork log filter line: $out"
+echo "$out" | grep -q "http://127.0.0.1:8638/x" && ok "fork log filter keeps a local URL" || bad "local URL lost: $out"
+grep -q "fork-log-filter.sh" "$repo/scripts/start-fork.sh" && ok "start-fork.sh sends FORK_LOG output through the filter" || bad "start-fork.sh does not use the filter"
 # the setting is one named value, and a bad value is refused
 printf '#!/bin/sh\ncat "$MP_OUT"\n' > "$tmp/fakebin/memory_pressure"; mp 50
 HEAVY_MEM_FREE_PCT=60 timeout 3 env PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1
