@@ -1,117 +1,495 @@
-package keeper_test
+package keeper
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
+	"math/big"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/ethereum/go-ethereum/ethclient"
-	"github.com/ethereum/go-ethereum/rpc"
 
-	"tutela/backend/internal/config"
-	"tutela/backend/internal/fork"
-	"tutela/backend/internal/forktest"
-	"tutela/backend/internal/keeper"
+	"tutela/backend/internal/loan"
 )
 
-func TestProtectOnce_noRule_reportsTheGuardsRefusalAndSendsNothing(t *testing.T) {
-	client, cfg := forktest.Setup(t)
-	ctx := context.Background()
-	eth := ethclient.NewClient(client)
-	nonceBefore, err := eth.NonceAt(ctx, fork.KeeperAccount, nil)
-	if err != nil {
-		t.Fatal(err)
+// Uncut first: the first simulation is maxRepay = the budget left; it passes, so it is sent as it was simulated.
+func TestUncutFirst_simulatesTheBudgetLeft_andSendsThatCall(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	br := r.f.borrower[b]
+	br.BudgetLeft = usdc(750)
+	r.f.borrower[b] = br
+	r.tick(2)
+	if len(r.f.sims) != 1 || r.f.sims[0].max.Cmp(usdc(750)) != 0 {
+		t.Fatalf("sims %+v, want exactly one at the budget left", r.f.sims)
 	}
-
-	result, err := keeper.ProtectOnce(ctx, client, cfg, common.HexToAddress("0x000000000000000000000000000000000000dEaD"))
-	if err != nil {
-		t.Fatalf("keeper: %v", err)
+	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(usdc(750)) != 0 || r.f.sent[0].zero {
+		t.Fatalf("sent %+v, want the simulated call", r.f.sent)
 	}
-	if !strings.HasPrefix(result.RevertReason, "RuleOff(") || result.TxHash != (common.Hash{}) {
-		t.Errorf("result %+v, want the guard's RuleOff refusal and no transaction", result)
-	}
-	nonceAfter, _ := eth.NonceAt(ctx, fork.KeeperAccount, nil)
-	if nonceAfter != nonceBefore {
-		t.Errorf("keeper nonce %d -> %d: a call that would fail was sent", nonceBefore, nonceAfter)
+	if r.k.Status(b).Kind != KindProtected {
+		t.Errorf("status %+v", r.k.Status(b))
 	}
 }
 
-// The keeper sends the same three-argument protect it simulated: protect(borrower, zeroTip, maxRepay), to the
-// guard of the shared config. The old two-argument form has another selector and the real guard would revert it.
-func TestProtectOnce_sendsTheThreeArgumentProtect_thatItSimulated(t *testing.T) {
-	cfg, err := config.Load(forktest.RepoRoot())
-	if err != nil {
-		t.Fatal(err)
+// The cut path: the uncut size oversells; half sells; the call is 75% of the largest passing size (800 repay: 400 passes, 300 sent).
+func TestCutPath_whenUncutOversells_sendsSeventyFivePercentOfTheLargestPassingSize(t *testing.T) {
+	r := newRig(t)
+	b := addr(2)
+	r.f.under(b)
+	r.f.simulate = func(_ common.Address, _ bool, max *big.Int) loan.SimResult {
+		if max.Cmp(usdc(400)) > 0 {
+			return refuse("Oversell", "Oversell(stockIn=1, maxStockIn=0)")
+		}
+		return loan.SimResult{OK: true}
 	}
-	var mu sync.Mutex
-	var simulated, sent string
-	var sentTo string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			ID     json.RawMessage   `json:"id"`
-			Method string            `json:"method"`
-			Params []json.RawMessage `json:"params"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		var msg struct {
-			To    string `json:"to"`
-			Data  string `json:"data"`
-			Input string `json:"input"`
-		}
-		if len(req.Params) > 0 {
-			_ = json.Unmarshal(req.Params[0], &msg)
-		}
-		result := `"0x"`
-		mu.Lock()
-		switch req.Method {
-		case "web3_clientVersion":
-			result = `"anvil/v1"`
-		case "eth_call":
-			simulated = msg.Data + msg.Input
-		case "eth_sendTransaction":
-			sent, sentTo = msg.Data+msg.Input, msg.To
-			result = `"0x` + strings.Repeat("ab", 32) + `"`
-		case "eth_getTransactionReceipt":
-			result = `{"transactionHash":"0x` + strings.Repeat("ab", 32) + `","transactionIndex":"0x0","blockHash":"0x` + strings.Repeat("cd", 32) +
-				`","blockNumber":"0x1","from":"0x0000000000000000000000000000000000000001","to":"0x0000000000000000000000000000000000000002",` +
-				`"cumulativeGasUsed":"0x1","gasUsed":"0x1","contractAddress":null,"logs":[],"logsBloom":"0x` + strings.Repeat("00", 256) +
-				`","status":"0x1","effectiveGasPrice":"0x1","type":"0x0"}`
-		}
-		mu.Unlock()
-		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":` + result + `}`))
-	}))
-	t.Cleanup(srv.Close)
-	client, err := rpc.Dial(srv.URL)
-	if err != nil {
-		t.Fatal(err)
+	r.tick(2)
+	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(usdc(300)) != 0 {
+		t.Fatalf("sent %+v, want 300 USDC (75%% of 400)", r.f.sent)
 	}
-	t.Cleanup(client.Close)
+	if got := r.f.sims[0].max; got.Cmp(usdc(1000)) != 0 {
+		t.Errorf("first simulation at %s, want the uncut budget left 1000 USDC", got)
+	}
+}
 
-	borrower := common.HexToAddress("0x00000000000000000000000000000000000b0b02")
-	result, err := keeper.ProtectOnce(context.Background(), client, cfg, borrower)
-	if err != nil || result.RevertReason != "" {
-		t.Fatalf("result %+v err %v", result, err)
+// Overnight basis: a pool below the oracle makes big sizes oversell; the keeper finds a size that sells.
+func TestOvernightBasis_keeperFindsASizeThatSells(t *testing.T) {
+	r := newRig(t)
+	b := addr(3)
+	r.f.under(b)
+	r.f.simulate = func(_ common.Address, _ bool, max *big.Int) loan.SimResult {
+		if max.Cmp(usdc(100)) > 0 {
+			return refuse("Oversell", "Oversell(stockIn=2, maxStockIn=1)")
+		}
+		return loan.SimResult{OK: true}
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	data := common.FromHex(sent)
-	want := crypto.Keccak256([]byte("protect(address,bool,uint256)"))[:4]
-	if len(data) != 4+3*32 || common.Bytes2Hex(data[:4]) != common.Bytes2Hex(want) {
-		t.Fatalf("sent %x: want the selector %x and 3 words", data, want)
+	r.tick(2)
+	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(usdc(75)) != 0 {
+		t.Fatalf("sent %+v, want 75 USDC (75%% of 100)", r.f.sent)
 	}
-	if sent != simulated {
-		t.Errorf("sent %s differs from the simulated call %s", sent, simulated)
+}
+
+func TestSmallRemainder_underMinRepay_waitsForTheNextWindow_noRetryNoCountNoSpam(t *testing.T) {
+	r := newRig(t)
+	b := addr(4)
+	r.f.under(b)
+	br := r.f.borrower[b]
+	br.BudgetLeft = big.NewInt(4_990_000) // 4.99 USDC, under the 5 USDC minimum
+	br.Budget = Budget{WindowStart: r.f.head.Time, CooldownEnds: 0}
+	r.f.borrower[b] = br
+	r.f.preview = func(common.Address, bool, *big.Int) (Plan, loan.SimResult) {
+		return Plan{}, refuse("RepayBelowMinimum", "RepayBelowMinimum(repay=4990000, minimumRepay=5000000)")
 	}
-	if common.HexToAddress(sentTo) != cfg.Guard {
-		t.Errorf("sent to %s, want the configured guard %s", sentTo, cfg.Guard)
+	r.tick(2)
+	previews := r.f.previews
+	for range 10 {
+		r.tick(2) // 20 s of the 120 s window
 	}
-	if common.BytesToAddress(data[4:36]) != borrower {
-		t.Errorf("borrower word %x", data[4:36])
+	if r.f.previews != previews || len(r.f.sims) != 0 || len(r.f.sent) != 0 {
+		t.Fatalf("previews %d (was %d), sims %d, sent %d: the remainder must wait with no check", r.f.previews, previews, len(r.f.sims), len(r.f.sent))
+	}
+	if s := r.k.Status(b); s.Kind != KindWaiting || s.Failures != 0 || len(r.alerts.got) != 0 {
+		t.Errorf("status %+v alerts %v", s, r.alerts.got)
+	}
+	// The window ends: a fresh budget, and the keeper acts.
+	br.BudgetLeft, br.Budget = usdc(1000), Budget{}
+	r.f.borrower[b] = br
+	r.f.preview = newFake().preview
+	r.tick(200)
+	if len(r.f.sent) != 1 {
+		t.Errorf("sent %d after the window ended", len(r.f.sent))
+	}
+}
+
+// The two exceptions: a remainder under the minimum that the guard allows (the full debt or the repay to target) is sent.
+func TestSmallRemainder_theGuardAllowsIt_isSent(t *testing.T) {
+	r := newRig(t)
+	b := addr(5)
+	r.f.under(b)
+	br := r.f.borrower[b]
+	br.BudgetLeft = big.NewInt(3_210_000)
+	r.f.borrower[b] = br
+	r.f.preview = func(common.Address, bool, *big.Int) (Plan, loan.SimResult) {
+		return Plan{Repay: big.NewInt(3_210_000), Tip: big.NewInt(64_200)}, loan.SimResult{OK: true}
+	}
+	r.tick(2)
+	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(big.NewInt(3_210_000)) != 0 {
+		t.Fatalf("sent %+v", r.f.sent)
+	}
+}
+
+func TestWaits_budgetUsedAndInCooldown_neverCountTowardN_forTheirWholeLength(t *testing.T) {
+	for _, name := range []string{"WindowBudgetUsed", "InCooldown"} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			b := addr(6)
+			r.f.under(b)
+			r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult { return refuse(name, name+"(x=1)") }
+			start := r.f.head.Time
+			br := r.f.borrower[b]
+			br.Budget = Budget{WindowStart: start, CooldownEnds: start + 900}
+			r.f.borrower[b] = br
+			for range 12 {
+				r.tick(70) // far longer than 3 retries; the wait runs to its end
+			}
+			if s := r.k.Status(b); s.Failures != 0 || s.Kind == KindStuck {
+				t.Errorf("status %+v", s)
+			}
+			if len(r.alerts.got) != 0 {
+				t.Errorf("alerts %v", r.alerts.got)
+			}
+		})
+	}
+}
+
+// A call that reverts WindowBudgetUsed at simulation time waits until the window ends, with no count.
+func TestWaits_simulationRefusal_waitsToTheWindowEnd(t *testing.T) {
+	r := newRig(t)
+	b := addr(7)
+	r.f.under(b)
+	start := r.f.head.Time
+	br := r.f.borrower[b]
+	br.Budget = Budget{WindowStart: start}
+	r.f.borrower[b] = br
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult {
+		return refuse("WindowBudgetUsed", "WindowBudgetUsed(repaidInWindow=1, repay=2, cap=3)")
+	}
+	r.tick(2)
+	if s := r.k.Status(b); s.Kind != KindWaiting || s.WakeAt != start+120 {
+		t.Fatalf("status %+v, want waiting to %d", s, start+120)
+	}
+	sims := len(r.f.sims)
+	r.tick(2)
+	if len(r.f.sims) != sims {
+		t.Error("simulated again inside the wait")
+	}
+}
+
+// the jump wait does not count for 120 s, then counts.
+func TestJumpWait_doesNotCountFor120s_thenCounts(t *testing.T) {
+	r := newRig(t)
+	b := addr(8)
+	r.f.under(b)
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult {
+		return refuse("Oversell", "Oversell(stockIn=9, maxStockIn=8)")
+	}
+	r.tick(2) // starts the wait
+	for range 50 {
+		r.tick(2) // 100 s later
+	}
+	if s := r.k.Status(b); s.Detail != "Waiting for prices to settle" || s.Failures != 0 || s.Kind != KindWaiting {
+		t.Fatalf("status %+v after 100 s", s)
+	}
+	for range 15 { // past 120 s
+		r.tick(2)
+	}
+	if s := r.k.Status(b); s.Failures == 0 {
+		t.Fatalf("status %+v: the wait never began to count", s)
+	}
+	if len(r.f.sent) != 0 {
+		t.Error("sent during the jump wait")
+	}
+}
+
+// an empty-data revert is a read failure, retried next tick, never counted and never a stuck alert.
+func TestEmptyDataRevert_isAReadFailure_neverCounted(t *testing.T) {
+	r := newRig(t)
+	b := addr(9)
+	r.f.under(b)
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult {
+		return loan.SimResult{Reason: "reverted without a reason", Empty: true}
+	}
+	for range 8 {
+		r.tick(2)
+	}
+	if s := r.k.Status(b); s.Failures != 0 || s.Kind == KindStuck || len(r.alerts.got) != 0 {
+		t.Fatalf("status %+v alerts %v", s, r.alerts.got)
+	}
+	if len(r.f.sims) != 8 {
+		t.Errorf("%d simulations, want one per tick (retry each tick)", len(r.f.sims))
+	}
+	found := false
+	for _, l := range r.logs {
+		found = found || strings.Contains(l, "no error data")
+	}
+	if !found {
+		t.Error("the read failure was not logged")
+	}
+}
+
+// R20, R54: N counted failures raise one stuck alert with the reason, then back-off, and the size does not change.
+func TestStuck_afterNFailures_oneAlertWithTheReason_thenBackoff_noSizeChange(t *testing.T) {
+	r := newRig(t)
+	b := addr(10)
+	r.f.under(b)
+	const reason = "FeedTooOld(reserveId=5, updatedAt=1700000000)"
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult { return refuse("FeedTooOld", reason) }
+	for range 3 {
+		r.tick(2)
+	}
+	if len(r.alerts.got) != 1 || r.alerts.got[0].Kind != AlertProtectStuck || !strings.Contains(r.alerts.got[0].Text, reason) || r.alerts.got[0].Borrower != b {
+		t.Fatalf("alerts %+v", r.alerts.got)
+	}
+	s := r.k.Status(b)
+	if s.Kind != KindStuck || s.Failures != 3 || s.WakeAt <= r.f.head.Time {
+		t.Fatalf("status %+v", s)
+	}
+	simsAtStuck := len(r.f.sims)
+	r.tick(2)
+	r.tick(2)
+	if len(r.f.sims) != simsAtStuck {
+		t.Error("simulated during the back-off")
+	}
+	for _, c := range r.f.sims {
+		if c.max.Cmp(usdc(1000)) != 0 {
+			t.Errorf("size changed to %s", c.max)
+		}
+	}
+	// Back-off ends, the same failure comes back: still one alert in total, and the back-off grows.
+	first := s.WakeAt - r.f.head.Time
+	r.tick(first + 1)
+	if len(r.alerts.got) != 1 {
+		t.Errorf("alerts %d, want 1", len(r.alerts.got))
+	}
+	if s2 := r.k.Status(b); s2.WakeAt-r.f.head.Time <= first {
+		t.Errorf("back-off %d did not grow from %d", s2.WakeAt-r.f.head.Time, first)
+	}
+}
+
+func TestStuck_clearsWhenTheHealthFactorIsBackAtTheTrigger(t *testing.T) {
+	r := newRig(t)
+	b := addr(11)
+	r.f.under(b)
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult {
+		return refuse("ReservePaused", "ReservePaused(reserveId=5)")
+	}
+	for range 3 {
+		r.tick(2)
+	}
+	lr := r.f.loans[b]
+	lr.HealthFactor = big.NewInt(1.16e18)
+	r.f.loans[b] = lr
+	r.tick(2)
+	if s := r.k.Status(b); s.Kind != KindWatching || s.Failures != 0 {
+		t.Fatalf("status %+v", s)
+	}
+}
+
+func TestStuck_clearsWhenTheCauseIsGone(t *testing.T) {
+	r := newRig(t)
+	b := addr(12)
+	r.f.under(b)
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult {
+		return refuse("ReservePaused", "ReservePaused(reserveId=5)")
+	}
+	for range 3 {
+		r.tick(2)
+	}
+	r.f.simulate = newFake().simulate
+	r.tick(700) // past the back-off
+	if len(r.f.sent) != 1 || r.k.Status(b).Kind != KindProtected || r.k.Status(b).Failures != 0 {
+		t.Fatalf("sent %d status %+v", len(r.f.sent), r.k.Status(b))
+	}
+}
+
+// borrower-state causes mark the loan, send no call, run no simulation and raise no stuck alert.
+func TestBorrowerStateCauses_markTheLoan_noSimulation_noAlert(t *testing.T) {
+	cases := map[loan.StatusKind]Kind{
+		loan.StatusStopped:          KindStoppedByUser,
+		loan.StatusApprovalsRemoved: KindNeedsYou,
+		loan.StatusNotEnoughStock:   KindNeedsYou,
+		loan.StatusAllowanceTooLow:  KindNeedsYou,
+	}
+	for cause, want := range cases {
+		t.Run(string(cause), func(t *testing.T) {
+			r := newRig(t)
+			b := addr(13)
+			r.f.under(b)
+			br := r.f.borrower[b]
+			br.Status = cause
+			r.f.borrower[b] = br
+			for range 6 {
+				r.tick(40)
+			}
+			if r.k.Status(b).Kind != want {
+				t.Errorf("status %+v, want %s", r.k.Status(b), want)
+			}
+			if r.f.previews+len(r.f.sims)+len(r.f.sent) != 0 || len(r.alerts.got) != 0 {
+				t.Errorf("previews %d sims %d sent %d alerts %v", r.f.previews, len(r.f.sims), len(r.f.sent), r.alerts.got)
+			}
+			// The cause is gone: the keeper acts again.
+			br.Status = loan.StatusOn
+			r.f.borrower[b] = br
+			r.tick(40)
+			if len(r.f.sent) != 1 {
+				t.Errorf("sent %d after the cause was gone", len(r.f.sent))
+			}
+		})
+	}
+}
+
+func TestZeroTip_forATinyLoanWhoseTipIsUnderTheMinimumTip(t *testing.T) {
+	r := newRig(t)
+	b := addr(14)
+	r.f.under(b)
+	r.f.preview = func(_ common.Address, zero bool, _ *big.Int) (Plan, loan.SimResult) {
+		tip := big.NewInt(8_000) // 0.008 USDC, under the 0.10 minimum tip
+		if zero {
+			tip = new(big.Int)
+		}
+		return Plan{Repay: usdc(4), Tip: tip}, loan.SimResult{OK: true}
+	}
+	r.tick(2)
+	if len(r.f.sent) != 1 || !r.f.sent[0].zero || !r.f.sims[0].zero {
+		t.Fatalf("sent %+v sims %+v, want a zero-tip call simulated and sent", r.f.sent, r.f.sims)
+	}
+}
+
+func TestNormalLoan_asksForTheTip(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(15))
+	r.tick(2)
+	if len(r.f.sent) != 1 || r.f.sent[0].zero {
+		t.Fatalf("sent %+v", r.f.sent)
+	}
+}
+
+// R54: a restart scans from the deploy block; an event for a revoked rule removes the loan.
+func TestRestart_scansFromTheDeployBlock_andRevokeRemovesTheLoan(t *testing.T) {
+	r := newRig(t)
+	a, b := addr(16), addr(17)
+	r.f.under(a)
+	r.f.under(b)
+	r.f.events[50] = []RuleEvent{{Borrower: b, Revoked: true}}
+	r.tick(2)
+	if r.f.scans[0][0] != r.f.deploy {
+		t.Errorf("first scan from %d, want the deploy block %d", r.f.scans[0][0], r.f.deploy)
+	}
+	if got := r.k.Watched(); len(got) != 1 || got[0] != a {
+		t.Errorf("watched %v, want only the loan that was not revoked", got)
+	}
+	r.tick(2)
+	if last := r.f.scans[len(r.f.scans)-1]; last[0] != 101+0 && last[0] <= r.f.scans[0][1] {
+		t.Errorf("second scan %v repeats covered blocks", last)
+	}
+}
+
+func TestRuleScan_isBoundedPerQuery(t *testing.T) {
+	r := newRig(t)
+	r.f.deploy = 1
+	r.f.head.Number = 25_000
+	r.k.set.ScanRange = 10_000
+	r.tick(2)
+	if len(r.f.scans) != 3 {
+		t.Fatalf("scans %v, want 3 ranges", r.f.scans)
+	}
+}
+
+// R19: nothing above the trigger.
+func TestAboveTrigger_nothingIsSimulatedOrSent(t *testing.T) {
+	r := newRig(t)
+	b := addr(18)
+	r.f.under(b)
+	lr := r.f.loans[b]
+	lr.HealthFactor = big.NewInt(1.30e18)
+	r.f.loans[b] = lr
+	r.tick(2)
+	if r.f.previews+len(r.f.sims)+len(r.f.sent) != 0 {
+		t.Error("acted on a loan above its trigger")
+	}
+}
+
+// R19: nothing after revoke (the rule is no longer active).
+func TestAfterRevoke_nothingIsSent_andTheLoanIsDropped(t *testing.T) {
+	r := newRig(t)
+	b := addr(19)
+	r.f.under(b)
+	lr := r.f.loans[b]
+	lr.Active = false
+	r.f.loans[b] = lr
+	r.tick(2)
+	if len(r.f.sent) != 0 || len(r.k.Watched()) != 0 {
+		t.Errorf("sent %d watched %v", len(r.f.sent), r.k.Watched())
+	}
+}
+
+// R54: two loans crossing in one block are both sent, in order.
+func TestTwoLoansInOneBlock_bothAreSent(t *testing.T) {
+	r := newRig(t)
+	a, b := addr(20), addr(21)
+	r.f.under(a)
+	r.f.under(b)
+	r.tick(2)
+	if len(r.f.sent) != 2 || r.f.sent[0].b == r.f.sent[1].b {
+		t.Fatalf("sent %+v", r.f.sent)
+	}
+	if r.f.loansCalls != 1 {
+		t.Errorf("%d batched reads for 2 loans, want 1", r.f.loansCalls)
+	}
+}
+
+// A sent protect that reverts because the price recovered is not a failure; one that reverts with the price still low is.
+func TestSentProtectReverts_priceRecovered_notCounted_otherwiseCounted(t *testing.T) {
+	r := newRig(t)
+	b := addr(22)
+	r.f.under(b)
+	r.f.receipt = Receipt{Success: false}
+	r.tick(2)
+	if s := r.k.Status(b); s.Failures != 1 {
+		t.Fatalf("status %+v, want one failure for a race with the price still low", s)
+	}
+	// Now the price recovers between simulation and mining: re-reading the loan shows it above the trigger.
+	r2 := newRig(t)
+	r2.f.under(b)
+	r2.f.receipt = Receipt{Success: false}
+	r2.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult {
+		lr := r2.f.loans[b]
+		lr.HealthFactor = big.NewInt(1.2e18)
+		r2.f.loans[b] = lr
+		return loan.SimResult{OK: true}
+	}
+	r2.tick(2)
+	if s := r2.k.Status(b); s.Failures != 0 || s.Kind == KindStuck {
+		t.Fatalf("status %+v, want no failure after the price recovered", s)
+	}
+}
+
+// R20: down alert when the RPC cannot be reached; no heartbeat then; recovery is reported.
+func TestRPCDown_alertAfterDownAfterTicks_noHeartbeat_thenRecovery(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(23))
+	r.tick(2)
+	if r.beats.n != 1 {
+		t.Fatalf("heartbeats %d after a healthy cycle", r.beats.n)
+	}
+	r.f.headErr = errDown
+	for range 4 {
+		_ = r.k.Tick(context.Background())
+	}
+	if len(r.alerts.got) != 1 || r.alerts.got[0].Kind != AlertRPCDown {
+		t.Fatalf("alerts %+v, want one down alert", r.alerts.got)
+	}
+	if r.beats.n != 1 {
+		t.Errorf("heartbeat during the outage: %d", r.beats.n)
+	}
+	r.f.headErr = nil
+	r.tick(2)
+	if len(r.alerts.got) != 2 || r.alerts.got[1].Kind != AlertRPCUp || r.beats.n != 2 {
+		t.Errorf("alerts %+v beats %d", r.alerts.got, r.beats.n)
+	}
+}
+
+func TestLowGas_oneAlertBelowTheLevel(t *testing.T) {
+	r := newRig(t)
+	r.f.balance = big.NewInt(1e15) // under the 0.01 ETH default level
+	r.tick(2)
+	r.tick(2)
+	n := 0
+	for _, a := range r.alerts.got {
+		if a.Kind == AlertLowGas {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("low-gas alerts %d, want 1", n)
 	}
 }

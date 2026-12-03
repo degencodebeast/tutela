@@ -88,6 +88,11 @@ func ArmGuard(ctx context.Context, client *rpc.Client, cfg config.Config, borrow
 			return err
 		}
 	}
+	// The storage write above emits no event. The keeper finds rules from the guard's RuleSet events, so the borrower
+	// sets the same rule through setRule, which emits one.
+	if err := send(ctx, client, borrower, cfg.Guard, cfg.GuardABI, "setRule", trigger, target); err != nil {
+		return err
+	}
 	return checkRule(ctx, client, cfg, borrower, trigger)
 }
 

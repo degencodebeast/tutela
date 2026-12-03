@@ -18,6 +18,7 @@ import (
 	"tutela/backend/internal/fork"
 	"tutela/backend/internal/forktest"
 	"tutela/backend/internal/keeper"
+	"tutela/backend/internal/keepertest"
 	"tutela/backend/internal/loan"
 	"tutela/backend/internal/server"
 )
@@ -94,12 +95,12 @@ func TestLoanRoute_afterKeeperProtect_listsTheGuardsReceipt(t *testing.T) {
 	if err := fork.ArmGuard(ctx, client, cfg, borrower, fork.ArmedTrigger, fork.ArmedTarget, fork.ArmedAllowance); err != nil {
 		t.Fatalf("arm: %v", err)
 	}
-	result, err := keeper.ProtectOnce(ctx, client, cfg, borrower)
-	if err != nil {
+	rig := keepertest.New(t, client, cfg)
+	if err := rig.Keeper.Tick(ctx); err != nil {
 		t.Fatalf("keeper: %v", err)
 	}
-	if result.RevertReason != "" || result.TxHash == (common.Hash{}) {
-		t.Fatalf("keeper result %+v, want a sent protect", result)
+	if st := rig.Keeper.Status(borrower); st.Kind != keeper.KindProtected {
+		t.Fatalf("keeper status %+v, want a sent protect", st)
 	}
 
 	_, body := get(t, server.New(cfg, loan.NewReader(client, cfg)), "/api/loan/"+borrower.Hex())
@@ -109,8 +110,8 @@ func TestLoanRoute_afterKeeperProtect_listsTheGuardsReceipt(t *testing.T) {
 	}
 	got := r.Receipts[0]
 	// The receipt carries the health factor after the protect: above the 1.10 it was staged at and above the 1.15 trigger.
-	if got.TxHash != result.TxHash.Hex() || !strings.EqualFold(got.Caller, fork.KeeperAccount.Hex()) || got.HealthFactor <= "1.15" || got.HealthFactor == "1.10" {
-		t.Errorf("receipt %+v, want tx %s from the keeper at a health factor after of more than 1.15", got, result.TxHash.Hex())
+	if !strings.EqualFold(got.Caller, rig.Address.Hex()) || got.HealthFactor <= "1.15" || got.HealthFactor == "1.10" {
+		t.Errorf("receipt %+v, want a receipt from the keeper at a health factor after of more than 1.15", got)
 	}
 }
 

@@ -28,8 +28,6 @@ import (
 )
 
 var (
-	// KeeperAccount is Anvil dev account 1; the keeper stub sends from it.
-	KeeperAccount = common.HexToAddress("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
 	// BorrowerAccount is Anvil dev account 2; the stage command puts its loan there.
 	BorrowerAccount = common.HexToAddress("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC")
 

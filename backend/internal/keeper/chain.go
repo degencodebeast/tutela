@@ -1,0 +1,88 @@
+// Package keeper is the Tutela keeper: it watches every loan with an active rule, simulates protect, sends it
+// when the simulation passes, and raises alerts. Decisions live in Keeper and read the chain through Chain, so the
+// scenarios of the decision rules run against a scripted chain and against the real guard on a fork.
+package keeper
+
+import (
+	"context"
+	"math/big"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/loan"
+)
+
+// Head is the latest block: its number and its time. Every wait is measured in block time, as the guard does.
+type Head struct {
+	Number uint64
+	Time   uint64
+}
+
+// RuleEvent is one RuleSet (Revoked false) or Revoked event of the guard, in log order.
+type RuleEvent struct {
+	Borrower common.Address
+	Revoked  bool
+}
+
+// LoanRead is one watched loan as read in the block's single batched call. Active is the guard's rule flag.
+type LoanRead struct {
+	Borrower     common.Address
+	Active       bool
+	HasLoan      bool
+	HealthFactor *big.Int
+	Trigger      *big.Int
+	ReadOK       bool
+}
+
+// Params are the guard values the decisions use, read from the guard each time (the owner can change the minimum tip).
+type Params struct {
+	MinRepay     *big.Int // USDC units
+	MinTip       *big.Int
+	BudgetWindow uint64 // seconds
+	TwapWindow   uint64 // seconds
+}
+
+// Budget is the guard's per-borrower budget record (budgetOf).
+type Budget struct {
+	WindowStart  uint64
+	CooldownEnds uint64
+}
+
+// BorrowerRead is what a loan under its trigger needs besides the batched health read: the guard status from the
+// direct reads of both approvals and the Taker allowance (never from previewProtect or ruleOf.active), and the budget.
+type BorrowerRead struct {
+	Status     loan.StatusKind
+	Stock      string
+	Budget     Budget
+	BudgetLeft *big.Int
+}
+
+// Plan is the guard's preview of one protect: the repay and the tip it would pay.
+type Plan struct {
+	Repay *big.Int
+	Tip   *big.Int
+}
+
+// Receipt is the outcome of a mined transaction.
+type Receipt struct{ Success bool }
+
+// Chain is everything the keeper reads and writes. The real one (NewChain) talks to one or two RPC nodes and signs
+// with the key file; a test can script another.
+type Chain interface {
+	Head(ctx context.Context) (Head, error)
+	// DeployBlock is where the first scan for rules starts.
+	DeployBlock() uint64
+	RuleEvents(ctx context.Context, from, to uint64) ([]RuleEvent, error)
+	// Loans reads health factor and rule of every borrower in one batched call.
+	Loans(ctx context.Context, borrowers []common.Address) ([]LoanRead, error)
+	Params(ctx context.Context) (Params, error)
+	Borrower(ctx context.Context, borrower common.Address) (BorrowerRead, error)
+	// Preview is previewProtect(borrower, zeroTip, maxRepay). A refusal comes back in the SimResult.
+	Preview(ctx context.Context, borrower common.Address, zeroTip bool, maxRepay *big.Int) (Plan, loan.SimResult, error)
+	// Simulate is the protect call itself as an eth_call, with the same call data Send sends.
+	Simulate(ctx context.Context, borrower common.Address, zeroTip bool, maxRepay *big.Int) (loan.SimResult, error)
+	Send(ctx context.Context, borrower common.Address, zeroTip bool, maxRepay *big.Int) (common.Hash, error)
+	Wait(ctx context.Context, hash common.Hash) (Receipt, error)
+	// Balance is the keeper account's balance in wei.
+	Balance(ctx context.Context) (*big.Int, error)
+}

@@ -18,6 +18,8 @@ import (
 	"tutela/backend/internal/fork"
 	"tutela/backend/internal/forktest"
 	"tutela/backend/internal/keeper"
+	"tutela/backend/internal/keepertest"
+	"tutela/backend/internal/loan"
 )
 
 // The stage and keeper commands print these errors; they must not carry the fork source.
@@ -34,7 +36,12 @@ func TestStageAndKeeper_chainReadFailure_errorsHaveNoForkSource(t *testing.T) {
 	borrower := common.HexToAddress("0x000000000000000000000000000000000000dEaD")
 
 	_, stageErr := fork.StageLoan(ctx, client, forktest.RepoRoot(), cfg, borrower, fork.StagedHealthFactor)
-	_, keeperErr := keeper.ProtectOnce(ctx, client, cfg, borrower)
+	var keeperErr error
+	if rig, err := keepertest.Build(ctx, client, cfg, t.TempDir(), keeper.DefaultSettings()); err != nil {
+		keeperErr = err
+	} else {
+		_, keeperErr = rig.Chain.Simulate(ctx, borrower, false, loan.LargestRepay)
+	}
 	for name, err := range map[string]error{"stage": stageErr, "keeper": keeperErr} {
 		if err == nil {
 			t.Errorf("%s: no error with the chain unreadable", name)

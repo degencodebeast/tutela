@@ -1,5 +1,6 @@
-// Command keeper is the keeper stub: it calls protect once for one loan on the local fork.
-// RPC from TUTELA_KEEPER_RPC_URL (never printed).
+// Command keeper is the Tutela keeper: it watches every loan with an active rule, simulates protect before each
+// send, and raises alerts. The main RPC address is TUTELA_KEEPER_RPC_URL. The signing key is read from the file named
+// by KEEPER_KEY_FILE, which must be mode 0400. Nothing secret is ever printed.
 package main
 
 import (
@@ -8,11 +9,15 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
-	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
 
+	"tutela/backend/internal/chaincheck"
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/keeper"
 	"tutela/backend/internal/loan"
@@ -20,37 +25,82 @@ import (
 )
 
 func main() {
-	borrowerFlag := flag.String("borrower", "", "loan address to protect")
+	once := flag.Bool("once", false, "run one cycle, print the status of each watched loan and exit")
+	interval := flag.Duration("interval", time.Second, "how often to look for a new block")
 	flag.Parse()
-	if !common.IsHexAddress(*borrowerFlag) {
-		log.Fatal("-borrower must be an address")
-	}
+
 	rpcURL, err := config.KeeperRPCURL()
 	if err != nil {
 		log.Fatal(err)
 	}
-	// Second layer after rpcerr.Safe: nothing this process writes can carry the RPC address.
+	env, err := keeper.ReadEnv(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Second layer after rpcerr.Safe: no RPC address, backup address, heartbeat or alert URL can reach the output.
 	log.SetOutput(redact.EnvWriter(os.Stderr))
 	stdout := redact.EnvWriter(os.Stdout)
+
+	key, err := keeper.LoadKey(env.KeyFile)
+	if err != nil {
+		log.Fatal(err)
+	}
 	cfg, err := config.Load(config.Root())
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	ctx := context.Background()
-	client, err := rpc.DialContext(ctx, rpcURL)
-	if err != nil {
-		log.Fatal("rpc dial failed")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	urls := []string{rpcURL}
+	if env.BackupRPCURL != "" {
+		urls = append(urls, env.BackupRPCURL)
 	}
-	if err := loan.RequireGuard(ctx, ethclient.NewClient(client), cfg); err != nil {
+	var clients []*rpc.Client
+	for _, u := range urls {
+		client, err := rpc.DialContext(ctx, u)
+		if err != nil {
+			log.Fatal("rpc dial failed")
+		}
+		defer client.Close()
+		if summary, err := chaincheck.Verify(ctx, client, cfg, chaincheck.Env{}); err != nil {
+			log.Fatal(err)
+		} else if len(clients) == 0 {
+			log.Print(summary)
+		}
+		clients = append(clients, client)
+	}
+	if err := loan.RequireGuard(ctx, ethclient.NewClient(clients[0]), cfg); err != nil {
 		log.Fatal(err)
 	}
-	result, err := keeper.ProtectOnce(ctx, client, cfg, common.HexToAddress(*borrowerFlag))
+	chain, err := keeper.NewChain(ctx, clients, cfg, key, keeper.DefaultGasLimit)
 	if err != nil {
-		log.Fatalf("protect failed: %v", err) // RPC errors went through rpcerr.Safe at each call
+		log.Fatalf("keeper: %v", err)
 	}
-	if result.RevertReason != "" {
-		fmt.Fprintf(stdout, "protect not sent: simulated call reverts with %s\n", result.RevertReason)
-		os.Exit(2)
+	log.Printf("keeper account %s, %d RPC node(s)", crypto.PubkeyToAddress(key.PublicKey).Hex(), len(clients))
+
+	set := keeper.DefaultSettings()
+	if env.LowGasWei != nil {
+		set.LowGasWei = env.LowGasWei
 	}
-	fmt.Fprintf(stdout, "protect sent: %s\n", result.TxHash.Hex())
+	var alerts keeper.Alerter
+	if env.AlertURL != "" {
+		alerts = keeper.NewWebhookAlerter(env.AlertURL, 10*time.Second)
+	}
+	var beat keeper.Heartbeater
+	if env.HeartbeatURL != "" {
+		beat = keeper.NewHTTPHeartbeat(env.HeartbeatURL, 10*time.Second)
+	}
+	k := keeper.New(chain, set, alerts, beat, log.Printf)
+	if *once {
+		if err := k.Tick(ctx); err != nil {
+			os.Exit(1)
+		}
+		for _, b := range k.Watched() {
+			s := k.Status(b)
+			fmt.Fprintf(stdout, "loan %s: %s %s\n", b.Hex(), s.Kind, s.Detail)
+		}
+		return
+	}
+	k.Run(ctx, *interval)
 }

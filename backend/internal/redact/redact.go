@@ -15,7 +15,7 @@ import (
 // variable it reads without naming it.
 func EnvWriter(w io.Writer) io.Writer {
 	var urls []string
-	for _, name := range []string{"TUTELA_SERVER_RPC_URL", "TUTELA_KEEPER_RPC_URL", "TUTELA_RPC_URL"} {
+	for _, name := range []string{"TUTELA_SERVER_RPC_URL", "TUTELA_KEEPER_RPC_URL", "TUTELA_RPC_URL", "TUTELA_KEEPER_BACKUP_RPC_URL", "KEEPER_HEARTBEAT_URL", "KEEPER_ALERT_URL"} {
 		if v := os.Getenv(name); v != "" {
 			urls = append(urls, v)
 		}
