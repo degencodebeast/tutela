@@ -1,6 +1,8 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { ForkLabel } from "../../ForkLabel";
 import { SiteHeader } from "../../SiteHeader";
+import { ReadingChain } from "../../ReadingChain";
 import { NotDeployed } from "../NotDeployed";
 import { GuardPanel } from "./GuardPanel";
 import { builderCodeSuffix } from "@/lib/builderCode";
@@ -106,7 +108,9 @@ export default async function LoanPage({ params }: { params: Promise<{ address: 
         <h1 style={{ overflowWrap: "anywhere", fontSize: 20, margin: "0 0 4px" }}>
           Loan <span className="mono">{address}</span>
         </h1>
-        <Body address={address} />
+        <Suspense fallback={<ReadingChain />}>
+          <Body address={address} />
+        </Suspense>
       </main>
     </div>
   );
