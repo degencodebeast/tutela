@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.30;
+
+import {IERC20} from "forge-std/interfaces/IERC20.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {TutelaGuard} from "../src/TutelaGuard.sol";
+import {FloorPriceSaleGuard} from "./FloorPriceSaleGuard.sol";
+import {GuardFork} from "./GuardFork.sol";
+
+/// Seam 1 on the local copy of Base (scripts/start-fork.sh), at the pinned block in config/tutela.json.
+/// The policy around protect: the volume budget per short window, the owner's lower-only slice cap and the
+/// minimum tip inside its hard bounds. The sale is the stand-in at the floor (FloorPriceSaleGuard), so each
+/// repay is exactly what the guard sized.
+contract TutelaGuardPolicyForkTest is GuardFork {
+    /// The slice cap of these tests, in USDC: small next to the loan, so each protect leaves it under the trigger.
+    uint256 constant CAP = 1_000e6;
+
+    address buyer = makeAddr("buyer");
+    address stranger = makeAddr("stranger");
+
+    function setUp() public override {
+        super.setUp();
+        vm.prank(MORPHO);
+        assertTrue(IERC20(USDC).transfer(buyer, 5_000_000e6), "buyer funded");
+        guard = _deployGuard(_caps(CAP));
+    }
+
+    function _deployGuard(uint256[9] memory caps) internal override returns (TutelaGuard g) {
+        g = new FloorPriceSaleGuard(SPOKE, GIVER, TAKER, MORPHO, _pools(), caps, feeRecipient, deployer, buyer);
+        vm.prank(buyer);
+        IERC20(USDC).approve(address(g), type(uint256).max);
+    }
+
+    // ---------------------------------------------------------------- volume budget (R2, Q62, Q62a c)
+
+    /// Two calls in one window that together pass the cap: the second is refused with the budget's own error, and
+    /// the preview says the same.
+    function test_budget_twoCallsInOneWindowOverTheCap_secondIsRefused() public {
+        _bigLoanUnderTrigger();
+        _protectAs(keeper, 600e6);
+        vm.warp(block.timestamp + guard.BUDGET_WINDOW() - 1);
+
+        bytes memory refusal = abi.encodeWithSelector(TutelaGuard.WindowBudgetUsed.selector, 600e6, 450e6, CAP);
+        vm.expectRevert(refusal);
+        guard.previewProtect(borrower, false, 450e6);
+        vm.expectRevert(refusal);
+        vm.prank(keeper);
+        guard.protect(borrower, false, 450e6);
+    }
+
+    /// Inside one window the calls add up to the cap and no further.
+    function test_budget_callsUpToTheCapInOneWindow_areAllowed() public {
+        _bigLoanUnderTrigger();
+        _protectAs(keeper, 600e6);
+        _protectAs(keeper, 400e6);
+        assertEq(guard.budgetOf(borrower).repaidInWindow, CAP, "the window holds exactly the cap");
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.WindowBudgetUsed.selector, CAP, 5e6, CAP));
+        vm.prank(keeper);
+        guard.protect(borrower, false, 5e6);
+    }
+
+    /// When the window ends, a new one starts with the whole cap.
+    function test_budget_afterTheWindowEnds_aNewWindowStartsWithTheWholeCap() public {
+        _bigLoanUnderTrigger();
+        uint256 firstStart = block.timestamp;
+        _protectAs(keeper, CAP);
+        vm.warp(firstStart + guard.BUDGET_WINDOW());
+
+        uint256 repaid = _protectAs(keeper, type(uint256).max);
+        assertEq(repaid, CAP, "a whole slice again");
+        TutelaGuard.Budget memory budget = guard.budgetOf(borrower);
+        assertEq(budget.windowStart, firstStart + guard.BUDGET_WINDOW(), "the new window starts at this call");
+        assertEq(budget.repaidInWindow, CAP, "only the new call counts");
+    }
+
+    /// A stranger's small repay uses only its own share; the keeper still has the rest of the window.
+    function test_budget_strangersSmallRepay_leavesTheRestToTheKeeper() public {
+        _bigLoanUnderTrigger();
+        _protectAs(stranger, 5e6);
+
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.WindowBudgetUsed.selector, 5e6, CAP, CAP));
+        vm.prank(keeper);
+        guard.protect(borrower, false, type(uint256).max);
+
+        assertEq(_protectAs(keeper, CAP - 5e6), CAP - 5e6, "the keeper repays the rest of the budget");
+        assertEq(guard.budgetOf(borrower).repaidInWindow, CAP, "stranger and keeper share one budget");
+    }
+
+    /// Q62a c: the window counts the repay the guard made, never the caller's amount.
+    function test_budget_countsTheActualRepay_notTheCallersAmount() public {
+        _bigLoanUnderTrigger();
+        uint256 repaid = _protectAs(keeper, 7_000e6);
+        assertEq(repaid, CAP, "the guard repays its own size, the cap");
+        assertEq(guard.budgetOf(borrower).repaidInWindow, CAP, "the window adds the cap, not 7,000");
+    }
+
+    // ---------------------------------------------------------------- owner: slice cap (R29, Q34 c)
+
+    function test_lowerSliceCap_theNextProtectRepaysAtMostTheNewCap() public {
+        _bigLoanUnderTrigger();
+        vm.prank(deployer);
+        guard.lowerSliceCap(NVDAC, 300e6);
+        assertEq(guard.sliceCap(NVDAC), 300e6, "lowered");
+        assertEq(guard.sliceCap(AAPLC), CAP, "other stocks unchanged");
+        assertEq(_protectAs(keeper, type(uint256).max), 300e6, "repays the new cap");
+    }
+
+    function test_lowerSliceCap_toZero_turnsTheStockOff() public {
+        _bigLoanUnderTrigger();
+        vm.prank(deployer);
+        guard.lowerSliceCap(NVDAC, 0);
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.StockOff.selector, NVDAC));
+        vm.prank(keeper);
+        guard.protect(borrower, false, type(uint256).max);
+    }
+
+    function test_lowerSliceCap_aRaise_reverts_theSameValueChangesNothing() public {
+        vm.startPrank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.SliceCapNotLowered.selector, NVDAC, CAP, CAP + 1));
+        guard.lowerSliceCap(NVDAC, CAP + 1);
+        guard.lowerSliceCap(NVDAC, CAP);
+        vm.stopPrank();
+        assertEq(guard.sliceCap(NVDAC), CAP, "unchanged");
+    }
+
+    function test_lowerSliceCap_onTheUsdcReserveOrPastTheLastStock_reverts() public {
+        vm.startPrank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.NotAStock.selector, USDC_RESERVE));
+        guard.lowerSliceCap(USDC_RESERVE, 0);
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.NotAStock.selector, 9));
+        guard.lowerSliceCap(9, 0);
+        vm.stopPrank();
+    }
+
+    function test_lowerSliceCap_byAnyoneButTheOwner_reverts() public {
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
+        vm.prank(stranger);
+        guard.lowerSliceCap(NVDAC, 0);
+        assertEq(guard.sliceCap(NVDAC), CAP, "unchanged");
+    }
+
+    // ---------------------------------------------------------------- owner: minimum tip (R28)
+
+    function test_minTip_startsAtTenCents_insideItsHardBounds() public view {
+        assertEq(guard.minTip(), 0.1e6, "0.10 USDC");
+        assertEq(guard.MIN_TIP_LOW(), 0.05e6, "lowest 0.05 USDC");
+        assertEq(guard.MIN_TIP_HIGH(), 1e6, "highest 1.00 USDC");
+    }
+
+    function test_setMinTip_atBothBounds_isAccepted() public {
+        vm.startPrank(deployer);
+        guard.setMinTip(0.05e6);
+        assertEq(guard.minTip(), 0.05e6, "lowest");
+        guard.setMinTip(1e6);
+        assertEq(guard.minTip(), 1e6, "highest");
+        vm.stopPrank();
+    }
+
+    function test_setMinTip_outsideTheBounds_reverts() public {
+        vm.startPrank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.MinTipOutOfBounds.selector, 0.05e6 - 1));
+        guard.setMinTip(0.05e6 - 1);
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.MinTipOutOfBounds.selector, 1e6 + 1));
+        guard.setMinTip(1e6 + 1);
+        vm.stopPrank();
+        assertEq(guard.minTip(), 0.1e6, "unchanged");
+    }
+
+    function test_setMinTip_byAnyoneButTheOwner_reverts() public {
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
+        vm.prank(stranger);
+        guard.setMinTip(0.5e6);
+    }
+
+    /// A 50 USDC repay: 0.1% is 0.05, so the minimum tip decides the tip, here the owner's new 0.70.
+    function test_setMinTip_isPaidByTheNextProtect() public {
+        _bigLoanUnderTrigger();
+        vm.prank(deployer);
+        guard.setMinTip(0.7e6);
+        uint256 before = _usdcOf(keeper);
+        _protectAs(keeper, 50e6);
+        assertEq(_usdcOf(keeper) - before, 0.7e6, "the new minimum tip");
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /// A 1,000 NVDAc loan (about 150,000 USDC of stock) under its trigger: one capped slice leaves it under.
+    function _bigLoanUnderTrigger() internal {
+        _openLoan(NVDAC, 1_000e8, 1.5e18);
+        _setup(NVDAC, 1_000e8);
+        _priceFallsTo(NVDAC, 1.05e18);
+    }
+
+    /// One protect by `caller` with the caller amount `maxRepay`; returns the repay the guard made.
+    function _protectAs(address caller, uint256 maxRepay) internal returns (uint256 repay) {
+        repay = guard.previewProtect(borrower, false, maxRepay).repay;
+        vm.prank(caller);
+        guard.protect(borrower, false, maxRepay);
+    }
+}

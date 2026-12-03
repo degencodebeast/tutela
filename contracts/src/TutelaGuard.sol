@@ -83,6 +83,12 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         uint256 floorPrice;
     }
 
+    /// A borrower's volume budget: the repay counted in the current short window, by any caller.
+    struct Budget {
+        uint256 windowStart;
+        uint256 repaidInWindow;
+    }
+
     uint256 public constant MIN_TRIGGER = 1.12e18;
     uint256 public constant MAX_TRIGGER = 1.35e18;
     uint256 public constant MIN_TARGET_ABOVE_TRIGGER = 0.05e18;
@@ -99,12 +105,19 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     uint256 public constant BAND_CEILING_BPS = 250;
     /// Tip = min(max(share x repay, minimum tip), ceiling, TIP_MAX_BPS x repay); starting values (QUESTIONS Q24).
     uint256 public constant TIP_SHARE_BPS = 10;
+    /// The minimum tip at deploy. The one in force is `minTip`, which the owner can set only between MIN_TIP_LOW and
+    /// MIN_TIP_HIGH.
     uint256 public constant MIN_TIP = 0.1e6;
+    uint256 public constant MIN_TIP_LOW = 0.05e6;
+    uint256 public constant MIN_TIP_HIGH = 1e6;
     uint256 public constant TIP_CEILING = 25e6;
     /// The pool's TWAP window, in seconds (FORK_FACTS.md, TWAP window replay).
     uint32 public constant TWAP_WINDOW = 60;
     /// The set minimum repay (start $5). The minimum repay of one protect is the lower of this and the live debt.
     uint256 public constant MIN_REPAY = 5e6;
+    /// The short window of the volume budget: inside one window, the repays of every caller for one borrower add
+    /// up to at most the guarded stock's slice cap. A new window starts with the first protect after it ends.
+    uint256 public constant BUDGET_WINDOW = 2 minutes;
 
     uint256 private constant BPS = 10_000;
     /// Pool fees are in ppm; the band ceiling in ppm is BAND_CEILING_BPS x 100.
@@ -133,6 +146,9 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     address[9] private _pools;
     /// The fee in force, in bps of the repay. Starts at FEE_BPS; the owner can only lower it.
     uint256 public feeBps = FEE_BPS;
+    /// The minimum tip in force, in USDC (6 decimals).
+    uint256 public minTip = MIN_TIP;
+    mapping(address borrower => Budget) private _budgets;
     mapping(address borrower => Rule) private _rules;
     /// Aave signatures this guard already processed. An Aave nonce is unique per borrower and per signing
     /// contract (the spoke or the Taker), so the three keys name one signature.
@@ -190,6 +206,11 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     error SaleShort(uint256 received, uint256 need);
     /// The pool's fee leaves no room under the band ceiling: protect waits until it falls.
     error FeeAtCeiling(uint256 reserveId, uint256 feePpm);
+    /// This repay would take the borrower's repays in the current window above the slice cap.
+    error WindowBudgetUsed(uint256 repaidInWindow, uint256 repay, uint256 cap);
+    /// The owner asked for a slice cap above the one in force.
+    error SliceCapNotLowered(uint256 reserveId, uint256 cap, uint256 requested);
+    error MinTipOutOfBounds(uint256 requested);
 
     /// @param pools_ Per reserve id, the stock's USDC pool (USDC token0, the stock token1); 0 for the USDC reserve.
     /// @param sliceCaps_ Slice cap per reserve id, in USDC; the USDC reserve's entry must be 0.
@@ -234,6 +255,11 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         return _rules[borrower];
     }
 
+    /// The borrower's volume budget as stored: the window of the last protect and the repay counted in it.
+    function budgetOf(address borrower) external view returns (Budget memory) {
+        return _budgets[borrower];
+    }
+
     /// Turns the guard on for the caller's loan in one transaction. `managers` approves the Giver and the
     /// Taker as the caller's position managers; `permit` grants the guard a Taker withdraw allowance (the
     /// allowance cap) for the guarded stock. Change the guarded stock by revoke, then setup again.
@@ -265,6 +291,20 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     function lowerFee(uint256 newFeeBps) external onlyOwner {
         if (newFeeBps > feeBps) revert FeeNotLowered(feeBps, newFeeBps);
         feeBps = newFeeBps;
+    }
+
+    /// The owner lowers one stock's slice cap; 0 turns that stock off. A raise reverts; the same value changes nothing.
+    function lowerSliceCap(uint256 reserveId, uint256 newCap) external onlyOwner {
+        if (reserveId == USDC_RESERVE || reserveId > LAST_STOCK_RESERVE) revert NotAStock(reserveId);
+        uint256 cap = _sliceCaps[reserveId];
+        if (newCap > cap) revert SliceCapNotLowered(reserveId, cap, newCap);
+        _sliceCaps[reserveId] = newCap;
+    }
+
+    /// The owner sets the minimum tip, only between MIN_TIP_LOW and MIN_TIP_HIGH.
+    function setMinTip(uint256 newMinTip) external onlyOwner {
+        if (newMinTip < MIN_TIP_LOW || newMinTip > MIN_TIP_HIGH) revert MinTipOutOfBounds(newMinTip);
+        minTip = newMinTip;
     }
 
     /// Changes the trigger and target of the caller's rule.
@@ -316,6 +356,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         if (healthFactorAfter <= plan.healthFactorBefore) {
             revert HealthNotRaised(plan.healthFactorBefore, healthFactorAfter);
         }
+        _countRepay(borrower, plan.repay);
         _emitReceipt(plan, healthFactorAfter);
     }
 
@@ -425,6 +466,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         if (repay == 0 || (repay < minimumRepay && repay != toTarget && repay != reads.liveDebt)) {
             revert RepayBelowMinimum(repay, minimumRepay);
         }
+        uint256 repaidInWindow = _repaidInWindow(borrower);
+        if (repaidInWindow + repay > cap) revert WindowBudgetUsed(repaidInWindow, repay, cap);
 
         plan.repay = repay;
         plan.fee = repay * _feeBps() / BPS;
@@ -438,6 +481,22 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         if (plan.healthFactorAfter <= plan.healthFactorBefore) {
             revert HealthNotRaised(plan.healthFactorBefore, plan.healthFactorAfter);
         }
+    }
+
+    /// The repay counted in the borrower's current window; 0 once the window has ended.
+    function _repaidInWindow(address borrower) private view returns (uint256) {
+        Budget memory budget = _budgets[borrower];
+        return block.timestamp < budget.windowStart + BUDGET_WINDOW ? budget.repaidInWindow : 0;
+    }
+
+    /// Adds the repay this protect made to the borrower's window, starting a new window if the last one ended.
+    function _countRepay(address borrower, uint256 repay) private {
+        Budget storage budget = _budgets[borrower];
+        if (block.timestamp >= budget.windowStart + BUDGET_WINDOW) {
+            budget.windowStart = block.timestamp;
+            budget.repaidInWindow = 0;
+        }
+        budget.repaidInWindow += repay;
     }
 
     /// The live loan. Each collateral counts at its reserve's latest dynamic config key, read now: the withdraw
@@ -554,15 +613,16 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
 
     /// The repay that brings the health factor to `target`, counting the slice it withdraws for the need that
     /// repay brings: repay + fee + the tip of `_tip`. The tip is linear in the repay on four stretches (X% under
-    /// MIN_TIP / X%, then MIN_TIP, then the share, then the ceiling) and continuous, so the first stretch whose
+    /// minTip / X%, then minTip, then the share, then the ceiling) and continuous, so the first stretch whose
     /// solution lies inside it holds the answer. type(uint256).max when no repay can reach the target.
     function _repayToTarget(LoanReads memory reads, uint256 target, bool zeroTip) private view returns (uint256) {
         uint256 repayAndFeeBps = BPS + _feeBps();
         if (zeroTip) return _repayToTargetWith(reads, target, repayAndFeeBps, 0);
         uint256 repay = _repayToTargetWith(reads, target, repayAndFeeBps + TIP_MAX_BPS, 0);
-        if (repay <= MIN_TIP * BPS / TIP_MAX_BPS) return repay;
-        repay = _repayToTargetWith(reads, target, repayAndFeeBps, MIN_TIP);
-        if (repay <= MIN_TIP * BPS / TIP_SHARE_BPS) return repay;
+        uint256 minimumTip = minTip;
+        if (repay <= minimumTip * BPS / TIP_MAX_BPS) return repay;
+        repay = _repayToTargetWith(reads, target, repayAndFeeBps, minimumTip);
+        if (repay <= minimumTip * BPS / TIP_SHARE_BPS) return repay;
         repay = _repayToTargetWith(reads, target, repayAndFeeBps + TIP_SHARE_BPS, 0);
         if (repay <= TIP_CEILING * BPS / TIP_SHARE_BPS) return repay;
         return _repayToTargetWith(reads, target, repayAndFeeBps, TIP_CEILING);
@@ -602,8 +662,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     }
 
     /// The tip before the zero-tip request: min(max(share x repay, minimum tip), ceiling, TIP_MAX_BPS x repay).
-    function _tip(uint256 repay) private pure returns (uint256) {
-        uint256 tip = Math.max(repay * TIP_SHARE_BPS / BPS, MIN_TIP);
+    function _tip(uint256 repay) private view returns (uint256) {
+        uint256 tip = Math.max(repay * TIP_SHARE_BPS / BPS, minTip);
         return Math.min(Math.min(tip, TIP_CEILING), repay * TIP_MAX_BPS / BPS);
     }
 
