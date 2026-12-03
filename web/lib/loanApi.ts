@@ -6,13 +6,40 @@ export function isAddress(v: string): v is Address {
   return /^0x[0-9a-fA-F]{40}$/.test(v);
 }
 
-export type Receipt = { txHash: string; blockNumber: number; caller: string; healthFactor: string };
+/** One Receipt event of the guard, every field of spec 4.4. Amounts are the event's own units (bigint); see receiptView.ts for the text. */
+export type Receipt = {
+  txHash: string;
+  blockNumber: number;
+  caller: string;
+  /** The health factor after the protect, rounded down to two decimals. */
+  healthFactor: string;
+  healthFactorBefore: string;
+  borrower: string;
+  stockReserveId: number;
+  stockSymbol: string;
+  stockDecimals: number;
+  /** USDC units (6 decimals). */
+  repay: bigint;
+  /** Stock units (stockDecimals). */
+  stockWithdrawn: bigint;
+  stockSold: bigint;
+  stockResupplied: bigint;
+  /** USDC units. */
+  usdcReceived: bigint;
+  /** USDC per whole stock, 18 decimals. */
+  oraclePrice: bigint;
+  twapPrice: bigint;
+  floorPrice: bigint;
+  /** USDC units. */
+  fee: bigint;
+  tip: bigint;
+};
 
 export type ProtectCheck = { kind: "wouldSucceed" } | { kind: "wouldRevert"; reason: string };
 
 export type LoanView =
   | { kind: "noLoan"; address: string; protectCheck: ProtectCheck }
-  | { kind: "loan"; address: string; healthFactor: string; receipts: Receipt[]; protectCheck: ProtectCheck };
+  | { kind: "loan"; address: string; mode: string; healthFactor: string; receipts: Receipt[]; protectCheck: ProtectCheck };
 
 export type LoanResult = { kind: "ok"; view: LoanView } | { kind: "error"; message: string };
 
@@ -20,17 +47,43 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
 }
 
+function receiptString(v: Record<string, unknown>, key: string): string {
+  const value = v[key];
+  if (typeof value !== "string") throw new Error("bad receipt in server response");
+  return value;
+}
+
+function receiptUnits(v: Record<string, unknown>, key: string): bigint {
+  const value = receiptString(v, key);
+  if (!/^\d+$/.test(value)) throw new Error("bad receipt in server response");
+  return BigInt(value);
+}
+
 function parseReceipt(v: unknown): Receipt {
-  if (
-    !isRecord(v) ||
-    typeof v.txHash !== "string" ||
-    typeof v.blockNumber !== "number" ||
-    typeof v.caller !== "string" ||
-    typeof v.healthFactor !== "string"
-  ) {
+  if (!isRecord(v) || typeof v.blockNumber !== "number" || typeof v.stockReserveId !== "number" || typeof v.stockDecimals !== "number") {
     throw new Error("bad receipt in server response");
   }
-  return { txHash: v.txHash, blockNumber: v.blockNumber, caller: v.caller, healthFactor: v.healthFactor };
+  return {
+    txHash: receiptString(v, "txHash"),
+    blockNumber: v.blockNumber,
+    caller: receiptString(v, "caller"),
+    healthFactor: receiptString(v, "healthFactor"),
+    healthFactorBefore: receiptString(v, "healthFactorBefore"),
+    borrower: receiptString(v, "borrower"),
+    stockReserveId: v.stockReserveId,
+    stockSymbol: receiptString(v, "stockSymbol"),
+    stockDecimals: v.stockDecimals,
+    repay: receiptUnits(v, "repay"),
+    stockWithdrawn: receiptUnits(v, "stockWithdrawn"),
+    stockSold: receiptUnits(v, "stockSold"),
+    stockResupplied: receiptUnits(v, "stockResupplied"),
+    usdcReceived: receiptUnits(v, "usdcReceived"),
+    oraclePrice: receiptUnits(v, "oraclePrice"),
+    twapPrice: receiptUnits(v, "twapPrice"),
+    floorPrice: receiptUnits(v, "floorPrice"),
+    fee: receiptUnits(v, "fee"),
+    tip: receiptUnits(v, "tip"),
+  };
 }
 
 function parseProtectCheck(v: unknown): ProtectCheck {
@@ -50,6 +103,7 @@ export function parseLoanView(raw: unknown): LoanView {
   return {
     kind: "loan",
     address: raw.address,
+    mode: typeof raw.mode === "string" ? raw.mode : "",
     healthFactor: raw.healthFactor,
     receipts: raw.receipts.map(parseReceipt),
     protectCheck,

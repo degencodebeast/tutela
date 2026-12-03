@@ -1,0 +1,41 @@
+import type { ReactNode } from "react";
+import { renderToReadableStream } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { Receipt } from "@/lib/loanApi";
+import { Receipts } from "./Receipts";
+
+async function html(node: ReactNode): Promise<string> {
+  const stream = await renderToReadableStream(node);
+  await stream.allReady;
+  return new Response(stream).text();
+}
+
+const receipt: Receipt = {
+  txHash: "0x" + "ab".repeat(32), blockNumber: 777, caller: "0x00000000000000000000000000000000000Ca11e", healthFactor: "1.23", healthFactorBefore: "1.09",
+  borrower: "0x0000000000000000000000000000000000B0b002", stockReserveId: 5, stockSymbol: "NVDAc", stockDecimals: 8,
+  repay: 439_640_000n, stockWithdrawn: 310_000_000n, stockSold: 299_540_000n, stockResupplied: 10_460_000n, usdcReceived: 448_870_000n,
+  oraclePrice: 150_250_000_000_000_000_000n, twapPrice: 149_750_000_000_000_000_000n, floorPrice: 146_500_000_000_000_000_000n, fee: 440_000n, tip: 8_790_000n,
+};
+
+describe("Receipts", () => {
+  it("keeps the first line and shows all fifteen fields", async () => {
+    const out = await html(<Receipts receipts={[receipt]} mode="fork" />);
+    expect(out).toContain("Receipt: protect by");
+    expect(out).toContain("health factor after");
+    expect(out.match(/data-testid="receipt-field"/g)).toHaveLength(15);
+    expect(out).toContain("2.9954 NVDAc");
+  });
+  it("links the transaction on Basescan on the real chain", async () => {
+    const out = await html(<Receipts receipts={[receipt]} mode="mainnet" />);
+    expect(out).toContain(`href="https://basescan.org/tx/${receipt.txHash}"`);
+    expect(out).not.toContain("copy of Base");
+  });
+  it("says a replay has no Basescan page, and links nothing", async () => {
+    const out = await html(<Receipts receipts={[receipt]} mode="fork" />);
+    expect(out).not.toContain("basescan.org");
+    expect(out).toContain("The transaction has no Basescan page.");
+  });
+  it("says there are no receipts yet for an empty list", async () => {
+    expect(await html(<Receipts receipts={[]} mode="fork" />)).toContain("No receipts yet.");
+  });
+});

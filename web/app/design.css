@@ -211,3 +211,9 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-weekend a.t-link-btn { justify-self: start; font-size: 14px; font-weight: 700; color: var(--ink); }
 .t-weekend a.t-link-btn:hover { color: var(--linkHover); }
 .t-gap-title { margin: 0; font-size: 18px; }
+
+/* Receipt: every field of the guard's event, two columns where the width allows, one at phone width */
+.t-receipt-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px 16px; margin: 8px 0 0; }
+.t-receipt-fields div { min-width: 0; }
+.t-receipt-fields dt { font-size: 13px; color: var(--ink2); }
+.t-receipt-fields dd { margin: 0; overflow-wrap: anywhere; }

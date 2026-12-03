@@ -1,0 +1,43 @@
+import type { Receipt } from "./loanApi";
+
+const USDC_DECIMALS = 6;
+const PRICE_DECIMALS = 18;
+
+/** Units as decimal text: at most `maxFraction` digits (cut, never rounded up), at least two, trailing zeros dropped past two. */
+export function amountText(units: bigint, decimals: number, maxFraction: number): string {
+  const base = 10n ** BigInt(decimals);
+  const whole = units / base;
+  const fraction = (units % base).toString().padStart(decimals, "0").slice(0, maxFraction).replace(/0+$/, "").padEnd(2, "0");
+  return `${whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction}`;
+}
+
+/** The Basescan page of a transaction. Only the real chain has one: a replay on a copy of Base has none. */
+export function basescanTxUrl(mode: string, txHash: string): string | null {
+  return mode === "mainnet" && /^0x[0-9a-fA-F]{64}$/.test(txHash) ? `https://basescan.org/tx/${txHash}` : null;
+}
+
+export type ReceiptRow = { label: string; value: string };
+
+/** Every field of the receipt (spec 4.4) as a labelled row, in the event's order. */
+export function receiptRows(r: Receipt): ReceiptRow[] {
+  const stock = (units: bigint) => `${amountText(units, r.stockDecimals, 6)} ${r.stockSymbol}`;
+  const usdc = (units: bigint) => `${amountText(units, USDC_DECIMALS, 6)} USDC`;
+  const price = (units: bigint) => `${amountText(units, PRICE_DECIMALS, 4)} USDC per ${r.stockSymbol}`;
+  return [
+    { label: "Borrower", value: r.borrower },
+    { label: "Stock", value: r.stockSymbol },
+    { label: "Repaid", value: usdc(r.repay) },
+    { label: "Stock withdrawn", value: stock(r.stockWithdrawn) },
+    { label: "Stock sold", value: stock(r.stockSold) },
+    { label: "Stock resupplied", value: stock(r.stockResupplied) },
+    { label: "USDC received", value: usdc(r.usdcReceived) },
+    { label: "Oracle price", value: price(r.oraclePrice) },
+    { label: "TWAP price", value: price(r.twapPrice) },
+    { label: "Floor price", value: price(r.floorPrice) },
+    { label: "Fee", value: usdc(r.fee) },
+    { label: "Tip", value: usdc(r.tip) },
+    { label: "Health factor before", value: r.healthFactorBefore },
+    { label: "Health factor after", value: r.healthFactor },
+    { label: "Caller", value: r.caller },
+  ];
+}

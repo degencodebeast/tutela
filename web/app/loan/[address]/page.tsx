@@ -5,12 +5,13 @@ import { SiteHeader } from "../../SiteHeader";
 import { ReadingChain } from "../../ReadingChain";
 import { NotDeployed } from "../NotDeployed";
 import { GuardPanel } from "./GuardPanel";
+import { Receipts } from "./Receipts";
 import { builderCodeSuffix } from "@/lib/builderCode";
 import { limitsSummary, percent } from "@/lib/guardLimits";
 import { guardLimits } from "@/lib/termsConfig";
 import { fetchGuard } from "@/lib/guardApi";
 import { fetchWeekendWarning } from "@/lib/weekendApi";
-import { fetchLoan, isAddress, isWaitRefusal, type ProtectCheck, type Receipt } from "@/lib/loanApi";
+import { fetchLoan, isAddress, isWaitRefusal, type ProtectCheck } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
 
 export const dynamic = "force-dynamic";
@@ -31,26 +32,6 @@ function ProtectCheckLine({ check }: { check: ProtectCheck }) {
       return _exhaustive;
     }
   }
-}
-
-function Receipts({ receipts }: { receipts: Receipt[] }) {
-  return (
-    <section className="t-section" aria-label="Receipts">
-      <h2>Receipts</h2>
-      {receipts.length === 0 ? (
-        <p className="t-note">No receipts yet.</p>
-      ) : (
-        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 12 }}>
-          {receipts.map((r) => (
-            <li key={r.txHash} data-testid="receipt" className="t-tile" style={{ overflowWrap: "anywhere" }}>
-              Receipt: protect by {r.caller}, health factor after {r.healthFactor}, block {r.blockNumber}, transaction{" "}
-              <code>{r.txHash}</code>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
 }
 
 async function Body({ address }: { address: `0x${string}` & { readonly __brand: "Address" } }) {
@@ -93,7 +74,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
         />
       )}
       <ProtectCheckLine check={result.view.protectCheck} />
-      <Receipts receipts={result.view.receipts} />
+      <Receipts receipts={result.view.receipts} mode={result.view.mode} />
     </>
   );
 }
