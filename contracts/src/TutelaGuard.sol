@@ -151,13 +151,14 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     address[9] private _pools;
     /// The fee in force, in bps of the repay. Starts at FEE_BPS; the owner can only lower it.
     uint256 public feeBps = FEE_BPS;
-    /// The minimum tip in force, in USDC (6 decimals).
-    uint256 public minTip = MIN_TIP;
-    mapping(address borrower => Budget) private _budgets;
     mapping(address borrower => Rule) private _rules;
     /// Aave signatures this guard already processed. An Aave nonce is unique per borrower and per signing
     /// contract (the spoke or the Taker), so the three keys name one signature.
     mapping(address borrower => mapping(address aaveContract => mapping(uint256 nonce => bool))) private _used;
+    // Declared after the rules, so the storage slots above keep the layout tools and tests read.
+    /// The minimum tip in force, in USDC (6 decimals).
+    uint256 public minTip = MIN_TIP;
+    mapping(address borrower => Budget) private _budgets;
     /// Set by the Morpho callback for the receipt of the same protect.
     uint256 private transient _stockSold;
     uint256 private transient _stockResupplied;
