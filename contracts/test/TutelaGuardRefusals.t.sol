@@ -81,7 +81,7 @@ contract TutelaGuardRefusalsForkTest is GuardFork {
         guard.protect(borrower, false, type(uint256).max);
     }
 
-    // ---------------------------------------------------------------- Q30: approvals removed
+    // ---------------------------------------------------------------- approvals removed
 
     /// The borrower removes the Giver with the spoke's own call: the plan still reads fine (it checks no
     /// approval), but protect reverts at the Giver repay and nothing moves.
@@ -101,7 +101,7 @@ contract TutelaGuardRefusalsForkTest is GuardFork {
         _protectRevertsWithNothingMoved(abi.encodeWithSignature("Unauthorized()"));
     }
 
-    // ---------------------------------------------------------------- Q30: under one minimum slice
+    // ---------------------------------------------------------------- under one minimum slice
 
     /// The guarded stock supplied is worth less than one minimum slice (the stock for a 5 USDC repay with its
     /// fee and tip): the repay the stock allows is under the minimum, so protect and the preview refuse.
@@ -122,7 +122,7 @@ contract TutelaGuardRefusalsForkTest is GuardFork {
         _refusedUnderTheMinimum();
     }
 
-    // ---------------------------------------------------------------- Q42: guard off with no Tutela site
+    // ---------------------------------------------------------------- guard off with no Tutela site
 
     /// From the wallet alone (for example Basescan's write tab): the Taker's own approveWithdraw(spoke, reserveId,
     /// guard, 0), sent by the borrower, sets the allowance left to 0. Protect then refuses: the allowance allows no
@@ -153,7 +153,7 @@ contract TutelaGuardRefusalsForkTest is GuardFork {
         _highestTriggerReaches(1.6e18);
     }
 
-    // ---------------------------------------------------------------- Q39: collateral flag and a pause
+    // ---------------------------------------------------------------- collateral flag and a pause
 
     /// The borrower empties a non-guarded stock and turns its collateral flag off with Aave's own call; a
     /// stranger then supplies 1 unit on the borrower's behalf through the Giver. The flag stays off, so a pause of
@@ -183,7 +183,7 @@ contract TutelaGuardRefusalsForkTest is GuardFork {
     }
 
     /// Without turning the flag off (Aave keeps it on after a full withdraw), the stranger's 1 unit makes the
-    /// paused stock part of the loan again, and protect refuses: the known limit of Q39.
+    /// paused stock part of the loan again, and protect refuses: the known limit of the collateral flag.
     function test_flagLeftOn_strangerSuppliesOneUnitOnBehalf_pauseStopsProtect() public {
         _supply(TSLAC, 1e8);
         _openLoan(NVDAC, 100e8, 1.5e18);

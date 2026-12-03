@@ -8,7 +8,7 @@ import {GuardFork} from "./GuardFork.sol";
 /// Seam 1 on the local copy of Base (scripts/start-fork.sh), at the pinned block in config/tutela.json, with the real
 /// guard and its real NVDAc pool (stock stand-in). The full cooldown: a protect after which Aave's health factor is at
 /// or above the rule's target stops every protect for that borrower for 15 minutes. The volume budget applies to
-/// that protect too, refuses rather than shrinks, and is kept per borrower through revoke and setup again (R2, Q62).
+/// that protect too, refuses rather than shrinks, and is kept per borrower through revoke and setup again (R2).
 contract TutelaGuardCooldownForkTest is GuardFork {
     address stranger = makeAddr("stranger");
 

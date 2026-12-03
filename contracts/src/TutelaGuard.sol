@@ -105,7 +105,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// The sale never takes more than this share of the market value: the pool's fee and the sale's price impact
     /// together. The floor sits this far under the reference price.
     uint256 public constant BAND_CEILING_BPS = 250;
-    /// Tip = min(max(share x repay, minimum tip), ceiling, TIP_MAX_BPS x repay); starting values (QUESTIONS Q24).
+    /// Tip = min(max(share x repay, minimum tip), ceiling, TIP_MAX_BPS x repay); starting values.
     uint256 public constant TIP_SHARE_BPS = 10;
     /// The minimum tip at deploy. The one in force is `minTip`, which the owner can set only between MIN_TIP_LOW and
     /// MIN_TIP_HIGH.

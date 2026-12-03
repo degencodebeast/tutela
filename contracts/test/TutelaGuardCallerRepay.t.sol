@@ -56,7 +56,7 @@ contract TutelaGuardCallerRepayForkTest is FloorFork {
         assertEq(_repayOfProtect(7_890e6), 3_456e6, "repay = the cap");
     }
 
-    /// previewProtect takes the same amount and runs the same plan as protect (Q62a), so the preview's repay is the
+    /// previewProtect takes the same amount and runs the same plan as protect, so the preview's repay is the
     /// repay that protect makes, at either side of the min.
     function test_previewWithTheCallerAmount_matchesWhatProtectRepays() public {
         _guardedNvdacBesideFallingAaplc(TEST_SLICE_CAP);
@@ -67,7 +67,7 @@ contract TutelaGuardCallerRepayForkTest is FloorFork {
         assertEq(guard.previewProtect(borrower, false, 2_468e6).repay, 2_468e6, "the caller amount");
     }
 
-    /// A zero amount, or one under the minimum repay, refuses with the existing RepayBelowMinimum (Q62a), both in
+    /// A zero amount, or one under the minimum repay, refuses with the existing RepayBelowMinimum, both in
     /// protect and in its preview.
     function test_zeroOrUnderTheMinimumAmount_refusesWithRepayBelowMinimum() public {
         _guardedNvdacBesideFallingAaplc(TEST_SLICE_CAP);

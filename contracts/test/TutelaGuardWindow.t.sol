@@ -7,7 +7,7 @@ import {ISpokeOracle} from "../src/AaveV4Money.sol";
 import {FloorFork} from "./FloorFork.sol";
 
 /// Seam 1 on the local copy of Base (scripts/start-fork.sh), at the pinned block in config/tutela.json, with the real
-/// guard and the real pools (stock stand-in). The attempt to set the volume budget's window (R2, Q62, Q69a) from the
+/// guard and the real pools (stock stand-in). The attempt to set the volume budget's window (R2) from the
 /// recovery after one slice at the deploy cap, and what it showed.
 ///
 /// A fork has no arbitrage: no trader brings the pool back after the sale. So this can measure only the guard's own

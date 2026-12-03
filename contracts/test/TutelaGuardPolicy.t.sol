@@ -31,7 +31,7 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         IERC20(USDC).approve(address(g), type(uint256).max);
     }
 
-    // ---------------------------------------------------------------- volume budget (R2, Q62, Q62a c)
+    // ---------------------------------------------------------------- volume budget (R2)
 
     /// Two calls in one window that together pass the cap: the second is refused with the budget's own error, and
     /// the preview says the same.
@@ -86,7 +86,7 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(guard.budgetOf(borrower).repaidInWindow, CAP, "stranger and keeper share one budget");
     }
 
-    /// Q62a c: the window counts the repay the guard made, never the caller's amount.
+    /// The window counts the repay the guard made, never the caller's amount.
     function test_budget_countsTheActualRepay_notTheCallersAmount() public {
         _bigLoanUnderTrigger();
         uint256 repaid = _protectAs(keeper, 7_000e6);
@@ -94,7 +94,7 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(guard.budgetOf(borrower).repaidInWindow, CAP, "the window adds the cap, not 7,000");
     }
 
-    // ---------------------------------------------------------------- owner: slice cap (R29, Q34 c)
+    // ---------------------------------------------------------------- owner: slice cap (R29)
 
     function test_lowerSliceCap_theNextProtectRepaysAtMostTheNewCap() public {
         _bigLoanUnderTrigger();

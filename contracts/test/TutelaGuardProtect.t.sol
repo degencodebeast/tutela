@@ -59,7 +59,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertGt(plan.repay, 0, "repaid");
     }
 
-    /// Q37: a lowered fee is counted in the sizing as well as in the need. On loans that the target binds (no
+    /// A lowered fee is counted in the sizing as well as in the need. On loans that the target binds (no
     /// cap), of three sizes, protect lands at the target with the fee at 0 and at 5 bps, with and without a tip.
     /// Each case clears the oracle mocks (vm.revertToState does not undo vm.mockCall), so the four cases of one
     /// size run on the same loan at the same price.
@@ -211,7 +211,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertApproxEqAbs(LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, TARGET_TOLERANCE, "at target");
     }
 
-    // ---------------------------------------------------------------- health factor after (R51, Q28)
+    // ---------------------------------------------------------------- health factor after (R51; a new collateral config)
 
     /// Three collateral stocks, one with premium debt: the guard's health factor after equals Aave's.
     function test_healthFactorAfter_onAMultiStockLoanWithPremiumDebt_matchesAccountData() public {
@@ -248,7 +248,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertGt(hfAfter, hfBefore, "health factor rises");
     }
 
-    /// Q28: governance adds a new config for the guarded stock (nonzero latest key, lower collateral factor).
+    /// Governance adds a new config for the guarded stock (nonzero latest key, lower collateral factor).
     /// The borrower is still on the old key, so Aave reports the old health factor; the withdraw inside protect
     /// moves them to the new key. The guard sizes with the new factor and lands at the target by Aave's count.
     function test_newReserveConfigKey_guardSizesWithTheLatestFactor_andAaveAgrees() public {

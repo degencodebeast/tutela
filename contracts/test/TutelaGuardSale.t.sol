@@ -422,8 +422,8 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _assertGuardHoldsNothing(NVDAC);
     }
 
-    /// The caller's amount is a hard ceiling over the dust rule even where it leaves less than the minimum repay
-    /// (Q62a): on the $20 debt the guard's own plan repays it all, a caller amount $3.21 under that repays only the
+    /// The caller's amount is a hard ceiling over the dust rule even where it leaves less than the minimum repay:
+    /// on the $20 debt the guard's own plan repays it all, a caller amount $3.21 under that repays only the
     /// caller amount. Nothing is stranded: when the loan falls under the trigger again, the next protect repays the
     /// small debt in full through the full-debt exception of the minimum repay.
     function test_dustRule_callerAmountJustUnderTheFullRepay_leavesASmallDebt_thatTheNextProtectClears() public {

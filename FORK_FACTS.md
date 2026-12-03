@@ -248,7 +248,7 @@ Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block:
   the tip to 0.10.
 - The minimum repay (5 USDC) is checked against the same gas line: its 0.10 tip covers the minimum-size protect.
 
-### Volume budget, full cooldown and the highest trigger (R2, R27, Q62)
+### Volume budget, full cooldown and the highest trigger (R2, R27)
 
 | Fact | Test |
 | --- | --- |
@@ -256,7 +256,7 @@ Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block:
 | A protect after which Aave's health factor is at or above the rule's target stops every protect for that borrower for 15 minutes (`InCooldown(endsAt)`); from `endsAt` on it runs again. A protect that leaves the loan under the target starts no cooldown. The budget and the cooldown belong to the borrower and stay through revoke and setup again. (Stand-in) | `TutelaGuardCooldown.t.sol` |
 | The highest trigger, 1.35, works: with the closest target (1.40) and the highest (1.60), protect from just under 1.35 brings the loan to the target. 1.35 is under the page's 1.4 safe limit and 1.35 + 0.05 fits under the 1.6 highest target. (Stand-in) | `TutelaGuardRefusals.t.sol`, `test_highestTrigger_*` |
 
-### The budget window: 2 minutes, not measurable on a fork (R2, Q62, Q69a)
+### The budget window: 2 minutes, not measurable on a fork (R2)
 
 Test: `TutelaGuardWindow.t.sol`. A fork has no arbitrage, so no trader refills a pool after a sale: the fork can show
 the guard's own recovery (the 60 s TWAP and the fee's 120 s mean tick), not the market's. Each test puts the pool at
@@ -276,7 +276,7 @@ second guard on the same loan (its own budget unused). (Stand-in)
 - So the window stays at its start value, `BUDGET_WINDOW` = 2 minutes: long enough for the TWAP and the fee to settle,
   with the slice sized by the keeper's simulation. The market's own recovery is not measured.
 
-### Refusals and the guard off from the wallet alone (Q30, Q39, Q42)
+### Refusals and the guard off from the wallet alone
 
 Test: `TutelaGuardRefusals.t.sol`. (Stand-in) for every row.
 
