@@ -68,6 +68,12 @@ out="$(printf 'Fork url: https://example-secret.invalid/abc\nws: wss://other.inv
 echo "$out" | grep -q "example-secret\|abc\|other.invalid" && bad "fork log filter leaked: $out" || ok "fork log filter redacts non-local URLs"
 echo "$out" | grep -q "^Fork url: <redacted>$" && ok "fork log filter keeps the rest of the line" || bad "fork log filter line: $out"
 echo "$out" | grep -q "http://127.0.0.1:8638/x" && ok "fork log filter keeps a local URL" || bad "local URL lost: $out"
+# The RPC variable's value, its scheme-less form and anything after its host are redacted too (fake value, never a real one).
+out="$(printf 'url rpc.example.invalid/v2/abcd1234secret end\nexact https://rpc.example.invalid/v2/abcd1234secret end\nother path rpc.example.invalid:443/v3/zzz9secret?k=1 end\nplain line 127.0.0.1\n' | BASE_RPC_URL="https://rpc.example.invalid/v2/abcd1234secret" "$repo/scripts/fork-log-filter.sh")"
+echo "$out" | grep -q "example\|abcd1234\|zzz9\|secret" && bad "fork log filter leaked the RPC value: $out" || ok "fork log filter redacts the RPC value, its scheme-less form and its host paths"
+echo "$out" | grep -q "^plain line 127.0.0.1$" && ok "fork log filter keeps unrelated lines" || bad "unrelated line changed: $out"
+out="$(printf 'rpc.example.invalid/v2/abcd1234secret\n' | env -u BASE_RPC_URL "$repo/scripts/fork-log-filter.sh")"
+[ "$out" = "rpc.example.invalid/v2/abcd1234secret" ] && ok "fork log filter with no RPC variable only matches URLs" || bad "unset variable case: $out"
 grep -q "fork-log-filter.sh" "$repo/scripts/start-fork.sh" && ok "start-fork.sh sends FORK_LOG output through the filter" || bad "start-fork.sh does not use the filter"
 # the setting is one named value, and a bad value is refused
 printf '#!/bin/sh\ncat "$MP_OUT"\n' > "$tmp/fakebin/memory_pressure"; mp 50
