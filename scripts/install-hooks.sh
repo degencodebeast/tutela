@@ -12,16 +12,12 @@ msg_block='qs="$(git rev-parse --show-toplevel)/scripts/qid-scan.sh"
 if [ -x "$qs" ]; then "$qs" < "$1" || exit 1; fi'
 
 add_block() { # <hook file> <block>
-  local file="$1" block="$2" body
+  local file="$1" block="$2"
   if [ -f "$file" ] && grep -q 'qid-scan.sh' "$file"; then return 0; fi
   if [ -f "$file" ]; then
-    body="$(cat "$file")"
-    # The block goes before a closing "exit 0", so it runs.
-    if [ "$(printf '%s\n' "$body" | sed '/^[[:space:]]*$/d' | tail -n 1)" = "exit 0" ]; then
-      body="$(printf '%s\n' "$body" | sed '$d')"
-      while [ -n "$body" ] && [ -z "$(printf '%s\n' "$body" | tail -n 1)" ]; do body="$(printf '%s\n' "$body" | sed '$d')"; done
-    fi
-    printf '%s\n%s\nexit 0\n' "$body" "$block" > "$file"
+    # The block goes right after the first line, so it runs before anything the hook does, including an exec or a
+    # failing command. Nothing is appended, so the hook's own exit status is unchanged.
+    { sed -n '1p' "$file"; printf '%s\n' "$block"; sed -n '2,$p' "$file"; } > "$file.new" && mv "$file.new" "$file"
   else
     printf '#!/bin/sh\n%s\nexit 0\n' "$block" > "$file"
   fi

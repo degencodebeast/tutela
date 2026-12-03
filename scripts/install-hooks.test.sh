@@ -20,7 +20,7 @@ run > "$t/out2" 2>&1
 after="$(cat "$t/.git/hooks/pre-commit" "$t/.git/hooks/commit-msg" | cksum)"
 [ "$before" = "$after" ] && ok "a second run changes nothing" || bad "a second run changed a hook"
 [ -z "$(cat "$t/out2")" ] && ok "a second run prints nothing" || bad "second run printed: $(cat "$t/out2")"
-[ "$(tail -n 1 "$t/.git/hooks/pre-commit")" = "exit 0" ] && ok "the block runs before the closing exit" || bad "block after exit"
+[ "$(sed -n 2p "$t/.git/hooks/pre-commit")" = "qs=\"\$(git rev-parse --show-toplevel)/scripts/qid-scan.sh\"" ] && ok "the block sits right after the first line" || bad "block is not right after the first line"
 [ ! -e "$t/home" ] && ok "no file under HOME was touched" || bad "something was written under HOME"
 printf 'a\n' > "$t/a.txt"; git -C "$t" add a.txt
 git -C "$t" commit -q -m "plain message" >/dev/null 2>&1 && ok "a clean commit passes" || bad "a clean commit was refused"
@@ -28,4 +28,21 @@ printf '// %s\n' "$(q 67c)" > "$t/b.txt"; git -C "$t" add b.txt
 git -C "$t" commit -q -m "plain message" >/dev/null 2>&1 && bad "a staged id was allowed" || ok "a staged id is refused"
 git -C "$t" reset -q b.txt
 git -C "$t" commit -q --allow-empty -m "fix $(q 43)" >/dev/null 2>&1 && bad "an id in a message was allowed" || ok "an id in a message is refused"
+# An existing hook that ends in "false" refuses before the install and still refuses after it (no exit 0 is appended).
+t2="$(mktemp -d)"; trap 'rm -rf "$t" "$t2"' EXIT
+git -C "$t2" init -q; git -C "$t2" config user.email t@example.invalid; git -C "$t2" config user.name t
+mkdir -p "$t2/scripts"; cp "$here/qid-scan.sh" "$here/install-hooks.sh" "$t2/scripts/"
+printf '#!/bin/sh\nfalse\n' > "$t2/.git/hooks/pre-commit"; chmod +x "$t2/.git/hooks/pre-commit"
+printf 'a\n' > "$t2/a.txt"; git -C "$t2" add a.txt
+git -C "$t2" commit -q -m m >/dev/null 2>&1 && bad "a hook ending in false allowed before the install" || ok "a hook ending in false refuses before the install"
+(cd "$t2" && ./scripts/install-hooks.sh >/dev/null 2>&1)
+git -C "$t2" commit -q -m m >/dev/null 2>&1 && bad "a hook ending in false allows after the install" || ok "a hook ending in false still refuses after the install"
+# An existing hook that ends in exec still runs the scan: a staged id is refused.
+t3="$(mktemp -d)"; trap 'rm -rf "$t" "$t2" "$t3"' EXIT
+git -C "$t3" init -q; git -C "$t3" config user.email t@example.invalid; git -C "$t3" config user.name t
+mkdir -p "$t3/scripts"; cp "$here/qid-scan.sh" "$here/install-hooks.sh" "$t3/scripts/"
+printf '#!/bin/sh\nexec true\n' > "$t3/.git/hooks/pre-commit"; chmod +x "$t3/.git/hooks/pre-commit"
+(cd "$t3" && ./scripts/install-hooks.sh >/dev/null 2>&1)
+printf '// %s\n' "$(q 67c)" > "$t3/b.txt"; git -C "$t3" add b.txt
+git -C "$t3" commit -q -m m >/dev/null 2>&1 && bad "an exec hook skipped the scan" || ok "a hook ending in exec still runs the scan"
 exit $fail
