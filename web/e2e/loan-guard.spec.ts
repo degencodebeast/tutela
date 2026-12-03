@@ -256,7 +256,7 @@ test("Raise my trigger: disabled with no wallet, prefilled, states its effect, e
   const stressPercent = Number((/reopened (\d+(?:\.\d+)?)% lower/.exec(warningText) ?? [])[1]);
   const gapFile = JSON.parse(readFileSync(path.join(process.cwd(), "..", "backend", "internal", "gap", "gap-history.json"), "utf8")) as { largestFall: { percent: string } };
   expect(stressPercent).toBe(-Number(gapFile.largestFall.percent));
-  // Q67c: the trigger is the live health factor plus 0.05 (at most 1.35); the target is the trigger plus 0.10 or the
+  // The trigger is the live health factor plus 0.05 (at most 1.35); the target is the trigger plus 0.10 or the
   // smallest target that keeps the stressed health factor at the old trigger 1.12, whichever is higher (at most 1.60).
   const expected = Math.min(Math.round(live * 100) + 5, 135);
   const expectedTarget = Math.min(Math.max(expected + 10, Math.ceil((112 * 10000) / (10000 - Math.round(stressPercent * 100)))), 160);
