@@ -461,6 +461,38 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _assertGuardHoldsNothing(NVDAC);
     }
 
+    /// On the dust-rule path the guard's repay is the whole $20 debt. A caller amount above it is uncut and pays the
+    /// minimum tip; one under it (but over the repay to target) is cut and pays the share. Previews agree.
+    function test_dustRule_tip_amountAboveTheFullRepayIsUncut_underItIsCut() public {
+        uint256 price = ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
+        _supply(NVDAC, 30e8 * 1e8 / price);
+        _borrowExactly(20e6);
+        _setup(NVDAC, type(uint256).max);
+        _priceFallsTo(NVDAC, 0.85e18);
+        _poolFollowsOracle(NVDAC);
+        uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        assertEq(guard.previewProtect(borrower, false, type(uint256).max).repay, liveDebt, "the dust rule repays all");
+
+        TutelaGuard.Plan memory uncut = guard.previewProtect(borrower, false, liveDebt + 1.23e6);
+        assertEq(uncut.repay, liveDebt, "uncut: the whole debt");
+        assertEq(uncut.tip, guard.minTip(), "uncut: the minimum tip");
+        uint256 snap = vm.snapshotState();
+        uint256 before = IERC20(USDC).balanceOf(keeper);
+        vm.prank(keeper);
+        guard.protect(borrower, false, liveDebt + 1.23e6);
+        assertEq(IERC20(USDC).balanceOf(keeper) - before, uncut.tip, "protect pays the preview's tip");
+        vm.revertToState(snap);
+
+        uint256 cutAmount = liveDebt - 3.21e6;
+        TutelaGuard.Plan memory cut = guard.previewProtect(borrower, false, cutAmount);
+        assertEq(cut.repay, cutAmount, "cut: the caller amount");
+        assertEq(cut.tip, cutAmount * 10 / 10_000, "cut: the share, no minimum");
+        before = IERC20(USDC).balanceOf(keeper);
+        vm.prank(keeper);
+        guard.protect(borrower, false, cutAmount);
+        assertEq(IERC20(USDC).balanceOf(keeper) - before, cut.tip, "protect pays the preview's tip");
+    }
+
     /// The dust rule at its edge: the live debt is exactly the slice cap. A debt at the cap still counts as one
     /// the cap can clear, so protect repays it in full instead of leaving under $5.
     function test_dustRule_liveDebtExactlyAtTheCap_repaysInFull() public {

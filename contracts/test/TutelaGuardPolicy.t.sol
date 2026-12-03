@@ -209,7 +209,51 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         vm.stopPrank();
     }
 
+    // ---------------------------------------------------------------- tip on a call the caller cut
+
+    /// A call whose amount is under the guard's own repay is cut: its tip is the plain share (0.10%), with no
+    /// minimum tip. Twenty 5 USDC calls by a stranger in one window tip 20 x 0.005 = 0.100000 USDC in total, not
+    /// 20 x the 0.10 minimum. Each preview gives the tip that protect pays.
+    function test_tip_twentyCutCallsOfFiveUsdc_tipTheShareOnly() public {
+        _bigLoanUnderTrigger();
+        uint256 before = _usdcOf(stranger);
+        for (uint256 i; i < 20; i++) {
+            assertEq(_tipPaidTo(stranger, 5e6), 5_000, "0.005 USDC, as the preview said");
+        }
+        assertEq(_usdcOf(stranger) - before, 100_000, "0.100000 USDC for 100 USDC repaid");
+    }
+
+    /// An uncut call on a small loan still pays the minimum tip, also when the caller's amount equals the guard's
+    /// repay exactly. One unit under it is cut and pays the share.
+    function test_tip_uncutSmallRepay_paysTheMinimumTip_andTheAmountEqualToTheRepayIsUncut() public {
+        _openLoan(NVDAC, 2e8, 1.5e18);
+        _setup(NVDAC, 2e8);
+        _priceFallsTo(NVDAC, 1.13e18);
+        uint256 repay = guard.previewProtect(borrower, false, type(uint256).max).repay;
+        assertGt(repay, 7e6, "over the minimum repay with room for a cut");
+        assertLt(repay, 100e6, "the share is under the minimum tip");
+
+        uint256 snap = vm.snapshotState();
+        assertEq(_tipPaidTo(stranger, type(uint256).max), guard.minTip(), "uncut: the minimum tip");
+        vm.revertToState(snap);
+        assertEq(_tipPaidTo(stranger, repay), guard.minTip(), "the amount equal to the repay is uncut");
+        vm.revertToState(snap);
+        uint256 cut = repay - 1.37e6;
+        assertEq(_tipPaidTo(stranger, cut), cut * 10 / 10_000, "cut: the share, no minimum");
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    /// One protect by `caller` with the caller amount `maxRepay`; checks that the preview's tip is the tip paid and
+    /// returns it.
+    function _tipPaidTo(address caller, uint256 maxRepay) internal returns (uint256 tip) {
+        uint256 previewTip = guard.previewProtect(borrower, false, maxRepay).tip;
+        uint256 before = _usdcOf(caller);
+        vm.prank(caller);
+        guard.protect(borrower, false, maxRepay);
+        tip = _usdcOf(caller) - before;
+        assertEq(tip, previewTip, "the preview's tip is the tip paid");
+    }
 
     /// A 1,000 NVDAc loan (about 150,000 USDC of stock) under its trigger: one capped slice leaves it under.
     function _bigLoanUnderTrigger() internal {
