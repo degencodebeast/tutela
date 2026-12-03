@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 export TUTELA_ROOT="$ROOT"
 SERVER_PID= STUB_PID=
+KEEPER_KEY_FILE=
 # On every exit path (also a failed or killed run): stop the servers, then scrub the run's output folders of the fork source and count what
 # is left. A hit fails the run (exit 3). The e2e output is redacted as it is written, and it is the only output of this script that can carry the fork source.
 finish() {
@@ -14,6 +15,8 @@ finish() {
   trap - EXIT
   kill ${SERVER_PID:-} ${STUB_PID:-} 2>/dev/null || true
   wait ${SERVER_PID:-} ${STUB_PID:-} 2>/dev/null || true
+  # The keeper's key file is deleted by Go code on every exit path (it is already gone after a normal run).
+  if [ -n "${KEEPER_KEY_FILE:-}" ] && [ -e "$KEEPER_KEY_FILE" ]; then backend/bin/stage -remove-keeper-key "$KEEPER_KEY_FILE" >&2 || true; fi
   if ! scripts/capture-finish.sh "$ROOT/logs" "$ROOT/web/test-results" "$ROOT/web/playwright-report" >&2; then [ "$rc" = 0 ] && rc=3; fi
   exit "$rc"
 }
@@ -70,7 +73,7 @@ export KEEPER_KEY_FILE
 backend/bin/stage -keeper-key-file "$KEEPER_KEY_FILE" > /dev/null
 KEEPER_OUT="$(backend/bin/keeper -once)"
 backend/bin/stage -remove-keeper-key "$KEEPER_KEY_FILE"   # the key file is deleted by Go code
-unset KEEPER_KEY_FILE
+KEEPER_KEY_FILE=
 echo "$KEEPER_OUT"
 echo "$KEEPER_OUT" | grep -qi "$STAGED_PROTECTED: protected" || { echo "the keeper did not protect the staged loan" >&2; exit 1; }
 
