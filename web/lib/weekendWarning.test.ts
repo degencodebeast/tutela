@@ -7,6 +7,7 @@ import {
   parseWeekendWarning,
   raiseEffectText,
   afterSetRuleText,
+  amountText,
   raiseTriggerPrefill,
   stressReachesTrigger,
   stressStillReachesText,
@@ -191,7 +192,18 @@ describe("no calendar logic in the page", () => {
 });
 
 describe("afterSetRuleText", () => {
-  it("shows nothing until the preview exists", () => {
-    expect(afterSetRuleText({ trigger: 124, target: 134 })).toBeNull();
+  const nvda = { symbol: "NVDAc", decimals: 8 };
+  it("states the guard's own amounts with the stock and USDC, cut to a few decimals", () => {
+    expect(afterSetRuleText({ repay: 265_088_717n, slice: 181_236_125n }, nvda)).toBe(
+      "Protect can run now: the guard would sell about 1.8123 NVDAc to repay about 265.08 USDC. The amount depends on the market at that moment.",
+    );
+  });
+  it("shows nothing when protect would not run", () => {
+    expect(afterSetRuleText(null, nvda)).toBeNull();
+  });
+  it("cuts and trims amounts", () => {
+    expect(amountText(100_000_000n, 8, 4)).toBe("1");
+    expect(amountText(5n, 8, 4)).toBe("0");
+    expect(amountText(123_450_000n, 6, 2)).toBe("123.45");
   });
 });

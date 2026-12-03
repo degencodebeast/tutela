@@ -54,6 +54,13 @@ type guardResponse struct {
 	Holdings        []holdingJSON `json:"holdings"`
 	Status          statusJSON    `json:"status"`
 	StuckReason     string        `json:"stuckReason,omitempty"`
+	// ProtectPreview is what protect would repay (USDC units) and sell (stock units) now; absent when it would not run.
+	ProtectPreview *protectPreviewJSON `json:"protectPreview,omitempty"`
+}
+
+type protectPreviewJSON struct {
+	Repay string `json:"repay"`
+	Slice string `json:"slice"`
 }
 
 // limitsJSON carries the contract's own bounds, as the contract stores them: health factors with 18 decimals.
@@ -272,6 +279,9 @@ func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardVie
 		AllowanceLeft: v.AllowanceLeft.String(), Supplied: v.Supplied.String(), MinSlice: v.MinSlice.String(),
 		DebtUnits: orZero(v.DebtUnits).String(), Holdings: []holdingJSON{},
 		Status: statusJSON{Kind: v.Status.Kind, Stock: v.Status.Stock}, StuckReason: v.StuckReason,
+	}
+	if v.ProtectPreview != nil {
+		resp.ProtectPreview = &protectPreviewJSON{Repay: v.ProtectPreview.Repay.String(), Slice: v.ProtectPreview.Slice.String()}
 	}
 	if cfg.Mode == config.ModeFork {
 		resp.Label = cfg.ForkLabel

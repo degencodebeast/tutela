@@ -137,6 +137,8 @@ export function GuardPanel({
   const [dismissed, setDismissed] = useState(false);
   // True while the change-rule form was opened by the warning's button: it then states what the new rule does.
   const [fromRaise, setFromRaise] = useState(false);
+  // The trigger (hundredths) that the warning's button set, until the next flow starts.
+  const [confirmedRaise, setConfirmedRaise] = useState<number | null>(null);
   const [moneyTab, setMoneyTab] = useState<MoneyTab>("repay");
   const signed = useRef<{ managers?: SignedManagers; permit?: SignedPermit }>({});
   const afterOff = useRef<"restart" | null>(null);
@@ -266,6 +268,7 @@ export function GuardPanel({
   // ---- change rule (one transaction, no signature) ------------------------------------------------------------
   function openChangeRule() {
     setFromRaise(false);
+    setConfirmedRaise(null);
     setRuleDraft({ trigger: parseHundredths(rule.trigger) ?? DEFAULT_TRIGGER, target: parseHundredths(rule.target) ?? DEFAULT_TARGET });
     setStep({ kind: "flow", flow: "changeRule", phase: "form" });
   }
@@ -273,6 +276,7 @@ export function GuardPanel({
   // The warning's button opens the same change-rule form with the prefilled values; the borrower can edit both.
   function openRaiseTrigger(trigger: number, target: number) {
     setFromRaise(true);
+    setConfirmedRaise(null);
     setRuleDraft({ trigger, target });
     setStep({ kind: "flow", flow: "changeRule", phase: "form" });
   }
@@ -282,8 +286,9 @@ export function GuardPanel({
     setStep({ kind: "flow", flow: "changeRule", phase: "working" });
     try {
       await sendSetRule(wallet, toWad(ruleDraft.trigger), toWad(ruleDraft.target));
-      const after = afterSetRuleText(ruleDraft);
-      done(`The rule is now trigger ${(ruleDraft.trigger / 100).toFixed(2)}, target ${(ruleDraft.target / 100).toFixed(2)}.${after ? ` ${after}` : ""}`);
+      // The line with the guard's own amount waits for the page to read the guard again (the new trigger on the plate).
+      setConfirmedRaise(fromRaise ? ruleDraft.trigger : null);
+      done(`The rule is now trigger ${(ruleDraft.trigger / 100).toFixed(2)}, target ${(ruleDraft.target / 100).toFixed(2)}.`);
     } catch (err) {
       fail("changeRule", err);
     }
@@ -333,6 +338,8 @@ export function GuardPanel({
       </li>
     );
   };
+
+  const afterRaise = afterSetRuleText(view.protectPreview, { symbol: rule.stockSymbol, decimals: stockDecimals });
 
   const connectBar = <WalletBar w={walletConn} address={view.address} />;
 
@@ -418,6 +425,12 @@ export function GuardPanel({
       {message ? (
         <p className="t-alert" role="status" data-testid="guard-message">
           {message}
+        </p>
+      ) : null}
+
+      {confirmedRaise !== null && rule.trigger === (confirmedRaise / 100).toFixed(2) && afterRaise ? (
+        <p className="t-alert" role="status" data-testid="after-setrule">
+          {afterRaise}
         </p>
       ) : null}
 

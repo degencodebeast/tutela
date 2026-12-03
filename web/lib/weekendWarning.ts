@@ -1,3 +1,4 @@
+import { formatUnits } from "viem";
 import { checkRule, formatHundredths, parseHundredths, triggerAboveHealth, type RuleBounds } from "./ruleInput";
 
 /** The reopen stress: the loan's health factor with every stock collateral reserve lower by `percent`, as the server computed it. */
@@ -155,11 +156,21 @@ export function stressStillReachesText(o: { stressPercent: string; currentTrigge
   return `At target ${formatHundredths(o.target)}, a fall of ${o.stressPercent}% could still take your health factor under your current trigger ${o.currentTrigger}.`;
 }
 
+/** Token units as a plain decimal with at most `places` decimals, cut (not rounded) and without trailing zeros. */
+export function amountText(units: bigint, decimals: number, places: number): string {
+  const [whole = "0", frac = ""] = formatUnits(units, decimals).split(".");
+  const cut = frac.slice(0, places).replace(/0+$/, "");
+  return cut === "" ? whole : `${whole}.${cut}`;
+}
+
 /**
- * The line shown after the new rule is confirmed: the real amount protect would sell now, or the receipt if protect already
- * ran. It waits on the contract's previewProtect that takes the caller's amount (a later ticket), so today it shows nothing.
- * This is the one place to fill in.
+ * The line shown after the new rule is confirmed and the page has read the guard again: the amount the guard's own
+ * previewProtect gives for a protect now. Null when protect would not run (the receipts below show one that already did).
  */
-export function afterSetRuleText(_rule: { trigger: number; target: number }): string | null {
-  return null;
+export function afterSetRuleText(
+  preview: { repay: bigint; slice: bigint } | null,
+  stock: { symbol: string; decimals: number },
+): string | null {
+  if (preview === null) return null;
+  return `Protect can run now: the guard would sell about ${amountText(preview.slice, stock.decimals, 4)} ${stock.symbol} to repay about ${amountText(preview.repay, 6, 2)} USDC. The amount depends on the market at that moment.`;
 }

@@ -99,3 +99,11 @@ describe("plateFor", () => {
     expect(guardWord(view({ status: { kind: "off" } }))).toBeNull();
   });
 });
+
+describe("protectPreview", () => {
+  it("reads the repay and the slice, and is null when the server sends none", () => {
+    expect(view({}).protectPreview).toBeNull();
+    expect(view({ protectPreview: { repay: "265088717", slice: "181236125" } }).protectPreview).toEqual({ repay: 265_088_717n, slice: 181_236_125n });
+    expect(() => view({ protectPreview: { repay: "x", slice: "1" } })).toThrow();
+  });
+});

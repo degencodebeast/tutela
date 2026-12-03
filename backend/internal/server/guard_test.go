@@ -233,3 +233,22 @@ func TestAfterRoute_badInput(t *testing.T) {
 		}
 	}
 }
+
+func TestGuardRoute_protectPreviewCarriesTheRepayAndTheSliceWhenProtectWouldRun(t *testing.T) {
+	g := activeGuard()
+	g.ProtectPreview = &loan.ProtectPreview{Repay: big.NewInt(123_000_000), Slice: big.NewInt(45_000_000)}
+	_, _, body := guardGet(t, guardReader{guard: g}, "/api/guard/0x000000000000000000000000000000000000dEaD")
+	var out struct {
+		ProtectPreview *struct {
+			Repay string `json:"repay"`
+			Slice string `json:"slice"`
+		} `json:"protectPreview"`
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil || out.ProtectPreview == nil || out.ProtectPreview.Repay != "123000000" || out.ProtectPreview.Slice != "45000000" {
+		t.Errorf("preview %+v, err %v, body %s", out.ProtectPreview, err, body)
+	}
+	_, _, bare := guardGet(t, guardReader{guard: activeGuard()}, "/api/guard/0x000000000000000000000000000000000000dEaD")
+	if strings.Contains(bare, "protectPreview") {
+		t.Errorf("no preview expected: %s", bare)
+	}
+}

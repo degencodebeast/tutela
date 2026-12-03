@@ -104,6 +104,14 @@ type GuardView struct {
 	Status        StatusResult
 	// StuckReason is the guard's own refusal while the health factor is under the trigger, or "".
 	StuckReason string
+	// ProtectPreview is what protect would repay and sell right now, from the guard's own previewProtect, when the
+	// health factor is under the trigger and the guard would run. Nil otherwise.
+	ProtectPreview *ProtectPreview
+}
+
+// ProtectPreview is the guard's plan for one protect: the USDC repay and the stock slice (token units).
+type ProtectPreview struct {
+	Repay, Slice *big.Int
 }
 
 // ReadGuard reads the rule, the Giver and Taker approvals, the allowance left, the stock supplied and the
@@ -206,11 +214,11 @@ func (r *Reader) readRuleFigures(ctx context.Context, borrower common.Address, v
 		return err
 	}
 	if v.HasLoan && v.HealthFactor.Cmp(v.Rule.Trigger) < 0 {
-		reason, err := r.previewProtect(ctx, borrower)
+		reason, preview, err := r.previewProtect(ctx, borrower)
 		if err != nil {
 			return err
 		}
-		v.StuckReason = reason
+		v.StuckReason, v.ProtectPreview = reason, preview
 	}
 	in.AllowanceLeft, in.Supplied, in.MinSlice = v.AllowanceLeft, v.Supplied, v.MinSlice
 	in.PausedStock, in.OldFeedStock, in.StuckReason = paused, old, v.StuckReason
@@ -289,27 +297,64 @@ func reserveIsPaused(v any) bool {
 	return c.Paused
 }
 
-// previewProtect asks the guard what protect would do now. It returns the decoded refusal, or "" when
-// protect would run. "Health factor above trigger" and "rule off" are not market causes and give "".
-func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (string, error) {
+// previewProtect asks the guard what protect would do now. It returns the decoded refusal, or "" and the plan when
+// protect would run. "Health factor above trigger" and "rule off" are not market causes and give "" and no plan.
+func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (string, *ProtectPreview, error) {
 	input, err := previewProtectInput(r.cfg.GuardSetupABI, borrower)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	_, err = r.eth.CallContract(ctx, ethereum.CallMsg{To: &r.cfg.GuardSetup, Data: input}, nil)
+	out, err := r.eth.CallContract(ctx, ethereum.CallMsg{To: &r.cfg.GuardSetup, Data: input}, nil)
 	if err == nil {
-		return "", nil
+		preview, err := decodeProtectPreview(r.cfg.GuardSetupABI, out)
+		return "", preview, err
 	}
 	if !isRevert(err) {
-		return "", rpcerr.Safe(err)
+		return "", nil, rpcerr.Safe(err)
 	}
 	reason := revertReason(r.cfg.GuardSetupABI, err)
 	for _, notMarket := range []string{"HealthAboveTrigger(", "RuleOff("} {
 		if len(reason) >= len(notMarket) && reason[:len(notMarket)] == notMarket {
-			return "", nil
+			return "", nil, nil
 		}
 	}
-	return reason, nil
+	return reason, nil, nil
+}
+
+// decodeProtectPreview reads the repay and the slice from previewProtect's answer (the guard's Plan).
+func decodeProtectPreview(guardABI abi.ABI, out []byte) (*ProtectPreview, error) {
+	values, err := guardABI.Unpack("previewProtect", out)
+	if err != nil || len(values) != 1 {
+		return nil, fmt.Errorf("previewProtect answer: %v", err)
+	}
+	plan := *abi.ConvertType(values[0], new(struct {
+		Borrower           common.Address
+		Stock              *big.Int
+		Repay              *big.Int
+		Need               *big.Int
+		Slice              *big.Int
+		HealthFactorBefore *big.Int
+		HealthFactorAfter  *big.Int
+		Fee                *big.Int
+		Tip                *big.Int
+		OraclePrice        *big.Int
+		TwapPrice          *big.Int
+		FloorPrice         *big.Int
+	})).(*struct {
+		Borrower           common.Address
+		Stock              *big.Int
+		Repay              *big.Int
+		Need               *big.Int
+		Slice              *big.Int
+		HealthFactorBefore *big.Int
+		HealthFactorAfter  *big.Int
+		Fee                *big.Int
+		Tip                *big.Int
+		OraclePrice        *big.Int
+		TwapPrice          *big.Int
+		FloorPrice         *big.Int
+	})
+	return &ProtectPreview{Repay: plan.Repay, Slice: plan.Slice}, nil
 }
 
 // largestRepay is the caller repay amount that leaves the size to the guard: it repays the smaller of the

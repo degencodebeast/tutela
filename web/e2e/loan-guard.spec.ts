@@ -289,6 +289,11 @@ test("Raise my trigger: disabled with no wallet, prefilled, states its effect, e
   expect(state.signed).toBe(0);
   expect(state.hashes).toHaveLength(before + 1);
   expect(await storedTrigger()).toBe(expected);
+  // The page has read the guard again: the line states the amounts from the guard's own previewProtect, none from the page.
+  await expect(page.getByTestId("after-setrule")).toHaveText(
+    /^Protect can run now: the guard would sell about \d+(\.\d+)? NVDAc to repay about \d+(\.\d+)? USDC\. The amount depends on the market at that moment\.$/,
+    { timeout: 20_000 },
+  );
   await page.screenshot({ path: "../logs/weekend-warning-confirmed.png", fullPage: true });
   await keepHashes(page);
   // Put the rule back for the next tests.

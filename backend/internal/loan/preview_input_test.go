@@ -48,3 +48,46 @@ func TestPreviewProtectInput_packsTheCommittedGuardABI_withTheLargestRepayAmount
 		t.Fatalf("maxRepay %s, want 2^256 - 1", got)
 	}
 }
+
+// The guard's answer to previewProtect is the plan; the page needs what protect would sell and repay.
+func TestDecodeProtectPreview_readsTheRepayAndTheSliceOfThePlan(t *testing.T) {
+	f, err := os.Open("../../../config/abi/TutelaGuard.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	guardABI, err := abi.JSON(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Distinct values in every field, so a swap between any two fails.
+	plan := struct {
+		Borrower           common.Address
+		Stock              *big.Int
+		Repay              *big.Int
+		Need               *big.Int
+		Slice              *big.Int
+		HealthFactorBefore *big.Int
+		HealthFactorAfter  *big.Int
+		Fee                *big.Int
+		Tip                *big.Int
+		OraclePrice        *big.Int
+		TwapPrice          *big.Int
+		FloorPrice         *big.Int
+	}{common.HexToAddress("0x01"), big.NewInt(5), big.NewInt(111_000_000), big.NewInt(112_000_000), big.NewInt(70_000_000),
+		big.NewInt(1_100), big.NewInt(1_250), big.NewInt(113), big.NewInt(114), big.NewInt(115), big.NewInt(116), big.NewInt(117)}
+	out, err := guardABI.Methods["previewProtect"].Outputs.Pack(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeProtectPreview(guardABI, out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Repay.Cmp(big.NewInt(111_000_000)) != 0 || got.Slice.Cmp(big.NewInt(70_000_000)) != 0 {
+		t.Errorf("repay %v, slice %v", got.Repay, got.Slice)
+	}
+	if _, err := decodeProtectPreview(guardABI, []byte{1, 2, 3}); err == nil {
+		t.Error("a short answer must fail")
+	}
+}

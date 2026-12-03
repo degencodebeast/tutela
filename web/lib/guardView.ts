@@ -44,6 +44,8 @@ export type GuardView = {
   holdings: Holding[];
   status: { kind: StatusKind; stock?: string };
   stuckReason: string | null;
+  /** What protect would repay (USDC units) and sell (stock units) right now, from the guard's own previewProtect; null when it would not run. */
+  protectPreview: { repay: bigint; slice: bigint } | null;
 };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -120,6 +122,7 @@ export function parseGuardView(raw: unknown): GuardView {
     }),
     status: { kind: kind as StatusKind, ...(typeof raw.status.stock === "string" ? { stock: raw.status.stock } : {}) },
     stuckReason: typeof raw.stuckReason === "string" ? raw.stuckReason : null,
+    protectPreview: isRecord(raw.protectPreview) ? { repay: units(raw.protectPreview.repay, "protectPreview.repay"), slice: units(raw.protectPreview.slice, "protectPreview.slice") } : null,
   };
 }
 
