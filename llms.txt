@@ -1,0 +1,23 @@
+# Tutela
+
+> A guard for USDC loans against tokenized stocks on Aave V4 on Base. Anyone can call protect when a loan falls under its trigger. The guard repays part of the loan and sells a capped slice of one stock above a price floor.
+
+## Start here
+
+- [README](README.md): what it does, owner powers, measured numbers, stated limits, and the verify table.
+- [Facts and the test for each](FORK_FACTS.md): every measured number with its test command.
+- [Terms](GLOSSARY.md) and [decisions](docs/adr/).
+
+## Verify commands
+
+- Build and hash: `forge build && forge inspect TutelaGuard deployedBytecode | cast keccak`
+- Contract tests on a local copy of Base: `./scripts/start-fork.sh`, `./scripts/deploy-fork.sh`, `./scripts/test.sh`, `./scripts/stop-fork.sh`
+- Page walking path: `./scripts/page-path.sh`
+
+## Judge page
+
+Link added at mainnet deploy.
+
+## Notes
+
+Nothing here is on Base mainnet until the README rows say so. Rows marked "filled at mainnet deploy" are empty on purpose.

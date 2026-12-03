@@ -1,12 +1,85 @@
 # Tutela
 
-A guard for USDC loans against tokenized stocks on Aave V4 on Base. When a loan falls under its trigger, anyone can call protect: the guard repays part of the loan with a flash loan, sells a capped slice of one chosen stock above a price floor, and puts the unsold stock back into the loan.
+A guard for USDC loans against tokenized stocks on Aave V4 on Base.
 
-Work in progress. Terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr/](docs/adr/).
+When a loan falls under its trigger, anyone can call protect. The guard repays part of the loan with a flash loan, sells a capped slice of one chosen stock above a price floor, and puts the unsold stock back into the loan. The borrower does not need to be online.
+
+On Aave V4's stock market on Base, no loan automation we found works from a plain wallet: the main tool we found needs its own smart wallet there. Tutela works from a plain wallet. The borrower signs once, through Aave, and can switch the guard off with one wallet call.
+
+<!-- TODO (mainnet): add the two liquidation counts to the line above after a fresh recount. -->
+
+**Status.** The guard contract and its tests are done on a local copy of Base. Nothing here is on Base mainnet yet. Every row that needs mainnet says "filled at mainnet deploy". Terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr/](docs/adr/).
+
+## Contents
+
+1. [Verify it yourself](#verify-it-yourself)
+2. [Judge bar: criteria to evidence](#judge-bar-criteria-to-evidence)
+3. [Run it on a copy of Base](#run-it-on-a-copy-of-base)
+4. [What the guard enforces, and what Aave enforces](#what-the-guard-enforces-and-what-aave-enforces)
+5. [Owner powers](#owner-powers)
+6. [Measured numbers](#measured-numbers)
+7. [Stated limits](#stated-limits)
+8. [Who can use the site](#who-can-use-the-site)
+9. [Takeover Book and buyer pool (next)](#takeover-book-and-buyer-pool-next)
+10. [Not in this release](#not-in-this-release)
+
+## Verify it yourself
+
+Every row is either a command you can run or a link. Rows for mainnet are empty until the deploy.
+
+| What | Where or command | Result |
+| --- | --- | --- |
+| Guard address and verified source | filled at mainnet deploy | filled at mainnet deploy |
+| Deployed commit | filled at mainnet deploy | filled at mainnet deploy |
+| Bytecode hash of the build | `forge build && forge inspect TutelaGuard deployedBytecode \| cast keccak` (no fork needed; this is the hash of the build with empty immutable slots) | build hash on the final commit: filled at mainnet deploy |
+| Check of the deployed code against the build | `FORK_PORT=<port> ./scripts/check-deployed-code.sh` after `./scripts/deploy-fork.sh` (fork). A plain hash of the deployed code never matches the build, because the guard has 6 immutable values (49 byte ranges) that the constructor writes into the code. The script sets those ranges to zero in the deployed code, then compares; on the fork both hash to `0xb5ff541464cae48322c6a34ec8407491470d19dba179c026de49e75a915b3863` ([FORK_FACTS.md](FORK_FACTS.md), "Deploy and walking path"). It does not check the constructor values themselves: those are read through the guard's getters (`spoke`, `giver`, `taker`, `morpho`, `usdc`, `feeRecipient`) at the mainnet deploy. | mainnet run: filled at mainnet deploy |
+| Seam 1: contracts, on the fork | `forge test -j 1` (fork: needs `./scripts/start-fork.sh` and `./scripts/deploy-fork.sh` first; `./scripts/test.sh` runs seams 1 and 2) | run it: `./scripts/test.sh` |
+| Seam 2: server and keeper, on the fork | `cd backend && go vet ./... && go test -count=1 -p 1 ./...` (a fork test of the server and keeper; same start as seam 1) | run it: `./scripts/test.sh` |
+| Seam 3: the page, on the fork | `scripts/page-path.sh` (fork: start and deploy first) | run it: `./scripts/page-path.sh` |
+| Every measured fact and its test | [FORK_FACTS.md](FORK_FACTS.md), one command per row | see the file |
+| Owner powers | [Owner powers](#owner-powers) | read from [contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol) |
+| Mainnet receipts | [Mainnet transactions](#mainnet-transactions) | filled at mainnet deploy |
+
+Most tests need the fork, because they read Aave, the pools and the price feeds at one pinned block. A fork test marked "(Stand-in)" in [FORK_FACTS.md](FORK_FACTS.md) uses a plain token at the stock address, because Anvil cannot run the real stock token. Those facts are not proved on mainnet until the first mainnet protect.
+
+## Judge bar: criteria to evidence
+
+The Official Rules (section 7) say a panel scores "the criteria included on the Quest Page", weighted equally unless the page sets weights. The Quest Page lists no criteria. The only published statement is in the sponsor's launch thread of 2026-11-05 ([thread](https://x.com/base/status/2118282380683206951)): "How projects will be judged: 50% Traction: real usage, verified onchain. 25% Product: utility, creativity, execution. 25% Build in public: dated progress posts and community growth." The rules point to criteria the page does not list, so we treat 50/25/25 as the sponsor's stated intent, not a confirmed rule. Rules rechecked before submission.
+
+| Criterion | Evidence | Link |
+| --- | --- | --- |
+| Traction: real usage, verified onchain | Real protect count, with builder tests labelled and never counted | filled at mainnet deploy |
+| Product: utility, creativity, execution | The guard acts while the borrower is offline; every limit is stated below; every number has a test | [FORK_FACTS.md](FORK_FACTS.md), [contracts/test/](contracts/test/) |
+| Product: the page | Health page, borrow screen and loan page, each labelled when it shows fork data | [web/app/](web/app/) |
+| Build in public: dated progress posts | filled after the posts go out | filled after the posts go out |
+
+### Mainnet transactions
+
+Every protect made by the builder or the Tutela team is labelled "builder test" and is never counted as user traction.
+
+| Transaction hash | What it shows | Builder Code suffix present |
+| --- | --- | --- |
+| filled at mainnet deploy | guard deploy | filled at mainnet deploy |
+| filled at mainnet deploy | setup of a loan (builder test) | filled at mainnet deploy |
+| filled at mainnet deploy | first protect, with its receipt (builder test) | filled at mainnet deploy |
+| filled at mainnet deploy | revoke | filled at mainnet deploy |
+
+Real protect count after mainnet: filled at mainnet deploy. It is stated even if it is 1.
+
+### Source verification
+
+| Where | Link |
+| --- | --- |
+| Basescan | filled at mainnet deploy |
+| Sourcify | filled at mainnet deploy |
+
+### For agents
+
+[llms.txt](llms.txt) points an agent to this README, the verify commands and the judge page.
 
 ## Run it on a copy of Base
 
-Everything below runs on a local Anvil copy of Base mainnet at a pinned block: **62,300,000** (2026-11-25 23:46:15 UTC), set in `config/tutela.json`. Anything shown from it is labelled "Replay on a copy of Base".
+Everything below runs on a local Anvil copy of Base mainnet at a pinned block: **62,300,000** (2026-11-25 23:46:15 UTC), set in [config/tutela.json](config/tutela.json). Anything shown from it is labelled "Replay on a copy of Base".
 
 Tools: Foundry (forge, anvil, cast) with solc 0.8.30, Go 1.26, Node 24.
 
@@ -21,9 +94,108 @@ Tools: Foundry (forge, anvil, cast) with solc 0.8.30, Go 1.26, Node 24.
 
 `./scripts/deploy-fork.sh` has the host `127.0.0.1` written in it, takes only a port from `FORK_PORT` (8545 when unset, otherwise 8600 to 8699) and reads no RPC variable, so it cannot reach mainnet. `./scripts/with-fork.sh <command>` starts a fork, runs the command and always stops the fork.
 
-The shared config in `config/` (guard address, guard ABI, fork or mainnet mode, Builder Code) is read by the server, the page and the keeper. The Builder Code there is a marked test value.
+The shared config in [config/](config/) (guard address, guard ABI, fork or mainnet mode, Builder Code) is read by the server, the page and the keeper. The Builder Code there is a marked test value. The real guard is named by two keys in [config/tutela.json](config/tutela.json): `deployment` (the file `config/deployments/fork.json`, which holds the guard address and deploy block) and `guardAbi` (`config/abi/TutelaGuard.json`, equal to `forge inspect TutelaGuard abi`). Mainnet: filled at mainnet deploy.
 
 Status: the real guard runs on the fork copy of Base. The keeper is still a stub that calls protect once.
+
+Known fork-only limit: on a local fork, the page's wait for a transaction receipt can hang when no new block comes, because the fork mines a block only when a transaction arrives. This does not apply to Base mainnet, where blocks come on their own. Mining an empty block on a timer in the fork setup would avoid it; this release does not include that.
+
+## What the guard enforces, and what Aave enforces
+
+- Aave enforces the Taker withdraw allowance, the missing borrow rights, revoke, and its own health rules.
+- Tutela's contract enforces trigger, target, caps, cooldown, floor, band and fee.
+
+The guard never holds borrow rights and holds no tokens after any call. It is not upgradable ([contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol), lines 15 to 27).
+
+Fixed values in the contract (same file, lines 94 to 126):
+
+| Value | Setting |
+| --- | --- |
+| Trigger | 1.12 to 1.35 |
+| Target | at least 0.05 above the trigger, at most 1.60 |
+| Fee | 0.1% of the repay |
+| Tip | 0.1% share of the repay, at most 25 USDC; minimum tip 0.10 USDC (see [Owner powers](#owner-powers)) |
+| Minimum repay | 5 USDC |
+| Price window (TWAP) | 60 seconds |
+| Budget window | 2 minutes: all repays for one borrower add up to at most the stock's slice cap |
+| Full cooldown | 15 minutes after a protect reaches the target |
+| Band ceiling | 2.5% of the slice sold |
+
+The page limit of 1.4 on borrow and withdraw is a page rule, not a contract rule.
+
+## Owner powers
+
+All of them, from [contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol):
+
+| Power | Function | Bound |
+| --- | --- | --- |
+| Lower a slice cap (0 turns that stock off) | `lowerSliceCap` (line 320) | a raise reverts |
+| Lower the fee | `lowerFee` (line 313) | a raise reverts |
+| Change the minimum tip | `setMinTip` (line 329) | between 0.05 and 1.00 USDC |
+| Hand over or give up ownership | two-step transfer; renounce | renounce ends every power above for good |
+
+The owner cannot raise a cap or the fee, change a pool or the fee recipient (both are fixed at deploy, [ADR 4](docs/adr/0004-pools-and-fee-recipient-fixed-at-deploy.md)), move funds or upgrade the contract.
+
+If a pool fails, redeploy the guard. Users then revoke the old one and set up again.
+
+## Measured numbers
+
+Market replay numbers. Label: **market replay, Sep 1 to Nov 30, 12 weekends; weekend news risk not measured.**
+
+| Number | Value | Source |
+| --- | --- | --- |
+| Worst reopen fall after a weekend, all 8 stocks | -2.62% (NVDA, 2026-11-09) | [backend/internal/gap/embedded_test.go](backend/internal/gap/embedded_test.go), line 27; data in [backend/internal/gap/gap-history.json](backend/internal/gap/gap-history.json) |
+| Worst 5-minute fall of an Aave stock feed, Sep 1 to Dec 1 | -8.09% (GOOGLc, 2026-10-28) | [FORK_FACTS.md](FORK_FACTS.md), TWAP window replay, line 106 |
+| Highest pool fee on a replay path | 4.00% (AMZNc); 1.89% (GOOGLc) | [FORK_FACTS.md](FORK_FACTS.md), lines 106 and 107 |
+| Pool wait after a jump at a 60 s window | 109 s (AMZNc), 52 s (GOOGLc), 4 s (AAPLc, NVDAc), 0 s (MSFTc, METAc) | [FORK_FACTS.md](FORK_FACTS.md), lines 123 to 125; test `TwapReplay.t.sol` |
+
+Fork measurements. Label: **measured on a fork at block 62,300,000**, with a plain stand-in token at the stock address.
+
+| Number | Value | Source |
+| --- | --- | --- |
+| Slice cap per stock (Stand-in) | 113,726 (METAc) to 243,079 (AAPLc) USDC | [FORK_FACTS.md](FORK_FACTS.md), "baseBand and slice cap per stock"; set in [contracts/script/DeployFork.s.sol](contracts/script/DeployFork.s.sol), lines 66 to 73 |
+| Gas of a minimum-size protect | 1,311,610 execution gas (Stand-in); the 0.10 USDC tip is 8.9 times its cost at the pinned block | [FORK_FACTS.md](FORK_FACTS.md), "Tip X% and the gas of the real protect"; test `TutelaGuardTipGas.t.sol` |
+
+Pool caps come from one block. Pool liquidity moves.
+
+## Stated limits
+
+Each limit is stated on the page too.
+
+**Protection**
+
+- Protect below health factor 1 is a race with liquidators. It works only if the repay, then the withdraw, leaves the health factor at or above 1: a loan at 0.97 is rescued when sized to 1.02 and refused when sized to 0.995 ([FORK_FACTS.md](FORK_FACTS.md), Aave section, line 16; stand-in token).
+- A loan with less than one minimum slice of the guarded stock (5 USDC of repay) is treated as guard off: protect refuses `RepayBelowMinimum`.
+- Thin pool: the guard may fail to sell, and it alerts.
+- The band ceiling is the largest loss a sandwich can take on one slice, because an attacker can raise a dynamic pool fee and so widen the band to the ceiling. That is 2.5% of the slice sold, on an open market. A large loan sold in N slices can lose up to the band ceiling on each slice.
+- Fee spike: if the base band plus the pool's fee passes the ceiling, protect refuses and waits until the fee falls. It fails closed: the loan is not protected while it waits.
+- After a sudden drop, protect waits until the price average catches up, about one window after a single jump. In a steady fall faster than about 2 x band per window, protect cannot run for the whole fall. The worst measured 5-minute fall was 8.09% (GOOGLc). Loans that a fall pushes under health factor 1 lose that race. The minimum trigger of 1.12 keeps a margin above the worst measured 15-minute fall.
+- Blocking by price: an attacker who holds the pool high for part of a window, then drops it, can block protect for about one window, at real cost. This matters most below health factor 1.
+- A push below the floor just before a protect call makes it revert. On Base this needs the attacker to see the call before it lands, because there is no public mempool (not verified).
+- After an up-move with no oracle update, a sandwich can take up to the price-average lag plus the band.
+- A split or multiplier change on a stock without an Aave pause: the price average holds the floor at the real pool price, but Aave's wrong price may still invite liquidators.
+- Stock put back after a sale still counts against the Taker allowance (Aave counts the full withdrawal, about 2% more than sold per slice). The default allowance is all the guarded stock, and the loan page offers a top-up.
+- A fixed 2-minute window can let almost two caps repay within 1 second across a window edge. Today's pools cannot fill a second slice at the cap ([FORK_FACTS.md](FORK_FACTS.md), "The budget window").
+- If another collateral stock of the loan is paused by Aave or its price feed is stale, Tutela refuses to act and shows why. A stranger can add a tiny amount to an empty stock of your loan to make this happen during an Aave pause. Turning off an unused stock as collateral prevents this: after a stranger supplies 1 unit, the collateral flag stays off and a pause of that stock does not stop protect. Fork-tested on a stand-in token ([contracts/test/TutelaGuardRefusals.t.sol](contracts/test/TutelaGuardRefusals.t.sol), `test_flagTurnedOff_*`); confirmed on mainnet: filled at mainnet deploy. Valuing a paused stock at 0 in sizing is a post-hackathon fix.
+- Aave permits: a borrower who signs Aave permits for the guard outside the page, on another nonce key, can leave an allowance that a later revoke does not clear. The page uses one key.
+
+**Keeper tip**
+
+- A keeper call cut below the full size (a small loan in a fast fall) earns only the 0.1% share, with no minimum tip. That can be below its gas, so third-party keepers may skip it. Tutela's own keeper still sends it. Measured: a cut 5 USDC call uses 1,311,184 execution gas, costs 0.011260 USDC and tips 0.005 USDC ([FORK_FACTS.md](FORK_FACTS.md), line 239; test `test_cutFiveUsdcCall_tipIsUnderItsGas`).
+- A remainder under the 5 USDC minimum repay waits for the next window, at most 2 minutes, except a remainder that is the full debt or the repay to target. Any caller can leave such a remainder; the borrower loses up to 2 minutes of protection ([FORK_FACTS.md](FORK_FACTS.md), line 275).
+- A small protect costs about 1.3M execution gas. Its 0.10 USDC tip stops covering the L2 cost above a base fee of about 0.044 gwei, 8.9 times the pinned block's.
+
+**Weekend and feeds**
+
+- Weekend: from the Friday close until the oldest feed passes 25 hours (usually on Saturday), protect can run with the floor as the only guard. Loss can reach the price-average lag plus the band, and more if the pool is held down for a whole window. After that, protect is refused until the reopen. Nothing here claims weekend protection beyond that.
+- Aave Base may move to 24/7 Chainlink feeds. Then the freeze ends.
+- Coinbase's transfer policy can block the guard or the borrower with no notice. Protection then stops: the flash loan reverts and funds are not trapped.
+
+**Guard off, and access**
+
+- Emergency stop without the Tutela site: one wallet call. On TakerPositionManager `0x8481204E528735aF2F3391AD98f36E757A56D695`, call `approveWithdraw(spoke 0x17905Db0e4A3514467539956c084180616AE7B8D, the reserve id of the guarded stock, the guard address, 0)`. The allowance becomes 0 and every protect refuses. The rule stays on in the guard, so a status must read the allowance too. Fork-tested on a stand-in token ([contracts/test/TutelaGuardRefusals.t.sol](contracts/test/TutelaGuardRefusals.t.sol), `test_guardOffWithNoSite_takerApproveWithdrawZero_protectIsRefused`); confirmed on mainnet: filled at mainnet deploy.
+- Anyone can call setup on the contract directly. The country check is on the page only, so the keeper may act for a wallet the page would block. The contract is open to anyone.
+- The country check does not stop a VPN.
 
 ## Who can use the site
 
@@ -31,12 +203,23 @@ The site is closed to visitors in the United States and its territories, in OFAC
 
 The IP block is best effort. Some traffic from occupied areas may appear as coming from RU, and a VPN gets around it. It is not a wallet sanctions screen.
 
-The Terms page states the highest band, fee and tip the guard can ever use. It reads them from [docs/guard-limits.json](docs/guard-limits.json), the one place these numbers live.
+The country header is trusted only when `VERCEL=1`. Setting `VERCEL=1` off Vercel makes the server trust the header, so use it on developer machines only.
 
-## Stated limits
+The Terms page states the highest band, fee and tip the guard can ever use. It reads them from [docs/guard-limits.json](docs/guard-limits.json), the one place these numbers are kept.
 
-- A price pushed away from its 120-second mean raises the pool's fee. When that fee reaches the 2.5% band ceiling, protect refuses and waits until the fee falls: it fails closed, and the loan is not protected while it waits.
+## Takeover Book and buyer pool (next)
+
+The Takeover Book and the buyer pool are a next step. They are in design only: nothing is built, nothing runs, and this release claims no result from them. No part of the guard depends on them.
+
+<!-- TODO (builder): one or two lines that say what the Takeover Book does, in words the builder approves. -->
 
 ## Not in this release
 
 - Wallet address sanctions screening.
+- The Takeover Book and buyer pool above.
+- The keeper that watches loans and calls protect on mainnet (filled after the keeper merges).
+- The guard on mainnet, its verified source and the mainnet receipts above.
+- Setup estimate and receipts on the loan page.
+- The end-to-end rehearsal record, the demo video and the judge page.
+- A fix for the receipt wait on an idle fork.
+- Valuing a paused stock at 0 in sizing.
