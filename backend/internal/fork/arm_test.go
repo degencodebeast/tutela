@@ -125,8 +125,11 @@ func TestArmGuard_writesTheRuleWordsAndSendsTheThreeApprovals(t *testing.T) {
 	approve = append(approve, common.LeftPadBytes(cfg.Guard.Bytes(), 32)...)
 	approve = append(approve, common.LeftPadBytes(allowance.Bytes(), 32)...)
 	want = append(want, sent{strings.ToLower(taker.Hex()), "0x" + common.Bytes2Hex(approve)})
-	if len(sends) != 3 {
-		t.Fatalf("%d transactions, want 3", len(sends))
+	// The fourth transaction is the borrower's own setRule(trigger, target), so the guard emits RuleSet for the keeper.
+	setRule, _ := cfg.GuardABI.Pack("setRule", trigger, target)
+	want = append(want, sent{strings.ToLower(cfg.Guard.Hex()), "0x" + common.Bytes2Hex(setRule)})
+	if len(sends) != 4 {
+		t.Fatalf("%d transactions, want the three approvals and setRule", len(sends))
 	}
 	for i := range want {
 		if !strings.EqualFold(sends[i].to, want[i].to) || sends[i].data != want[i].data {
