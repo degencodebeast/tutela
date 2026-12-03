@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./capture";
 
 // The worst overnight gap panel on the health page. The numbers on screen must equal the committed result file that
 // backend/cmd/gaphistory rebuilt from public Base data; the test reads that file and compares row by row.

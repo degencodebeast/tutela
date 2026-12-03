@@ -46,7 +46,7 @@ quiet=--quiet fork_out=/dev/null
 if [ -n "${FORK_LOG:-}" ]; then
   quiet="" fork_out=logs/anvil.fifo
   rm -f "$fork_out"; mkfifo "$fork_out"
-  nohup scripts/fork-log-filter.sh < "$fork_out" >> logs/anvil.log 2>&1 &
+  FORK_LOG_TS=1 nohup scripts/fork-log-filter.sh < "$fork_out" >> logs/anvil.log 2>&1 &
 fi
 nohup anvil $quiet --host 127.0.0.1 --port "$FORK_PORT" \
   --fork-url fork_source --fork-block-number "$FORK_BLOCK" \

@@ -20,7 +20,9 @@ export default defineConfig({
   // A spec that must run in parallel gets its own dev account and never shares snapshot, revert or setCode on a shared contract.
   workers: 1,
   timeout: 60_000,
-  use: { baseURL: baseUrl, ...devices["Desktop Chrome"] },
+  // A failing test keeps its trace, screenshot and the e2e/capture.ts record under logs/, beside the run's other logs.
+  outputDir: "../logs/test-results",
+  use: { baseURL: baseUrl, ...devices["Desktop Chrome"], trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [
     { name: "read", testIgnore: writeSpecs },
     { name: "write", testMatch: writeSpecs, dependencies: ["read"] },

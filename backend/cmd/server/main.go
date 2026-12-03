@@ -128,6 +128,7 @@ func main() {
 	handler := server.WithLivez(secured)
 	// The access log is for test runs only (scripts/page-path.sh sets the flag); production never sets it, so no request is recorded.
 	if os.Getenv("TUTELA_ACCESS_LOG") == "1" {
+		log.SetFlags(log.LstdFlags | log.Lmicroseconds) // test runs correlate this log with the fork log by time
 		handler = server.AccessLog(log.Printf, handler)
 	}
 	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}

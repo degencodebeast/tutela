@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./capture";
 import { healthFactorInStagedRange } from "./stagedHealth";
 
 // The weekend line on the health page of the local copy of Base. scripts/page-path.sh starts the API server with a fixed

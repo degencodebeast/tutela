@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./capture";
 
 // Off the host (no VERCEL), a client-sent country header must never count.
 // Run: TUTELA_DEV_COUNTRY=DE npx playwright test e2e/gate.spec.ts

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { isWrite, rpcLog } from "./rpcLog";
 
 // The page tests' browser wallet and fork RPC helper, shared by the loan page and the borrow screen specs.
 // The fork of the ticket: page-path.sh exports its address from FORK_PORT.
@@ -6,6 +7,19 @@ export const RPC = process.env.TUTELA_RPC_URL ?? "";
 if (!RPC) throw new Error("TUTELA_RPC_URL is not set: run this spec through scripts/page-path.sh (it sets the fork address from FORK_PORT)");
 
 export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
+  const entry: (typeof rpcLog)[number] | null = isWrite.test(method) ? { at: new Date().toISOString(), method } : null;
+  if (entry) rpcLog.push(entry);
+  try {
+    const result = await call<T>(method, params);
+    if (entry && method === "eth_sendTransaction" && typeof result === "string") entry.hash = result;
+    return result;
+  } catch (err) {
+    if (entry) entry.error = err instanceof Error ? err.message : String(err);
+    throw err;
+  }
+}
+
+async function call<T>(method: string, params: unknown[]): Promise<T> {
   const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
   const body = (await res.json()) as { result?: T; error?: { message: string } };
   if (body.error) throw new Error(body.error.message);

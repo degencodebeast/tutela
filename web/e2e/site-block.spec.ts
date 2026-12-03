@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./capture";
 import { webBaseUrl } from "../lib/webPort";
 
 // Route types against the built app served by `next start`, which runs proxy.ts.

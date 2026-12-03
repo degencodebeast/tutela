@@ -74,6 +74,8 @@ echo "$out" | grep -q "example\|abcd1234\|zzz9\|secret" && bad "fork log filter 
 echo "$out" | grep -q "^plain line 127.0.0.1$" && ok "fork log filter keeps unrelated lines" || bad "unrelated line changed: $out"
 out="$(printf 'rpc.example.invalid/v2/abcd1234secret\n' | env -u BASE_RPC_URL "$repo/scripts/fork-log-filter.sh")"
 [ "$out" = "rpc.example.invalid/v2/abcd1234secret" ] && ok "fork log filter with no RPC variable only matches URLs" || bad "unset variable case: $out"
+out="$(printf 'a line\n' | FORK_LOG_TS=1 "$repo/scripts/fork-log-filter.sh")"
+echo "$out" | grep -Eq "^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6} a line$" && ok "fork log filter stamps each line when FORK_LOG_TS is set" || bad "stamp missing: $out"
 grep -q "fork-log-filter.sh" "$repo/scripts/start-fork.sh" && ok "start-fork.sh sends FORK_LOG output through the filter" || bad "start-fork.sh does not use the filter"
 # the setting is one named value, and a bad value is refused
 printf '#!/bin/sh\ncat "$MP_OUT"\n' > "$tmp/fakebin/memory_pressure"; mp 50

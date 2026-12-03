@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./capture";
 import { expectReceiptHealthFactorAboveTrigger, expectStagedHealthFactor } from "./stagedHealth";
 
 // Seam 3, walking path on the local copy of Base. scripts/page-path.sh stages two loans. The first (STAGED_BORROWER) stays

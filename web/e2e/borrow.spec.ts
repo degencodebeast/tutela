@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./capture";
 import { createPublicClient, http, parseAbi, type Address, type Hex } from "viem";
 import { builderCodeSuffix } from "../lib/builderCode";
 import { installWallet, RPC, rpc, wallet } from "./wallet";

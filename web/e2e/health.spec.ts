@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./capture";
 import { expectStagedHealthFactor, expectStagedMargin } from "./stagedHealth";
 
 // The health page on the local copy of Base. scripts/page-path.sh stages the loan (10 NVDAc, health factor about 1.10)

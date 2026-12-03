@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./capture";
 import fork from "../../config/tutela.json";
 
 // The waitlist section on the start page and the health page. The committed config has the Tally link, so the
