@@ -225,7 +225,8 @@ Owner: the guard policy tests. Block 62,300,000, run with `FORK_PORT=<port> ./sc
 
 ### Tip X% and the gas of the real protect (R28)
 
-Test: `TutelaGuardTipGas.t.sol`. Each protect is uncut (the caller amount is above the guard's own repay). Before the
+Test: `TutelaGuardTipGas.t.sol`. Each protect is uncut (the caller amount is above the guard's own repay), except the
+cut 5 USDC call. Before the
 measured call the test marks everything protect touches as cold again (`vm.cool`), so the gas includes first touches.
 Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block: base fee 5,000,000 wei (0.005 gwei,
 `block.basefee`); ETH/USD 1,689.45 from Chainlink ETH/USD on Base 0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70
@@ -234,9 +235,10 @@ Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block:
 
 | Protect | Repay (USDC) | Execution gas | Transaction gas | L1 fee (wei) | Cost (USDC) | Tip (USDC) | Tip / cost | Base fee where the tip only covers the L2 cost |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| NVDAc, minimum size, `test_minimumSizeProtect_tipCoversItsGas` | 5 | 1,310,605 (Stand-in) | 1,332,341 | 508,634,543 | 0.011255 | 0.10 | 8.9 | 0.044 gwei |
-| NVDAc at its cap, `test_nvdacCapProtect_tipCoversItsGas` | 217,916 | 2,385,412 (Stand-in) | 2,407,148 | 508,634,543 | 0.020334 | 25 | 1,229 | 6.1 gwei |
-| MSFTc at its cap, `test_msftcCapProtect_tipCoversItsGas` | 160,765 | 3,883,782 (Stand-in) | 3,905,530 | 508,634,543 | 0.032991 | 25 | 758 | 3.8 gwei |
+| NVDAc, minimum size, `test_minimumSizeProtect_tipCoversItsGas` | 5 | 1,310,631 (Stand-in) | 1,332,367 | 508,634,543 | 0.011255 | 0.10 | 8.9 | 0.044 gwei |
+| NVDAc, a stranger's 5 USDC call cut under a larger own repay, `test_cutFiveUsdcCall_tipIsUnderItsGas` | 5 | 1,310,213 (Stand-in) | 1,331,937 | 508,634,543 | 0.011252 | 0.005 | 0.44 | 0.0022 gwei |
+| NVDAc at its cap, `test_nvdacCapProtect_tipCoversItsGas` | 217,916 | 2,385,438 (Stand-in) | 2,407,174 | 508,634,543 | 0.020334 | 25 | 1,229 | 6.1 gwei |
+| MSFTc at its cap, `test_msftcCapProtect_tipCoversItsGas` | 160,765 | 3,883,808 (Stand-in) | 3,905,556 | 508,634,543 | 0.032991 | 25 | 758 | 3.8 gwei |
 
 - X = 2% (`TIP_MAX_BPS` 200) = the minimum tip over the minimum repay (0.10 / 5), so a minimum-size (5 USDC) repay gets
   the whole 0.10 minimum tip and does not fall under it (`test_tipX_isTheMinimumTipOverTheMinimumRepay`). Repays under
@@ -247,16 +249,30 @@ Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block:
 - If the owner raises the minimum tip above 0.10 (it can go to 1.00), a 5 USDC repay falls under it: the X% limit holds
   the tip to 0.10.
 - The minimum repay (5 USDC) is checked against the same gas line: its 0.10 tip covers the minimum-size protect.
+- A call is cut when the caller's amount is under the guard's own repay (after the slice cap, the allowance and the
+  dust rule). A cut call tips only the share, min(0.10% x repay, 25 USDC), with no minimum tip; an amount equal to or
+  above the guard's repay is uncut and keeps the minimum tip (`TutelaGuardPolicy.t.sol`, `test_tip_*`;
+  `TutelaGuardSale.t.sol`, `test_dustRule_tip_*`). The preview gives the tip protect pays, cut or uncut.
+- Farming the borrower with small calls loses money. Twenty cut 5 USDC calls in one window tip 0.100000 USDC in total
+  (20 x 0.005), the same as one 100 USDC call's share, where before each paid the 0.10 minimum (2.00 USDC). At the pinned
+  block a cut 5 USDC call costs 0.011252 USDC and tips 0.005000: the caller nets -0.006252 USDC per call. The share
+  covers the L2 cost of that call only under a base fee of about 0.0022 gwei, under half the pinned block's. (Stand-in)
 
 ### Volume budget, full cooldown and the highest trigger (R2, R27)
 
 | Fact | Test |
 | --- | --- |
-| Per borrower, every caller's repays in one short window (`BUDGET_WINDOW`) add up to at most the guarded stock's slice cap. A protect that would pass it is refused with `WindowBudgetUsed(repaidInWindow, repay, cap)`; the guard never shrinks the repay. A new window starts with the first protect after the old one ends. The window counts the repay the guard made, never the caller's amount. `budgetLeft(borrower)` reads what is left. | `TutelaGuardPolicy.t.sol` (`test_budget_*`), `TutelaGuardCooldown.t.sol` (`test_budget_*`) |
-| A protect after which Aave's health factor is at or above the rule's target stops every protect for that borrower for 15 minutes (`InCooldown(endsAt)`); from `endsAt` on it runs again. A protect that leaves the loan under the target starts no cooldown. The budget and the cooldown belong to the borrower and stay through revoke and setup again. (Stand-in) | `TutelaGuardCooldown.t.sol` |
+| Per borrower, every caller's repays in one short window (`BUDGET_WINDOW`) add up to at most the guarded stock's slice cap. A protect that would pass it is refused with `WindowBudgetUsed(repaidInWindow, repay, cap)`; the guard never shrinks the repay. A new window starts with the first protect after the old one ends. The window counts the repay the guard made, never the caller's amount. `budgetLeft(borrower)` reads what is left: the whole cap in a fresh window, and 0 during the full cooldown, when no protect runs. | `TutelaGuardPolicy.t.sol` (`test_budget_*`), `TutelaGuardCooldown.t.sol` (`test_budget_*`) |
+| A protect after which Aave's health factor is at or above the rule's target stops every protect for that borrower for 15 minutes (`InCooldown(endsAt)`); from `endsAt` on it runs again. A protect that leaves the loan under the target starts no cooldown. The budget and the cooldown belong to the borrower and stay through revoke and setup again. A health factor exactly at the target counts as reached. (Stand-in) | `TutelaGuardCooldown.t.sol` |
 | The highest trigger, 1.35, works: with the closest target (1.40) and the highest (1.60), protect from just under 1.35 brings the loan to the target. 1.35 is under the page's 1.4 safe limit and 1.35 + 0.05 fits under the 1.6 highest target. (Stand-in) | `TutelaGuardRefusals.t.sol`, `test_highestTrigger_*` |
 
 ### The budget window: 2 minutes, not measurable on a fork (R2)
+
+Known limit of fixed windows: a window ends at a set second, and the next protect starts a new one with the whole cap.
+So repays of almost two caps can land within 1 second across a window edge: in the test setup with a 1,000 USDC cap,
+5 USDC at the window's start, 995 USDC one second before its end, then 1,000 USDC at its end, 1,995 USDC within 1 s.
+This matches the spec (a new window starts when the old one ends) and is accepted: today's pools cannot fill a second
+slice at the cap anyway (below), and the band and the floor still limit each sale.
 
 Test: `TutelaGuardWindow.t.sol`. A fork has no arbitrage, so no trader refills a pool after a sale: the fork can show
 the guard's own recovery (the 60 s TWAP and the fee's 120 s mean tick), not the market's. Each test puts the pool at

@@ -77,6 +77,23 @@ contract TutelaGuardTipGasForkTest is GuardFork {
         _measure("MSFTc cap", MSFTC_CAP, 25e6);
     }
 
+    /// A stranger's 5 USDC call on a loan whose own repay is far larger is cut: it tips the share, 0.005 USDC, which
+    /// is under the call's cost. Farming the borrower with small calls loses money.
+    function test_cutFiveUsdcCall_tipIsUnderItsGas() public {
+        guard = _deployGuard(_caps(NVDAC_CAP));
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 100e8);
+        _priceFallsTo(NVDAC, 1.1e18);
+        assertGt(guard.previewProtect(borrower, false, type(uint256).max).repay, 100e6, "the guard's own repay");
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, 5e6);
+        assertEq(plan.repay, 5e6, "cut to 5 USDC");
+        assertEq(plan.tip, 5_000, "the share, 0.005 USDC");
+
+        uint256 cost = _protectCost("NVDAc cut 5 USDC", plan.stock, 5e6, plan.tip);
+        assertLt(plan.tip, cost, "the tip does not pay for the call");
+        assertGt(cost - plan.tip, 0.006e6, "the caller loses more than 0.006 USDC per call");
+    }
+
     /// The setup and the preview read the same state as protect, inside this test's transaction. Marking it cold
     /// again makes the measured protect pay for its first touches, as a real transaction does.
     function _coolEverythingProtectTouches(uint256 stock) internal {
@@ -110,9 +127,18 @@ contract TutelaGuardTipGasForkTest is GuardFork {
         TutelaGuard.Plan memory plan = guard.previewProtect(borrower, false, maxRepay);
         assertEq(plan.repay, repay, "the guard's own repay, uncut");
         assertEq(plan.tip, tip, "the tip");
+        uint256 costUsdc = _protectCost(name, plan.stock, maxRepay, tip);
+        assertGe(tip, costUsdc * MARGIN, "the tip covers 5 times the cost");
+    }
 
+    /// Runs one protect by the keeper with the caller amount `maxRepay`, cold, and returns its cost in USDC units:
+    /// execution gas + 21,000 + calldata gas at the base fee, plus the L1 fee, at Chainlink's ETH/USD.
+    function _protectCost(string memory name, uint256 stock, uint256 maxRepay, uint256 tip)
+        internal
+        returns (uint256 costUsdc)
+    {
         bytes memory data = abi.encodeCall(TutelaGuard.protect, (borrower, false, maxRepay));
-        _coolEverythingProtectTouches(plan.stock);
+        _coolEverythingProtectTouches(stock);
         vm.prank(keeper);
         uint256 start = gasleft();
         guard.protect(borrower, false, maxRepay);
@@ -126,7 +152,7 @@ contract TutelaGuardTipGasForkTest is GuardFork {
         uint256 l1Fee = GAS_PRICE_ORACLE.getL1Fee(data);
         (, int256 ethUsd,,,) = ETH_USD.latestRoundData();
         // wei x (USD per ETH with 8 decimals) / 1e20 = USDC units (6 decimals).
-        uint256 costUsdc = (l2Gas * block.basefee + l1Fee) * uint256(ethUsd) / 1e20;
+        costUsdc = (l2Gas * block.basefee + l1Fee) * uint256(ethUsd) / 1e20;
         console.log(name);
         console.log("  execution gas", execution);
         console.log("  transaction gas", l2Gas);
@@ -134,6 +160,5 @@ contract TutelaGuardTipGasForkTest is GuardFork {
         console.log("  cost (USDC units)", costUsdc);
         console.log("  tip (USDC units)", tip);
         console.log("  base fee where the tip only covers the L2 cost (wei)", tip * 1e20 / (uint256(ethUsd) * l2Gas));
-        assertGe(tip, costUsdc * MARGIN, "the tip covers 5 times the cost");
     }
 }
