@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import fork from "../../config/tutela.json";
 
-// The waitlist section on the start page and the health page. The committed config has an empty link, so there the
-// section must be absent. A verify run on a scratch copy sets a test link of the allowed form; then the section, its
-// link attributes and both colour schemes are checked, and no request goes to tally.so during a page load.
+// The waitlist section on the start page and the health page. The committed config has the Tally link, so the
+// section, its link attributes and both colour schemes are checked, and no request goes to tally.so during a page load.
+// A scratch copy with an empty link must show no section.
 const link: string = fork.waitlistUrl;
 const stagedBorrower = process.env.STAGED_BORROWER ?? "";
 

@@ -92,10 +92,10 @@ describe("config choice", () => {
 });
 
 describe("waitlistUrl in the shared config", () => {
-  it("is empty for both committed files", async () => {
+  it("is the Tally form link for both committed files", async () => {
     for (const file of ["config/tutela.json", "config/tutela.mainnet.json"] as const) {
       process.env.TUTELA_CONFIG = file;
-      expect((await readSharedConfig()).waitlistUrl).toBe("");
+      expect((await readSharedConfig()).waitlistUrl).toBe("https://tally.so/r/2jNlyb");
     }
   });
 

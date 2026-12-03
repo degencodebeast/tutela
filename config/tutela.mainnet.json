@@ -2,7 +2,7 @@
   "mode": "mainnet",
   "chainId": 8453,
   "countryHeader": "x-vercel-ip-country",
-  "waitlistUrl": "",
+  "waitlistUrl": "https://tally.so/r/2jNlyb",
   "builderCode": {
     "value": "bc_tutela_test",
     "isTestValue": true,

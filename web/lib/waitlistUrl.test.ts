@@ -65,8 +65,8 @@ describe("parseWaitlistUrl", () => {
 });
 
 describe("the committed config files", () => {
-  it("both carry a waitlistUrl key that starts empty", () => {
-    expect(forkFile.waitlistUrl).toBe("");
-    expect(mainnetFile.waitlistUrl).toBe("");
+  it("both carry the Tally form link in the waitlistUrl key", () => {
+    expect(forkFile.waitlistUrl).toBe("https://tally.so/r/2jNlyb");
+    expect(mainnetFile.waitlistUrl).toBe("https://tally.so/r/2jNlyb");
   });
 });
