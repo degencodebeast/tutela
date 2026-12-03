@@ -125,3 +125,35 @@ func TestReadDeadline_isBelowThePageServersForkCallLimit(t *testing.T) {
 		t.Errorf("ReadDeadline %s is too short for a cold fork read (7 s alone, more with two forks)", server.ReadDeadline)
 	}
 }
+
+// The read deadline wraps the whole mux. That is right only while every route is a read: a write that waits for a block on a cold fork
+// (10 to 30 s) would be cut at 25 s. This test lists the routes by their source and fails on any route that is not a GET, so a write route
+// added later must be given its own rule here first. The stage, protect, arm and keeper writes are separate programs (backend/cmd), not routes.
+func TestReadDeadline_coversOnlyGETRoutes(t *testing.T) {
+	files, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern := regexp.MustCompile(`\.Handle(?:Func)?\(\s*"([^"]*)"`)
+	var routes []string
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(f.Name(), ".go") || strings.HasSuffix(f.Name(), "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range pattern.FindAllSubmatch(src, -1) {
+			routes = append(routes, string(m[1]))
+		}
+	}
+	if len(routes) < 7 {
+		t.Fatalf("found %d routes, want at least the 7 reads: %q", len(routes), routes)
+	}
+	for _, r := range routes {
+		if !strings.HasPrefix(r, "GET /api/") {
+			t.Errorf("route %q is not a GET under /api/: it would get the %s read deadline", r, server.ReadDeadline)
+		}
+	}
+}
