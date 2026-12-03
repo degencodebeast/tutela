@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/ethereum/go-ethereum"
@@ -298,7 +299,7 @@ func reserveIsPaused(v any) bool {
 }
 
 // previewProtect asks the guard what protect would do now. It returns the decoded refusal, or "" and the plan when
-// protect would run. "Health factor above trigger" and "rule off" are not market causes and give "" and no plan.
+// protect would run. Refusals that are not market causes (see notMarketCauses) give "" and no plan.
 func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (string, *ProtectPreview, error) {
 	input, err := previewProtectInput(r.cfg.GuardSetupABI, borrower)
 	if err != nil {
@@ -312,13 +313,21 @@ func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (s
 	if !isRevert(err) {
 		return "", nil, rpcerr.Safe(err)
 	}
-	reason := revertReason(r.cfg.GuardSetupABI, err)
-	for _, notMarket := range []string{"HealthAboveTrigger(", "RuleOff("} {
-		if len(reason) >= len(notMarket) && reason[:len(notMarket)] == notMarket {
-			return "", nil, nil
+	return stuckReason(revertReason(r.cfg.GuardSetupABI, err)), nil, nil
+}
+
+// notMarketCauses are the guard's refusals that do not mean protect is stuck: the loan is above its trigger, the
+// rule is off, or protect waits for the next window of the volume budget or for the end of the full cooldown.
+var notMarketCauses = []string{"HealthAboveTrigger(", "RuleOff(", "WindowBudgetUsed(", "InCooldown("}
+
+// stuckReason is the decoded refusal, or "" when the refusal is not a market cause.
+func stuckReason(reason string) string {
+	for _, notMarket := range notMarketCauses {
+		if strings.HasPrefix(reason, notMarket) {
+			return ""
 		}
 	}
-	return reason, nil, nil
+	return reason
 }
 
 // decodeProtectPreview reads the repay and the slice from previewProtect's answer (the guard's Plan).
