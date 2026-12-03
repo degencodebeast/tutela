@@ -3,7 +3,7 @@ import { test } from "./capture";
 import { expectReceiptHealthFactorAboveTrigger, expectStagedHealthFactor } from "./stagedHealth";
 
 // Seam 3, walking path on the local copy of Base. scripts/page-path.sh stages two loans. The first (STAGED_BORROWER) stays
-// at its staged health factor. The second (STAGED_PROTECTED) has the real guard on and the keeper stub protected it once.
+// at its staged health factor. The second (STAGED_PROTECTED) has the real guard on and the keeper protected it once.
 const stagedBorrower = process.env.STAGED_BORROWER ?? "";
 const protectedBorrower = process.env.STAGED_PROTECTED ?? "";
 const noLoan = "0x000000000000000000000000000000000000dEaD";

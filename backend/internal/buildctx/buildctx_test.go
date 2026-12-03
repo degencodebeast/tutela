@@ -44,9 +44,11 @@ func compile(pattern string) *regexp.Regexp {
 	return regexp.MustCompile(b.String())
 }
 
-func load(t *testing.T) []rule {
+func load(t *testing.T) []rule { return loadFile(t, "Dockerfile.dockerignore") }
+
+func loadFile(t *testing.T, name string) []rule {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "Dockerfile.dockerignore"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,5 +148,23 @@ func TestBuildContext_realTree_onlyBuildInputsAndNoSecretNames(t *testing.T) {
 	}
 	if count == 0 {
 		t.Fatal("no file enters the context: the rules are wrong")
+	}
+}
+
+// The keeper image reads its own deny-all file. The key, env files and keystores stay out; the keeper sources and the
+// shared guard ABI go in.
+func TestKeeperBuildContext_keysStayOut_keeperInputsEnter(t *testing.T) {
+	rules := loadFile(t, "Dockerfile.keeper.dockerignore")
+	for _, p := range []string{"keeper.key", "backend/keeper.key", "config/keeper.pem", ".env", "backend/cmd/keeper/.env", "backend/cmd/server/main.go",
+		"backend/internal/keeper/keeper_test.go", "config/tutela.json", "config/deployments/fork.json", "web/app/page.tsx", "logs/keeper.log"} {
+		if included(rules, p) {
+			t.Errorf("%s would enter the keeper build context", p)
+		}
+	}
+	for _, p := range []string{"backend/go.mod", "backend/go.sum", "backend/cmd/keeper/main.go", "backend/internal/keeper/keeper.go",
+		"backend/internal/config/config.go", "config/tutela.mainnet.json", "config/abi/TutelaGuard.json"} {
+		if !included(rules, p) {
+			t.Errorf("%s is needed by the keeper build but is ignored", p)
+		}
 	}
 }

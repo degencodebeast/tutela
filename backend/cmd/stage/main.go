@@ -25,7 +25,12 @@ func main() {
 	borrowerFlag := flag.String("borrower", fork.BorrowerAccount.Hex(), "address to stage (an Anvil dev account, so the page test can sign for it)")
 	walletStock := flag.String("wallet-stock", "", "stage a new borrower instead of a loan: this many NVDAc units (8 decimals) in the wallet, no deposit, no debt")
 	arm := flag.Bool("arm", false, "also turn the guard on for the staged loan: the page's default rule (1.15, 1.25) and the three approvals, with no signature (fork only)")
+	keyFile := flag.String("keeper-key-file", "", "make a fresh random keeper key in this new file (mode 0400), fund its account on the fork and print the address; stages nothing else (fork only)")
 	flag.Parse()
+	if *keyFile != "" {
+		keeperKey(*keyFile)
+		return
+	}
 	if !common.IsHexAddress(*borrowerFlag) {
 		log.Fatal("borrower is not an address")
 	}
@@ -70,4 +75,27 @@ func main() {
 		}
 	}
 	fmt.Fprintln(stdout, borrower.Hex())
+}
+
+// keeperKey makes the keeper's key file for a fork run. The key exists only in that file.
+func keeperKey(path string) {
+	rpcURL, err := config.RPCURL()
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.SetOutput(redact.EnvWriter(os.Stderr))
+	cfg, err := config.Load(config.Root())
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	ctx := context.Background()
+	client, err := rpc.DialContext(ctx, rpcURL)
+	if err != nil {
+		log.Fatal("rpc dial failed")
+	}
+	addr, err := fork.NewKeeperKey(ctx, client, cfg, path)
+	if err != nil {
+		log.Fatalf("keeper key: %v", err)
+	}
+	fmt.Fprintln(redact.EnvWriter(os.Stdout), addr.Hex())
 }

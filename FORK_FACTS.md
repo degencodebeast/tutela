@@ -348,7 +348,7 @@ Owner: the wiring. Block 62,300,000. Run: `FORK_PORT=<port> ./scripts/deploy-for
 | The guard pays the tip to its caller, and USDC refuses a transfer to the zero address (`ERC20: transfer to the zero address`). A protect check called from the zero address fails for a loan that can be protected; the page's check calls from a fixed non-zero address. | `TestLoanRoute_stagedLoanUnderTrigger_showsHealthFactorAndProtectWouldSucceed` |
 | A loan staged for the guard is armed without a signature, because an Anvil dev account carries delegation code on Base and the setup signature fails (see Page and wallet). `fork.ArmGuard` writes the rule into the guard's storage (the rules mapping sits at slot 21) and sends the Giver and Taker approvals and the Taker withdraw allowance as direct calls from the impersonated borrower. The rule reads back through `ruleOf`, field by field. | `TestArmGuard_onFork_ruleReadsBackFieldByField_andProtectPreviewRuns` |
 | A keeper protect on an armed staged loan (rule 1.15 / 1.25, allowance 10 NVDAc) goes through and the guard emits `Receipt` with the health factor after above the 1.15 trigger. (Stand-in) | `TestLoanRoute_afterKeeperProtect_listsTheGuardsReceipt` |
-| An address with no rule is refused with `RuleOff()`. | `TestProtectOnce_noRule_reportsTheGuardsRefusalAndSendsNothing` |
+| An address with no rule is refused with `RuleOff()`. | `TestSeam2_noRule_theGuardRefusesWithRuleOff_andTheKeeperSendsNothing` |
 
 ## Page and wallet
 

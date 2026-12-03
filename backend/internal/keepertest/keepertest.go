@@ -4,15 +4,10 @@ package keepertest
 
 import (
 	"context"
-	"errors"
-	"math/big"
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/common/hexutil"
-	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/rpc"
 
 	"tutela/backend/internal/config"
@@ -29,33 +24,15 @@ type Rig struct {
 	Logs    *Log
 }
 
-// WriteKeyFile makes a fresh random key, writes it to a 0400 file in dir, and returns the path and the address.
-func WriteKeyFile(dir string) (string, common.Address, error) {
-	key, err := crypto.GenerateKey()
-	if err != nil {
-		return "", common.Address{}, err
-	}
-	path := filepath.Join(dir, "keeper.key")
-	if err := os.WriteFile(path, []byte(common.Bytes2Hex(crypto.FromECDSA(key))+"\n"), 0o600); err != nil {
-		return "", common.Address{}, err
-	}
-	if err := os.Chmod(path, 0o400); err != nil {
-		return "", common.Address{}, err
-	}
-	return path, crypto.PubkeyToAddress(key.PublicKey), nil
-}
-
 // Build makes the rig. It refuses a node that is not Anvil.
 func Build(ctx context.Context, client *rpc.Client, cfg config.Config, dir string, set keeper.Settings, alerts keeper.Alerter, beat keeper.Heartbeater) (*Rig, error) {
 	if err := fork.RequireAnvil(ctx, client); err != nil {
 		return nil, err
 	}
-	path, addr, err := WriteKeyFile(dir)
+	path := filepath.Join(dir, "keeper.key")
+	addr, err := fork.NewKeeperKey(ctx, client, cfg, path)
 	if err != nil {
 		return nil, err
-	}
-	if err := client.CallContext(ctx, nil, "anvil_setBalance", addr, hexutil.EncodeBig(new(big.Int).Mul(big.NewInt(10), big.NewInt(1e18)))); err != nil {
-		return nil, errors.New("cannot fund the test keeper")
 	}
 	key, err := keeper.LoadKey(path)
 	if err != nil {

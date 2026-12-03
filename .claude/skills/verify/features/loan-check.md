@@ -5,7 +5,7 @@
 - Address entry on the start page.
 - Loan link at `/loan/<address>`.
 - Health factor display.
-- Receipt after a protect on the real guard (a second staged loan, armed, protected once by the keeper stub).
+- Receipt after a protect on the real guard (a second staged loan, armed, protected once by the keeper).
 
 ## How to get to it (user POV)
 

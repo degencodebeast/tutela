@@ -48,4 +48,14 @@ expect fail "ENV a b form, lowercase, secret name" "$(mutate lcold 's|^ENV TUTEL
 expect pass "TUTELA_ROOT and TUTELA_CONFIG are not secrets" "$real"
 # Every saved bad copy must fail (gate evidence from earlier rounds).
 for f in "$here"/fixtures/dockerfile-bad/*; do expect fail "saved bad copy $(basename "$f")" "$f"; done
+
+# The keeper image: the same rules, one process (no HEALTHCHECK, no EXPOSE, the keeper as the only entry point), and a restart policy of unless-stopped.
+keeper="$here/../backend/Dockerfile.keeper"
+expect pass "keeper Dockerfile" "$keeper"
+for bad in HEALTHCHECK EXPOSE; do
+  if grep -Eq "^$bad" "$keeper"; then echo "FAIL keeper Dockerfile has $bad"; status=1; else echo "ok   keeper Dockerfile has no $bad"; fi
+done
+if grep -q '^ENTRYPOINT \["/app/keeper"\]$' "$keeper"; then echo "ok   keeper entry point is the keeper alone"; else echo "FAIL keeper entry point"; status=1; fi
+if grep -q 'restart: unless-stopped' "$here/../backend/keeper.compose.yml"; then echo "ok   keeper restarts unless stopped"; else echo "FAIL keeper restart policy"; status=1; fi
+if grep -Eiq '(key|secret|token)[a-z_]*:[[:space:]]*[0-9a-fA-F]{32,}' "$here/../backend/keeper.compose.yml"; then echo "FAIL keeper compose holds a secret value"; status=1; fi
 exit $status

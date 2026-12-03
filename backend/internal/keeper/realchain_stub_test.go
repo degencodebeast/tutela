@@ -191,3 +191,35 @@ func TestNewChain_refusesAnotherChain(t *testing.T) {
 		t.Error("a node on chain 1 was accepted")
 	}
 }
+
+// The call that was simulated is the call that is sent: same data, suffix included.
+func TestSimulate_andSend_useTheSameCallData(t *testing.T) {
+	cfg := stubConfig(t)
+	n := scriptedNode(t)
+	var simulated string
+	n.on("eth_call", func(p []json.RawMessage) any {
+		var m struct {
+			Data  string `json:"data"`
+			Input string `json:"input"`
+			To    string `json:"to"`
+		}
+		_ = json.Unmarshal(p[0], &m)
+		simulated = m.Data + m.Input
+		return "0x"
+	})
+	client, _ := rpc.Dial(n.srv.URL)
+	key, _ := crypto.GenerateKey()
+	chain, _ := NewChain(context.Background(), []*rpc.Client{client}, cfg, key, 0)
+	ctx := context.Background()
+	_, _ = chain.Head(ctx)
+	borrower, max := addr(9), big.NewInt(424242)
+	if res, err := chain.Simulate(ctx, borrower, true, max); err != nil || !res.OK {
+		t.Fatalf("simulate %+v %v", res, err)
+	}
+	if _, err := chain.Send(ctx, borrower, true, max); err != nil {
+		t.Fatal(err)
+	}
+	if got := common.Bytes2Hex(decodeRaw(t, n.raw[0]).Data()); got != strings.TrimPrefix(simulated, "0x") {
+		t.Errorf("sent %s, simulated %s", got, simulated)
+	}
+}

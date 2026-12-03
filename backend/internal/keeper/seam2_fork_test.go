@@ -423,3 +423,18 @@ func countingProxy(t *testing.T, e *env) (*counts, *rpc.Client) {
 }
 
 var _ = context.Background
+
+// An address with no rule is refused by the guard with RuleOff, and the keeper never sends for it.
+func TestSeam2_noRule_theGuardRefusesWithRuleOff_andTheKeeperSendsNothing(t *testing.T) {
+	e := setup(t)
+	nobody := forktest.FreshAddress(t)
+	res, err := e.rig.Chain.Simulate(e.ctx, nobody, false, big.NewInt(1e6))
+	if err != nil || res.OK || res.Name != "RuleOff" {
+		t.Fatalf("simulation %+v err %v, want the guard's RuleOff refusal", res, err)
+	}
+	nonce := e.nonce(t)
+	e.tick(t)
+	if e.nonce(t) != nonce {
+		t.Error("the keeper sent a transaction with no loan to watch")
+	}
+}

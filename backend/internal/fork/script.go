@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"os"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -67,4 +68,37 @@ func SendAs(ctx context.Context, client *rpc.Client, from, to common.Address, me
 		return fmt.Errorf("fund: %w", rpcerr.Safe(err))
 	}
 	return send(ctx, client, from, to, armABI, method, args...)
+}
+
+// NewKeeperKey makes a fresh random key at path (mode 0400, refused if the file exists) and funds its account with
+// anvil_setBalance. The key exists only in that file: no key is written in any source file. Fork only.
+func NewKeeperKey(ctx context.Context, client *rpc.Client, cfg config.Config, path string) (common.Address, error) {
+	if err := requireAnvilNode(ctx, client, cfg); err != nil {
+		return common.Address{}, err
+	}
+	addr, err := WriteKeyFile(path)
+	if err != nil {
+		return common.Address{}, err
+	}
+	if err := client.CallContext(ctx, nil, "anvil_setBalance", addr, hexutil.EncodeBig(new(big.Int).Mul(big.NewInt(10), big.NewInt(1e18)))); err != nil {
+		return common.Address{}, fmt.Errorf("fund the keeper: %w", rpcerr.Safe(err))
+	}
+	return addr, nil
+}
+
+// WriteKeyFile writes a fresh random key to path with mode 0400 and returns its address. It refuses an existing file.
+func WriteKeyFile(path string) (common.Address, error) {
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		return common.Address{}, err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o400)
+	if err != nil {
+		return common.Address{}, errors.New("cannot create the key file (it must not exist)")
+	}
+	defer f.Close()
+	if _, err := f.WriteString(common.Bytes2Hex(crypto.FromECDSA(key)) + "\n"); err != nil {
+		return common.Address{}, errors.New("cannot write the key file")
+	}
+	return crypto.PubkeyToAddress(key.PublicKey), nil
 }

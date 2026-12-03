@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Walking path through the page on the local fork: stage loans, turn the real guard on for one of them and let the
-# keeper stub call protect once on it, start the API server, then drive the page with Playwright. Needs scripts/start-fork.sh and
+# real keeper protect it once, start the API server, then drive the page with Playwright. Needs scripts/start-fork.sh and
 # scripts/deploy-fork.sh first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -62,7 +62,17 @@ echo "Staged wallet for the borrow screen: $STAGED_BORROW_ACCOUNT"
 STAGED_PROTECTED="$(backend/bin/stage -arm -borrower 0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc)"
 export STAGED_PROTECTED
 echo "Staged loan with the guard on: $STAGED_PROTECTED"
-backend/bin/keeper -borrower "$STAGED_PROTECTED"
+# The real keeper, one cycle. Its key is a fresh random key made for this run in a 0400 file (no key in any source file) and
+# its account is funded on the fork. The keeper finds the armed loan from the guard's RuleSet event.
+KEEPER_KEY_DIR="$(mktemp -d)"
+KEEPER_KEY_FILE="$KEEPER_KEY_DIR/keeper.key"
+export KEEPER_KEY_FILE
+backend/bin/stage -keeper-key-file "$KEEPER_KEY_FILE" > /dev/null
+KEEPER_OUT="$(backend/bin/keeper -once)"
+rm -rf "$KEEPER_KEY_DIR"
+unset KEEPER_KEY_FILE
+echo "$KEEPER_OUT"
+echo "$KEEPER_OUT" | grep -qi "$STAGED_PROTECTED: protected" || { echo "the keeper did not protect the staged loan" >&2; exit 1; }
 
 # The weekend line fetches perp prices on the server side. No run calls the real API: a local stub serves the recorded
 # answer on 127.0.0.1, and the server, in fork mode only, takes its address and a fixed paused-feed clock (the feeds are

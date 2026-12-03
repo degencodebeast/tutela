@@ -1,0 +1,23 @@
+# Run settings for the keeper image (one container, one process). The image is built by hand from backend/Dockerfile.keeper.
+# Pass the values below from the host's environment when you start it; none is stored in a file of this repository.
+services:
+  keeper:
+    image: tutela-keeper
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      TUTELA_KEEPER_RPC_URL:
+      TUTELA_KEEPER_BACKUP_RPC_URL:
+      KEEPER_HEARTBEAT_URL:
+      KEEPER_ALERT_URL:
+      KEEPER_LOW_GAS_WEI:
+      KEEPER_KEY_FILE: /run/secrets/keeper_key
+    secrets:
+      - keeper_key
+secrets:
+  keeper_key:
+    # A file on the host, owned by uid 65532 with mode 0400. The keeper refuses to start with a wider mode.
+    file: ${KEEPER_KEY_HOST_FILE:?set the path of the key file on the host}
