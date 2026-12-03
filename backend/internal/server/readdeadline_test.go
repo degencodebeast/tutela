@@ -1,0 +1,127 @@
+package server_test
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/loan"
+	"tutela/backend/internal/server"
+)
+
+// hangReader is a fork that never answers: a read returns only when its context ends.
+type hangReader struct{ guardReader }
+
+func (hangReader) ReadAfter(ctx context.Context, _ common.Address, _ string, _ int, _ *big.Int) (loan.AfterView, error) {
+	<-ctx.Done()
+	return loan.AfterView{}, ctx.Err()
+}
+
+func (hangReader) ReadGuard(ctx context.Context, _ common.Address) (loan.GuardView, error) {
+	<-ctx.Done()
+	return loan.GuardView{}, ctx.Err()
+}
+
+type logSink struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *logSink) logf(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, strings.TrimSpace(fmt.Sprintf(format, args...)))
+}
+
+func (l *logSink) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.lines...)
+}
+
+const afterPath = "/api/after/0x000000000000000000000000000000000000dEaD?action=repay&reserve=7&amount=5"
+
+// The gate's probe: a fork that never answers, and a caller with a short timeout. The server's own deadline comes first, so the access
+// log says 502 (a hung chain), not 499 (a caller that left).
+func TestReadDeadline_aHungReadIsLoggedAs502BeforeTheCallerGivesUp(t *testing.T) {
+	sink := &logSink{}
+	h := server.AccessLog(sink.logf, server.New(deployedCfg(), hangReader{}, server.WithReadDeadline(100*time.Millisecond)))
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for _, path := range []string{afterPath, "/api/guard/0x000000000000000000000000000000000000dEaD"} {
+		client := &http.Client{Timeout: 2 * time.Second}
+		started := time.Now()
+		resp, err := client.Get(srv.URL + path)
+		if err != nil {
+			t.Fatalf("%s: the server did not answer before the caller's timeout: %v", path, err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadGateway {
+			t.Errorf("%s: status %d, want 502", path, resp.StatusCode)
+		}
+		if took := time.Since(started); took > time.Second {
+			t.Errorf("%s: answered after %s, want about the 100 ms deadline", path, took)
+		}
+	}
+	for _, l := range sink.all() {
+		if strings.HasPrefix(l, "api ") && strings.HasSuffix(l, " 499") {
+			t.Errorf("a hung read was logged as 499: %q", l)
+		}
+	}
+}
+
+// A caller that leaves before the deadline is still a 499.
+func TestReadDeadline_aCallerThatCancelsEarlyIsStill499(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	req := httptest.NewRequest(http.MethodGet, afterPath, nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	server.New(deployedCfg(), hangReader{}, server.WithReadDeadline(5*time.Second)).ServeHTTP(rec, req)
+	if rec.Code != 499 {
+		t.Errorf("status %d, want 499", rec.Code)
+	}
+}
+
+// A read that finishes under the deadline is unchanged.
+func TestReadDeadline_aNormalReadIsUnchanged(t *testing.T) {
+	r := guardReader{after: loan.AfterView{HasLoan: true, Now: wad("1500000000000000000"), After: wad("1450000000000000000")}}
+	code, body := get(t, server.New(deployedCfg(), r, server.WithReadDeadline(5*time.Second)), afterPath)
+	if code != http.StatusOK {
+		t.Fatalf("code %d: %s", code, body)
+	}
+}
+
+// The deadline is one named setting below the page server's call limit for the fork (web/lib/apiClient.ts), so a hang ends here first.
+func TestReadDeadline_isBelowThePageServersForkCallLimit(t *testing.T) {
+	src, err := os.ReadFile("../../../web/lib/apiClient.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`FORK_CALL_TIMEOUT_MS\s*=\s*([0-9_]+)`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("FORK_CALL_TIMEOUT_MS not found in web/lib/apiClient.ts")
+	}
+	ms, err := strconv.Atoi(strings.ReplaceAll(string(m[1]), "_", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if server.ReadDeadline >= time.Duration(ms)*time.Millisecond {
+		t.Errorf("ReadDeadline %s is not below the page server's fork call limit %d ms", server.ReadDeadline, ms)
+	}
+	if server.ReadDeadline < 20*time.Second {
+		t.Errorf("ReadDeadline %s is too short for a cold fork read (7 s alone, more with two forks)", server.ReadDeadline)
+	}
+}
