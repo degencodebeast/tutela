@@ -418,8 +418,9 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(_tipPaidTo(stranger, 26_000e6), guard.TIP_CEILING(), "25 USDC, not the 26 USDC share");
     }
 
-    /// The cut tip leaves out the X% bound because the share is never above it. Both are constants with no setter
-    /// and no constructor input; if either changes so the share passes X%, this test fails.
+    /// The cut tip leaves out the X% bound because the share is never above it. Both are constants: this test only
+    /// trips if someone edits one of the two constants so the share passes X%. It cannot guard a setter or a
+    /// constructor input; neither exists.
     function test_tipShare_isNotAboveTipX() public view {
         assertLe(guard.TIP_SHARE_BPS(), guard.TIP_MAX_BPS(), "share <= X%");
     }

@@ -235,10 +235,10 @@ Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block:
 
 | Protect | Repay (USDC) | Execution gas | Transaction gas | L1 fee (wei) | Cost (USDC) | Tip (USDC) | Tip / cost | Base fee where the tip only covers the L2 cost |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| NVDAc, minimum size, `test_minimumSizeProtect_tipCoversItsGas` | 5 | 1,310,631 (Stand-in) | 1,332,367 | 508,634,543 | 0.011255 | 0.10 | 8.9 | 0.044 gwei |
-| NVDAc, a stranger's 5 USDC call cut under a larger own repay, `test_cutFiveUsdcCall_tipIsUnderItsGas` | 5 | 1,310,213 (Stand-in) | 1,331,937 | 508,634,543 | 0.011252 | 0.005 | 0.44 | 0.0022 gwei |
-| NVDAc at its cap, `test_nvdacCapProtect_tipCoversItsGas` | 217,916 | 2,385,438 (Stand-in) | 2,407,174 | 508,634,543 | 0.020334 | 25 | 1,229 | 6.1 gwei |
-| MSFTc at its cap, `test_msftcCapProtect_tipCoversItsGas` | 160,765 | 3,883,808 (Stand-in) | 3,905,556 | 508,634,543 | 0.032991 | 25 | 758 | 3.8 gwei |
+| NVDAc, minimum size, `test_minimumSizeProtect_tipCoversItsGas` | 5 | 1,311,610 (Stand-in) | 1,333,346 | 508,634,543 | 0.011263 | 0.10 | 8.9 | 0.044 gwei |
+| NVDAc, a stranger's 5 USDC call cut under a larger own repay, `test_cutFiveUsdcCall_tipIsUnderItsGas` | 5 | 1,311,184 (Stand-in) | 1,332,908 | 508,634,543 | 0.011260 | 0.005 | 0.44 | 0.0022 gwei |
+| NVDAc at its cap, `test_nvdacCapProtect_tipCoversItsGas` | 217,916 | 2,386,413 (Stand-in) | 2,408,149 | 508,634,543 | 0.020343 | 25 | 1,229 | 6.1 gwei |
+| MSFTc at its cap, `test_msftcCapProtect_tipCoversItsGas` | 160,765 | 3,884,783 (Stand-in) | 3,906,531 | 508,634,543 | 0.033000 | 25 | 758 | 3.8 gwei |
 
 - X = 2% (`TIP_MAX_BPS` 200) = the minimum tip over the minimum repay (0.10 / 5), so a minimum-size (5 USDC) repay gets
   the whole 0.10 minimum tip and does not fall under it (`test_tipX_isTheMinimumTipOverTheMinimumRepay`). Repays under
@@ -263,14 +263,14 @@ Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block:
   minimum repay before any tip. (Stand-in)
 - Farming the borrower with small calls loses money. Twenty cut 5 USDC calls in one window tip 0.100000 USDC in total
   (20 x 0.005), the same as one 100 USDC call's share, where before each paid the 0.10 minimum (2.00 USDC). At the pinned
-  block a cut 5 USDC call costs 0.011252 USDC and tips 0.005000: the caller nets -0.006252 USDC per call. The share
+  block a cut 5 USDC call costs 0.011260 USDC and tips 0.005000: the caller nets -0.006260 USDC per call. The share
   covers the L2 cost of that call only under a base fee of about 0.0022 gwei, under half the pinned block's. (Stand-in)
 - One window farmed in full, cap 1,000 USDC: twenty cut 5 USDC calls (0.005 each), one cut 895 USDC call (0.895), then
   the 5 USDC budget left, uncut (0.10). The borrower pays 1.095000 USDC of tips for 1,000 repaid: the 1.000000 share
   and 0.095000 more, under one minimum tip (`test_tip_farmingOneWindow_*`). (Stand-in)
 - Per window, only the one budget-left call can tip more than the share. The budget-left call's tip exceeds the share
-  by at most minTip - share (0.095 at a 5 USDC call, minTip 0.10); at 5 USDC and the measured gas (0.011252 USDC) it
-  nets 0.088748. Each cut 5 USDC call loses 0.006252. A 500 USDC budget-left call tips the share (0.50,
+  by at most minTip - share (0.095 at a 5 USDC call, minTip 0.10); at the default minimum tip (0.10), at 5 USDC and the
+  measured gas of an uncut 5 USDC call (0.011263 USDC), it nets 0.088737. Each cut 5 USDC call loses 0.006260. A 500 USDC budget-left call tips the share (0.50,
   `test_tip_largeBudgetLeftCall_tipsTheShare`).
 - Limit: a remainder under the 5 USDC minimum repay is refused until the window ends (at most 2 minutes), except when
   it equals the full debt or the repay to target (`test_tip_tinyRemainderOfTheBudget_*`,
