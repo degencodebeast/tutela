@@ -86,7 +86,7 @@ func IsStockReserve(id int) bool {
 
 // ReadBorrowAfter computes the health factor after depositing deposit (when not nil) and borrowing amount USDC
 // units, from the spoke's reads. A borrower with no loan has no Now. The deposit of a reserve the borrower does
-// not hold yet uses the reserve's latest collateral factor (Q28), the factor a borrow moves a holder to.
+// not hold yet uses the reserve's latest collateral factor, the factor a borrow moves a holder to.
 func (r *Reader) ReadBorrowAfter(ctx context.Context, borrower common.Address, amount *big.Int, deposit *Deposit) (AfterView, error) {
 	data, err := ReadAccountData(ctx, r.eth, r.cfg.Spoke, borrower)
 	if err != nil {

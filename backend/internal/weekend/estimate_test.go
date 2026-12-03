@@ -117,7 +117,7 @@ func TestBuild_perpFirstThenChainlinkThenNone(t *testing.T) {
 	}
 }
 
-// Q59-1: a held stock with no estimate stays at Aave's price while the others move. NVDAc 10 x 180 at 70% moves to 173.70
+// A held stock with no estimate stays at Aave's price while the others move. NVDAc 10 x 180 at 70% moves to 173.70
 // (1215.9); AAPLc 5 x 250 at 60% stays (750): 1965.9 / 1000 = 1.9659, shown as 1.96.
 func TestBuild_heldStockWithoutEstimateStaysAtAavePrice(t *testing.T) {
 	marks := map[string]Quote{"NVDA": q("173.70", 0)}

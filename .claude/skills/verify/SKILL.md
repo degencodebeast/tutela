@@ -51,7 +51,7 @@ The page path is the real user path in a headless Chrome (Playwright):
 
 To drive a new page, add a spec under `web/e2e/` and keep the same stable handles (labels, roles, `data-testid`). Each feature has its own spec there (see `features/`, one file per feature), and `npm run test:e2e` in `web/` runs them all. `scripts/page-path.sh` calls it.
 
-Order in one verify session (Q55): deploy the fork once, then `next build`, then `next start`, then the tests. The page tests only read the built app; none of them builds or compiles. A build is a heavy job and falls under the memory floor (`wait_for_memory` runs before it). The region step serves the same build again with `next start` only; it never builds a second time.
+Order in one verify session: deploy the fork once, then `next build`, then `next start`, then the tests. The page tests only read the built app; none of them builds or compiles. A build is a heavy job and falls under the memory floor (`wait_for_memory` runs before it). The region step serves the same build again with `next start` only; it never builds a second time.
 
 Run time (this machine, fork port 8696): about 96 s for the whole `verify.sh` run before the Playwright change and 95 s and 99 s after it (two runs) (31 page tests: 58.7 s, then 1.1 min).
 

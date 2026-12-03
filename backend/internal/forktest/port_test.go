@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The fork port rule is the same as scripts/fork-port.sh: unset is 8545; set but empty is refused (Q44c); otherwise
+// The fork port rule is the same as scripts/fork-port.sh: unset is 8545; set but empty is refused; otherwise
 // 8545 or 8600 to 8699. The bad values come from the list the shell and Solidity tests read too.
 func TestForkRPCFromPort(t *testing.T) {
 	cases := []struct {

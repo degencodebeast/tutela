@@ -23,7 +23,7 @@ import (
 var forkPortPattern = regexp.MustCompile(`^(8545|86[0-9][0-9])$`)
 
 // forkRPCFromPort builds the fork address from FORK_PORT: set says whether the variable is set at all. Unset means 8545;
-// set but empty is refused (Q44c); any other value must match the rule before it is used. The host 127.0.0.1 is written here.
+// set but empty is refused; any other value must match the rule before it is used. The host 127.0.0.1 is written here.
 func forkRPCFromPort(port string, set bool) (string, error) {
 	if !set {
 		port = "8545"

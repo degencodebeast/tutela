@@ -1,7 +1,7 @@
 // Pure pieces of the health page: parsing the server's answer and the status words. No secrets, no fetch.
 
 const WAD = 10n ** 18n;
-/** Loan with no guard uses the default trigger and target (status words, Q26). */
+/** Loan with no guard uses the default trigger and target (status words). */
 const TRIGGER_WAD = (115n * WAD) / 100n;
 const TARGET_WAD = (125n * WAD) / 100n;
 const RAIL_MIN_WAD = WAD;

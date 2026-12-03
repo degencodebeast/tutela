@@ -23,7 +23,7 @@ func TestEmbeddedResultHasAllEightStocksAndAFall(t *testing.T) {
 	}
 }
 
-// Q67d: on the committed result, NVDA's largest move is the +2.80% rise of 2026-11-23, its largest fall is the
+// On the committed result, NVDA's largest move is the +2.80% rise of 2026-11-23, its largest fall is the
 // -2.62% of 2026-11-09, and that fall is the largest of all stocks.
 func TestEmbeddedNvdaLargestMoveIsARiseAndLargestFallIsMinus262(t *testing.T) {
 	r, err := gap.Embedded()

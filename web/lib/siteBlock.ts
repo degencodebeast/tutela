@@ -9,7 +9,7 @@ import {
 } from "./usGate";
 
 /**
- * Paths a blocked visitor can still load (Q43): exact matches only, no prefix. Both are plain HTML with inline
+ * Paths a blocked visitor can still load: exact matches only, no prefix. Both are plain HTML with inline
  * CSS, so they need no build assets, no wallet code and no network calls.
  */
 export const EXEMPT_PATHS: readonly string[] = ["/region", "/terms"];

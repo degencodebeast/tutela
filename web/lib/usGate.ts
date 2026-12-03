@@ -7,7 +7,7 @@ const GATE_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Closed countries (Q43): the US and its territories, and the sanctioned countries CU, IR, KP and SY (Syria is
+ * Closed countries: the US and its territories, and the sanctioned countries CU, IR, KP and SY (Syria is
  * kept on purpose: sources disagree on whether its program ended in 2025, and blocking more is the safe side).
  * Anything not a clear country code is "unknown" and also closed. Recheck the list against OFAC before mainnet.
  */
@@ -16,14 +16,14 @@ const CLOSED_COUNTRIES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Closed Ukrainian regions (Q43): Crimea 43, Sevastopol 40, Donetsk 14, Luhansk 09. They count only when the
- * country is UA. The rest of Ukraine stays open, but a UA visitor whose region is not a known code is closed too (Q43).
+ * Closed Ukrainian regions: Crimea 43, Sevastopol 40, Donetsk 14, Luhansk 09. They count only when the
+ * country is UA. The rest of Ukraine stays open, but a UA visitor whose region is not a known code is closed too.
  */
 const CLOSED_UA_REGIONS: ReadonlySet<string> = new Set(["43", "40", "14", "09"]);
 
 /**
  * ISO 3166-2:UA, 27 codes, per en.wikipedia.org/wiki/ISO_3166-2:UA (revision 1385934436, 2026-11-16); recheck against ISO before mainnet.
- * For country UA only these are valid regions. Any other UA value is unconfirmed and closed (Q43).
+ * For country UA only these are valid regions. Any other UA value is unconfirmed and closed.
  */
 export const UA_REGIONS: readonly string[] = [
   "05", "07", "09", "12", "14", "18", "21", "23", "26", "30", "32", "35", "40", "43",
@@ -53,7 +53,7 @@ function normalise(raw: string | null | undefined): string {
 }
 
 /**
- * A region code: 1 to 3 letters or digits after trim and upper-case (Q43). The host sets only the region part
+ * A region code: 1 to 3 letters or digits after trim and upper-case. The host sets only the region part
  * of ISO 3166-2, with no country prefix (confirmed: country UA, region 43). A leading "UA-" is stripped, so
  * "UA-43" also reads as 43. Anything else is "unknown". For UA the code must also be on UA_REGIONS.
  */

@@ -3,7 +3,7 @@ import { groupThousands, parseHealthView, railPercent, statusOf } from "./health
 
 const WAD = 10n ** 18n;
 
-describe("statusOf (Q26: trigger 1.15, target 1.25 for a loan with no guard)", () => {
+describe("statusOf (trigger 1.15, target 1.25 for a loan with no guard)", () => {
   it("is under trigger below 1.15, near trigger from 1.15 up to 1.25, healthy from 1.25", () => {
     expect(statusOf(1_149_999_999_999_999_999n)).toBe("under");
     expect(statusOf(115n * WAD / 100n)).toBe("near");

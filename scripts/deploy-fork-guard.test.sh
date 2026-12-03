@@ -34,7 +34,7 @@ run() { # value-or-UNSET -> sets rc, out, and log
   fi
 }
 
-# unset means 8545 (Q44c: set but empty is refused, below); 8600 is accepted. The fake forge fails on purpose, after the checks pass.
+# unset means 8545 (set but empty is refused, below); 8600 is accepted. The fake forge fails on purpose, after the checks pass.
 run UNSET; if grep -q 'forge script.*127.0.0.1:8545' "$FAKE_LOG"; then ok "unset = 8545"; else bad "unset is not 8545"; fi
 run 8600; if grep -q 'forge script.*127.0.0.1:8600' "$FAKE_LOG"; then ok "8600 accepted"; else bad "8600 not accepted"; fi
 run 8699; if grep -q 'forge script.*127.0.0.1:8699' "$FAKE_LOG"; then ok "8699 accepted"; else bad "8699 not accepted"; fi
