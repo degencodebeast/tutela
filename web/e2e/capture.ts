@@ -19,7 +19,7 @@ async function rpc<T>(method: string, params: unknown[]): Promise<T> {
 //                   and of every write the test sent itself, with the time each was sent
 //   page.aria.yml   the page's text as a screen reader sees it, and failure.png the page as it looked
 // Playwright's own trace (config: retain-on-failure) is written beside them.
-type PollLine = { start: string; end: string | null; ms: number | null; what: string; status: number | string | null };
+type PollLine = { start: string; end: string | null; ms: number | null; what: string; status: number | string | null; answer?: string };
 
 /** The page's requests that matter for a poll log: its own server's routes and the fork's JSON-RPC. No query, no address. */
 function describeRequest(url: string, body: string | null): string | null {
@@ -58,7 +58,12 @@ export const test = base.extend<{ failureCapture: void }>({
         line.status = status;
         open.delete(req);
       };
-      page.on("response", (res) => close(res.request(), res.status()));
+      page.on("response", (res) => {
+        const line = open.get(res.request());
+        close(res.request(), res.status());
+        // What a fork read answered, shortened ("null" for a receipt not yet mined): a hung wait shows whether the page was told.
+        if (line && line.what.startsWith("rpc ")) void res.text().then((t) => (line.answer = t.length > 160 ? `${t.slice(0, 160)}...` : t), () => {});
+      });
       page.on("requestfailed", (req) => close(req, `failed: ${req.failure()?.errorText ?? "unknown"}`));
       page.on("console", (m) => console_.push({ at: new Date().toISOString(), text: `${m.type()}: ${m.text()}` }));
       page.on("pageerror", (e) => console_.push({ at: new Date().toISOString(), text: `pageerror: ${e.message}` }));
