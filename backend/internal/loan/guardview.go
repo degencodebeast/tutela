@@ -26,6 +26,7 @@ const guardReadABIJSON = `[
    {"name":"collateralRisk","type":"uint24"},{"name":"paused","type":"bool"},{"name":"frozen","type":"bool"},
    {"name":"borrowable","type":"bool"},{"name":"receiveSharesEnabled","type":"bool"}]}]},
  {"type":"function","name":"withdrawAllowance","stateMutability":"view","inputs":[{"name":"spoke","type":"address"},{"name":"reserveId","type":"uint256"},{"name":"owner","type":"address"},{"name":"spender","type":"address"}],"outputs":[{"name":"","type":"uint256"}]},
+ {"type":"function","name":"fee","stateMutability":"view","inputs":[],"outputs":[{"name":"","type":"uint24"}]},
  {"type":"function","name":"getReserveSource","stateMutability":"view","inputs":[{"name":"reserveId","type":"uint256"}],"outputs":[{"name":"","type":"address"}]},
  {"type":"function","name":"latestRoundData","stateMutability":"view","inputs":[],"outputs":[
    {"name":"roundId","type":"uint80"},{"name":"answer","type":"int256"},{"name":"startedAt","type":"uint256"},
@@ -105,6 +106,8 @@ type GuardView struct {
 	Status        StatusResult
 	// StuckReason is the guard's own refusal while the health factor is under the trigger, or "".
 	StuckReason string
+	// Wait is set while the guard refuses with InCooldown or WindowBudgetUsed: a normal wait, never a fault.
+	Wait *Wait
 	// ProtectPreview is what protect would repay and sell right now, from the guard's own previewProtect, when the
 	// health factor is under the trigger and the guard would run. Nil otherwise.
 	ProtectPreview *ProtectPreview
@@ -215,14 +218,14 @@ func (r *Reader) readRuleFigures(ctx context.Context, borrower common.Address, v
 		return err
 	}
 	if v.HasLoan && v.HealthFactor.Cmp(v.Rule.Trigger) < 0 {
-		reason, preview, err := r.previewProtect(ctx, borrower)
+		reason, wait, preview, err := r.previewProtect(ctx, borrower)
 		if err != nil {
 			return err
 		}
-		v.StuckReason, v.ProtectPreview = reason, preview
+		v.StuckReason, v.Wait, v.ProtectPreview = reason, wait, preview
 	}
 	in.AllowanceLeft, in.Supplied, in.MinSlice = v.AllowanceLeft, v.Supplied, v.MinSlice
-	in.PausedStock, in.OldFeedStock, in.StuckReason = paused, old, v.StuckReason
+	in.PausedStock, in.OldFeedStock, in.StuckReason, in.Wait = paused, old, v.StuckReason, v.Wait
 	return nil
 }
 
@@ -300,20 +303,25 @@ func reserveIsPaused(v any) bool {
 
 // previewProtect asks the guard what protect would do now. It returns the decoded refusal, or "" and the plan when
 // protect would run. Refusals that are not market causes (see notMarketCauses) give "" and no plan.
-func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (string, *ProtectPreview, error) {
+func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (string, *Wait, *ProtectPreview, error) {
 	input, err := previewProtectInput(r.cfg.GuardABI, borrower)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	out, err := r.eth.CallContract(ctx, ethereum.CallMsg{To: &r.cfg.Guard, Data: input}, nil)
 	if err == nil {
 		preview, err := decodeProtectPreview(r.cfg.GuardABI, out)
-		return "", preview, err
+		return "", nil, preview, err
 	}
 	if !isRevert(err) {
-		return "", nil, rpcerr.Safe(err)
+		return "", nil, nil, rpcerr.Safe(err)
 	}
-	return stuckReason(revertReason(r.cfg.GuardABI, err)), nil, nil
+	refusal := revertReason(r.cfg.GuardABI, err)
+	wait, err := r.readWait(ctx, borrower, refusal)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return stuckReason(refusal), wait, nil, nil
 }
 
 // notMarketCauses are the guard's refusals that do not mean protect is stuck: the loan is above its trigger, the

@@ -252,3 +252,30 @@ func TestGuardRoute_protectPreviewCarriesTheRepayAndTheSliceWhenProtectWouldRun(
 		t.Errorf("no preview expected: %s", bare)
 	}
 }
+
+// A normal wait goes to the page as a wait with its time, with distinct values: end 1795651425, budget left 4,250,000
+// and a minimum repay of 5,000,000 USDC units. A cooldown wait carries no budget figures.
+func TestGuardRoute_normalWaits_carryTheirTimeAndBudget(t *testing.T) {
+	g := activeGuard()
+	g.Limits.MinRepay = big.NewInt(5_000_000)
+	g.Status = loan.StatusResult{Kind: loan.StatusWaiting}
+	g.Wait = &loan.Wait{Kind: loan.WaitWindow, EndsAt: 1795651425, BudgetLeft: big.NewInt(4_250_000)}
+	_, _, body := guardGet(t, guardReader{guard: g}, "/api/guard/0x000000000000000000000000000000000000dEaD")
+	var out struct {
+		Status struct{ Kind string } `json:"status"`
+		Wait   map[string]any        `json:"wait"`
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Status.Kind != "waiting" || out.Wait["kind"] != "window" || out.Wait["endsAt"] != float64(1795651425) || out.Wait["budgetLeft"] != "4250000" || out.Wait["minRepay"] != "5000000" {
+		t.Errorf("window wait %v status %q", out.Wait, out.Status.Kind)
+	}
+	g.Wait = &loan.Wait{Kind: loan.WaitCooldown, EndsAt: 1795651999}
+	_, _, body = guardGet(t, guardReader{guard: g}, "/api/guard/0x000000000000000000000000000000000000dEaD")
+	out.Wait = nil
+	_ = json.Unmarshal([]byte(body), &out)
+	if out.Wait["kind"] != "cooldown" || out.Wait["endsAt"] != float64(1795651999) || out.Wait["budgetLeft"] != nil {
+		t.Errorf("cooldown wait %v", out.Wait)
+	}
+}

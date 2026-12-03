@@ -34,10 +34,28 @@ type loanResponse struct {
 }
 
 type receiptJSON struct {
-	TxHash       string `json:"txHash"`
-	BlockNumber  uint64 `json:"blockNumber"`
-	Caller       string `json:"caller"`
-	HealthFactor string `json:"healthFactor"`
+	TxHash      string `json:"txHash"`
+	BlockNumber uint64 `json:"blockNumber"`
+	Caller      string `json:"caller"`
+	// HealthFactor is the health factor after the protect; HealthFactorBefore is the one before.
+	HealthFactor       string `json:"healthFactor"`
+	HealthFactorBefore string `json:"healthFactorBefore"`
+	Borrower           string `json:"borrower"`
+	StockReserveID     int    `json:"stockReserveId"`
+	StockSymbol        string `json:"stockSymbol"`
+	StockDecimals      int    `json:"stockDecimals"`
+	// The amounts are the event's own units as decimal strings: USDC with 6 decimals, the stock with StockDecimals,
+	// prices as USDC per whole stock with 18 decimals.
+	Repay           string `json:"repay"`
+	StockWithdrawn  string `json:"stockWithdrawn"`
+	StockSold       string `json:"stockSold"`
+	StockResupplied string `json:"stockResupplied"`
+	UsdcReceived    string `json:"usdcReceived"`
+	OraclePrice     string `json:"oraclePrice"`
+	TwapPrice       string `json:"twapPrice"`
+	FloorPrice      string `json:"floorPrice"`
+	Fee             string `json:"fee"`
+	Tip             string `json:"tip"`
 }
 
 type checkJSON struct {
@@ -92,6 +110,9 @@ func New(cfg config.Config, reader LoanReader, opts ...Option) http.Handler {
 	})
 	registerGapRoute(mux, o.gaps)
 	registerGuardRoutes(mux, cfg, reader)
+	if er, ok := reader.(EstimateReader); ok {
+		registerEstimateRoute(mux, cfg, er)
+	}
 	if o.weekend != nil {
 		registerWeekendRoute(mux, cfg, o.weekend)
 	}
@@ -120,6 +141,22 @@ func toResponse(cfg config.Config, borrower common.Address, v loan.View) loanRes
 			BlockNumber:  rc.BlockNumber,
 			Caller:       rc.Caller.Hex(),
 			HealthFactor: loan.FormatHealthFactor(rc.HealthFactor),
+
+			HealthFactorBefore: loan.FormatHealthFactor(rc.HealthFactorBefore),
+			Borrower:           rc.Borrower.Hex(),
+			StockReserveID:     rc.StockReserveID,
+			StockSymbol:        rc.StockSymbol,
+			StockDecimals:      int(rc.StockDecimals),
+			Repay:              rc.Repay.String(),
+			StockWithdrawn:     rc.StockWithdrawn.String(),
+			StockSold:          rc.StockSold.String(),
+			StockResupplied:    rc.StockResupplied.String(),
+			UsdcReceived:       rc.UsdcReceived.String(),
+			OraclePrice:        rc.OraclePrice.String(),
+			TwapPrice:          rc.TwapPrice.String(),
+			FloorPrice:         rc.FloorPrice.String(),
+			Fee:                rc.Fee.String(),
+			Tip:                rc.Tip.String(),
 		})
 	}
 	return resp

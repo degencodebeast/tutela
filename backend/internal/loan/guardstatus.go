@@ -14,6 +14,7 @@ const (
 	StatusAllowanceTooLow  StatusKind = "allowanceTooLow"
 	StatusStockPaused      StatusKind = "stockPaused"
 	StatusPricesTooOld     StatusKind = "pricesTooOld"
+	StatusWaiting          StatusKind = "waiting"
 	StatusStuck            StatusKind = "stuck"
 	StatusOn               StatusKind = "on"
 )
@@ -32,6 +33,8 @@ type StatusInput struct {
 	OldFeedStock string
 	// StuckReason is another market cause (a price check or a fee spike) that stops protect, or "".
 	StuckReason string
+	// Wait is a normal wait (the cooldown or the volume budget of the window), or nil.
+	Wait *Wait
 }
 
 // StatusResult is the status and the stock that caused a market status.
@@ -58,6 +61,8 @@ func Status(in StatusInput) StatusResult {
 		return StatusResult{Kind: StatusStockPaused, Stock: in.PausedStock}
 	case in.OldFeedStock != "":
 		return StatusResult{Kind: StatusPricesTooOld, Stock: in.OldFeedStock}
+	case in.Wait != nil:
+		return StatusResult{Kind: StatusWaiting}
 	case in.StuckReason != "":
 		return StatusResult{Kind: StatusStuck}
 	}

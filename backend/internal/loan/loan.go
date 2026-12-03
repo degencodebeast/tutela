@@ -20,8 +20,8 @@ import (
 	"tutela/backend/internal/rpcerr"
 )
 
-// receiptBlockRange bounds each log query; receipts are never read in one query from the deploy block.
-const receiptBlockRange = 10_000
+// ReceiptBlockRange bounds each log query; receipts are never read in one query from the deploy block.
+const ReceiptBlockRange = 10_000
 
 const spokeABIJSON = `[{"type":"function","name":"getUserAccountData","stateMutability":"view",
  "inputs":[{"name":"user","type":"address"}],
@@ -53,13 +53,31 @@ type View struct {
 	ProtectCheck ProtectCheck
 }
 
-// Receipt is one Receipt event of the guard. HealthFactor is the health factor after the protect (Aave's, after the
-// unsold stock went back). The other fields of the event stay with the receipt screen.
+// Receipt is one Receipt event of the guard, every field of spec 4.4. HealthFactor is the health factor after the
+// protect (Aave's, after the unsold stock went back). Amounts are the event's own units: USDC with 6 decimals, the stock
+// with StockDecimals, prices as USDC per whole stock with 18 decimals, health factors with 18 decimals.
 type Receipt struct {
 	TxHash       common.Hash
 	BlockNumber  uint64
 	Caller       common.Address
 	HealthFactor *big.Int
+
+	Borrower common.Address
+	// StockReserveID is the reserve id of the stock sold; StockSymbol and StockDecimals describe it (filled by Read).
+	StockReserveID     int
+	StockSymbol        string
+	StockDecimals      uint8
+	Repay              *big.Int
+	StockWithdrawn     *big.Int
+	StockSold          *big.Int
+	StockResupplied    *big.Int
+	UsdcReceived       *big.Int
+	OraclePrice        *big.Int
+	TwapPrice          *big.Int
+	FloorPrice         *big.Int
+	Fee                *big.Int
+	Tip                *big.Int
+	HealthFactorBefore *big.Int
 }
 
 // ProtectCheck is the result of a simulated protect call for the loan.
@@ -109,10 +127,30 @@ func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error
 	if v.Receipts, err = r.Receipts(ctx, borrower); err != nil {
 		return View{}, fmt.Errorf("receipts: %w", rpcerr.Safe(err))
 	}
+	if err = r.fillStockDecimals(ctx, v.Receipts); err != nil {
+		return View{}, fmt.Errorf("receipt stock: %w", rpcerr.Safe(err))
+	}
 	if v.ProtectCheck, err = r.simulateProtect(ctx, borrower); err != nil {
 		return View{}, fmt.Errorf("protect check: %w", rpcerr.Safe(err))
 	}
 	return v, nil
+}
+
+// fillStockDecimals reads each distinct stock reserve of the receipts once, for the decimals of the stock amounts.
+func (r *Reader) fillStockDecimals(ctx context.Context, receipts []Receipt) error {
+	decimals := map[int]uint8{}
+	for i := range receipts {
+		id := receipts[i].StockReserveID
+		if _, ok := decimals[id]; !ok {
+			res, err := readReserve(ctx, r.eth, r.cfg.Spoke, id)
+			if err != nil {
+				return err
+			}
+			decimals[id] = res.Decimals
+		}
+		receipts[i].StockDecimals = decimals[id]
+	}
+	return nil
 }
 
 // ReadAccountData calls the spoke's getUserAccountData for one user.
@@ -132,28 +170,34 @@ func ReadAccountData(ctx context.Context, eth *ethclient.Client, spoke, user com
 	return *abi.ConvertType(values[0], new(AccountData)).(*AccountData), nil
 }
 
+// receiptAmountFields are the non-indexed fields of the Receipt event the page shows.
+var receiptAmountFields = []string{
+	"repay", "stockWithdrawn", "stockSold", "stockResupplied", "usdcReceived", "oraclePrice", "twapPrice", "floorPrice",
+	"fee", "tip", "healthFactorBefore", "healthFactorAfter",
+}
+
 // Receipts lists the guard's Receipt events for the borrower, from the deploy block, in bounded block ranges.
 func (r *Reader) Receipts(ctx context.Context, borrower common.Address) ([]Receipt, error) {
 	event, ok := r.cfg.GuardABI.Events["Receipt"]
 	if !ok {
 		return nil, errors.New("the guard ABI has no Receipt event")
 	}
-	hfAfter := -1
+	index := map[string]int{}
 	for i, in := range event.Inputs.NonIndexed() {
-		if in.Name == "healthFactorAfter" {
-			hfAfter = i
-		}
+		index[in.Name] = i
 	}
-	if hfAfter < 0 {
-		return nil, errors.New("the Receipt event has no healthFactorAfter")
+	for _, name := range receiptAmountFields {
+		if _, ok := index[name]; !ok {
+			return nil, fmt.Errorf("the Receipt event has no %s", name)
+		}
 	}
 	head, err := r.eth.BlockNumber(ctx)
 	if err != nil {
 		return nil, rpcerr.Safe(err)
 	}
 	var out []Receipt
-	for from := r.cfg.DeployBlock; from <= head; from += receiptBlockRange {
-		to := min(from+receiptBlockRange-1, head)
+	for from := r.cfg.DeployBlock; from <= head; from += ReceiptBlockRange {
+		to := min(from+ReceiptBlockRange-1, head)
 		logs, err := r.eth.FilterLogs(ctx, ethereum.FilterQuery{
 			FromBlock: new(big.Int).SetUint64(from),
 			ToBlock:   new(big.Int).SetUint64(to),
@@ -172,11 +216,27 @@ func (r *Reader) Receipts(ctx context.Context, borrower common.Address) ([]Recei
 			if err != nil {
 				return nil, err
 			}
+			amount := func(name string) *big.Int { return values[index[name]].(*big.Int) }
+			stock := new(big.Int).SetBytes(l.Topics[2].Bytes())
 			out = append(out, Receipt{
-				TxHash:       l.TxHash,
-				BlockNumber:  l.BlockNumber,
-				Caller:       common.BytesToAddress(l.Topics[3].Bytes()),
-				HealthFactor: values[hfAfter].(*big.Int),
+				TxHash:             l.TxHash,
+				BlockNumber:        l.BlockNumber,
+				Caller:             common.BytesToAddress(l.Topics[3].Bytes()),
+				HealthFactor:       amount("healthFactorAfter"),
+				Borrower:           common.BytesToAddress(l.Topics[1].Bytes()),
+				StockReserveID:     int(stock.Int64()),
+				StockSymbol:        ReserveSymbol(int(stock.Int64())),
+				Repay:              amount("repay"),
+				StockWithdrawn:     amount("stockWithdrawn"),
+				StockSold:          amount("stockSold"),
+				StockResupplied:    amount("stockResupplied"),
+				UsdcReceived:       amount("usdcReceived"),
+				OraclePrice:        amount("oraclePrice"),
+				TwapPrice:          amount("twapPrice"),
+				FloorPrice:         amount("floorPrice"),
+				Fee:                amount("fee"),
+				Tip:                amount("tip"),
+				HealthFactorBefore: amount("healthFactorBefore"),
 			})
 		}
 	}

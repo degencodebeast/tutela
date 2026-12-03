@@ -55,8 +55,19 @@ type guardResponse struct {
 	Holdings        []holdingJSON `json:"holdings"`
 	Status          statusJSON    `json:"status"`
 	StuckReason     string        `json:"stuckReason,omitempty"`
+	// Wait is present while the guard waits for the cooldown or the window: a normal wait, not a fault.
+	Wait *waitJSON `json:"wait,omitempty"`
 	// ProtectPreview is what protect would repay (USDC units) and sell (stock units) now; absent when it would not run.
 	ProtectPreview *protectPreviewJSON `json:"protectPreview,omitempty"`
+}
+
+// waitJSON: Kind is "cooldown" or "window"; EndsAt is the Unix time the guard can act again. For a window wait,
+// BudgetLeft is the repay the window still allows and MinRepay the smallest repay the guard makes (USDC units).
+type waitJSON struct {
+	Kind       loan.WaitKind `json:"kind"`
+	EndsAt     uint64        `json:"endsAt"`
+	BudgetLeft string        `json:"budgetLeft,omitempty"`
+	MinRepay   string        `json:"minRepay,omitempty"`
 }
 
 type protectPreviewJSON struct {
@@ -282,6 +293,12 @@ func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardVie
 		AllowanceLeft: v.AllowanceLeft.String(), Supplied: v.Supplied.String(), MinSlice: v.MinSlice.String(),
 		DebtUnits: orZero(v.DebtUnits).String(), Holdings: []holdingJSON{},
 		Status: statusJSON{Kind: v.Status.Kind, Stock: v.Status.Stock}, StuckReason: v.StuckReason,
+	}
+	if v.Wait != nil {
+		resp.Wait = &waitJSON{Kind: v.Wait.Kind, EndsAt: v.Wait.EndsAt}
+		if v.Wait.Kind == loan.WaitWindow {
+			resp.Wait.BudgetLeft, resp.Wait.MinRepay = orZero(v.Wait.BudgetLeft).String(), orZero(v.Limits.MinRepay).String()
+		}
 	}
 	if v.ProtectPreview != nil {
 		resp.ProtectPreview = &protectPreviewJSON{Repay: v.ProtectPreview.Repay.String(), Slice: v.ProtectPreview.Slice.String()}

@@ -35,6 +35,8 @@ func TestStatus_orderFirstMatchWins(t *testing.T) {
 		{"paused stock", func(i *loan.StatusInput) { i.PausedStock = "NVDAc" }, loan.StatusStockPaused},
 		{"price too old", func(i *loan.StatusInput) { i.OldFeedStock = "AAPLc" }, loan.StatusPricesTooOld},
 		{"paused wins over old price", func(i *loan.StatusInput) { i.PausedStock = "NVDAc"; i.OldFeedStock = "AAPLc" }, loan.StatusStockPaused},
+		{"a normal wait", func(i *loan.StatusInput) { i.Wait = &loan.Wait{Kind: loan.WaitCooldown, EndsAt: 5} }, loan.StatusWaiting},
+		{"a wait loses to a paused stock", func(i *loan.StatusInput) { i.Wait = &loan.Wait{Kind: loan.WaitWindow}; i.PausedStock = "NVDAc" }, loan.StatusStockPaused},
 		{"other market cause", func(i *loan.StatusInput) { i.StuckReason = "PriceBelowFloor()" }, loan.StatusStuck},
 	}
 	for _, c := range cases {
@@ -57,6 +59,7 @@ func TestStatus_guardOnOnlyWhenNothingElseHolds(t *testing.T) {
 		"paused":    func(i *loan.StatusInput) { i.PausedStock = "x" },
 		"old":       func(i *loan.StatusInput) { i.OldFeedStock = "x" },
 		"stuck":     func(i *loan.StatusInput) { i.StuckReason = "x" },
+		"waiting":   func(i *loan.StatusInput) { i.Wait = &loan.Wait{Kind: loan.WaitWindow} },
 		"no giver":  func(i *loan.StatusInput) { i.GiverApproved = false },
 		"no taker":  func(i *loan.StatusInput) { i.TakerApproved = false },
 		"few stock": func(i *loan.StatusInput) { i.Supplied = n(0) },

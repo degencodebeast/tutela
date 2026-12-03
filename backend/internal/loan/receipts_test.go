@@ -90,6 +90,79 @@ func TestRead_receiptsComeFromTheGuardsReceiptEvent_withDistinctFields(t *testin
 	if got.BlockNumber != cfg.DeployBlock+3 || got.TxHash != common.HexToHash("0x"+hex64("ab")) {
 		t.Errorf("block %d tx %s", got.BlockNumber, got.TxHash)
 	}
+	// Every field of the receipt (spec 4.4), each with its own value: nonIndexed[i] is 1000+i for the ten amounts.
+	if got.Borrower != borrower || got.StockReserveID != 5 {
+		t.Errorf("borrower %s stock %d, want %s and 5", got.Borrower, got.StockReserveID, borrower)
+	}
+	for name, pair := range map[string][2]*big.Int{
+		"repay": {got.Repay, big.NewInt(1000)}, "stockWithdrawn": {got.StockWithdrawn, big.NewInt(1001)},
+		"stockSold": {got.StockSold, big.NewInt(1002)}, "stockResupplied": {got.StockResupplied, big.NewInt(1003)},
+		"usdcReceived": {got.UsdcReceived, big.NewInt(1004)}, "oraclePrice": {got.OraclePrice, big.NewInt(1005)},
+		"twapPrice": {got.TwapPrice, big.NewInt(1006)}, "floorPrice": {got.FloorPrice, big.NewInt(1007)},
+		"fee": {got.Fee, big.NewInt(1008)}, "tip": {got.Tip, big.NewInt(1009)}, "healthFactorBefore": {got.HealthFactorBefore, hfBefore},
+	} {
+		if pair[0] == nil || pair[0].Cmp(pair[1]) != 0 {
+			t.Errorf("%s = %v, want %s", name, pair[0], pair[1])
+		}
+	}
+}
+
+// R55: receipts are read in bounded block ranges. The node answers every log query with no logs and records the
+// ranges. Head is 2.5 ranges past the deploy block: the queries are contiguous, none is wider than the bound, none
+// starts before the deploy block, and the last one ends at the head.
+func TestReceipts_areReadInBoundedRanges_fromTheDeployBlockToTheHead(t *testing.T) {
+	cfg, err := config.Load(forktest.RepoRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := cfg.DeployBlock + 25_000
+	var spans [][2]uint64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params []any           `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		result := `"0x"`
+		switch req.Method {
+		case "eth_blockNumber":
+			result = `"0x` + new(big.Int).SetUint64(head).Text(16) + `"`
+		case "eth_getLogs":
+			filter := req.Params[0].(map[string]any)
+			from, _ := new(big.Int).SetString(filter["fromBlock"].(string)[2:], 16)
+			to, _ := new(big.Int).SetString(filter["toBlock"].(string)[2:], 16)
+			spans = append(spans, [2]uint64{from.Uint64(), to.Uint64()})
+			result = `[]`
+		}
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":` + result + `}`))
+	}))
+	t.Cleanup(srv.Close)
+	client, err := rpc.Dial(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+
+	if _, err := loan.NewReader(client, cfg).Receipts(context.Background(), common.HexToAddress("0xb0b")); err != nil {
+		t.Fatal(err)
+	}
+	if len(spans) < 3 {
+		t.Fatalf("%d log queries for %d blocks, want at least 3", len(spans), head-cfg.DeployBlock)
+	}
+	next := cfg.DeployBlock
+	for i, s := range spans {
+		if s[0] != next {
+			t.Errorf("query %d starts at %d, want %d (contiguous from the deploy block)", i, s[0], next)
+		}
+		if s[1]-s[0]+1 > loan.ReceiptBlockRange {
+			t.Errorf("query %d spans %d blocks, bound is %d", i, s[1]-s[0]+1, loan.ReceiptBlockRange)
+		}
+		next = s[1] + 1
+	}
+	if next != head+1 {
+		t.Errorf("the queries end at %d, want the head %d", next-1, head)
+	}
 }
 
 func hex64(pair string) string {
