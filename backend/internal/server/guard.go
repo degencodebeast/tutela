@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 
@@ -117,9 +118,10 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 		if !ok {
 			return
 		}
+		started := time.Now()
 		view, err := reader.ReadGuard(r.Context(), borrower)
 		if err != nil {
-			log.Printf("guard read failed for %s: %v", borrower.Hex(), err)
+			log.Printf("guard read failed for %s after %s: %v", borrower.Hex(), time.Since(started).Round(time.Millisecond), err)
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
 			return
 		}
@@ -134,6 +136,7 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 		if !ok {
 			return
 		}
+		started := time.Now()
 		q := r.URL.Query()
 		action := q.Get("action")
 		var view loan.AfterView
@@ -156,7 +159,7 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 			view, err = reader.ReadAfter(r.Context(), borrower, action, reserve, amount)
 		}
 		if err != nil {
-			log.Printf("after read failed for %s: %v", borrower.Hex(), err)
+			log.Printf("after read failed for %s after %s: %v", borrower.Hex(), time.Since(started).Round(time.Millisecond), err)
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})
 			return
 		}
