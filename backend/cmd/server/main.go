@@ -121,7 +121,7 @@ func main() {
 		go monitor.Run(ctx)
 		api = server.RequireReady(monitor.Ready, api)
 	}
-	secured, err := server.RequireBearer(apiToken, apiTokenPrevious, api)
+	secured, err := server.RequireBearer(apiToken, apiTokenPrevious, server.WithModeHeader(string(cfg.Mode), api))
 	if err != nil {
 		log.Fatalf("start failed: %v", err)
 	}

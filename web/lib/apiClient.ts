@@ -1,5 +1,4 @@
 import type { Address } from "./loanApi";
-import { CONFIGS, selectConfigPath } from "./sharedConfig";
 
 export type ApiEnv = Readonly<Record<string, string | undefined>>;
 
@@ -26,9 +25,31 @@ const CALL_TIMEOUT_MS = 10_000;
 /** A fork answers a cold read from its upstream node: that took 7 s alone and passed 10 s with two forks. Fork mode only. */
 const FORK_CALL_TIMEOUT_MS = 30_000;
 
-/** The limit of one call: 30 s when the shared config is the fork's, 10 s on mainnet. The mode comes from the same file the Go server loads. */
-export function callTimeoutMs(env: ApiEnv): number {
-  return CONFIGS[selectConfigPath(env)].mode === "fork" ? FORK_CALL_TIMEOUT_MS : CALL_TIMEOUT_MS;
+let reportedMode: "fork" | "mainnet" | undefined;
+
+/**
+ * The limit of one call: 30 s when the Go server reports fork mode, 10 s otherwise. The server's own mode is the only truth:
+ * it sends X-Tutela-Mode on every answer, and its start check refuses fork mode on a node that is not Anvil. The page asks the
+ * embedded gap route once (no chain read), keeps the answer for the life of the process and, until it has one (an unreachable or
+ * older server, a failed probe), uses 10 s.
+ */
+async function callTimeoutMs(env: ApiEnv): Promise<number> {
+  if (reportedMode === undefined) {
+    try {
+      const res = await fetch(`${apiBase(env)}/api/gap`, {
+        cache: "no-store",
+        headers: bearerHeaders(env),
+        redirect: "error",
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      });
+      const mode = res.headers.get("x-tutela-mode");
+      await res.body?.cancel();
+      if (mode === "fork" || mode === "mainnet") reportedMode = mode;
+    } catch {
+      // No answer yet: the call below fails or succeeds on its own, with the short limit.
+    }
+  }
+  return reportedMode === "fork" ? FORK_CALL_TIMEOUT_MS : CALL_TIMEOUT_MS;
 }
 
 export function apiBase(env: ApiEnv): string {
@@ -53,7 +74,7 @@ export function bearerHeaders(env: ApiEnv): Record<string, string> {
 export async function apiRequest(
   endpoint: Endpoint,
   address: Address,
-  timeoutMs: number = callTimeoutMs(process.env),
+  timeoutMs?: number,
   query?: URLSearchParams,
 ): Promise<Response> {
   const route = Object.hasOwn(ENDPOINTS, endpoint) ? ENDPOINTS[endpoint] : undefined;
@@ -64,18 +85,18 @@ export async function apiRequest(
     cache: "no-store",
     headers: bearerHeaders(process.env),
     redirect: "error",
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: AbortSignal.timeout(timeoutMs ?? (await callTimeoutMs(process.env))),
   });
 }
 
 /** One call to a Go server route that takes no address. Same bearer, redirect and timeout rules as apiRequest. */
-export async function apiRequestPlain(endpoint: PlainEndpoint, timeoutMs: number = callTimeoutMs(process.env)): Promise<Response> {
+export async function apiRequestPlain(endpoint: PlainEndpoint, timeoutMs?: number): Promise<Response> {
   const path = Object.hasOwn(PLAIN_ENDPOINTS, endpoint) ? PLAIN_ENDPOINTS[endpoint] : undefined;
   if (!path) throw new Error("unknown endpoint");
   return fetch(`${apiBase(process.env)}${path}`, {
     cache: "no-store",
     headers: bearerHeaders(process.env),
     redirect: "error",
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: AbortSignal.timeout(timeoutMs ?? (await callTimeoutMs(process.env))),
   });
 }

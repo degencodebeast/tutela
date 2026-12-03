@@ -1,8 +1,19 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { apiBase, apiRequest, apiRequestPlain, bearerHeaders } from "./apiClient";
 import type { Address } from "./loanApi";
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+// The first call that needs a default limit asks the server for its mode once and keeps the answer. Take that call here, so
+// the tests below see one fetch per request. The mode tests at the end start from a fresh module.
+beforeAll(async () => {
+  vi.stubEnv("TUTELA_API_TOKEN", "tok");
+  vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { headers: { "x-tutela-mode": "mainnet" } })));
+  await apiRequestPlain("gap");
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -134,43 +145,70 @@ describe("apiRequestPlain", () => {
   });
 });
 
-describe("the call limit follows the mode of the shared config", () => {
-  async function limitFor(config: string | undefined): Promise<number | undefined> {
-    vi.stubEnv("TUTELA_API_TOKEN", "tok");
-    vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
-    if (config === undefined) vi.stubEnv("TUTELA_CONFIG", undefined as unknown as string);
-    else vi.stubEnv("TUTELA_CONFIG", config);
-    const spy = vi.spyOn(AbortSignal, "timeout");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
-    await apiRequest("guard", address);
-    const ms = spy.mock.calls[0]?.[0];
-    spy.mockRestore();
-    return ms;
+describe("the call limit follows the mode the Go server reports", () => {
+  type Mock = ReturnType<typeof vi.fn>;
+  async function fresh() {
+    vi.resetModules();
+    return import("./apiClient");
   }
-  it("is 10 s on mainnet", async () => {
-    expect(await limitFor("config/tutela.mainnet.json")).toBe(10_000);
-  });
-  it("is 30 s in fork mode (the default config), where a cold fork read can pass 10 s", async () => {
-    expect(await limitFor(undefined)).toBe(30_000);
-  });
-  it("is 30 s in fork mode for the address-less routes too", async () => {
+  function server(mode: string | null, probeFails = false): Mock {
+    return vi.fn(async (url: string) => {
+      if (String(url).endsWith("/api/gap") && probeFails) throw new Error("down");
+      return new Response("{}", { headers: mode === null ? {} : { "x-tutela-mode": mode } });
+    });
+  }
+  function limits(spy: ReturnType<typeof vi.spyOn>): number[] {
+    return (spy.mock.calls as unknown as number[][]).map((c) => c[0]!);
+  }
+  function setup() {
     vi.stubEnv("TUTELA_API_TOKEN", "tok");
     vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
-    vi.stubEnv("TUTELA_CONFIG", "config/tutela.json");
-    const spy = vi.spyOn(AbortSignal, "timeout");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
-    await apiRequestPlain("gap");
-    expect(spy.mock.calls[0]?.[0]).toBe(30_000);
+    return vi.spyOn(AbortSignal, "timeout");
+  }
+  it("is 10 s when the server reports mainnet", async () => {
+    const spy = setup();
+    vi.stubGlobal("fetch", server("mainnet"));
+    await (await fresh()).apiRequest("guard", address);
+    expect(limits(spy).at(-1)).toBe(10_000);
     spy.mockRestore();
   });
-  it("an explicit limit from the caller still wins", async () => {
-    vi.stubEnv("TUTELA_API_TOKEN", "tok");
-    vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
-    vi.stubEnv("TUTELA_CONFIG", "config/tutela.json");
-    const spy = vi.spyOn(AbortSignal, "timeout");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
-    await apiRequest("guard", address, 1234);
-    expect(spy.mock.calls[0]?.[0]).toBe(1234);
+  it("is 30 s when the server reports fork mode, whatever the page's own config says", async () => {
+    const spy = setup();
+    vi.stubEnv("TUTELA_CONFIG", "config/tutela.mainnet.json");
+    vi.stubGlobal("fetch", server("fork"));
+    await (await fresh()).apiRequest("guard", address);
+    expect(limits(spy).at(-1)).toBe(30_000);
+    spy.mockRestore();
+  });
+  it("is 10 s when the server says nothing about its mode, or the probe fails (a page that forgot its config never gets 30 s)", async () => {
+    for (const f of [server(null), server("fork", true)]) {
+      const spy = setup();
+      vi.stubGlobal("fetch", f);
+      await (await fresh()).apiRequest("guard", address);
+      expect(limits(spy).at(-1)).toBe(10_000);
+      spy.mockRestore();
+    }
+  });
+  it("asks the server once and keeps the answer", async () => {
+    const spy = setup();
+    const f = server("fork");
+    vi.stubGlobal("fetch", f);
+    const client = await fresh();
+    await client.apiRequest("guard", address);
+    await client.apiRequest("loan", address);
+    await client.apiRequestPlain("gap");
+    const probes = f.mock.calls.filter((c) => String(c[0]).endsWith("/api/gap")).length;
+    expect(probes).toBe(2); // one probe, plus the caller's own gap call
+    expect(limits(spy).slice(-3)).toEqual([30_000, 30_000, 30_000]);
+    spy.mockRestore();
+  });
+  it("an explicit limit from the caller wins and needs no probe", async () => {
+    const spy = setup();
+    const f = server("fork");
+    vi.stubGlobal("fetch", f);
+    await (await fresh()).apiRequest("guard", address, 1234);
+    expect(limits(spy)).toEqual([1234]);
+    expect(f).toHaveBeenCalledTimes(1);
     spy.mockRestore();
   });
 });
