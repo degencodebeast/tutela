@@ -37,7 +37,9 @@ up_hash="$(cast block 2 --field hash --rpc-url "http://127.0.0.1:$UP" 2>/dev/nul
 fk_hash="$(cast block 2 --field hash --rpc-url "http://127.0.0.1:$FK" 2>/dev/null)"
 if [ -n "$up_hash" ] && [ "$up_hash" = "$fk_hash" ]; then echo "ok: fork block 2 hash equals the upstream block 2 hash"; else echo "FAIL: block hash differs from the upstream"; fail=1; fi
 fk_head="$(cast block-number --rpc-url "http://127.0.0.1:$FK" 2>/dev/null)"
-[ "$fk_head" = "2" ] && echo "ok: fork head is the pinned block" || { echo "FAIL: fork head $fk_head, wanted 2"; fail=1; }
+# The fork mines a block every second, so by now the head can be above the pinned block 2. The block 2 hash check above proves the fork point;
+# the head only has to be at or above it.
+[ "${fk_head:-0}" -ge 2 ] 2>/dev/null && echo "ok: fork head is at or above the pinned block (head $fk_head)" || { echo "FAIL: fork head $fk_head, wanted at least 2"; fail=1; }
 n="$(ps -o args= -p "$(cat "$tmp/logs/anvil.pid" 2>/dev/null)" 2>/dev/null | grep -c "127.0.0.1:$UP")"
 [ "$n" = "0" ] && echo "ok: fork source not in the process arguments (count $n)" || { echo "FAIL: fork source in the process arguments (count $n)"; fail=1; }
 # Idle-fork mining: the fork keeps automine (a sent transaction is mined at once) and also mines an empty block on a 1 s timer, so a
