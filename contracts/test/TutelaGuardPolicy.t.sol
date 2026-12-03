@@ -345,6 +345,54 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         guard.protect(borrower, false, 5e6);
     }
 
+    /// The window edge for the cut rule: one second before windowStart + BUDGET_WINDOW the old window is still full,
+    /// so a 10 USDC call is refused. At exactly that second a new window starts: budgetLeft is the whole cap again,
+    /// and a 10 USDC call is cut and tips the share, 0.010000 USDC, not the minimum tip.
+    function test_tip_atTheWindowEdge_theNewWindowsBudgetDecidesTheCut() public {
+        _bigLoanUnderTrigger();
+        uint256 start = block.timestamp;
+        _tipPaidTo(stranger, 990e6);
+        assertEq(_tipPaidTo(stranger, 10e6), guard.minTip(), "the budget left: uncut");
+        assertEq(guard.budgetOf(borrower).windowStart, start, "window start");
+
+        vm.warp(start + guard.BUDGET_WINDOW() - 1);
+        assertEq(guard.budgetLeft(borrower), 0, "one second before the edge: still full");
+        bytes memory refusal = abi.encodeWithSelector(TutelaGuard.WindowBudgetUsed.selector, CAP, 10e6, CAP);
+        vm.expectRevert(refusal);
+        guard.previewProtect(borrower, false, 10e6);
+        vm.expectRevert(refusal);
+        vm.prank(stranger);
+        guard.protect(borrower, false, 10e6);
+
+        vm.warp(start + guard.BUDGET_WINDOW());
+        assertEq(guard.budgetLeft(borrower), CAP, "at the edge: the whole cap");
+        assertEq(_tipPaidTo(stranger, 10e6), 10_000, "at the edge: 10 USDC is cut, the share");
+    }
+
+    /// A large budget-left call tips only the share: with 500 of the 1,000 cap used, the uncut call for the 500 left
+    /// tips 0.500000 USDC, the share being above the minimum tip.
+    function test_tip_largeBudgetLeftCall_tipsTheShare() public {
+        _bigLoanUnderTrigger();
+        assertEq(_tipPaidTo(stranger, 500e6), 500_000, "cut 500: the share");
+        assertEq(_tipPaidTo(stranger, 500e6), 500_000, "the 500 left, uncut: still the share");
+    }
+
+    /// The owner lowers the cap below what the window already used: the budget left is 0 and every call is refused
+    /// with WindowBudgetUsed, never an arithmetic panic.
+    function test_budget_capLoweredBelowTheUsedRepay_refusesWithWindowBudgetUsed() public {
+        _bigLoanUnderTrigger();
+        _tipPaidTo(stranger, 900e6);
+        vm.prank(deployer);
+        guard.lowerSliceCap(NVDAC, 800e6);
+        assertEq(guard.budgetLeft(borrower), 0, "nothing left");
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.WindowBudgetUsed.selector, 900e6, 5e6, 800e6));
+        vm.prank(stranger);
+        guard.protect(borrower, false, 5e6);
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.WindowBudgetUsed.selector, 900e6, 800e6, 800e6));
+        vm.prank(keeper);
+        guard.protect(borrower, false, type(uint256).max);
+    }
+
     /// Covers: own repay under (here equal to) the budget left.
     /// In a fresh window the budget left is the whole cap, so the rule is the guard's own repay: on the cap path
     /// (cap lowered to 50), 50 is uncut and pays the minimum tip, 50 less one unit is cut and pays the share.

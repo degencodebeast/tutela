@@ -267,9 +267,14 @@ Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block:
   covers the L2 cost of that call only under a base fee of about 0.0022 gwei, under half the pinned block's. (Stand-in)
 - One window farmed in full, cap 1,000 USDC: twenty cut 5 USDC calls (0.005 each), one cut 895 USDC call (0.895), then
   the 5 USDC budget left, uncut (0.10). The borrower pays 1.095000 USDC of tips for 1,000 repaid: the 1.000000 share
-  and 0.095000 more, under one minimum tip (`test_tip_farmingOneWindow_*`). At the measured 0.011252 USDC per 5 USDC
-  call, the farmer's one budget-left call nets at most 0.10 - 0.011252 = 0.088748 USDC per window, and each cut 5 USDC
-  call loses 0.006252. (Stand-in)
+  and 0.095000 more, under one minimum tip (`test_tip_farmingOneWindow_*`). (Stand-in)
+- The bound that always holds: per window, only the one budget-left call can tip more than the share, and by at most
+  the minimum tip less that call's share. Example: a 5 USDC budget-left call at the 0.10 minimum tip, at the measured
+  0.011252 USDC of gas, nets 0.10 - 0.011252 = 0.088748 USDC; each cut 5 USDC call loses 0.006252. A larger budget
+  left tips only its share: a 500 USDC budget-left call tips 0.500000 (`test_tip_largeBudgetLeftCall_tipsTheShare`).
+  A window edge starts a new budget: one second before it a 10 USDC call is refused, at it the call is cut and tips
+  0.010000 (`test_tip_atTheWindowEdge_*`). A cap lowered below the window's repays leaves a budget of 0, and every call
+  is refused with `WindowBudgetUsed`. (Stand-in)
 
 ### Volume budget, full cooldown and the highest trigger (R2, R27)
 
