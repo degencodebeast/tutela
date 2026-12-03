@@ -447,6 +447,10 @@ contract TutelaGuardSaleForkTest is GuardFork {
         assertApproxEqAbs(leftover, 3.21e6, 1, "repaid only the caller amount");
         assertLt(leftover, guard.MIN_REPAY(), "the debt left is under the minimum repay");
 
+        // That repay took the loan above its target, so the full cooldown runs first.
+        assertGt(guard.budgetOf(borrower).cooldownEnds, block.timestamp, "full cooldown");
+        vm.warp(guard.budgetOf(borrower).cooldownEnds);
+        leftover = LOAN.getUserTotalDebt(USDC_RESERVE, borrower); // with the cooldown's interest
         _priceFallsTo(NVDAC, 0.9e18);
         _poolFollowsOracle(NVDAC);
         TutelaGuard.Plan memory clear = guard.previewProtect(borrower, true, 7.77e6);

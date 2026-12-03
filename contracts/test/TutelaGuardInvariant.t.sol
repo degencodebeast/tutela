@@ -29,6 +29,8 @@ contract GuardHandler is Test {
     uint256 public repaidInWindow;
     /// Set if a window ever held more than the slice cap in force at a protect.
     bool public budgetBroken;
+    /// Set if a protect ever succeeded inside a full cooldown.
+    bool public cooldownBroken;
     /// Set if a stranger's settings call ever succeeded.
     bool public strangerEdited;
 
@@ -56,6 +58,7 @@ contract GuardHandler is Test {
     function protect(uint256 callerSeed, bool zeroTip, uint256 maxRepay) external {
         maxRepay = bound(maxRepay, 0, 4_000e6);
         address caller = callers[callerSeed % callers.length];
+        uint256 cooldownEnds = guard.budgetOf(borrower).cooldownEnds;
         uint256 allowanceBefore = _allowance();
         uint256 cap = guard.sliceCap(NVDAC);
         uint256 repay;
@@ -69,6 +72,7 @@ contract GuardHandler is Test {
             return;
         }
         protects++;
+        if (block.timestamp < cooldownEnds) cooldownBroken = true;
         withdrawn += allowanceBefore - _allowance();
         if (block.timestamp >= windowStart + guard.BUDGET_WINDOW()) {
             windowStart = block.timestamp;
@@ -183,6 +187,7 @@ contract TutelaGuardInvariantForkTest is GuardFork {
     /// forge-config: default.invariant.fail-on-revert = false
     function invariant_repaidPerWindowNeverAboveTheCap() public view {
         assertFalse(handler.budgetBroken(), "every window held at most the cap");
+        assertFalse(handler.cooldownBroken(), "no protect inside a full cooldown");
         assertLe(guard.budgetOf(borrower).repaidInWindow, CAP, "the stored window too");
     }
 

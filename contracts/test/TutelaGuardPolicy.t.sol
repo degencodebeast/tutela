@@ -182,6 +182,22 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(_usdcOf(keeper) - before, 0.7e6, "the new minimum tip");
     }
 
+    // ---------------------------------------------------------------- owner changes are public
+
+    function test_ownerChanges_emitTheirEvents() public {
+        vm.startPrank(deployer);
+        vm.expectEmit(address(guard));
+        emit TutelaGuard.FeeLowered(7);
+        guard.lowerFee(7);
+        vm.expectEmit(address(guard));
+        emit TutelaGuard.SliceCapLowered(NVDAC, 333e6);
+        guard.lowerSliceCap(NVDAC, 333e6);
+        vm.expectEmit(address(guard));
+        emit TutelaGuard.MinTipSet(0.42e6);
+        guard.setMinTip(0.42e6);
+        vm.stopPrank();
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /// A 1,000 NVDAc loan (about 150,000 USDC of stock) under its trigger: one capped slice leaves it under.

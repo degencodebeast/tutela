@@ -83,10 +83,12 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         uint256 floorPrice;
     }
 
-    /// A borrower's volume budget: the repay counted in the current short window, by any caller.
+    /// A borrower's volume budget and full cooldown, kept per borrower through revoke and setup again: the repay
+    /// counted in the current short window, by any caller, and when the full cooldown ends (0 if none started).
     struct Budget {
         uint256 windowStart;
         uint256 repaidInWindow;
+        uint256 cooldownEnds;
     }
 
     uint256 public constant MIN_TRIGGER = 1.12e18;
@@ -118,6 +120,9 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// The short window of the volume budget: inside one window, the repays of every caller for one borrower add
     /// up to at most the guarded stock's slice cap. A new window starts with the first protect after it ends.
     uint256 public constant BUDGET_WINDOW = 2 minutes;
+    /// A protect after which Aave's health factor is at or above the rule's target stops every protect for that
+    /// borrower for this long.
+    uint256 public constant FULL_COOLDOWN = 15 minutes;
 
     uint256 private constant BPS = 10_000;
     /// Pool fees are in ppm; the band ceiling in ppm is BAND_CEILING_BPS x 100.
@@ -161,6 +166,9 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
 
     event RuleSet(address indexed borrower, uint256 guardedStock, uint256 trigger, uint256 target);
     event Revoked(address indexed borrower, uint256 guardedStock);
+    event FeeLowered(uint256 feeBps);
+    event SliceCapLowered(uint256 indexed reserveId, uint256 cap);
+    event MinTipSet(uint256 minTip);
     /// The receipt of one protect, fields in the order of spec 4.4. USDC amounts have 6 decimals, stock amounts
     /// the stock's 8, prices are USDC per whole stock with 18 decimals, health factors have 18 decimals. The
     /// health factor after is Aave's, after the unsold stock went back.
@@ -211,6 +219,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// The owner asked for a slice cap above the one in force.
     error SliceCapNotLowered(uint256 reserveId, uint256 cap, uint256 requested);
     error MinTipOutOfBounds(uint256 requested);
+    /// A protect reached the target less than FULL_COOLDOWN ago; protect runs again from `endsAt` on.
+    error InCooldown(uint256 endsAt);
 
     /// @param pools_ Per reserve id, the stock's USDC pool (USDC token0, the stock token1); 0 for the USDC reserve.
     /// @param sliceCaps_ Slice cap per reserve id, in USDC; the USDC reserve's entry must be 0.
@@ -260,6 +270,16 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         return _budgets[borrower];
     }
 
+    /// The repay still allowed in the borrower's current window: the guarded stock's slice cap less the repay
+    /// counted in the window. 0 with no rule on.
+    function budgetLeft(address borrower) external view returns (uint256) {
+        Rule memory rule = _rules[borrower];
+        if (!rule.active) return 0;
+        uint256 cap = _sliceCaps[rule.guardedStock];
+        uint256 used = _repaidInWindow(borrower);
+        return cap > used ? cap - used : 0;
+    }
+
     /// Turns the guard on for the caller's loan in one transaction. `managers` approves the Giver and the
     /// Taker as the caller's position managers; `permit` grants the guard a Taker withdraw allowance (the
     /// allowance cap) for the guarded stock. Change the guarded stock by revoke, then setup again.
@@ -291,6 +311,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     function lowerFee(uint256 newFeeBps) external onlyOwner {
         if (newFeeBps > feeBps) revert FeeNotLowered(feeBps, newFeeBps);
         feeBps = newFeeBps;
+        emit FeeLowered(newFeeBps);
     }
 
     /// The owner lowers one stock's slice cap; 0 turns that stock off. A raise reverts; the same value changes nothing.
@@ -299,12 +320,14 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         uint256 cap = _sliceCaps[reserveId];
         if (newCap > cap) revert SliceCapNotLowered(reserveId, cap, newCap);
         _sliceCaps[reserveId] = newCap;
+        emit SliceCapLowered(reserveId, newCap);
     }
 
     /// The owner sets the minimum tip, only between MIN_TIP_LOW and MIN_TIP_HIGH.
     function setMinTip(uint256 newMinTip) external onlyOwner {
         if (newMinTip < MIN_TIP_LOW || newMinTip > MIN_TIP_HIGH) revert MinTipOutOfBounds(newMinTip);
         minTip = newMinTip;
+        emit MinTipSet(newMinTip);
     }
 
     /// Changes the trigger and target of the caller's rule.
@@ -357,6 +380,9 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
             revert HealthNotRaised(plan.healthFactorBefore, healthFactorAfter);
         }
         _countRepay(borrower, plan.repay);
+        if (healthFactorAfter >= _rules[borrower].target) {
+            _budgets[borrower].cooldownEnds = block.timestamp + FULL_COOLDOWN;
+        }
         _emitReceipt(plan, healthFactorAfter);
     }
 
@@ -440,6 +466,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         plan.stock = rule.guardedStock;
         plan.healthFactorBefore = _loan().getUserAccountData(borrower).healthFactor;
         if (plan.healthFactorBefore >= rule.trigger) revert HealthAboveTrigger(plan.healthFactorBefore, rule.trigger);
+        _checkCooldown(borrower);
         uint256 cap = _sliceCaps[plan.stock];
         if (cap == 0) revert StockOff(plan.stock);
 
@@ -466,8 +493,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         if (repay == 0 || (repay < minimumRepay && repay != toTarget && repay != reads.liveDebt)) {
             revert RepayBelowMinimum(repay, minimumRepay);
         }
-        uint256 repaidInWindow = _repaidInWindow(borrower);
-        if (repaidInWindow + repay > cap) revert WindowBudgetUsed(repaidInWindow, repay, cap);
+        _checkBudget(borrower, repay, cap);
 
         plan.repay = repay;
         plan.fee = repay * _feeBps() / BPS;
@@ -481,6 +507,17 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         if (plan.healthFactorAfter <= plan.healthFactorBefore) {
             revert HealthNotRaised(plan.healthFactorBefore, plan.healthFactorAfter);
         }
+    }
+
+    function _checkCooldown(address borrower) private view {
+        uint256 cooldownEnds = _budgets[borrower].cooldownEnds;
+        if (block.timestamp < cooldownEnds) revert InCooldown(cooldownEnds);
+    }
+
+    /// Refuses a repay that would take the window's repays above the slice cap. It never shrinks the repay.
+    function _checkBudget(address borrower, uint256 repay, uint256 cap) private view {
+        uint256 repaidInWindow = _repaidInWindow(borrower);
+        if (repaidInWindow + repay > cap) revert WindowBudgetUsed(repaidInWindow, repay, cap);
     }
 
     /// The repay counted in the borrower's current window; 0 once the window has ended.
