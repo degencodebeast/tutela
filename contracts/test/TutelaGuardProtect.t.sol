@@ -313,8 +313,11 @@ contract TutelaGuardProtectForkTest is GuardFork {
             assertGt(next, hf, "each slice raises the health factor");
             hf = next;
             steps++;
+            // One capped slice fills the window's volume budget; the next slice waits for the next window.
+            vm.warp(block.timestamp + guard.BUDGET_WINDOW());
         }
         assertGt(steps, 2, "took several slices");
+        hf = LOAN.getUserAccountData(borrower).healthFactor; // interest moved it over the last window
         // Above the trigger protect is refused; the last slices keep going only while under it.
         vm.expectRevert(abi.encodeWithSelector(TutelaGuard.HealthAboveTrigger.selector, hf, 1.15e18));
         guard.protect(borrower, false, type(uint256).max);
@@ -536,7 +539,7 @@ contract TutelaGuardProtectForkTest is GuardFork {
 
     /// Loan size, fall and slice cap vary. Every accepted protect raises the health factor, stays inside every
     /// limit, and a repay that no limit stopped lands at the target. Up to 40 repeated calls bring a large loan
-    /// up step by step (a $900k loan with a $1k cap needs more than 40).
+    /// up step by step, one window apart (a $900k loan with a $1k cap needs more than 40).
     /// forge-config: default.fuzz.runs = 48
     function testFuzz_protect_overLoanSizes(uint256 stockAmount, uint256 hfStart, uint256 cap) public {
         stockAmount = bound(stockAmount, 1e8, 5_000e8);
@@ -563,6 +566,8 @@ contract TutelaGuardProtectForkTest is GuardFork {
             assertApproxEqRel(plan.healthFactorAfter, next, PREDICTION_TOLERANCE, "health factor after matches Aave");
             if (plan.repay < cap) assertApproxEqAbs(next, 1.25e18, TARGET_TOLERANCE, "unlimited repay hits target");
             hf = next;
+            // A capped slice fills the window's volume budget; the next one waits for the next window.
+            vm.warp(block.timestamp + guard.BUDGET_WINDOW());
         }
     }
 }
