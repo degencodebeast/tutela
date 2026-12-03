@@ -60,6 +60,9 @@ func NewMarket(ctx context.Context, client *rpc.Client, cfg config.Config, root 
 	if err := fork.RequireAnvil(ctx, client); err != nil {
 		return nil, err
 	}
+	if err := fork.InstallStandIn(ctx, client, root, cfg); err != nil {
+		return nil, err
+	}
 	m := &Market{Client: client, Cfg: cfg, Root: root, Stock: stock}
 	oracle, err := m.callAddr(ctx, cfg.Spoke, "ORACLE")
 	if err != nil {

@@ -135,3 +135,19 @@ func RemoveKeeperKey(path string) error {
 	_ = os.Remove(filepath.Dir(path))
 	return nil
 }
+
+// InstallStandIn puts the fork-only stand-in token at the NVDAc address (the real stock token cannot run on Anvil), so
+// the stock can be minted for pool moves before any loan is staged. Anvil only.
+func InstallStandIn(ctx context.Context, client *rpc.Client, root string, cfg config.Config) error {
+	if err := requireAnvilNode(ctx, client, cfg); err != nil {
+		return err
+	}
+	code, err := standInCode(root)
+	if err != nil {
+		return err
+	}
+	if err := client.CallContext(ctx, nil, "anvil_setCode", nvdac, hexutil.Bytes(code)); err != nil {
+		return fmt.Errorf("set stand-in token code: %w", rpcerr.Safe(err))
+	}
+	return nil
+}
