@@ -79,6 +79,8 @@ out="$(printf 'rpc.example.invalid/v2/abcd1234secret\n' | env -u BASE_RPC_URL "$
 fake_user="https://KEYSECRET9@rpc.example.invalid/v2/x"
 out="$(printf 'src KEYSECRET9@rpc.example.invalid/v2/x end\nhost RPC.Example.INVALID:443/v9/y end\n' | BASE_RPC_URL="$fake_user" "$repo/scripts/fork-log-filter.sh")"
 echo "$out" | grep -qi "KEYSECRET9\|example\|invalid" && bad "fork log filter leaked a userinfo or upper-case host: $out" || ok "fork log filter redacts a userinfo key and an upper-case host"
+out="$(printf 'lone key abcd1234secret here\n' | BASE_RPC_URL="$fake_rpc" "$repo/scripts/fork-log-filter.sh")"
+echo "$out" | grep -qi "abcd1234secret" && bad "fork log filter leaked a key on its own: $out" || ok "fork log filter redacts a key that appears alone"
 out="$(printf 'a line\n' | FORK_LOG_TS=1 "$repo/scripts/fork-log-filter.sh")"
 echo "$out" | grep -Eq "^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6} a line$" && ok "fork log filter stamps each line when FORK_LOG_TS is set" || bad "stamp missing: $out"
 grep -q "fork-log-filter.sh" "$repo/scripts/start-fork.sh" && ok "start-fork.sh sends FORK_LOG output through the filter" || bad "start-fork.sh does not use the filter"

@@ -6,6 +6,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 export TUTELA_ROOT="$ROOT"
+SERVER_PID= STUB_PID=
+# On every exit path (also a failed or killed run): stop the servers, then scrub the run's output folders of the fork source and count what
+# is left. A hit fails the run (exit 3). The e2e output is redacted as it is written, and it is the only output of this script that can carry the fork source.
+finish() {
+  local rc=$?
+  trap - EXIT
+  kill ${SERVER_PID:-} ${STUB_PID:-} 2>/dev/null || true
+  wait ${SERVER_PID:-} ${STUB_PID:-} 2>/dev/null || true
+  if ! scripts/capture-finish.sh "$ROOT/logs" "$ROOT/web/test-results" "$ROOT/web/playwright-report" >&2; then [ "$rc" = 0 ] && rc=3; fi
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 . scripts/fork-port.sh
 fork_page_ports || exit 1   # FORK_PORT checked first; then TUTELA_WEB_PORT (3000 + N) and TUTELA_API_PORT (8080 + N)
 # Every server start fails loudly on a bound port: refuse to run when either port has a listener (a listener there is
@@ -70,7 +84,6 @@ export TUTELA_NOW="${TUTELA_VERIFY_NOW:-2026-11-26T17:00:00Z}"
 
 backend/bin/server > logs/server.log 2>&1 &
 SERVER_PID=$!
-trap 'kill $SERVER_PID $STUB_PID 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do
   # The server must be our own process: if it exited (for example on a bound port), stop here, loudly.
   kill -0 "$SERVER_PID" 2>/dev/null || { echo "server exited at start (see logs/server.log)" >&2; exit 1; }
@@ -89,4 +102,4 @@ echo "Guard reads warmed for 4 loans in $((SECONDS - warm_start)) s"
 
 . scripts/mem-floor.sh
 wait_for_memory   # the production build in the next step is a heavy job
-cd web && npm run --silent test:e2e
+scripts/run-e2e.sh

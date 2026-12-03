@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reads anvil output on stdin and writes it to stdout with the fork source removed:
 #   1. the exact value of $BASE_RPC_URL, and the same value without its scheme;
-#   2. the host of $BASE_RPC_URL with any path, query or port after it;
+#   2. every 8-character-or-longer piece of the value after its host (a key on its own), and the host of $BASE_RPC_URL with any path, query or port after it;
 #   3. every other URL unless its host is 127.0.0.1.
 # FORK_LOG_TS=1 puts the local time (to the microsecond) in front of each line, to line the log up with the server log.
 # The value is read from the environment only inside this pipe, to redact it. It is never printed or written.
@@ -15,7 +15,8 @@ exec perl -pe '
     (my $bare = $v) =~ s{^[A-Za-z][A-Za-z0-9+.-]*://}{};
     (my $host = $bare) =~ s{^[^@/]*@}{};
     $host =~ s{[/:?#].*$}{};
-    @vals = grep { length } ($v, $bare);
+    my @pieces = grep { length($_) >= 8 && lc($_) ne lc($host) } split m{[/@:?#=&]}, $bare;
+    @vals = grep { length } ($v, $bare, @pieces);
     $host_re = length($host) ? qr{\Q$host\E[^\s"\x27,)]*}i : undef;
   }
   for my $x (@vals) { s{\Q$x\E}{<redacted>}gi }
