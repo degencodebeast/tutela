@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { formatUnits } from "viem";
 import { describeFailure, sendRepay, sendSupply, sendWithdraw, usdcBalance, type Wallet } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
+import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { afterKey, confirmBeforeSend, gateAfter, type After, type AfterKey, type AfterRead } from "@/lib/afterGate";
 import { parseAllowance } from "@/lib/ruleInput";
 
@@ -27,20 +28,25 @@ async function readAfter(address: string, action: "repay" | "withdraw", reserve:
 }
 
 /** The read for the question asked now. It keeps the question with the answer, so an older answer never passes for a newer one. */
-function useAfter(address: string, key: AfterKey | null, action: "repay" | "withdraw", reserve: number, units: bigint | null): AfterRead | null {
+function useAfter(address: string, key: AfterKey | null, action: "repay" | "withdraw", reserve: number, units: bigint | null, busy: boolean): AfterRead | null {
   const [read, setRead] = useState<AfterRead | null>(null);
   useEffect(() => {
     if (key === null || units === null) return;
     const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      const result = await readAfter(address, action, reserve, units, controller.signal);
-      if (!controller.signal.aborted) setRead({ key, result });
-    }, 300);
+    // No read starts while a write is being sent: the send reads again by itself first.
+    const cancel = scheduleAfterRead({
+      busy,
+      delayMs: 300,
+      run: async () => {
+        const result = await readAfter(address, action, reserve, units, controller.signal);
+        if (!controller.signal.aborted) setRead({ key, result });
+      },
+    });
     return () => {
-      clearTimeout(timer);
+      cancel();
       controller.abort();
     };
-  }, [address, key, action, reserve, units]);
+  }, [address, key, action, reserve, units, busy]);
   return read;
 }
 
@@ -75,7 +81,7 @@ export function MoneyPanel({
   const action = tab === "repay" ? "repay" : "withdraw";
   const reserve = tab === "repay" ? 7 : reserveId;
   const key = tab === "supply" || units === null ? null : afterKey(action, reserve, units);
-  const read = useAfter(view.address, key, action, reserve, tab === "supply" ? null : units);
+  const read = useAfter(view.address, key, action, reserve, tab === "supply" ? null : units, busy);
   // Only a read for the amount in the box now counts; any other read is treated as not yet read.
   const shown = read !== null && read.key === key ? read.result : null;
   const gate = tab === "supply" ? ({ ok: true, reason: null } as const) : gateAfter(read, key);

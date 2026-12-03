@@ -9,6 +9,7 @@ import type { CostRow } from "@/lib/borrowCost";
 import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
 import { describeFailure, sendBorrow, sendDeposit, suppliedAssets, tokenBalance } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
+import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { parseAllowance } from "@/lib/ruleInput";
 import { GuardPanel } from "../../loan/[address]/GuardPanel";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
@@ -17,22 +18,27 @@ const USDC_DECIMALS = 6;
 const BORROW_LIMIT = "This would take your health factor under 1.4. Borrow less or add stock.";
 
 /** The read for the question asked now. It keeps the question with the answer, so an older answer never passes for a newer one. */
-function useBorrowAfter(address: string, key: string | null, borrowUnits: bigint | null, deposit: DepositLeg | null): AfterRead | null {
+function useBorrowAfter(address: string, key: string | null, borrowUnits: bigint | null, deposit: DepositLeg | null, busy: boolean): AfterRead | null {
   const [read, setRead] = useState<AfterRead | null>(null);
   useEffect(() => {
     if (key === null || borrowUnits === null) return;
     const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      const result = await readBorrowAfter(address, borrowUnits, deposit, controller.signal);
-      if (!controller.signal.aborted) setRead({ key, result });
-    }, 300);
+    // No read starts while a write is being sent: the send reads again by itself first.
+    const cancel = scheduleAfterRead({
+      busy,
+      delayMs: 300,
+      run: async () => {
+        const result = await readBorrowAfter(address, borrowUnits, deposit, controller.signal);
+        if (!controller.signal.aborted) setRead({ key, result });
+      },
+    });
     return () => {
-      clearTimeout(timer);
+      cancel();
       controller.abort();
     };
     // `deposit` is an object made each render; the key already names its two numbers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, key, borrowUnits]);
+  }, [address, key, borrowUnits, busy]);
   return read;
 }
 
@@ -83,7 +89,7 @@ export function BorrowPanel({
   const depositLeg: DepositLeg | null = depositUnits !== null && depositUnits > 0n && !depositDone ? { reserveId, units: depositUnits } : null;
   // Once the borrow is confirmed the question is closed: a new read would add the same borrow to the loan it created.
   const key = borrowed || borrowUnits === null || depositUnits === null ? null : borrowKey(borrowUnits, depositLeg);
-  const read = useBorrowAfter(view.address, key, borrowUnits, depositLeg);
+  const read = useBorrowAfter(view.address, key, borrowUnits, depositLeg, busy);
   const gate = gateAfter(read, key, BORROW_LIMIT);
   const shown = read !== null && read.key === key ? read.result : null;
   const underLimit = !borrowed && shown !== null && shown !== "error" && !shown.allowed;
