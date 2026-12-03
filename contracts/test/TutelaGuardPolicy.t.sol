@@ -345,13 +345,14 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         guard.protect(borrower, false, 5e6);
     }
 
-    /// The window edge for the cut rule: one second before windowStart + BUDGET_WINDOW the old window is still full,
-    /// so a 10 USDC call is refused. At exactly that second a new window starts: budgetLeft is the whole cap again,
-    /// and a 10 USDC call is cut and tips the share, 0.010000 USDC, not the minimum tip.
-    function test_tip_atTheWindowEdge_theNewWindowsBudgetDecidesTheCut() public {
+    /// A cut call in one window pays the share, and a cut call in the next window still pays the share, not the
+    /// minimum tip. One second before windowStart + BUDGET_WINDOW the old window is still full, so a 10 USDC call is
+    /// refused. At exactly that second a new window starts: budgetLeft is the whole cap again, and a 10 USDC call is
+    /// cut and tips the share, 0.010000 USDC.
+    function test_tip_cutCallInTheNextWindow_stillPaysTheShare() public {
         _bigLoanUnderTrigger();
         uint256 start = block.timestamp;
-        _tipPaidTo(stranger, 990e6);
+        assertEq(_tipPaidTo(stranger, 990e6), 990_000, "window N: a cut call pays the share");
         assertEq(_tipPaidTo(stranger, 10e6), guard.minTip(), "the budget left: uncut");
         assertEq(guard.budgetOf(borrower).windowStart, start, "window start");
 
@@ -366,7 +367,7 @@ contract TutelaGuardPolicyForkTest is GuardFork {
 
         vm.warp(start + guard.BUDGET_WINDOW());
         assertEq(guard.budgetLeft(borrower), CAP, "at the edge: the whole cap");
-        assertEq(_tipPaidTo(stranger, 10e6), 10_000, "at the edge: 10 USDC is cut, the share");
+        assertEq(_tipPaidTo(stranger, 10e6), 10_000, "window N+1: a cut call still pays the share");
     }
 
     /// A large budget-left call tips only the share: with 500 of the 1,000 cap used, the uncut call for the 500 left
