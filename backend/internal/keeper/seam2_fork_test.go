@@ -162,14 +162,15 @@ func TestSeam2_oneBatchedCallPerBlock_forManyLoans(t *testing.T) {
 }
 
 // Jump wait: a sudden fall leaves the floor above the pool price. The keeper shows "Waiting for prices to settle", counts
-// nothing for 120 s, and sends once the TWAP has caught up.
+// nothing for 120 s, and sends once the TWAP has caught up. A 5% jump keeps the pool's fee under the band ceiling, so the
+// refusal is the floor and not the fee.
 func TestSeam2_priceJump_waitsForPricesToSettle_thenSends(t *testing.T) {
 	e := setup(t)
-	b := e.staged(t, big.NewInt(1.30e18))
-	e.fall(t, 1500) // one 15% step
+	b := e.staged(t, big.NewInt(1.20e18))
+	e.fall(t, 500) // one 5% step: HF about 1.14
 	var waited bool
 	start, _ := headTime(t, e)
-	for i := 0; i < 20 && len(e.receipts(t, b)) == 0; i++ {
+	for i := 0; i < 30 && len(e.receipts(t, b)) == 0; i++ {
 		e.tick(t)
 		st := e.rig.Keeper.Status(b)
 		now, _ := headTime(t, e)
@@ -182,10 +183,30 @@ func TestSeam2_priceJump_waitsForPricesToSettle_thenSends(t *testing.T) {
 		e.market.Warp(e.ctx, 10)
 	}
 	if !waited {
-		t.Log("the keeper never had to wait: the pool and oracle moved together and the floor held")
+		t.Fatalf("the keeper never showed the price wait; status %+v; log:\n%s", e.rig.Keeper.Status(b), e.rig.Logs.Text())
 	}
 	if len(e.receipts(t, b)) != 1 {
 		t.Fatalf("no protect after the TWAP caught up; status %+v; log:\n%s", e.rig.Keeper.Status(b), e.rig.Logs.Text())
+	}
+}
+
+// A 15% jump pushes the pool's charged fee above the 2.5% band ceiling: the guard refuses FeeAtCeiling. That is a fee spike,
+// not the price wait: it is a market cause that counts toward N, and the keeper sends nothing until the fee falls back.
+func TestSeam2_bigJump_feeAtCeiling_isCounted_notThePriceWait_thenSendsWhenTheFeeFalls(t *testing.T) {
+	e := setup(t)
+	b := e.staged(t, big.NewInt(1.30e18))
+	e.fall(t, 1500)
+	e.tick(t)
+	st := e.rig.Keeper.Status(b)
+	if !strings.Contains(st.Detail, "FeeAtCeiling") || st.Failures != 1 || len(e.receipts(t, b)) != 0 {
+		t.Fatalf("status %+v, want one counted FeeAtCeiling failure and no send", st)
+	}
+	for i := 0; i < 60 && len(e.receipts(t, b)) == 0; i++ {
+		e.market.Warp(e.ctx, 20)
+		e.tick(t)
+	}
+	if len(e.receipts(t, b)) != 1 {
+		t.Fatalf("no protect after the fee fell; status %+v; log:\n%s", e.rig.Keeper.Status(b), e.rig.Logs.Text())
 	}
 }
 
