@@ -183,13 +183,16 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         guard.setMinTip(0.5e6);
     }
 
-    /// A 50 USDC repay: 0.1% is 0.05, so the minimum tip decides the tip, here the owner's new 0.70.
+    /// An uncut 50 USDC repay (the slice cap lowered to 50): 0.1% is 0.05, so the minimum tip decides the tip, here
+    /// the owner's new 0.70.
     function test_setMinTip_isPaidByTheNextProtect() public {
         _bigLoanUnderTrigger();
-        vm.prank(deployer);
+        vm.startPrank(deployer);
         guard.setMinTip(0.7e6);
+        guard.lowerSliceCap(NVDAC, 50e6);
+        vm.stopPrank();
         uint256 before = _usdcOf(keeper);
-        _protectAs(keeper, 50e6);
+        assertEq(_protectAs(keeper, type(uint256).max), 50e6, "the guard's own repay, the cap");
         assertEq(_usdcOf(keeper) - before, 0.7e6, "the new minimum tip");
     }
 
