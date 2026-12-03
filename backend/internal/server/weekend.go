@@ -34,7 +34,7 @@ type options struct {
 // WithGaps serves GET /api/gap from the given source.
 func WithGaps(g gap.Source) Option { return func(o *options) { o.gaps = g } }
 
-// WithReadDeadline sets the time one request may run (tests use a short one); the default is ReadDeadline.
+// WithReadDeadline sets the time one request may run (tests use a short one); the default is ReadDeadlineFor(cfg.Mode).
 func WithReadDeadline(d time.Duration) Option { return func(o *options) { o.readDeadline = d } }
 
 // WithWeekend serves GET /api/weekend/{address}.

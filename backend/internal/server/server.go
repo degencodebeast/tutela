@@ -47,7 +47,7 @@ type checkJSON struct {
 
 // New returns the API handler.
 func New(cfg config.Config, reader LoanReader, opts ...Option) http.Handler {
-	o := options{readDeadline: ReadDeadline}
+	o := options{readDeadline: ReadDeadlineFor(cfg.Mode)}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -130,10 +130,21 @@ func writeNotDeployed(w http.ResponseWriter) {
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not deployed yet"})
 }
 
-// ReadDeadline is how long one request may run before the server ends its chain reads itself. It is below the page server's call limit
-// for the fork (FORK_CALL_TIMEOUT_MS, 30 s, web/lib/apiClient.ts; a test checks it), so a fork that hangs ends here first with a deadline (502) and
-// not with the caller's abort (499). A cold fork read takes 7 s alone; the value leaves room for that.
-const ReadDeadline = 25 * time.Second
+// The read deadlines: how long one request may run before the server ends its chain reads itself, by mode. Each is below the page server's call limit
+// for the same mode (web/lib/apiClient.ts: FORK_CALL_TIMEOUT_MS 30 s, CALL_TIMEOUT_MS 10 s; a test reads both), so a hang ends here first with a deadline
+// (502) and not with the caller's abort (499). A cold fork read takes 7 s alone, so the fork value leaves room for that. Both values live here.
+const (
+	ForkReadDeadline    = 25 * time.Second
+	MainnetReadDeadline = 8 * time.Second
+)
+
+// ReadDeadlineFor is the deadline of a server in the given mode. Any mode that is not the fork gets the shorter one.
+func ReadDeadlineFor(mode config.Mode) time.Duration {
+	if mode == config.ModeFork {
+		return ForkReadDeadline
+	}
+	return MainnetReadDeadline
+}
 
 type startedKey struct{}
 
@@ -154,7 +165,7 @@ func withReadDeadline(d time.Duration, next http.Handler) http.Handler {
 const StatusClientClosed = 499
 
 // chainReadFailed answers a failed chain read. It is 499 only when the incoming request's own context was cancelled by its caller;
-// the server's own deadline (ReadDeadline) and a real failure of the chain read stay 502.
+// the server's own deadline (ReadDeadlineFor) and a real failure of the chain read stay 502.
 func chainReadFailed(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(r.Context().Err(), context.Canceled) {
 		if started, ok := r.Context().Value(startedKey{}).(time.Time); ok {
