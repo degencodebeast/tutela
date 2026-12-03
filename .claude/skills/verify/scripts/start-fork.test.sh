@@ -40,6 +40,15 @@ fk_head="$(cast block-number --rpc-url "http://127.0.0.1:$FK" 2>/dev/null)"
 [ "$fk_head" = "2" ] && echo "ok: fork head is the pinned block" || { echo "FAIL: fork head $fk_head, wanted 2"; fail=1; }
 n="$(ps -o args= -p "$(cat "$tmp/logs/anvil.pid" 2>/dev/null)" 2>/dev/null | grep -c "127.0.0.1:$UP")"
 [ "$n" = "0" ] && echo "ok: fork source not in the process arguments (count $n)" || { echo "FAIL: fork source in the process arguments (count $n)"; fail=1; }
+# Idle-fork mining: the fork keeps automine (a sent transaction is mined at once) and also mines an empty block on a 1 s timer, so a
+# page that waits for a new block after a slow receipt answer is never stranded on an idle fork.
+sleep 3
+fk_idle="$(cast block-number --rpc-url "http://127.0.0.1:$FK" 2>/dev/null)"
+[ "${fk_idle:-0}" -gt 2 ] 2>/dev/null && echo "ok: an idle fork mines a block on its timer (head $fk_idle)" || { echo "FAIL: idle fork head $fk_idle, wanted above 2"; fail=1; }
+before="$(cast block-number --rpc-url "http://127.0.0.1:$FK" 2>/dev/null)"
+rcpt="$(cast send --unlocked --from 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --value 1 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 --rpc-url "http://127.0.0.1:$FK" --json 2>/dev/null | jq -r '.status // empty')"
+after="$(cast block-number --rpc-url "http://127.0.0.1:$FK" 2>/dev/null)"
+[ "$rcpt" = "0x1" ] && [ "${after:-0}" -gt "${before:-0}" ] && echo "ok: a sent transaction is still mined at once (automine kept)" || { echo "FAIL: transaction not mined at once (status $rcpt)"; fail=1; }
 c="$(grep -c '^fork_source = "${BASE_RPC_URL}"$' "$repo/foundry.toml")"
 [ "$c" = "1" ] && echo "ok: foundry.toml holds only the variable reference" || { echo "FAIL: alias line"; fail=1; }
 exit $fail

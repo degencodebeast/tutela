@@ -49,7 +49,9 @@ if [ -n "${FORK_LOG:-}" ]; then
   rm -f "$fork_out"; mkfifo "$fork_out"
   FORK_LOG_TS=1 nohup scripts/fork-log-filter.sh < "$fork_out" >> logs/anvil.log 2>&1 &
 fi
-nohup anvil $quiet --host 127.0.0.1 --port "$FORK_PORT" \
+# --block-time 1 --mixed-mining: a transaction is still mined at once, and an empty block is also mined every second. Without it an idle
+# fork never makes a new block, and a wait that needs a new block after a slow answer (viem's waitForTransactionReceipt) never ends.
+nohup anvil $quiet --host 127.0.0.1 --port "$FORK_PORT" --block-time 1 --mixed-mining \
   --fork-url fork_source --fork-block-number "$FORK_BLOCK" \
   ${FORK_CUPS:+--compute-units-per-second "$FORK_CUPS"} --retries "$FORK_RETRIES" --timeout "$FORK_TIMEOUT_MS" \
   --fork-retry-backoff "$FORK_RETRY_BACKOFF_MS" > "$fork_out" 2>&1 &
