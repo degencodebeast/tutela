@@ -73,6 +73,17 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(budget.repaidInWindow, CAP, "only the new call counts");
     }
 
+    /// budgetLeft follows the window: the rest of the cap inside it, the whole cap once it ends, and protect then
+    /// allows that whole cap.
+    function test_budgetLeft_inAFreshWindow_isTheWholeCap() public {
+        _bigLoanUnderTrigger();
+        _protectAs(keeper, 600e6);
+        assertEq(guard.budgetLeft(borrower), CAP - 600e6, "the rest of this window");
+        vm.warp(block.timestamp + guard.BUDGET_WINDOW());
+        assertEq(guard.budgetLeft(borrower), CAP, "a fresh window has the whole cap");
+        assertEq(_protectAs(keeper, CAP), CAP, "and protect allows the whole cap");
+    }
+
     /// A stranger's small repay uses only its own share; the keeper still has the rest of the window.
     function test_budget_strangersSmallRepay_leavesTheRestToTheKeeper() public {
         _bigLoanUnderTrigger();
