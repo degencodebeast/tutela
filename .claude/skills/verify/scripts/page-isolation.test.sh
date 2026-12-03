@@ -6,6 +6,9 @@
 # runs use different shared secrets, so a request that reached the other run's API would be refused with 401 and logged
 # there. The test asserts, for each run: its server log names its own API port, holds loan requests, and every request
 # line is a 200; and that both API ports listened at the same time.
+# A failing run keeps the logs of both runs in logs/ of this checkout and prints the path.
+# Test-only switch: PAGE_ISOLATION_FORCE_FAIL=1 makes the test send one request with a wrong secret to run B's API once it listens,
+# so the keep-logs path can be shown for real. It is off unless set; the default behaviour does not change.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../../.." && pwd)"
@@ -50,9 +53,12 @@ export HEAVY_MEM_FREE_PCT="${HEAVY_MEM_FREE_PCT:-30}"
 pa=$!
 (cd "$tmp/B" && FORK_PORT=$B ./scripts/with-fork.sh bash -c './scripts/deploy-fork.sh && ./scripts/page-path.sh' > logs/run.log 2>&1; echo $? > logs/rc) &
 pb=$!
-both=0
+both=0 forced=0
 while kill -0 $pa 2>/dev/null || kill -0 $pb 2>/dev/null; do
   if [ -n "$(lsof -nP -iTCP:$IA -sTCP:LISTEN -t 2>/dev/null)" ] && [ -n "$(lsof -nP -iTCP:$IB -sTCP:LISTEN -t 2>/dev/null)" ]; then both=1; fi
+  if [ "${PAGE_ISOLATION_FORCE_FAIL:-}" = 1 ] && [ "$forced" = 0 ] && [ -n "$(lsof -nP -iTCP:$IB -sTCP:LISTEN -t 2>/dev/null)" ]; then
+    forced=1; curl -s -o /dev/null -H 'Authorization: Bearer wrong' "http://127.0.0.1:$IB/api/loan/forced"
+  fi
   sleep 0.3
 done
 wait $pa $pb 2>/dev/null
