@@ -9,7 +9,7 @@ const suffix = builderCodeSuffix("bc_tutela_test");
 
 const view = parseGuardView({
   address: account, mode: "fork", label: "Replay on a copy of Base", hasLoan: true, healthFactor: "1.20", chainId: 8453,
-  guardSetup: "0x361bB3AB969F78934f25F9F2C9954efcBcb8F73F", spoke: "0x17905Db0e4A3514467539956c084180616AE7B8D",
+  guard: "0x7679D40aA37eB000AAbAED470DB7ba59334Fd594", spoke: "0x17905Db0e4A3514467539956c084180616AE7B8D",
   giver: "0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08", taker: "0x8481204E528735aF2F3391AD98f36E757A56D695",
   usdcToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
   rule: { active: false, trigger: "0.00", target: "0.00", stockReserveId: 0, stockSymbol: "AAPLc" },
@@ -116,7 +116,7 @@ describe("setup: two signatures and one transaction", () => {
     expect(signed).toHaveLength(2);
     expect(sent).toHaveLength(1);
     const tx = sent[0]!;
-    expect(tx.to.toLowerCase()).toBe(view.guardSetup.toLowerCase());
+    expect(tx.to.toLowerCase()).toBe(view.guard.toLowerCase());
     expect(endsWithSuffix(tx.data, suffix)).toBe(true);
 
     const decoded = decodeFunctionData({ abi: guardAbi, data: tx.data });
@@ -126,7 +126,7 @@ describe("setup: two signatures and one transaction", () => {
     expect(m.deadline).toBe(1_000_000n + 1800n);
     expect(m.onBehalfOf).toBe(account);
     expect(m.updates.map((u) => u.positionManager.toLowerCase())).toEqual([view.giver.toLowerCase(), view.taker.toLowerCase()]);
-    expect(p.spender.toLowerCase()).toBe(view.guardSetup.toLowerCase());
+    expect(p.spender.toLowerCase()).toBe(view.guard.toLowerCase());
     expect(p.owner).toBe(account);
     expect(p.amount).toBe(10n * 10n ** 8n);
     expect(p.reserveId).toBe(5n);

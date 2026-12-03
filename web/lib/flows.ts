@@ -10,11 +10,13 @@ import {
   getAddress,
   hexToBigInt,
   parseAbi,
+  type Abi,
   type Address,
   type Hex,
   type PublicClient,
   type WalletClient,
 } from "viem";
+import guardAbiFile from "../../config/abi/TutelaGuard.json";
 import type { GuardView } from "./guardView";
 import { managersTypedData, withdrawPermitTypedData } from "./permits";
 
@@ -36,15 +38,9 @@ const DEADLINE_SECONDS = 30n * 60n;
 /** Signatures use nonce key 0 only: the nonce is the count already used on that key. */
 const NONCE_KEY = 0n;
 
-export const guardAbi = parseAbi([
-  "struct PositionManagerUpdate { address positionManager; bool approve; }",
-  "struct SetUserPositionManagers { address onBehalfOf; PositionManagerUpdate[] updates; uint256 nonce; uint256 deadline; }",
-  "struct WithdrawPermit { address spoke; uint256 reserveId; address owner; address spender; uint256 amount; uint256 nonce; uint256 deadline; }",
-  "function setup(SetUserPositionManagers managers, bytes managersSignature, WithdrawPermit permit, bytes permitSignature, uint256 trigger, uint256 target)",
-  "function setRule(uint256 trigger, uint256 target)",
-  "function topUp(WithdrawPermit permit, bytes permitSignature)",
-  "function revoke(WithdrawPermit permit, bytes permitSignature)",
-]);
+/** The guard functions the page calls, from the committed ABI that the deploy writes from the Foundry build. */
+const PAGE_GUARD_CALLS: readonly string[] = ["setup", "setRule", "topUp", "revoke"];
+export const guardAbi: Abi = (guardAbiFile as Abi).filter((item) => item.type === "function" && PAGE_GUARD_CALLS.includes(item.name));
 
 const spokeAbi = parseAbi([
   "function nonces(address owner, uint192 key) view returns (uint256)",
@@ -203,7 +199,7 @@ export async function signPermit(w: Wallet, reserveId: number, amount: bigint): 
   const nonce = await pub.readContract({ address: w.view.taker, abi: takerAbi, functionName: "nonces", args: [w.account, NONCE_KEY] });
   const td = withdrawPermitTypedData({
     chainId: w.view.chainId, taker: w.view.taker, spoke: w.view.spoke, reserveId: BigInt(reserveId), owner: w.account,
-    spender: w.view.guardSetup, amount, nonce, deadline: await deadline(pub, w),
+    spender: w.view.guard, amount, nonce, deadline: await deadline(pub, w),
   });
   await assertReady(w);
   const signature = await wallet.signTypedData({ account: w.account, ...td });
@@ -231,19 +227,19 @@ export async function sendSetup(w: Wallet, a: { managers: SignedManagers; permit
     abi: guardAbi, functionName: "setup",
     args: [a.managers.managers, a.managers.signature, a.permit.permit, a.permit.signature, a.trigger, a.target],
   });
-  return send(w, w.view.guardSetup, data);
+  return send(w, w.view.guard, data);
 }
 
 export async function sendTopUp(w: Wallet, p: SignedPermit): Promise<Hex> {
-  return send(w, w.view.guardSetup, encodeFunctionData({ abi: guardAbi, functionName: "topUp", args: [p.permit, p.signature] }));
+  return send(w, w.view.guard, encodeFunctionData({ abi: guardAbi, functionName: "topUp", args: [p.permit, p.signature] }));
 }
 
 export async function sendRevoke(w: Wallet, p: SignedPermit): Promise<Hex> {
-  return send(w, w.view.guardSetup, encodeFunctionData({ abi: guardAbi, functionName: "revoke", args: [p.permit, p.signature] }));
+  return send(w, w.view.guard, encodeFunctionData({ abi: guardAbi, functionName: "revoke", args: [p.permit, p.signature] }));
 }
 
 export async function sendSetRule(w: Wallet, trigger: bigint, target: bigint): Promise<Hex> {
-  return send(w, w.view.guardSetup, encodeFunctionData({ abi: guardAbi, functionName: "setRule", args: [trigger, target] }));
+  return send(w, w.view.guard, encodeFunctionData({ abi: guardAbi, functionName: "setRule", args: [trigger, target] }));
 }
 
 /** Approves `token` to the spoke when the allowance is below `amount`, then runs `call`. Returns the hash of the last write. */

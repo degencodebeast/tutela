@@ -7,7 +7,7 @@ import { parseGuardView } from "./guardView";
 const account = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as const;
 const view = parseGuardView({
   address: account, mode: "fork", label: "Replay on a copy of Base", hasLoan: true, healthFactor: "1.20", chainId: 8453,
-  guardSetup: "0x361bB3AB969F78934f25F9F2C9954efcBcb8F73F", spoke: "0x17905Db0e4A3514467539956c084180616AE7B8D",
+  guard: "0x7679D40aA37eB000AAbAED470DB7ba59334Fd594", spoke: "0x17905Db0e4A3514467539956c084180616AE7B8D",
   giver: "0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08", taker: "0x8481204E528735aF2F3391AD98f36E757A56D695",
   usdcToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
   rule: { active: false, trigger: "0.00", target: "0.00", stockReserveId: 0, stockSymbol: "AAPLc" },

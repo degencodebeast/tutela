@@ -42,7 +42,7 @@ function Receipts({ receipts }: { receipts: Receipt[] }) {
         <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 12 }}>
           {receipts.map((r) => (
             <li key={r.txHash} data-testid="receipt" className="t-tile" style={{ overflowWrap: "anywhere" }}>
-              Stub receipt: protect by {r.caller} at health factor {r.healthFactor}, block {r.blockNumber}, transaction{" "}
+              Receipt: protect by {r.caller}, health factor after {r.healthFactor}, block {r.blockNumber}, transaction{" "}
               <code>{r.txHash}</code>
             </li>
           ))}

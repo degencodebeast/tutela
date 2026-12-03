@@ -100,10 +100,10 @@ test("the loan has no rule: Guard off, the trigger warning, and setup needs the 
   await expect(page.getByTestId("trigger-value")).toHaveText("1.12");
   await expect(page.getByTestId("trigger-warning")).toBeVisible();
   // The slider bounds are the contract's own values, read from it here and not typed in the page.
-  const guardSetup = (JSON.parse(readFileSync(path.join(process.cwd(), "..", "config", "deployments", "fork.json"), "utf8")) as { guardSetup: Address }).guardSetup;
+  const guard = (JSON.parse(readFileSync(path.join(process.cwd(), "..", "config", "deployments", "fork.json"), "utf8")) as { guard: Address }).guard;
   const constants = parseAbi(["function MIN_TRIGGER() view returns (uint256)", "function MAX_TRIGGER() view returns (uint256)", "function MIN_TARGET_ABOVE_TRIGGER() view returns (uint256)", "function MAX_TARGET() view returns (uint256)"]);
   const read = async (name: "MIN_TRIGGER" | "MAX_TRIGGER" | "MIN_TARGET_ABOVE_TRIGGER" | "MAX_TARGET") =>
-    Number(await rpcClient.readContract({ address: guardSetup, abi: constants, functionName: name })) / 1e18;
+    Number(await rpcClient.readContract({ address: guard, abi: constants, functionName: name })) / 1e18;
   const [minTrigger, maxTrigger, gap, maxTarget] = [await read("MIN_TRIGGER"), await read("MAX_TRIGGER"), await read("MIN_TARGET_ABOVE_TRIGGER"), await read("MAX_TARGET")];
   expect(await page.locator("#trigger").getAttribute("min")).toBe(String(minTrigger));
   expect(await page.locator("#trigger").getAttribute("max")).toBe(String(maxTrigger));
@@ -192,8 +192,8 @@ const beforePause = Boolean(process.env.TUTELA_VERIFY_NOW);
 const ruleReader = parseAbi(["function ruleOf(address borrower) view returns ((uint256 trigger, uint256 target, uint256 guardedStock, bool active))"]);
 
 async function storedTrigger(): Promise<number> {
-  const guardSetup = (JSON.parse(readFileSync(path.join(process.cwd(), "..", "config", "deployments", "fork.json"), "utf8")) as { guardSetup: Address }).guardSetup;
-  const rule = await rpcClient.readContract({ address: guardSetup, abi: ruleReader, functionName: "ruleOf", args: [borrower] });
+  const guard = (JSON.parse(readFileSync(path.join(process.cwd(), "..", "config", "deployments", "fork.json"), "utf8")) as { guard: Address }).guard;
+  const rule = await rpcClient.readContract({ address: guard, abi: ruleReader, functionName: "ruleOf", args: [borrower] });
   return Math.round(Number(rule.trigger / 10n ** 16n));
 }
 

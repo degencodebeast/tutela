@@ -27,9 +27,18 @@ export function healthFactorInStagedRange(shown: string | null): boolean {
   return value >= STAGED_HF_MIN && value <= STAGED_HF_MAX;
 }
 
-/** The health factor in a receipt line such as "protect by 0x... at health factor 1.10, block ...", or null. */
+/** The default trigger of the page rule (1.15): a protect that worked leaves the loan above it. */
+export const ARMED_TRIGGER = 1.15;
+
+/** True when the shown text is a health factor above the armed loan's trigger. */
+export function healthFactorAboveTrigger(shown: string | null): boolean {
+  if (shown === null || !/^\d+\.\d+$/.test(shown.trim())) return false;
+  return Number(shown) > ARMED_TRIGGER;
+}
+
+/** The health factor after in a receipt line such as "protect by 0x..., health factor after 1.25, block ...", or null. */
 export function parseReceiptHealthFactor(receiptText: string | null): string | null {
-  return /health factor (\d+\.\d+)/.exec(receiptText ?? "")?.[1] ?? null;
+  return /health factor after (\d+\.\d+)/.exec(receiptText ?? "")?.[1] ?? null;
 }
 
 /** Waits for the page's health factor to be in the staged range. */
@@ -39,11 +48,11 @@ export async function expectStagedHealthFactor(locator: Locator): Promise<void> 
     .toBe(true);
 }
 
-/** Waits for the receipt's health factor to be in the staged range. */
-export async function expectReceiptHealthFactorInStagedRange(receipt: Locator): Promise<void> {
+/** Waits for the receipt's health factor after to be above the trigger of the armed loan. */
+export async function expectReceiptHealthFactorAboveTrigger(receipt: Locator): Promise<void> {
   await expect
-    .poll(async () => healthFactorInStagedRange(parseReceiptHealthFactor(await receipt.textContent())), {
-      message: `receipt health factor not in ${STAGED_HF_MIN} to ${STAGED_HF_MAX}`,
+    .poll(async () => healthFactorAboveTrigger(parseReceiptHealthFactor(await receipt.textContent())), {
+      message: `receipt health factor after not above ${ARMED_TRIGGER}`,
     })
     .toBe(true);
 }

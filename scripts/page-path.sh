@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Walking path through the page on the local fork: stage one loan, let the keeper stub call protect once,
-# start the API server, then drive the page with Playwright. Needs scripts/start-fork.sh and
+# Walking path through the page on the local fork: stage loans, turn the real guard on for one of them and let the
+# keeper stub call protect once on it, start the API server, then drive the page with Playwright. Needs scripts/start-fork.sh and
 # scripts/deploy-fork.sh first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -42,7 +42,13 @@ echo "Staged loan for the loan page controls: $STAGED_GUARD_BORROWER"
 STAGED_BORROW_ACCOUNT="$(backend/bin/stage -borrower 0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65 -wallet-stock 1000000000)"
 export STAGED_BORROW_ACCOUNT
 echo "Staged wallet for the borrow screen: $STAGED_BORROW_ACCOUNT"
-backend/bin/keeper -borrower "$STAGED_BORROWER"
+# The loan the keeper protects, on Anvil dev account 5: armed with the real guard (the page's default rule and the three
+# approvals, with no signature), then protected once. A separate loan, because a real protect raises the health factor and
+# the other page tests read STAGED_BORROWER at its staged value.
+STAGED_PROTECTED="$(backend/bin/stage -arm -borrower 0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc)"
+export STAGED_PROTECTED
+echo "Staged loan with the guard on: $STAGED_PROTECTED"
+backend/bin/keeper -borrower "$STAGED_PROTECTED"
 
 # The weekend line fetches perp prices on the server side. No run calls the real API: a local stub serves the recorded
 # answer on 127.0.0.1, and the server, in fork mode only, takes its address and a fixed paused-feed clock (the feeds are
@@ -76,10 +82,10 @@ done
 # and passes the page's 10 s call limit when two forks warm up at once, so the page call was cut and the server logged a 502.
 # Ask for each staged loan's guard read once here, with a long limit, before the browser starts.
 warm_start=$SECONDS
-for who in "$STAGED_BORROWER" "$STAGED_GUARD_BORROWER" "$STAGED_BORROW_ACCOUNT"; do
+for who in "$STAGED_BORROWER" "$STAGED_PROTECTED" "$STAGED_GUARD_BORROWER" "$STAGED_BORROW_ACCOUNT"; do
   curl -sf -o /dev/null --max-time 120 -H "Authorization: Bearer $TUTELA_API_TOKEN" "$TUTELA_API_URL/api/guard/$who" || { echo "guard warm-up read failed" >&2; exit 1; }
 done
-echo "Guard reads warmed for 3 loans in $((SECONDS - warm_start)) s"
+echo "Guard reads warmed for 4 loans in $((SECONDS - warm_start)) s"
 
 . scripts/mem-floor.sh
 wait_for_memory   # the production build in the next step is a heavy job

@@ -23,7 +23,7 @@ Tools: Foundry (forge, anvil, cast) with solc 0.8.30, Go 1.26, Node 24.
 
 The shared config in `config/` (guard address, guard ABI, fork or mainnet mode, Builder Code) is read by the server, the page and the keeper. The Builder Code there is a marked test value.
 
-Status: walking skeleton. The guard is a stub that only reads the health factor and emits a stub receipt; the keeper is a stub that calls protect once.
+Status: the real guard runs on the fork copy of Base. The keeper is still a stub that calls protect once.
 
 ## Who can use the site
 

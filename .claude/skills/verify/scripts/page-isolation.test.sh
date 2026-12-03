@@ -81,7 +81,7 @@ for d in A B; do
   api=$IA; [ "$d" = B ] && api=$IB
   stub=$((api + 620))
   grep -q "perpstub on 127.0.0.1:$stub\$" "$tmp/$d/logs/perpstub.log" && ok "run $d perp stub is on 127.0.0.1:$stub" || bad "run $d perp stub line missing for port $stub"
-  grep -q "^Guard reads warmed for 3 loans in " "$tmp/$d/logs/run.log" && ok "run $d warmed the guard read of each staged loan before the browser" || bad "run $d did not warm the guard reads (the first cold read can pass the page call limit)"
+  grep -q "^Guard reads warmed for 4 loans in " "$tmp/$d/logs/run.log" && ok "run $d warmed the guard read of each staged loan before the browser" || bad "run $d did not warm the guard reads (the first cold read can pass the page call limit)"
 done
 # the access log is a test-run flag: only page-path.sh sets it, and it never prints an address
 grep -rl 'TUTELA_ACCESS_LOG' "$repo/scripts" "$repo/backend" "$repo/web" --include='*' -I 2>/dev/null | grep -v node_modules | sort | tr '\n' ' ' > "$tmp/flag.txt"

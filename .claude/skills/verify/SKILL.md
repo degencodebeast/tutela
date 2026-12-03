@@ -46,8 +46,8 @@ The page path is the real user path in a headless Chrome (Playwright):
 
 1. Open `/`, type the staged loan address in the field labelled `Loan address`.
 2. Press the button named `Check loan`.
-3. The page goes to `/loan/<address>`. It shows the label `Replay on a copy of Base`, the health factor (`data-testid="health-factor"`, a number from 1.09 to 1.11, see `web/e2e/stagedHealth.ts`), and the stub receipt (`data-testid="receipt"`, text `Stub receipt`, health factor, a 66-character transaction hash).
-4. An address with no loan shows `This address has no loan on the spoke.` and the revert reason (`data-testid="revert-reason"`, `NoLoan(`).
+3. The page goes to `/loan/<address>`. It shows the label `Replay on a copy of Base`, the health factor (`data-testid="health-factor"`, a number from 1.09 to 1.11, see `web/e2e/stagedHealth.ts`), and no receipt. The loan the keeper protected on the real guard (`STAGED_PROTECTED`) shows the receipt (`data-testid="receipt"`, text `Receipt: protect by`, health factor after above 1.15, a 66-character transaction hash).
+4. An address with no loan shows `This address has no loan on the spoke.` and the revert reason (`data-testid="revert-reason"`, `RuleOff(`).
 
 To drive a new page, add a spec under `web/e2e/` and keep the same stable handles (labels, roles, `data-testid`). Each feature has its own spec there (see `features/`, one file per feature), and `npm run test:e2e` in `web/` runs them all. `scripts/page-path.sh` calls it.
 

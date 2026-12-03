@@ -5,7 +5,7 @@
 - Address entry on the start page.
 - Loan link at `/loan/<address>`.
 - Health factor display.
-- Stub receipt after the staged protect.
+- Receipt after a protect on the real guard (a second staged loan, armed, protected once by the keeper stub).
 
 ## How to get to it (user POV)
 
@@ -15,9 +15,8 @@ The form sends a GET to `/loan?address=<address>`, and `web/app/loan/page.tsx` r
 
 ## Driving it with Playwright
 
-`web/e2e/walking-path.spec.ts`, first test. Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Loan address`, button `Check loan`, `data-testid` `health-factor` and `receipt`. Proof: URL ends with the address, health factor `1.10`, receipt text `Stub receipt` with a transaction hash, screenshot at `logs/verify/page-path.png`.
+`web/e2e/walking-path.spec.ts`, first and second test. Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Loan address`, button `Check loan`, `data-testid` `health-factor` and `receipt`. Proof: URL ends with the address, health factor `1.10`, no receipt for that loan; then for the protected loan (`STAGED_PROTECTED`) receipt text `Receipt: protect by` with a health factor after above the 1.15 trigger and a transaction hash, screenshot at `logs/verify/page-path.png`.
 
 ## Gotchas
 
-- The loan is staged on the fork by `backend/bin/stage`; a real address has no staged loan.
-- The receipt is a stub until the guard contract is real. The page labels it so.
+- The loans are staged on the fork by `backend/bin/stage`; a real address has no staged loan. The protected loan is armed with `stage -arm` (the rule is written into the guard's storage and the approvals are direct calls, because an Anvil dev account cannot sign the setup on Base).

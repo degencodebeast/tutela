@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STAGED_HF_MAX, STAGED_HF_MIN, STAGED_MARGIN_MAX, STAGED_MARGIN_MIN, healthFactorInStagedRange, marginInStagedRange, parseReceiptHealthFactor } from "../e2e/stagedHealth";
+import { STAGED_HF_MAX, STAGED_HF_MIN, STAGED_MARGIN_MAX, STAGED_MARGIN_MIN, healthFactorAboveTrigger, healthFactorInStagedRange, marginInStagedRange, parseReceiptHealthFactor } from "../e2e/stagedHealth";
 
 describe("the staged loan health factor range", () => {
   it("holds the shown value at staging and after the interest drift of a few minutes", () => {
@@ -14,10 +14,16 @@ describe("the staged loan health factor range", () => {
     expect([STAGED_HF_MIN, STAGED_HF_MAX]).toEqual([1.09, 1.11]);
   });
 
-  it("reads the health factor of the receipt line, not the block number or the hash", () => {
-    const line = "Stub receipt: protect by 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 at health factor 1.10, block 62300123, transaction 0xabc";
-    expect(parseReceiptHealthFactor(line)).toBe("1.10");
-    expect(parseReceiptHealthFactor("Stub receipt: no health factor here")).toBeNull();
+  it("reads the health factor after of the receipt line, not the block number or the hash", () => {
+    const line = "Receipt: protect by 0x70997970C51812dc3A010C7d01b50e0d17dc79C8, health factor after 1.25, block 62300123, transaction 0xabc";
+    expect(parseReceiptHealthFactor(line)).toBe("1.25");
+    expect(parseReceiptHealthFactor("Receipt: no health factor here")).toBeNull();
+    expect(parseReceiptHealthFactor("Receipt: protect by 0xabc at health factor 1.10, block 1")).toBeNull();
+  });
+
+  it("holds a receipt health factor after above the trigger and refuses one at or under it", () => {
+    for (const shown of ["1.16", "1.25", "1.30"]) expect(healthFactorAboveTrigger(shown), shown).toBe(true);
+    for (const shown of ["1.15", "1.10", "0.99", "", "none", null]) expect(healthFactorAboveTrigger(shown), String(shown)).toBe(false);
   });
 
   it("gives the margin range from the health factor range, and the staged 9.5 percent is inside it", () => {

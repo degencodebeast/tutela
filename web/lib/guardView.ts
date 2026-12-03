@@ -28,7 +28,7 @@ export type GuardView = {
   /** The exact health factor, 18 decimals; null when the address has no loan. */
   healthFactorWad: bigint | null;
   chainId: number;
-  guardSetup: Address;
+  guard: Address;
   spoke: Address;
   giver: Address;
   taker: Address;
@@ -99,7 +99,7 @@ export function parseGuardView(raw: unknown): GuardView {
     healthFactor: typeof raw.healthFactor === "string" ? raw.healthFactor : null,
     healthFactorWad: typeof raw.healthFactorWad === "string" && /^\d+$/.test(raw.healthFactorWad) ? BigInt(raw.healthFactorWad) : null,
     chainId: num(raw.chainId, "chainId"),
-    guardSetup: addr(raw.guardSetup, "guardSetup"),
+    guard: addr(raw.guard, "guard"),
     spoke: addr(raw.spoke, "spoke"),
     giver: addr(raw.giver, "giver"),
     taker: addr(raw.taker, "taker"),

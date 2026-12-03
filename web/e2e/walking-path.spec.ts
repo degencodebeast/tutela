@@ -1,12 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { expectReceiptHealthFactorInStagedRange, expectStagedHealthFactor } from "./stagedHealth";
+import { expectReceiptHealthFactorAboveTrigger, expectStagedHealthFactor } from "./stagedHealth";
 
-// Seam 3, walking path on the local copy of Base. scripts/page-path.sh stages the loan, runs the keeper stub
-// once and passes the loan address in STAGED_BORROWER.
+// Seam 3, walking path on the local copy of Base. scripts/page-path.sh stages two loans. The first (STAGED_BORROWER) stays
+// at its staged health factor. The second (STAGED_PROTECTED) has the real guard on and the keeper stub protected it once.
 const stagedBorrower = process.env.STAGED_BORROWER ?? "";
+const protectedBorrower = process.env.STAGED_PROTECTED ?? "";
 const noLoan = "0x000000000000000000000000000000000000dEaD";
 
-test("an address typed on the start page opens its loan link with the health factor and the stub receipt", async ({
+test("an address typed on the start page opens its loan link with the health factor", async ({
   page,
 }) => {
   expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
@@ -26,9 +27,17 @@ test("an address typed on the start page opens its loan link with the health fac
 
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   await expectStagedHealthFactor(page.getByTestId("health-factor"));
+  await expect(page.getByTestId("receipt")).toHaveCount(0);
+});
+
+test("a loan the keeper protected once on the real guard shows its receipt", async ({ page }) => {
+  expect(protectedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
+  await page.goto(`/loan/${protectedBorrower}`);
+  await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   const receipt = page.getByTestId("receipt").first();
-  await expect(receipt).toContainText("Stub receipt");
-  await expectReceiptHealthFactorInStagedRange(receipt);
+  await expect(receipt).toContainText("Receipt: protect by");
+  await expect(receipt).not.toContainText("Stub");
+  await expectReceiptHealthFactorAboveTrigger(receipt);
   await expect(receipt).toContainText(/0x[0-9a-fA-F]{64}/);
   await page.screenshot({ path: "../logs/walking-path.png", fullPage: true });
 });
@@ -36,5 +45,5 @@ test("an address typed on the start page opens its loan link with the health fac
 test("an address with no loan shows the revert reason of protect", async ({ page }) => {
   await page.goto(`/loan/${noLoan}`);
   await expect(page.getByText("This address has no loan on the spoke.")).toBeVisible();
-  await expect(page.getByTestId("revert-reason")).toContainText("NoLoan(");
+  await expect(page.getByTestId("revert-reason")).toContainText("RuleOff(");
 });
