@@ -262,13 +262,44 @@ func TestVerify_headRisesByOnlyOne_refuses(t *testing.T) {
 	wantRefusal(t, err, "head did not rise")
 }
 
-func TestVerify_forkMode_skipsAnvilAndLiveChecks(t *testing.T) {
+// Fork mode runs only against a local Anvil fork: anvil_nodeInfo must answer. The live-chain checks stay mainnet only.
+func TestVerify_forkMode_withAnvilAnswer_startsWithoutLiveChecks(t *testing.T) {
 	c := newChain(t0.Add(26*time.Hour), 62_299_977)
 	c.moving = false
 	b := map[string]behavior{"eth_chainId": ok("0x2105"), "web3_clientVersion": ok("anvil/v1.2.3"), "anvil_nodeInfo": ok(map[string]any{})}
 	if err := verify(t, c, b, config.ModeFork); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// The default config is the fork file: a production start that forgot TUTELA_CONFIG reaches a real node, gets no Anvil
+// answer, and must stop with a message that names TUTELA_CONFIG.
+func TestVerify_forkMode_withNoAnvilAnswer_refusesAndNamesTutelaConfig(t *testing.T) {
+	answers := map[string]behavior{
+		"jsonrpc error answer": rpcErr(),
+		"http 404":             httpStatus(404),
+		"http 405":             httpStatus(405),
+	}
+	for name, nodeInfo := range answers {
+		t.Run(name, func(t *testing.T) {
+			c := newChain(t0, 4035)
+			b := goodMainnet(c)
+			b["anvil_nodeInfo"] = nodeInfo
+			err := verify(t, c, b, config.ModeFork)
+			wantRefusal(t, err, "fork mode needs a local Anvil fork")
+			if !strings.Contains(err.Error(), "TUTELA_CONFIG") {
+				t.Fatalf("message should name TUTELA_CONFIG: %v", err)
+			}
+		})
+	}
+}
+
+func TestVerify_forkMode_nodeInfoUnusableAnswer_refuses(t *testing.T) {
+	c := newChain(t0, 4035)
+	b := goodMainnet(c)
+	b["anvil_nodeInfo"] = httpStatus(500)
+	err := verify(t, c, b, config.ModeFork)
+	wantRefusal(t, err, "fork mode needs a local Anvil fork")
 }
 
 func TestMonitor_stallAfterStart_flipsReadiness_andAdvanceRestoresIt(t *testing.T) {

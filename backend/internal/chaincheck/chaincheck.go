@@ -131,7 +131,17 @@ func Verify(ctx context.Context, c Caller, cfg config.Config, env Env) (string, 
 	}
 	summary := fmt.Sprintf("start check: chainId %d", uint64(id))
 	if cfg.Mode != config.ModeMainnet {
-		return summary + "; fork mode, no further checks", nil
+		// Fork mode runs only against a local Anvil fork: the node must answer anvil_nodeInfo. This is the same probe
+		// that mainnet mode uses to refuse Anvil. The default config is the fork file, so a start that forgot
+		// TUTELA_CONFIG fails here.
+		answered, _, err := probeNodeInfo(ctx, c)
+		if err != nil {
+			return "", errors.New("Anvil check failed: fork mode needs a local Anvil fork and anvil_nodeInfo gave no usable answer; set TUTELA_CONFIG for a mainnet start")
+		}
+		if !answered {
+			return "", errors.New("Anvil check failed: fork mode needs a local Anvil fork and this node is not one; set TUTELA_CONFIG for a mainnet start")
+		}
+		return summary + "; fork mode, anvil_nodeInfo answered", nil
 	}
 
 	var version string
@@ -145,17 +155,12 @@ func Verify(ctx context.Context, c Caller, cfg config.Config, env Env) (string, 
 		return "", errors.New("Anvil check failed: mainnet mode refuses an Anvil RPC node (web3_clientVersion names Anvil)")
 	}
 
-	var info any
-	infoResult := "jsonrpc-error"
-	if err := c.CallContext(ctx, &info, "anvil_nodeInfo"); err == nil {
+	answered, infoResult, err := probeNodeInfo(ctx, c)
+	if err != nil {
+		return "", err
+	}
+	if answered {
 		return "", errors.New("Anvil check failed: mainnet mode refuses an Anvil RPC node (anvil_nodeInfo answered)")
-	} else if !isJSONRPCError(err) {
-		switch status := httpStatus(err); status {
-		case http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed:
-			infoResult = fmt.Sprintf("http-%d", status)
-		default:
-			return "", errors.New("Anvil check failed: anvil_nodeInfo gave no usable answer")
-		}
 	}
 
 	first, err := readHead(ctx, c)
@@ -177,6 +182,25 @@ func Verify(ctx context.Context, c Caller, cfg config.Config, env Env) (string, 
 	}
 	return fmt.Sprintf("%s; clientVersion %s; anvil_nodeInfo %s; head fresh, +%d blocks in 6 s",
 		summary, versionResult, infoResult, uint64(second.Number)-uint64(first.Number)), nil
+}
+
+// probeNodeInfo asks anvil_nodeInfo. answered is true when the node returned a result (an Anvil node). A JSON-RPC error
+// answer, or HTTP 400, 404 or 405, means no Anvil answer and gives the category in result. Any other failure is an
+// unknown result and returns an error.
+func probeNodeInfo(ctx context.Context, c Caller) (answered bool, result string, err error) {
+	var info any
+	result = "jsonrpc-error"
+	if callErr := c.CallContext(ctx, &info, "anvil_nodeInfo"); callErr == nil {
+		return true, "answered", nil
+	} else if !isJSONRPCError(callErr) {
+		switch status := httpStatus(callErr); status {
+		case http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed:
+			result = fmt.Sprintf("http-%d", status)
+		default:
+			return false, "", errors.New("Anvil check failed: anvil_nodeInfo gave no usable answer")
+		}
+	}
+	return false, result, nil
 }
 
 // Monitor tracks whether the head still advances after start.
