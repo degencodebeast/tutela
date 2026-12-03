@@ -43,7 +43,7 @@ Every page that reads the config is rendered per request, so run time decides. S
 - `GET /livez` returns exactly `ok`, with no secret and no other data. Every other route needs `Authorization: Bearer <TUTELA_API_TOKEN>`; a missing or wrong token gets 401.
 - The container health check is `/app/server -healthcheck`. It calls `/livez` and exits 0 or 1.
 - The server refuses to start, and names only the failed check, for: a missing variable, a `TUTELA_CONFIG` outside the
-  two allowed paths, a chain id other than 8453, an Anvil RPC node, a chain that is not live (the latest block older
+  two allowed paths, a chain id other than 8453, an Anvil RPC node (mainnet config), a node that is not Anvil (fork config: a start that forgot `TUTELA_CONFIG` stops here), a chain that is not live (the latest block older
   than 60 s, or the head not rising by 2 blocks in 6 s), or a provider that does not answer within 30 s.
 - After start, if the head does not advance for more than 60 s, the API answers 503 "Not ready" and the page says the
   chain data is not current. `/livez` stays `ok`.

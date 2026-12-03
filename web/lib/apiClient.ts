@@ -1,4 +1,5 @@
 import type { Address } from "./loanApi";
+import { CONFIGS, selectConfigPath } from "./sharedConfig";
 
 export type ApiEnv = Readonly<Record<string, string | undefined>>;
 
@@ -22,6 +23,13 @@ const PLAIN_ENDPOINTS = {
 export type PlainEndpoint = keyof typeof PLAIN_ENDPOINTS;
 
 const CALL_TIMEOUT_MS = 10_000;
+/** A fork answers a cold read from its upstream node: that took 7 s alone and passed 10 s with two forks. Fork mode only. */
+const FORK_CALL_TIMEOUT_MS = 30_000;
+
+/** The limit of one call: 30 s when the shared config is the fork's, 10 s on mainnet. The mode comes from the same file the Go server loads. */
+export function callTimeoutMs(env: ApiEnv): number {
+  return CONFIGS[selectConfigPath(env)].mode === "fork" ? FORK_CALL_TIMEOUT_MS : CALL_TIMEOUT_MS;
+}
 
 export function apiBase(env: ApiEnv): string {
   return env.TUTELA_API_URL || "http://127.0.0.1:8080";
@@ -45,7 +53,7 @@ export function bearerHeaders(env: ApiEnv): Record<string, string> {
 export async function apiRequest(
   endpoint: Endpoint,
   address: Address,
-  timeoutMs: number = CALL_TIMEOUT_MS,
+  timeoutMs: number = callTimeoutMs(process.env),
   query?: URLSearchParams,
 ): Promise<Response> {
   const route = Object.hasOwn(ENDPOINTS, endpoint) ? ENDPOINTS[endpoint] : undefined;
@@ -61,7 +69,7 @@ export async function apiRequest(
 }
 
 /** One call to a Go server route that takes no address. Same bearer, redirect and timeout rules as apiRequest. */
-export async function apiRequestPlain(endpoint: PlainEndpoint, timeoutMs: number = CALL_TIMEOUT_MS): Promise<Response> {
+export async function apiRequestPlain(endpoint: PlainEndpoint, timeoutMs: number = callTimeoutMs(process.env)): Promise<Response> {
   const path = Object.hasOwn(PLAIN_ENDPOINTS, endpoint) ? PLAIN_ENDPOINTS[endpoint] : undefined;
   if (!path) throw new Error("unknown endpoint");
   return fetch(`${apiBase(process.env)}${path}`, {

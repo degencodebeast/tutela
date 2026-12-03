@@ -133,3 +133,44 @@ describe("apiRequestPlain", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("the call limit follows the mode of the shared config", () => {
+  async function limitFor(config: string | undefined): Promise<number | undefined> {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok");
+    vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
+    if (config === undefined) vi.stubEnv("TUTELA_CONFIG", undefined as unknown as string);
+    else vi.stubEnv("TUTELA_CONFIG", config);
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+    await apiRequest("guard", address);
+    const ms = spy.mock.calls[0]?.[0];
+    spy.mockRestore();
+    return ms;
+  }
+  it("is 10 s on mainnet", async () => {
+    expect(await limitFor("config/tutela.mainnet.json")).toBe(10_000);
+  });
+  it("is 30 s in fork mode (the default config), where a cold fork read can pass 10 s", async () => {
+    expect(await limitFor(undefined)).toBe(30_000);
+  });
+  it("is 30 s in fork mode for the address-less routes too", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok");
+    vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
+    vi.stubEnv("TUTELA_CONFIG", "config/tutela.json");
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+    await apiRequestPlain("gap");
+    expect(spy.mock.calls[0]?.[0]).toBe(30_000);
+    spy.mockRestore();
+  });
+  it("an explicit limit from the caller still wins", async () => {
+    vi.stubEnv("TUTELA_API_TOKEN", "tok");
+    vi.stubEnv("TUTELA_API_URL", "http://api.test:9");
+    vi.stubEnv("TUTELA_CONFIG", "config/tutela.json");
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+    await apiRequest("guard", address, 1234);
+    expect(spy.mock.calls[0]?.[0]).toBe(1234);
+    spy.mockRestore();
+  });
+});
