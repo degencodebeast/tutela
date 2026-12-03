@@ -14,6 +14,9 @@ type ProtectParams struct {
 	// PoolFeePpm is the stock pool's fee. The estimate sells at the price at the trigger less this fee (a quote with no
 	// price impact: the slice is small next to the pool).
 	PoolFeePpm int64
+	// BandCeilingBps is the guard's band ceiling. The guard sizes the repay as if the whole slice at the floor price (the
+	// reference price less this band) were withdrawn; the unsold part goes back, so the health factor lands above the target.
+	BandCeilingBps int64
 	// SliceCapUSDC is the stock's slice cap in USDC units; nil means no cap.
 	SliceCapUSDC *big.Int
 }
@@ -27,7 +30,7 @@ type Estimate struct {
 	RepayUSD       *big.Rat
 	// StockSold is the stock (whole tokens) the sale takes at that price, with the fee, the largest tip and the pool fee.
 	StockSold *big.Rat
-	// HealthFactorAfter is where the loan lands. It is the target unless a limit cut the repay.
+	// HealthFactorAfter is where the loan lands: a little above the target, as the unsold part of the slice goes back.
 	HealthFactorAfter *big.Rat
 	Capped            bool
 }
@@ -68,7 +71,8 @@ func EstimateProtect(collateral []Collateral, debt Debt, symbol string, trigger,
 	// settles. With the tip t fixed, HF after = target gives r = (D (G - T) + cf t / (1 - pool fee)) / (G - cf k), where
 	// k = (1 + fee) / (1 - pool fee). The tip in USD is the USDC amount: one USDC is one dollar here.
 	poolKeep := new(big.Rat).Sub(big.NewRat(1, 1), big.NewRat(p.PoolFeePpm, 1_000_000))
-	k := new(big.Rat).Quo(new(big.Rat).Add(big.NewRat(1, 1), big.NewRat(p.FeeBps, 10_000)), poolKeep)
+	bandKeep := new(big.Rat).Sub(big.NewRat(1, 1), big.NewRat(p.BandCeilingBps, 10_000))
+	k := new(big.Rat).Quo(new(big.Rat).Add(big.NewRat(1, 1), big.NewRat(p.FeeBps, 10_000)), bandKeep)
 	denominator := new(big.Rat).Sub(target, new(big.Rat).Mul(cf, k))
 	if denominator.Sign() <= 0 {
 		return Estimate{Reason: "this target cannot be reached by selling this stock"}
@@ -93,7 +97,7 @@ func EstimateProtect(collateral []Collateral, debt Debt, symbol string, trigger,
 	solve := func(tip *big.Rat) *big.Rat {
 		numerator := new(big.Rat).Sub(target, trigger)
 		numerator.Mul(numerator, debtUSD)
-		numerator.Add(numerator, new(big.Rat).Quo(new(big.Rat).Mul(cf, tip), poolKeep))
+		numerator.Add(numerator, new(big.Rat).Quo(new(big.Rat).Mul(cf, tip), bandKeep))
 		return numerator.Quo(numerator, denominator)
 	}
 	repay := solve(new(big.Rat))
@@ -127,12 +131,9 @@ func EstimateProtect(collateral []Collateral, debt Debt, symbol string, trigger,
 	// Collateral after: the weighted value at the trigger less the weighted value of the stock sold; debt after the repay.
 	collateralAfter := new(big.Rat).Sub(atTrigger, new(big.Rat).Mul(new(big.Rat).Mul(sold, price), cf))
 	debtAfter := new(big.Rat).Sub(debtUSD, repay)
-	after := target
-	if capped {
-		if debtAfter.Sign() == 0 {
-			return Estimate{PriceAtTrigger: price, RepayUSD: repay, StockSold: sold, Capped: true, Reason: "the repay would clear the whole debt"}
-		}
-		after = collateralAfter.Quo(collateralAfter, debtAfter)
+	if debtAfter.Sign() == 0 {
+		return Estimate{PriceAtTrigger: price, RepayUSD: repay, StockSold: sold, Capped: true, Reason: "the repay would clear the whole debt"}
 	}
-	return Estimate{PriceAtTrigger: price, RepayUSD: repay, StockSold: sold, HealthFactorAfter: new(big.Rat).Set(after), Capped: capped}
+	after := collateralAfter.Quo(collateralAfter, debtAfter)
+	return Estimate{PriceAtTrigger: price, RepayUSD: repay, StockSold: sold, HealthFactorAfter: after, Capped: capped}
 }

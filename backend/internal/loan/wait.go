@@ -36,7 +36,7 @@ func parseWait(reason string) (kind WaitKind, endsAt uint64, ok bool) {
 		return WaitWindow, 0, true
 	}
 	if args, found := strings.CutPrefix(reason, "InCooldown("); found {
-		end, err := strconv.ParseUint(strings.TrimSuffix(args, ")"), 10, 64)
+		end, err := strconv.ParseUint(strings.TrimPrefix(strings.TrimSuffix(args, ")"), "endsAt="), 10, 64)
 		if err != nil {
 			return "", 0, false
 		}

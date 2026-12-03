@@ -50,6 +50,10 @@ func (r *Reader) ReadEstimate(ctx context.Context, borrower common.Address, rese
 	if err != nil {
 		return EstimateView{}, fmt.Errorf("fee: %w", rpcerr.Safe(err))
 	}
+	band, err := readUint(ctx, eth, cfg.GuardABI, cfg.Guard, "BAND_CEILING_BPS")
+	if err != nil {
+		return EstimateView{}, fmt.Errorf("band: %w", rpcerr.Safe(err))
+	}
 	var tip struct{ share, max, min, ceiling *big.Int }
 	for name, dst := range map[string]**big.Int{"TIP_SHARE_BPS": &tip.share, "TIP_MAX_BPS": &tip.max, "minTip": &tip.min, "TIP_CEILING": &tip.ceiling} {
 		if *dst, err = readUint(ctx, eth, cfg.GuardABI, cfg.Guard, name); err != nil {
@@ -74,7 +78,7 @@ func (r *Reader) ReadEstimate(ctx context.Context, borrower common.Address, rese
 	}
 	params := health.ProtectParams{
 		FeeBps: fee.Int64(), TipShareBps: tip.share.Int64(), TipMaxBps: tip.max.Int64(), MinTipUSDC: tip.min, TipCeilingUSDC: tip.ceiling,
-		PoolFeePpm: poolFee.Int64(),
+		PoolFeePpm: poolFee.Int64(), BandCeilingBps: band.Int64(),
 	}
 	params.SliceCapUSDC = capUSDC
 	view.Estimate = health.EstimateProtect(in.Collateral, in.Debt, symbol, new(big.Rat).SetFrac(trigger, wad), new(big.Rat).SetFrac(target, wad), params)

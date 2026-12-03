@@ -13,6 +13,14 @@ func TestParseWait_inCooldown_givesTheCooldownEnd(t *testing.T) {
 	}
 }
 
+// The decoder writes named arguments: InCooldown(endsAt=...). This was the form on the fork.
+func TestParseWait_inCooldownWithNamedArgument_givesTheCooldownEnd(t *testing.T) {
+	kind, endsAt, ok := parseWait("InCooldown(endsAt=1795651294)")
+	if !ok || kind != WaitCooldown || endsAt != 1795651294 {
+		t.Errorf("kind %q endsAt %d ok %v", kind, endsAt, ok)
+	}
+}
+
 func TestParseWait_windowBudgetUsed_isTheWindowKind(t *testing.T) {
 	kind, _, ok := parseWait("WindowBudgetUsed(5000000, 217916000000, 217916000000)")
 	if !ok || kind != WaitWindow {
