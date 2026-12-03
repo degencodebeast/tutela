@@ -6,7 +6,8 @@
 # runs use different shared secrets, so a request that reached the other run's API would be refused with 401 and logged
 # there. The test asserts, for each run: its server log names its own API port, holds loan requests, and every request
 # line is a 200; and that both API ports listened at the same time.
-# A failing run keeps the logs of both runs in logs/ of this checkout and prints the path.
+# A failing run keeps the logs of both runs in logs/ of this checkout and prints the path. PAGE_ISOLATION_KEEP=1 keeps them on a pass too
+# (to count what a FORK_LOG run wrote).
 # Test-only switch: PAGE_ISOLATION_FORCE_FAIL=1 makes the test send one request with a wrong secret to run B's API once it listens,
 # so the keep-logs path can be shown for real. It is off unless set; the default behaviour does not change.
 set -uo pipefail
@@ -28,7 +29,7 @@ fail=0
 cleanup() {
   local rc=$?
   trap '' INT TERM
-  if { [ "$fail" != 0 ] || [ "$rc" != 0 ]; } && { [ -f "$tmp/A/logs/run.log" ] || [ -f "$tmp/B/logs/run.log" ]; }; then
+  if { [ "$fail" != 0 ] || [ "$rc" != 0 ] || [ -n "${PAGE_ISOLATION_KEEP:-}" ]; } && { [ -f "$tmp/A/logs/run.log" ] || [ -f "$tmp/B/logs/run.log" ]; }; then
     mkdir -p "$repo/logs" && keep_failed_logs "$tmp" "$repo/logs"
   fi
   rm -rf "$tmp"
