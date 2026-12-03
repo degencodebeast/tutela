@@ -125,7 +125,7 @@ export function etText(iso: string): string {
 
 /**
  * The warning's words (ticket text, word for word before the pause). Every number and time comes from the server. The
- * in-pause variant is a separate text: two sentences of the first one are untrue while the prices are frozen.
+ * in-pause variant is a separate text: two sentences of the first one are untrue while the prices are paused.
  */
 export function warningText(w: WeekendWarning, trigger: string): string {
   const s = w.stress;

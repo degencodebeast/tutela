@@ -15,25 +15,25 @@ const RECORDED_TSLA_MARK = "$422.39";
 // default paused clock skip then, and the live test runs.
 const liveClock = Boolean(process.env.TUTELA_VERIFY_NOW);
 
-test("on a weekday night the panel says the stock prices are live and shows no frozen text or rows", async ({ page }) => {
+test("on a weekday night the panel says the stock prices are live and shows no paused text or rows", async ({ page }) => {
   test.skip(!liveClock, "needs TUTELA_VERIFY_NOW on a weekday night");
   expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
   await page.goto(`/health/${stagedBorrower}`);
   const panel = page.getByTestId("weekend-panel");
   await expect(panel).toBeVisible();
   await expect(panel).toHaveText("Aave's stock prices are live.");
-  await expect(panel).not.toContainText("frozen");
+  await expect(panel).not.toContainText("paused");
   await expect(panel.getByTestId("weekend-row")).toHaveCount(0);
   await page.screenshot({ path: "../logs/weekend-live-page.png", fullPage: true });
 });
 
-test("the weekend panel lists all 8 stocks with both labels, the frozen price, the estimate and its age", async ({ page }) => {
+test("the weekend panel lists all 8 stocks with both labels, the paused price, the estimate and its age", async ({ page }) => {
   test.skip(liveClock, "needs the paused default clock");
   expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
   await page.goto(`/health/${stagedBorrower}`);
   const panel = page.getByTestId("weekend-panel");
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText("The US market is closed. Aave's stock prices are frozen.");
+  await expect(panel).toContainText("The US market is closed. Aave's stock prices are paused.");
   await expect(panel.getByText("estimate from perps, not a stock trade", { exact: true })).toBeVisible();
   await expect(panel.getByText("the perp price lags on large moves", { exact: true })).toBeVisible();
   const rows = panel.getByTestId("weekend-row");
@@ -41,12 +41,12 @@ test("the weekend panel lists all 8 stocks with both labels, the frozen price, t
   await expect(panel.getByText("in your loan")).toHaveCount(1);
   for (const symbol of ALL) await expect(rows.filter({ hasText: symbol })).toHaveCount(1);
   await expect(panel.getByTestId("weekend-estimate")).toHaveCount(8);
-  await expect(panel.getByText("Aave's frozen price")).toHaveCount(8);
-  // A perp estimate is the recorded mark with its signed change from Aave's frozen price, one decimal, fetched under a minute ago.
+  await expect(panel.getByText("Aave's paused price")).toHaveCount(8);
+  // A perp estimate is the recorded mark with its signed change from Aave's paused price, one decimal, fetched under a minute ago.
   const tsla = rows.filter({ hasText: "TSLAc" });
   await expect(tsla.getByTestId("weekend-estimate")).toHaveText(new RegExp(`^\\${RECORDED_TSLA_MARK} \\([−+]\\d+\\.\\d%\\)$`));
   await expect(tsla.getByTestId("weekend-age")).toHaveText("updated under 1 min ago");
-  // The seven perp rows show "under 1 min"; the Chainlink row shows its update age in minutes (about 17.5 h at the fixed clock).
+  // The seven perp rows show "under 1 min"; the Chainlink row shows its update age in hours (about 17.5 h at the fixed clock).
   await expect(panel.getByText("updated under 1 min ago")).toHaveCount(7);
   await expect(panel.getByTestId("weekend-health-factor")).toHaveText(/^\d+\.\d{2}$/);
   // The existing margin line stays the only margin line; the panel links to it.
@@ -63,11 +63,9 @@ test("the stub leaves NVDA out, so the held NVDAc shows the Chainlink 24/7 price
   await expect(nvda).toContainText("in your loan");
   // A Chainlink price (the pinned block's NVDA answer, about $149.92) with a signed change, never the "no estimate" line.
   await expect(nvda.getByTestId("weekend-estimate")).toHaveText(/^\$\d{3}\.\d{2} \([−+]\d+\.\d%\)$/);
-  const age = (await nvda.getByTestId("weekend-age").textContent()) ?? "";
-  const minutes = Number(/^updated (\d+) min ago$/.exec(age)?.[1] ?? "NaN");
-  // 17.5 h is about 1,050 minutes; the feed age limit is 43.5 h.
-  expect(minutes).toBeGreaterThan(17 * 60);
-  expect(minutes).toBeLessThan(18 * 60);
+  // The fallback row names its source and shows the age in hours: 17.5 h is "updated 17 h ago".
+  await expect(nvda.getByTestId("weekend-source")).toHaveText("Aave's price, no weekend trade");
+  await expect(nvda.getByTestId("weekend-age")).toHaveText("updated 17 h ago");
   await expect(page.getByTestId("weekend-missing")).toHaveCount(0);
   await expect(page.getByTestId("weekend-health-factor")).toBeVisible();
 });

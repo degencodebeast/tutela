@@ -88,10 +88,18 @@ export function estimateText(s: WeekendStock): string {
   return "$" + groupThousands(s.estimatePriceUsd) + ` (${change}%)`;
 }
 
-/** The age text of an estimate: "updated 3 min ago", or "updated under 1 min ago" for the first minute. */
+/** The source line of a row that has no perp trade and shows the Chainlink 24/7 feed instead. */
+export const FALLBACK_SOURCE = "Aave's price, no weekend trade";
+
+/** Above this many minutes an age shows in hours. */
+const HOURS_ABOVE_MINUTES = 120;
+
+/** The age text of an estimate: "updated under 1 min ago", "updated 3 min ago" up to 120 min, "updated 17 h ago" above. */
 export function ageText(ageSeconds: number): string {
   const minutes = Math.floor(ageSeconds / 60);
-  return minutes < 1 ? "updated under 1 min ago" : `updated ${minutes} min ago`;
+  if (minutes < 1) return "updated under 1 min ago";
+  if (minutes > HOURS_ABOVE_MINUTES) return `updated ${Math.floor(minutes / 60)} h ago`;
+  return `updated ${minutes} min ago`;
 }
 
 /** Symbols of the stocks the loan holds that have no estimate: their Aave price stays in the health factor at the estimate. */

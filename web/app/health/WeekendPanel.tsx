@@ -1,5 +1,5 @@
 import { groupThousands } from "@/lib/health";
-import { ageText, estimateText, heldWithoutEstimate, WEEKEND_LABELS, type WeekendStock } from "@/lib/weekend";
+import { ageText, estimateText, FALLBACK_SOURCE, heldWithoutEstimate, WEEKEND_LABELS, type WeekendStock } from "@/lib/weekend";
 import type { WeekendResult } from "@/lib/weekendApi";
 
 function missingText(symbols: string[]): string {
@@ -15,12 +15,13 @@ function WeekendRow({ stock }: { stock: WeekendStock }) {
         {stock.held ? <small className="t-tag">in your loan</small> : null}
       </div>
       <div className="t-cell">
-        <small>Aave&apos;s frozen price</small>
+        <small>Aave&apos;s paused price</small>
         {"$" + groupThousands(stock.aavePriceUsd)}
       </div>
       <div className="t-cell">
         <small>Weekend estimate</small>
         <span data-testid="weekend-estimate">{estimateText(stock)}</span>
+        {stock.source === "chainlink" ? <small data-testid="weekend-source">{FALLBACK_SOURCE}</small> : null}
         {stock.ageSeconds !== null ? <small data-testid="weekend-age">{ageText(stock.ageSeconds)}</small> : null}
       </div>
     </div>
@@ -58,7 +59,7 @@ export function WeekendPanel({ result }: { result: WeekendResult }) {
     case "paused":
       return (
         <section className="t-weekend" aria-label="Weekend" data-testid="weekend-panel">
-          <p className="t-wk-line">The US market is closed. Aave&apos;s stock prices are frozen.</p>
+          <p className="t-wk-line">The US market is closed. Aave&apos;s stock prices are paused.</p>
           <div className="t-wk-labels">
             {WEEKEND_LABELS.map((label) => (
               <span className="t-wk-label" key={label}>

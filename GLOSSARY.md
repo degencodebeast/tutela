@@ -21,7 +21,7 @@ The fall in percent that a **Loan** survives if all its stock collateral falls t
 _Avoid_: Buffer, cushion
 
 **Weekend line**:
-A **Loan**'s **Health factor** at the weekend perp estimate of each stock, while Aave's stock prices are frozen.
+A **Loan**'s **Health factor** at the weekend perp estimate of each stock, while Aave's stock prices are paused.
 _Avoid_: Weekend price, Sunday price
 
 ## Rule

@@ -55,7 +55,7 @@ func TestService_pausedFeedsBuildTheLine(t *testing.T) {
 	}
 }
 
-// tuesdayNight is Tue Dec 1 23:00 EST: the US market is closed but the 24/5 feeds are live, so the page does not say frozen.
+// tuesdayNight is Tue Dec 1 23:00 EST: the US market is closed but the 24/5 feeds are live, so the page does not say paused.
 const tuesdayNight = "2026-12-02T04:00:00Z"
 
 func TestService_liveFeedsMakeNoPriceCalls(t *testing.T) {

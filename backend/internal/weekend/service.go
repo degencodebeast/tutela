@@ -36,7 +36,7 @@ type View struct {
 	HealthFactorStressed   *big.Int
 	Stress                 *Move
 	HasLoan                bool
-	HealthFactorNow        *big.Int // Aave's own health factor, at its frozen prices (WAD)
+	HealthFactorNow        *big.Int // Aave's own health factor, at its paused prices (WAD)
 	Stocks                 []StockEstimate
 	HealthFactorAtEstimate *big.Int
 }

@@ -24,9 +24,9 @@ const closed: WeekendResult = {
 };
 
 describe("WeekendPanel", () => {
-  it("shows both labels, each stock's frozen price and estimate, and the health factor at the estimate", async () => {
+  it("shows both labels, each stock's paused price and estimate, and the health factor at the estimate", async () => {
     const out = await html(<WeekendPanel result={closed} />);
-    expect(out).toContain("The US market is closed. Aave&#x27;s stock prices are frozen.");
+    expect(out).toContain("The US market is closed. Aave&#x27;s stock prices are paused.");
     expect(out).toContain("estimate from perps, not a stock trade");
     expect(out).toContain("the perp price lags on large moves");
     expect(out).toContain("$1,180.00");
@@ -37,6 +37,30 @@ describe("WeekendPanel", () => {
     expect(out).toContain("updated 2 min ago");
     expect(out).toContain("in your loan");
     expect(out).toContain('href="#margin-line"');
+  });
+  it("a perp row names no fallback source and shows minutes under 120 min", async () => {
+    const out = await html(<WeekendPanel result={closed} />);
+    expect(out).not.toContain("no weekend trade");
+    expect(out).toContain("updated 2 min ago");
+  });
+  it("a Chainlink fallback row names its source and shows its age in hours at 17.5 h", async () => {
+    if (closed.kind !== "ok" || closed.view.kind !== "paused") throw new Error("fixture");
+    const fallback = { symbol: "TSLAc", aavePriceUsd: "400.00", estimatePriceUsd: "401.00", source: "chainlink" as const, changePercent: "0.3", held: false, ageSeconds: 63000 };
+    const out = await html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, stocks: [fallback] } }} />);
+    expect(out).toContain("Aave&#x27;s price, no weekend trade");
+    expect(out).toContain("updated 17 h ago");
+    expect(out).not.toContain("1050 min");
+  });
+  it("a fallback row stays in minutes at 120 min and shows hours above", async () => {
+    if (closed.kind !== "ok" || closed.view.kind !== "paused") throw new Error("fixture");
+    const at = (ageSeconds: number) => ({ symbol: "TSLAc", aavePriceUsd: "400.00", estimatePriceUsd: "401.00", source: "chainlink" as const, changePercent: "0.3", held: false, ageSeconds });
+    const render = (ageSeconds: number) => html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, stocks: [at(ageSeconds)] } }} />);
+    expect(await render(120 * 60)).toContain("updated 120 min ago");
+    expect(await render(121 * 60)).toContain("updated 2 h ago");
+  });
+  it("a row past the feed age keeps the words no weekend estimate and no source label", async () => {
+    const out = await html(<WeekendPanel result={closed} />);
+    expect(out).toContain("no weekend estimate for this stock");
   });
   it("names the held stocks with no estimate, and does not name a stock the loan does not hold", async () => {
     if (closed.kind !== "ok" || closed.view.kind !== "paused") throw new Error("fixture");
@@ -51,9 +75,10 @@ describe("WeekendPanel", () => {
     expect(out).not.toContain("Health factor at the estimate");
     expect(out).toContain("estimate from perps, not a stock trade");
   });
-  it("says the stock prices are live, never frozen, and shows no estimate or label", async () => {
+  it("says the stock prices are live, never paused, and shows no estimate or label", async () => {
     const out = await html(<WeekendPanel result={{ kind: "ok", view: { kind: "live" } }} />);
     expect(out).toContain("Aave&#x27;s stock prices are live.");
+    expect(out).not.toContain("paused");
     expect(out).not.toContain("frozen");
     expect(out).not.toContain("US market");
     expect(out).not.toContain("estimate from perps");
