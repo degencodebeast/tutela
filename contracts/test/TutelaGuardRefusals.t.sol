@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {TutelaGuard} from "../src/TutelaGuard.sol";
 import {WithdrawPermit} from "../src/AavePermits.sol";
+import {ISpokeLoan} from "../src/AaveV4Money.sol";
 import {CollateralChecks} from "../src/CollateralChecks.sol";
 import {StandInStockToken} from "../src/fork/StandInStockToken.sol";
 import {IAaveSpoke, IAccessManagerCanCall, IGiverPositionManager, ITakerPositionManager} from "./fork/AaveV4.sol";
@@ -53,6 +54,31 @@ contract TutelaGuardRefusalsForkTest is GuardFork {
     function test_stranger_tinyCall_isRefused() public {
         _guardedLoanUnderTrigger();
         _strangerRefused(abi.encodeWithSelector(TutelaGuard.RepayBelowMinimum.selector, 1e6, 5e6), 1e6);
+    }
+
+    /// A health factor exactly at the trigger is not under it: refused.
+    function test_healthFactorExactlyAtTheTrigger_isRefused() public {
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 100e8);
+        _priceFallsTo(NVDAC, 1.2e18);
+        uint256 hf = LOAN.getUserAccountData(borrower).healthFactor;
+        vm.prank(borrower);
+        guard.setRule(hf, hf + 0.1e18);
+        _strangerRefused(abi.encodeWithSelector(TutelaGuard.HealthAboveTrigger.selector, hf, hf), type(uint256).max);
+    }
+
+    /// The check after the call reads Aave's own health factor: if Aave reports no rise (here its read is held at
+    /// the value before), protect reverts even though the guard's plan predicted a rise.
+    function test_aaveReportsNoRiseAfterTheCall_protectReverts() public {
+        _guardedLoanUnderTrigger();
+        bytes memory read = abi.encodeCall(ISpokeLoan.getUserAccountData, (borrower));
+        (, bytes memory before) = SPOKE.staticcall(read);
+        uint256 hf = LOAN.getUserAccountData(borrower).healthFactor;
+        vm.mockCall(SPOKE, read, before);
+        assertGt(guard.previewProtect(borrower, false, type(uint256).max).healthFactorAfter, hf, "the plan rises");
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.HealthNotRaised.selector, hf, hf));
+        vm.prank(stranger);
+        guard.protect(borrower, false, type(uint256).max);
     }
 
     // ---------------------------------------------------------------- Q30: approvals removed

@@ -478,6 +478,33 @@ contract TutelaGuardSaleForkTest is GuardFork {
         _assertGuardHoldsNothing(NVDAC);
     }
 
+    /// The dust rule needs the full withdrawal for the live debt to fit the allowance left. Here the allowance fits a
+    /// repay about $1 under the live debt: the dust rule stays off, and protect repays its own repay (the repay to
+    /// target, which leaves under $5) inside the allowance instead of reverting on a withdrawal above it.
+    function test_dustRule_allowanceUnderTheLiveDebtsWithdrawal_repaysTheRepayToTarget() public {
+        uint256 price = ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
+        _supply(NVDAC, 30e8 * 1e8 / price);
+        _borrowExactly(20e6);
+        _setup(NVDAC, type(uint256).max);
+        _priceFallsTo(NVDAC, 0.85e18);
+        _poolFollowsOracle(NVDAC);
+        uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        TutelaGuard.Plan memory full = guard.previewProtect(borrower, true, type(uint256).max);
+        assertEq(full.repay, liveDebt, "with room, the dust rule repays all");
+
+        // Stock for the need of a repay $1 under the live debt (zero tip: repay plus the 0.1% fee) at the floor.
+        uint256 need = (liveDebt - 1e6) * 10_010 / 10_000;
+        _topUp(NVDAC, need * 1e8 * 1e18 / (full.floorPrice * 1e6));
+        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true, type(uint256).max);
+        assertLt(plan.repay, liveDebt - 1e6, "the dust rule is off: under the allowance's repay");
+        assertGt(plan.repay, liveDebt - 5e6, "a repay that leaves under $5, where the dust rule would act");
+        assertLe(plan.slice, _allowanceLeft(NVDAC), "inside the allowance");
+        vm.prank(keeper);
+        guard.protect(borrower, true, type(uint256).max);
+        assertApproxEqAbs(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), liveDebt - plan.repay, 1, "repaid the plan");
+        _assertGuardHoldsNothing(NVDAC);
+    }
+
     // ---------------------------------------------------------------- the TWAP price (floor rounding)
 
     /// The guard's TWAP price for a mean tick against an independent reference: 1.0001^n by n plain
