@@ -46,7 +46,7 @@ func WriteKeyFile(dir string) (string, common.Address, error) {
 }
 
 // Build makes the rig. It refuses a node that is not Anvil.
-func Build(ctx context.Context, client *rpc.Client, cfg config.Config, dir string, set keeper.Settings) (*Rig, error) {
+func Build(ctx context.Context, client *rpc.Client, cfg config.Config, dir string, set keeper.Settings, alerts keeper.Alerter, beat keeper.Heartbeater) (*Rig, error) {
 	if err := fork.RequireAnvil(ctx, client); err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func Build(ctx context.Context, client *rpc.Client, cfg config.Config, dir strin
 		return nil, err
 	}
 	logs := &Log{}
-	return &Rig{Chain: chain, Keeper: keeper.New(chain, set, nil, nil, logs.Printf), Address: addr, KeyFile: path, Logs: logs}, nil
+	return &Rig{Chain: chain, Keeper: keeper.New(chain, set, alerts, beat, logs.Printf), Address: addr, KeyFile: path, Logs: logs}, nil
 }
 
 // New is Build for a test.
@@ -74,7 +74,7 @@ func New(t *testing.T, client *rpc.Client, cfg config.Config) *Rig {
 	t.Helper()
 	set := keeper.DefaultSettings()
 	set.HeartbeatEvery = 0
-	r, err := Build(context.Background(), client, cfg, t.TempDir(), set)
+	r, err := Build(context.Background(), client, cfg, t.TempDir(), set, nil, nil)
 	if err != nil {
 		t.Fatalf("keeper rig: %v", err)
 	}

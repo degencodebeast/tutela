@@ -37,7 +37,7 @@ func TestStageAndKeeper_chainReadFailure_errorsHaveNoForkSource(t *testing.T) {
 
 	_, stageErr := fork.StageLoan(ctx, client, forktest.RepoRoot(), cfg, borrower, fork.StagedHealthFactor)
 	var keeperErr error
-	if rig, err := keepertest.Build(ctx, client, cfg, t.TempDir(), keeper.DefaultSettings()); err != nil {
+	if rig, err := keepertest.Build(ctx, client, cfg, t.TempDir(), keeper.DefaultSettings(), nil, nil); err != nil {
 		keeperErr = err
 	} else {
 		_, keeperErr = rig.Chain.Simulate(ctx, borrower, false, loan.LargestRepay)

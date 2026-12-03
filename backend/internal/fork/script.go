@@ -1,0 +1,70 @@
+package fork
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/rpc"
+
+	"tutela/backend/internal/config"
+	"tutela/backend/internal/rpcerr"
+)
+
+// requireAnvilNode is the check of ArmGuard: the node says it is Anvil and answers anvil_nodeInfo.
+func requireAnvilNode(ctx context.Context, client *rpc.Client, cfg config.Config) error {
+	if cfg.Mode != config.ModeFork {
+		return errors.New("fork scripting runs only in fork mode")
+	}
+	if err := RequireAnvil(ctx, client); err != nil {
+		return err
+	}
+	var info json.RawMessage
+	if err := client.CallContext(ctx, &info, "anvil_nodeInfo"); err != nil || len(info) == 0 || string(info) == "null" {
+		return errors.New("the node does not answer anvil_nodeInfo; refusing")
+	}
+	return nil
+}
+
+// GuardAddress reads one address getter of the guard (giver, taker) from the shared config's ABI.
+func GuardAddress(ctx context.Context, client *rpc.Client, cfg config.Config, method string) (common.Address, error) {
+	return guardAddress(ctx, client, cfg, method)
+}
+
+// SetRuleActive writes the rule's active flag into the guard's storage for a borrower, as a revoke would, with no
+// signature and no event. Fork only: the same checks as ArmGuard.
+func SetRuleActive(ctx context.Context, client *rpc.Client, cfg config.Config, borrower common.Address, active bool) error {
+	if err := requireAnvilNode(ctx, client, cfg); err != nil {
+		return err
+	}
+	base := new(big.Int).SetBytes(crypto.Keccak256(common.LeftPadBytes(borrower.Bytes(), 32), common.LeftPadBytes(big.NewInt(guardRulesSlot).Bytes(), 32)))
+	slot := common.BigToHash(new(big.Int).Add(base, big.NewInt(3)))
+	word := big.NewInt(0)
+	if active {
+		word = big.NewInt(1)
+	}
+	if err := client.CallContext(ctx, nil, "anvil_setStorageAt", cfg.Guard, slot, common.BigToHash(word)); err != nil {
+		return fmt.Errorf("write rule flag: %w", rpcerr.Safe(err))
+	}
+	return nil
+}
+
+// SendAs sends one of the two borrower calls of the approvals (approveWithdraw, setUserPositionManager) from the
+// impersonated borrower. Fork only.
+func SendAs(ctx context.Context, client *rpc.Client, from, to common.Address, method string, args ...any) error {
+	if err := RequireAnvil(ctx, client); err != nil {
+		return err
+	}
+	if err := client.CallContext(ctx, nil, "anvil_impersonateAccount", from); err != nil {
+		return fmt.Errorf("impersonate: %w", rpcerr.Safe(err))
+	}
+	if err := client.CallContext(ctx, nil, "anvil_setBalance", from, hexutil.EncodeBig(big.NewInt(1e18))); err != nil {
+		return fmt.Errorf("fund: %w", rpcerr.Safe(err))
+	}
+	return send(ctx, client, from, to, armABI, method, args...)
+}

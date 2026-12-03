@@ -1,0 +1,147 @@
+package keeper_test
+
+import (
+	"context"
+	"math/big"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/ethclient"
+	"github.com/ethereum/go-ethereum/rpc"
+
+	"tutela/backend/internal/config"
+	"tutela/backend/internal/fork"
+	"tutela/backend/internal/forktest"
+	"tutela/backend/internal/keeper"
+	"tutela/backend/internal/keepertest"
+	"tutela/backend/internal/loan"
+)
+
+// nvdac is the reserve id of the stock the staged loans hold.
+const nvdacReserve = 5
+
+type env struct {
+	ctx    context.Context
+	client *rpc.Client
+	eth    *ethclient.Client
+	cfg    config.Config
+	rig    *keepertest.Rig
+	market *keepertest.Market
+	usdc   *big.Int
+}
+
+// setup connects to the fork (restored at the end of the test), puts the stock's pool at its oracle price and lets the
+// 60 s TWAP and the fee settle there. Needs scripts/start-fork.sh and scripts/deploy-fork.sh first.
+func setup(t *testing.T) *env {
+	t.Helper()
+	client, cfg := forktest.Setup(t)
+	ctx := context.Background()
+	e := &env{ctx: ctx, client: client, eth: ethclient.NewClient(client), cfg: cfg}
+	m, err := keepertest.NewMarket(ctx, client, cfg, forktest.RepoRoot(), nvdacReserve)
+	if err != nil {
+		t.Fatalf("market: %v", err)
+	}
+	e.market = m
+	usdcOut, err := m.OraclePriceOf(ctx, loan.USDCReserve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.usdc = usdcOut
+	e.poolAtOracle(t)
+	e.rig = keepertest.New(t, client, cfg)
+	return e
+}
+
+func (e *env) poolAtOracle(t *testing.T) {
+	t.Helper()
+	if err := e.market.PoolAtOracle(e.ctx, e.usdc); err != nil {
+		t.Fatalf("pool at oracle: %v", err)
+	}
+	if err := e.market.Warp(e.ctx, 150); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// staged makes a loan at health factor hf with the guard armed (rule 1.15 / 1.25, allowance 10 NVDAc).
+func (e *env) staged(t *testing.T, hf *big.Int) common.Address {
+	t.Helper()
+	b := forktest.FreshAddress(t)
+	if _, err := fork.StageLoan(e.ctx, e.client, forktest.RepoRoot(), e.cfg, b, hf); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if err := fork.ArmGuard(e.ctx, e.client, e.cfg, b, fork.ArmedTrigger, fork.ArmedTarget, fork.ArmedAllowance); err != nil {
+		t.Fatalf("arm: %v", err)
+	}
+	return b
+}
+
+func (e *env) hf(t *testing.T, b common.Address) *big.Int {
+	t.Helper()
+	d, err := loan.ReadAccountData(e.ctx, e.eth, e.cfg.Spoke, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.HealthFactor
+}
+
+// fall moves the oracle and the pool down by bps basis points together, then lets 5 s pass.
+func (e *env) fall(t *testing.T, bps int64) {
+	t.Helper()
+	p, err := e.market.OraclePrice(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Mul(p, big.NewInt(10_000-bps)).Div(p, big.NewInt(10_000))
+	if err := e.market.SetOracle(e.ctx, p, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.market.MovePool(e.ctx, new(big.Int).Div(new(big.Int).Mul(p, big.NewInt(1e18)), e.usdc)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.market.Warp(e.ctx, 5); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) tick(t *testing.T) {
+	t.Helper()
+	if err := e.rig.Keeper.Tick(e.ctx); err != nil {
+		t.Fatalf("keeper tick: %v", err)
+	}
+}
+
+func (e *env) nonce(t *testing.T) uint64 {
+	t.Helper()
+	n, err := e.eth.NonceAt(e.ctx, e.rig.Address, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (e *env) receipts(t *testing.T, b common.Address) []loan.Receipt {
+	t.Helper()
+	r, err := loan.NewReader(e.client, e.cfg).Receipts(e.ctx, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// noKeyInLogs fails if the key file's content, with or without 0x, appears in the captured log.
+func (e *env) noKeyInLogs(t *testing.T) {
+	t.Helper()
+	raw, err := os.ReadFile(e.rig.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hexKey := strings.TrimPrefix(strings.TrimSpace(string(raw)), "0x")
+	logs := e.rig.Logs.Text()
+	if strings.Contains(strings.ToLower(logs), strings.ToLower(hexKey)) || strings.Contains(logs, hexKey[:32]) {
+		t.Fatal("the key appears in the keeper log")
+	}
+}
+
+var _ = keeper.KindWatching
