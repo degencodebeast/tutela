@@ -226,8 +226,9 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(_usdcOf(stranger) - before, 100_000, "0.100000 USDC for 100 USDC repaid");
     }
 
-    /// An uncut call on a small loan still pays the minimum tip, also when the caller's amount equals the guard's
-    /// repay exactly. One unit under it is cut and pays the share.
+    /// An uncut call on a small loan still pays the minimum tip. Here the guard's own repay is smaller than the
+    /// budget left (the whole cap), so it is the bound: an amount equal to it is uncut and one unit under it is cut
+    /// (the edge on the own-repay side of the min); an amount between the own repay and the budget left is uncut too.
     function test_tip_uncutSmallRepay_paysTheMinimumTip_andTheAmountEqualToTheRepayIsUncut() public {
         _openLoan(NVDAC, 2e8, 1.5e18);
         _setup(NVDAC, 2e8);
@@ -241,13 +242,18 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         vm.revertToState(snap);
         assertEq(_tipPaidTo(stranger, repay), guard.minTip(), "the amount equal to the repay is uncut");
         vm.revertToState(snap);
+        assertEq(_tipPaidTo(stranger, repay - 1), (repay - 1) / 1_000, "one unit under: cut");
+        vm.revertToState(snap);
+        assertEq(_tipPaidTo(stranger, repay + 7.77e6), guard.minTip(), "between own repay and budget left: uncut");
+        vm.revertToState(snap);
         uint256 cut = repay - 1.37e6;
         assertEq(_tipPaidTo(stranger, cut), cut * 10 / 10_000, "cut: the share, no minimum");
     }
 
     /// A call is uncut when its amount reaches the smaller of the guard's own repay and the budget left. With 990 of
-    /// the 1,000 cap used, a call for the 10 left is uncut and pays the minimum tip; one unit less is cut and pays
-    /// the share. After it the window is full, so this is at most one minimum tip per window.
+    /// the 1,000 cap used, the budget left is the bound: a call for the 10 left is uncut and pays the minimum tip; one
+    /// unit less is cut and pays the share (the edge on the budget-left side of the min). After it the budget left is
+    /// 0 and the next call in the window is refused with WindowBudgetUsed.
     function test_tip_budgetLeftCall_inAPartlyUsedWindow_isUncut_andTheNextIsRefused() public {
         _bigLoanUnderTrigger();
         assertEq(guard.previewProtect(borrower, false, type(uint256).max).repay, CAP, "own repay: the cap");
@@ -266,6 +272,51 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         vm.expectRevert(refusal);
         vm.prank(stranger);
         guard.protect(borrower, false, 5e6);
+    }
+
+    /// A tiny remainder: with 1 USDC of budget left, a call for it is refused by the minimum repay (5 USDC) before any
+    /// tip, whether cut or uncut, so it pays no tip. A tip held to X% (2%) of the repay is only reachable on the
+    /// full-debt path (TutelaGuardSale.t.sol, test_fullDebt_tip_*).
+    function test_tip_tinyRemainderOfTheBudget_isRefusedByTheMinimumRepay() public {
+        _bigLoanUnderTrigger();
+        _protectAs(stranger, 5e6);
+        vm.prank(deployer);
+        guard.lowerSliceCap(NVDAC, 6e6);
+        assertEq(guard.budgetLeft(borrower), 1e6, "1 USDC left");
+        bytes memory refusal = abi.encodeWithSelector(TutelaGuard.RepayBelowMinimum.selector, 1e6, 5e6);
+        vm.expectRevert(refusal);
+        guard.previewProtect(borrower, false, 1e6);
+        vm.expectRevert(refusal);
+        vm.prank(stranger);
+        guard.protect(borrower, false, 1e6);
+    }
+
+    /// Order in one window: a keeper's cut call, then a stranger's call for the remainder. Exactly one minimum tip
+    /// is paid in the window: the cut call tips its share, the remainder call the minimum.
+    function test_tip_keeperCutThenRemainder_paysExactlyOneMinimumTipInTheWindow() public {
+        _bigLoanUnderTrigger();
+        uint256 keeperBefore = _usdcOf(keeper);
+        uint256 strangerBefore = _usdcOf(stranger);
+        assertEq(_tipPaidTo(keeper, 950e6), 950_000, "the keeper's cut call: the share");
+        assertEq(_tipPaidTo(stranger, 50e6), guard.minTip(), "the remainder: the minimum tip");
+        uint256 tips = _usdcOf(keeper) - keeperBefore + _usdcOf(stranger) - strangerBefore;
+        assertEq(tips, 950_000 + guard.minTip(), "one minimum tip in the window");
+        assertEq(guard.budgetLeft(borrower), 0, "the window is full");
+    }
+
+    /// The guard's own repay limited by the withdraw allowance (0.5 NVDAc, outside the dust path): an amount equal
+    /// to that limited repay is uncut and pays the minimum tip; one unit under it is cut.
+    function test_tip_allowanceLimitedRepay_amountEqualIsUncut_oneUnitUnderIsCut() public {
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 0.5e8);
+        _priceFallsTo(NVDAC, 1.05e18);
+        uint256 repay = guard.previewProtect(borrower, false, type(uint256).max).repay;
+        assertLt(repay, 100e6, "limited by the allowance, under the cap and the share's minimum");
+        assertGt(LOAN.getUserTotalDebt(USDC_RESERVE, borrower) - repay, 5e6, "outside the dust path");
+        uint256 snap = vm.snapshotState();
+        assertEq(_tipPaidTo(stranger, repay), guard.minTip(), "equal: uncut");
+        vm.revertToState(snap);
+        assertEq(_tipPaidTo(stranger, repay - 1), (repay - 1) / 1_000, "one unit under: cut");
     }
 
     /// Farming one window: twenty cut 5 USDC calls, one cut 895 USDC call, then the 5 USDC budget left, uncut. The
