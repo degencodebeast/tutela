@@ -9,9 +9,9 @@ import (
 // Names of the environment values the keeper reads. The two URLs and the key path can be secret; none is ever logged.
 const (
 	BackupRPCVar    = "TUTELA_KEEPER_BACKUP_RPC_URL"
-	HeartbeatURLVar = "KEEPER_HEARTBEAT_URL"
-	AlertURLVar     = "KEEPER_ALERT_URL"
-	LowGasVar       = "KEEPER_LOW_GAS_WEI"
+	HeartbeatURLVar = "TUTELA_KEEPER_HEARTBEAT_URL"
+	AlertURLVar     = "TUTELA_KEEPER_ALERT_URL"
+	LowGasVar       = "TUTELA_KEEPER_LOW_GAS_WEI"
 )
 
 // Env is what the keeper reads from the environment at start, besides the main RPC address.
@@ -46,6 +46,18 @@ func (e Env) Secrets() []string {
 		if v != "" {
 			out = append(out, v)
 		}
+	}
+	return out
+}
+
+// Missing names the optional variables that are not set, for one log line at start. It never holds a value.
+func (e Env) Missing() []string {
+	var out []string
+	if e.HeartbeatURL == "" {
+		out = append(out, HeartbeatURLVar)
+	}
+	if e.AlertURL == "" {
+		out = append(out, AlertURLVar)
 	}
 	return out
 }

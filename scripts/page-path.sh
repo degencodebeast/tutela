@@ -69,7 +69,7 @@ KEEPER_KEY_FILE="$KEEPER_KEY_DIR/keeper.key"
 export KEEPER_KEY_FILE
 backend/bin/stage -keeper-key-file "$KEEPER_KEY_FILE" > /dev/null
 KEEPER_OUT="$(backend/bin/keeper -once)"
-rm -rf "$KEEPER_KEY_DIR"
+backend/bin/stage -remove-keeper-key "$KEEPER_KEY_FILE"   # the key file is deleted by Go code
 unset KEEPER_KEY_FILE
 echo "$KEEPER_OUT"
 echo "$KEEPER_OUT" | grep -qi "$STAGED_PROTECTED: protected" || { echo "the keeper did not protect the staged loan" >&2; exit 1; }

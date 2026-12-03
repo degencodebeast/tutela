@@ -26,9 +26,9 @@ capabilities. Start it with the values below in the host's environment.
 | `TUTELA_KEEPER_RPC_URL` | Main RPC node (required). |
 | `TUTELA_KEEPER_BACKUP_RPC_URL` | One backup RPC node. The keeper uses it when the main node fails. |
 | `KEEPER_KEY_FILE` | Path of the signing key file inside the container. The key is never an environment value. |
-| `KEEPER_HEARTBEAT_URL` | Outside monitor. The keeper sends a GET after each healthy cycle (at most one a minute). |
-| `KEEPER_ALERT_URL` | The alert channel: a webhook that takes a POST of JSON `{"kind","text","borrower"}`. |
-| `KEEPER_LOW_GAS_WEI` | Alert level for the keeper's balance. Default 0.01 ETH (10000000000000000 wei). |
+| `TUTELA_KEEPER_HEARTBEAT_URL` | Outside monitor. The keeper sends a GET after each healthy cycle (at most one a minute). |
+| `TUTELA_KEEPER_ALERT_URL` | The alert channel: a webhook that takes a POST of JSON `{"kind","text","borrower"}`. |
+| `TUTELA_KEEPER_LOW_GAS_WEI` | Alert level for the keeper's balance. Default 0.01 ETH (10000000000000000 wei). |
 
 The key file must be owned by uid 65532 with mode 0400. The keeper refuses to start if the mode is wider. The key is
 never in an environment value, a config file, a log line or an error. The URLs can hold tokens; no log line or error
@@ -40,7 +40,7 @@ Gas: each protect is sent with a gas limit of 5,000,000 and a fee cap of twice t
 
 - `protect-stuck`: N = 3 counted failures for one loan, with the reason. Then the keeper backs off 30 s, doubling to 10 min.
 - `rpc-down`: the main and the backup node both failed 3 cycles in a row. `rpc-up` follows when they answer again.
-- `low-gas`: the balance is under `KEEPER_LOW_GAS_WEI`.
+- `low-gas`: the balance is under `TUTELA_KEEPER_LOW_GAS_WEI`.
 
 Waits are never failures: the volume budget window, the full cooldown, a budget left under the minimum repay, and
 (for 120 s) "Waiting for prices to settle". Borrower causes (guard turned off, approval removed, stock or allowance under

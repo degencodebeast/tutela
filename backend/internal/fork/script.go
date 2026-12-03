@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -76,6 +78,9 @@ func NewKeeperKey(ctx context.Context, client *rpc.Client, cfg config.Config, pa
 	if err := requireAnvilNode(ctx, client, cfg); err != nil {
 		return common.Address{}, err
 	}
+	if err := underTempDir(path); err != nil {
+		return common.Address{}, err
+	}
 	addr, err := WriteKeyFile(path)
 	if err != nil {
 		return common.Address{}, err
@@ -101,4 +106,32 @@ func WriteKeyFile(path string) (common.Address, error) {
 		return common.Address{}, errors.New("cannot write the key file")
 	}
 	return crypto.PubkeyToAddress(key.PublicKey), nil
+}
+
+// underTempDir refuses a key path outside the OS temp folder, so a key file never lands in the repository.
+func underTempDir(path string) error {
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return errors.New("the key folder does not exist")
+	}
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		return errors.New("no temp folder")
+	}
+	if rel, err := filepath.Rel(tmp, dir); err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return errors.New("the key file must be in a folder under the OS temp folder")
+	}
+	return nil
+}
+
+// RemoveKeeperKey deletes a key file made by NewKeeperKey and its folder (when empty), by Go code. Same path rule.
+func RemoveKeeperKey(path string) error {
+	if err := underTempDir(path); err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
+		return errors.New("cannot remove the key file")
+	}
+	_ = os.Remove(filepath.Dir(path))
+	return nil
 }

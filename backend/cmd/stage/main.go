@@ -25,8 +25,15 @@ func main() {
 	borrowerFlag := flag.String("borrower", fork.BorrowerAccount.Hex(), "address to stage (an Anvil dev account, so the page test can sign for it)")
 	walletStock := flag.String("wallet-stock", "", "stage a new borrower instead of a loan: this many NVDAc units (8 decimals) in the wallet, no deposit, no debt")
 	arm := flag.Bool("arm", false, "also turn the guard on for the staged loan: the page's default rule (1.15, 1.25) and the three approvals, with no signature (fork only)")
-	keyFile := flag.String("keeper-key-file", "", "make a fresh random keeper key in this new file (mode 0400), fund its account on the fork and print the address; stages nothing else (fork only)")
+	keyFile := flag.String("keeper-key-file", "", "make a fresh random keeper key in this new file under the OS temp folder (mode 0400), fund its account on the fork and print the address; stages nothing else (fork only)")
+	removeKey := flag.String("remove-keeper-key", "", "delete a keeper key file made with -keeper-key-file, and its folder")
 	flag.Parse()
+	if *removeKey != "" {
+		if err := fork.RemoveKeeperKey(*removeKey); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *keyFile != "" {
 		keeperKey(*keyFile)
 		return

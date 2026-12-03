@@ -11,9 +11,9 @@ services:
     environment:
       TUTELA_KEEPER_RPC_URL:
       TUTELA_KEEPER_BACKUP_RPC_URL:
-      KEEPER_HEARTBEAT_URL:
-      KEEPER_ALERT_URL:
-      KEEPER_LOW_GAS_WEI:
+      TUTELA_KEEPER_HEARTBEAT_URL:
+      TUTELA_KEEPER_ALERT_URL:
+      TUTELA_KEEPER_LOW_GAS_WEI:
       KEEPER_KEY_FILE: /run/secrets/keeper_key
     secrets:
       - keeper_key

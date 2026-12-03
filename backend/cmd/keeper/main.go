@@ -83,6 +83,9 @@ func main() {
 	if env.LowGasWei != nil {
 		set.LowGasWei = env.LowGasWei
 	}
+	for _, name := range env.Missing() {
+		log.Printf("%s is not set: that channel is off", name)
+	}
 	var alerts keeper.Alerter
 	if env.AlertURL != "" {
 		alerts = keeper.NewWebhookAlerter(env.AlertURL, 10*time.Second)

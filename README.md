@@ -197,6 +197,8 @@ Each limit is stated on the page too.
 - Anyone can call setup on the contract directly. The country check is on the page only, so the keeper may act for a wallet the page would block. The contract is open to anyone.
 - The country check does not stop a VPN.
 
+Keeper settings are environment values (names only here): `TUTELA_KEEPER_RPC_URL` (required), `KEEPER_KEY_FILE` (required, a file with mode 0400), `TUTELA_KEEPER_BACKUP_RPC_URL`, `TUTELA_KEEPER_HEARTBEAT_URL`, `TUTELA_KEEPER_ALERT_URL`, `TUTELA_KEEPER_LOW_GAS_WEI`. See `docs/keeper-deploy-note.md`.
+
 ## Who can use the site
 
 The site is closed to visitors in the United States and its territories, in OFAC-sanctioned countries and regions, and when the host cannot tell where the visitor is. Only the region page and the Terms page stay open. The block covers the site, not the chain: the contracts stay open to anyone. See [docs/adr/](docs/adr/).
