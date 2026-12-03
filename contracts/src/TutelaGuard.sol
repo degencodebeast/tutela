@@ -711,6 +711,8 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     /// The tip of a call the caller cut under the guard's own repay: the share, with no minimum tip, so many small
     /// calls cost the borrower no more than one call of their sum. min(share x repay, ceiling); the share is under
     /// TIP_MAX_BPS x repay, so that bound holds too.
+    /// TIP_SHARE_BPS and TIP_MAX_BPS are constants, with no setter and no constructor input
+    /// (test_tipShare_isNotAboveTipX).
     function _cutTip(uint256 repay) private pure returns (uint256) {
         return Math.min(repay * TIP_SHARE_BPS / BPS, TIP_CEILING);
     }

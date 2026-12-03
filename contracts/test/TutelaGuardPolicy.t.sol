@@ -245,6 +245,22 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(_tipPaidTo(stranger, cut), cut * 10 / 10_000, "cut: the share, no minimum");
     }
 
+    /// A cut call above 25,000 USDC reaches the tip ceiling: a 26,000 USDC call (the share would be 26) tips 25.
+    function test_tip_cutCallAboveTheCeilingsRepay_tipsTheCeiling() public {
+        guard = _deployGuard(_caps(100_000e6));
+        _openLoan(NVDAC, 2_000e8, 1.5e18);
+        _setup(NVDAC, 2_000e8);
+        _priceFallsTo(NVDAC, 1.05e18);
+        assertGt(guard.previewProtect(borrower, false, type(uint256).max).repay, 26_000e6, "own repay over the call");
+        assertEq(_tipPaidTo(stranger, 26_000e6), guard.TIP_CEILING(), "25 USDC, not the 26 USDC share");
+    }
+
+    /// The cut tip leaves out the X% bound because the share is never above it. Both are constants with no setter
+    /// and no constructor input; if either changes so the share passes X%, this test fails.
+    function test_tipShare_isNotAboveTipX() public view {
+        assertLe(guard.TIP_SHARE_BPS(), guard.TIP_MAX_BPS(), "share <= X%");
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /// One protect by `caller` with the caller amount `maxRepay`; checks that the preview's tip is the tip paid and
