@@ -1,10 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./capture";
-import { installWallet } from "./wallet";
 
 // No sideways scroll at 390 x 844, in light and dark, on the loan page, the borrow screen and the guard setup (with the
 // wallet connected: the wallet line was the widest). The document width equals the window width: scrollWidth <= clientWidth, and
-// the window is 390 wide. Read-only: the specs that send transactions run after this one.
+// the window is 390 wide. wallet.ts needs the fork address at load time and the region step loads every read spec without it,
+// so it is imported inside the tests. Read-only: the specs that send transactions run after this one.
 const guardLoan = process.env.STAGED_GUARD_BORROWER ?? "";
 const protectedLoan = process.env.STAGED_PROTECTED ?? "";
 const borrowAccount = process.env.STAGED_BORROW_ACCOUNT ?? "";
@@ -37,6 +37,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     test.use({ viewport: { width: 390, height: 844 }, colorScheme });
 
     test("the guard setup, before and after the wallet connects", async ({ page }) => {
+      const { installWallet } = await import("./wallet");
       await installWallet(page, guardLoan);
       await page.goto(`/loan/${guardLoan}`);
       await expect(page.getByTestId("health-factor")).toBeVisible();
@@ -57,6 +58,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
 
     test("the borrow screen, before and after the wallet connects", async ({ page }) => {
+      const { installWallet } = await import("./wallet");
       await installWallet(page, borrowAccount);
       await page.goto(`/borrow/${borrowAccount}`);
       await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });

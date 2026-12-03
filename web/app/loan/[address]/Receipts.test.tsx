@@ -28,12 +28,12 @@ describe("Receipts", () => {
   it("links the transaction on Basescan on the real chain", async () => {
     const out = await html(<Receipts receipts={[receipt]} mode="mainnet" />);
     expect(out).toContain(`href="https://basescan.org/tx/${receipt.txHash}"`);
-    expect(out).not.toContain("copy of Base");
+    expect(out).not.toContain("only on the fork");
   });
   it("says a replay has no Basescan page, and links nothing", async () => {
     const out = await html(<Receipts receipts={[receipt]} mode="fork" />);
     expect(out).not.toContain("basescan.org");
-    expect(out).toContain("The transaction has no Basescan page.");
+    expect(out).toContain("It has no Basescan page.");
   });
   it("says there are no receipts yet for an empty list", async () => {
     expect(await html(<Receipts receipts={[]} mode="fork" />)).toContain("No receipts yet.");

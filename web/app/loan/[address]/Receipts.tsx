@@ -15,7 +15,7 @@ function ReceiptCard({ receipt, mode }: { receipt: Receipt; mode: string }) {
           View this transaction on Basescan
         </a>
       ) : (
-        <small data-testid="receipt-no-basescan">This is a replay on a copy of Base. The transaction has no Basescan page.</small>
+        <small data-testid="receipt-no-basescan">This transaction exists only on the fork. It has no Basescan page.</small>
       )}
       <dl className="t-receipt-fields">
         {receiptRows(receipt).map((row) => (
