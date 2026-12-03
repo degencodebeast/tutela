@@ -98,7 +98,7 @@ The shared config in [config/](config/) (guard address, guard ABI, fork or mainn
 
 Status: the real guard runs on the fork copy of Base. The keeper is still a stub that calls protect once.
 
-Known fork-only limit: in one traced run, the page asked for the receipt while the transaction was still pending, got no receipt, and then waited for a new block that never came, because the fork mines a block only when a transaction arrives. Mining an empty block on a timer may avoid it; this is not yet tested. This does not apply to Base mainnet, where blocks come on their own.
+Fork-only limit, fixed on the fork: in one traced run, the page asked for the receipt while the transaction was still pending, got no receipt, and then waited for a new block that never came, because the fork mined a block only when a transaction arrived. `./scripts/start-fork.sh` now starts Anvil with `--block-time 1 --mixed-mining`: a transaction is still mined at once, and an empty block is also mined every second. Tests: `web/lib/receiptWait.test.ts` replays the answers of the traced run (the wait hangs with no block timer and ends with one); `.claude/skills/verify/scripts/start-fork.test.sh` checks that an idle fork mines blocks and a sent transaction is still mined at once; the page-isolation test passed 20 of 20 runs with the timer. A page read that the page cancels itself is answered 499 (client closed request), not 502 (`backend/internal/server/clientclosed_test.go`), and the isolation check lists 499s without failing them and still fails on any other non-200. This does not apply to Base mainnet, where blocks come on their own.
 
 ## What the guard enforces, and what Aave enforces
 
@@ -221,5 +221,4 @@ The Takeover Book and the buyer pool are a next step. They are in design only: n
 - The guard on mainnet, its verified source and the mainnet receipts above.
 - Setup estimate and receipts on the loan page.
 - The end-to-end rehearsal record, the demo video and the judge page.
-- A fix for the receipt wait on an idle fork.
 - Valuing a paused stock at 0 in sizing.
