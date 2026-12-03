@@ -85,23 +85,24 @@ test("the response page never carries the RPC address or the API token", async (
 
 // Fold rule (design check): at 390 x 844 the health factor, the status and the Protect this loan link end at or above 844.
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`fold rule at 390 px, ${colorScheme}: health factor, status and Protect this loan sit above ${FOLD}`, async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 390, height: FOLD }, colorScheme });
-    const page = await context.newPage();
-    await page.goto(`/health/${stagedBorrower}`);
-    await expect(page.getByTestId("health-factor")).toBeVisible();
-    for (const locator of [
-      page.getByTestId("health-factor"),
-      page.getByTestId("status"),
-      page.getByRole("link", { name: "Protect this loan" }),
-    ]) {
-      const box = await locator.boundingBox();
-      expect(box, "box").not.toBeNull();
-      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(FOLD);
-    }
-    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    expect(scrollWidth).toBeLessThanOrEqual(390);
-    await context.close();
+  test.describe(`fold rule at 390 px, ${colorScheme}`, () => {
+    // The fixture's own page, so the failure capture records this test's requests.
+    test.use({ viewport: { width: 390, height: FOLD }, colorScheme });
+    test(`health factor, status and Protect this loan sit above ${FOLD}`, async ({ page }) => {
+      await page.goto(`/health/${stagedBorrower}`);
+      await expect(page.getByTestId("health-factor")).toBeVisible();
+      for (const locator of [
+        page.getByTestId("health-factor"),
+        page.getByTestId("status"),
+        page.getByRole("link", { name: "Protect this loan" }),
+      ]) {
+        const box = await locator.boundingBox();
+        expect(box, "box").not.toBeNull();
+        expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(FOLD);
+      }
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(scrollWidth).toBeLessThanOrEqual(390);
+    });
   });
 }
 

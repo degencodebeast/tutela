@@ -29,5 +29,5 @@ keep_failed_logs() {
   for d in A B; do
     [ -d "$tmp/$d/logs" ] && cp -R "$tmp/$d/logs" "$dest/$d"
   done
-  echo "page-isolation: failing run's logs kept in $dest"
+  echo "page-isolation: logs of both runs kept in $dest"
 }

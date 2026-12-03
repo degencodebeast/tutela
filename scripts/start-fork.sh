@@ -3,7 +3,8 @@
 # otherwise 8600 to 8699, see scripts/fork-port.sh). A busy port is refused and nothing is started.
 #
 # The fork source is read from $BASE_RPC_URL. This script never prints it: Anvil runs with
-# --quiet and all of its output goes to /dev/null, because its banner and errors can name the URL.
+# --quiet and all of its output goes to /dev/null, because its banner and errors can name the URL. With FORK_LOG set, its
+# output goes through scripts/fork-log-filter.sh into logs/anvil.log instead (see below).
 # Anvil gets the alias "fork_source" from foundry.toml ([rpc_endpoints] fork_source = "${BASE_RPC_URL}"), so the URL
 # is read from the environment by Anvil itself and is not in its command-line arguments.
 set -euo pipefail
