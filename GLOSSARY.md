@@ -115,6 +115,14 @@ _Avoid_: Bounty, reward, incentive
 The public event of one **Protect**, with every amount, price and **Health factor** before and after.
 _Avoid_: Log, report
 
+**Setup estimate**:
+The page's sentence, before a **Rule** exists, of what **Protect** would sell at the borrower's own **Trigger**. Always labelled "estimate"; the real **Protect** reads live prices.
+_Avoid_: Quote, promise, simulation
+
+**Wait**:
+A normal pause of the **Guard**: the **Full cooldown** or a used **Volume budget**. The page says when the **Guard** can act again and never calls it stuck or an error.
+_Avoid_: Stuck, error, outage
+
 ## Callers
 
 **Keeper**:

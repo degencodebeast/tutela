@@ -55,7 +55,7 @@
 .t-btn { height: 48px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); white-space: nowrap; }
 .t-find p { margin: 0; font-size: 14px; color: var(--ink2); }
 
-.t-panel { position: relative; margin-top: 24px; background: var(--panel); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); padding: var(--ppad); display: grid; gap: var(--pgap); }
+.t-panel { position: relative; margin-top: 24px; background: var(--panel); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); padding: var(--ppad); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); }
 .t-panel > .screw { position: absolute; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--edge); background: var(--well); }
 .screw.tl { left: 10px; top: 10px; } .screw.tr { right: 10px; top: 10px; } .screw.bl { left: 10px; bottom: 10px; } .screw.br { right: 10px; bottom: 10px; }
 .t-msg { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -182,7 +182,7 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-after .next { font-size: 40px; font-weight: 900; line-height: 1; color: var(--blueText); }
 .t-money { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); align-items: start; }
 @media (min-width: 720px) { .t-money { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-.t-wallet { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.t-wallet { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
 .t-cost { margin: 0; display: grid; background: var(--plate); border: 2px solid var(--edge); border-radius: 14px; padding: 4px 16px; font-size: 15px; }
 .t-cost div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; }
 .t-cost div + div { border-top: 1px solid var(--line); }

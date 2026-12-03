@@ -4,8 +4,13 @@ import "math/big"
 
 // ProtectParams are the guard's own numbers that shape one protect, read live from the contract and the pool.
 type ProtectParams struct {
-	FeeBps    int64
-	TipMaxBps int64
+	FeeBps int64
+	// The tip is min(max(share x repay, MinTipUSDC), TipCeilingUSDC, TipMaxBps x repay), as the guard pays it to a caller
+	// that asks for a tip. MinTipUSDC and TipCeilingUSDC are USDC units; nil means no minimum, no ceiling.
+	TipShareBps    int64
+	TipMaxBps      int64
+	MinTipUSDC     *big.Int
+	TipCeilingUSDC *big.Int
 	// PoolFeePpm is the stock pool's fee. The estimate sells at the price at the trigger less this fee (a quote with no
 	// price impact: the slice is small next to the pool).
 	PoolFeePpm int64
@@ -59,14 +64,43 @@ func EstimateProtect(collateral []Collateral, debt Debt, symbol string, trigger,
 	}
 	price := weightedStock.Quo(weightedStock, new(big.Rat).Mul(amount, cf))
 
-	// k: USD of stock at the price at the trigger that one USD of repay takes: (1 + fee + tip) / (1 - pool fee).
-	need := new(big.Rat).Add(big.NewRat(1, 1), big.NewRat(p.FeeBps+p.TipMaxBps, 10_000))
-	k := need.Quo(need, new(big.Rat).Sub(big.NewRat(1, 1), big.NewRat(p.PoolFeePpm, 1_000_000)))
+	// The tip depends on the repay, so the repay is solved with the tip held at its value for the last repay, until it
+	// settles. With the tip t fixed, HF after = target gives r = (D (G - T) + cf t / (1 - pool fee)) / (G - cf k), where
+	// k = (1 + fee) / (1 - pool fee). The tip in USD is the USDC amount: one USDC is one dollar here.
+	poolKeep := new(big.Rat).Sub(big.NewRat(1, 1), big.NewRat(p.PoolFeePpm, 1_000_000))
+	k := new(big.Rat).Quo(new(big.Rat).Add(big.NewRat(1, 1), big.NewRat(p.FeeBps, 10_000)), poolKeep)
 	denominator := new(big.Rat).Sub(target, new(big.Rat).Mul(cf, k))
 	if denominator.Sign() <= 0 {
 		return Estimate{Reason: "this target cannot be reached by selling this stock"}
 	}
-	repay := new(big.Rat).Mul(debtUSD, new(big.Rat).Quo(new(big.Rat).Sub(target, trigger), denominator))
+	tipFor := func(repay *big.Rat) *big.Rat {
+		tip := new(big.Rat).Mul(repay, big.NewRat(p.TipShareBps, 10_000))
+		if p.MinTipUSDC != nil {
+			if floor := scaled(p.MinTipUSDC, debt.Decimals); tip.Cmp(floor) < 0 {
+				tip = floor
+			}
+		}
+		if p.TipCeilingUSDC != nil {
+			if ceiling := scaled(p.TipCeilingUSDC, debt.Decimals); tip.Cmp(ceiling) > 0 {
+				tip = ceiling
+			}
+		}
+		if bound := new(big.Rat).Mul(repay, big.NewRat(p.TipMaxBps, 10_000)); tip.Cmp(bound) > 0 {
+			tip = bound
+		}
+		return tip
+	}
+	solve := func(tip *big.Rat) *big.Rat {
+		numerator := new(big.Rat).Sub(target, trigger)
+		numerator.Mul(numerator, debtUSD)
+		numerator.Add(numerator, new(big.Rat).Quo(new(big.Rat).Mul(cf, tip), poolKeep))
+		return numerator.Quo(numerator, denominator)
+	}
+	repay := solve(new(big.Rat))
+	for i := 0; i < 12; i++ {
+		repay = solve(tipFor(repay))
+	}
+	tip := tipFor(repay)
 	capped := false
 	limit := func(bound *big.Rat) {
 		if repay.Cmp(bound) > 0 {
@@ -78,13 +112,18 @@ func EstimateProtect(collateral []Collateral, debt Debt, symbol string, trigger,
 	if p.SliceCapUSDC != nil {
 		limit(new(big.Rat).Mul(scaled(p.SliceCapUSDC, debt.Decimals), usd(debt.PriceE8)))
 	}
-	// The slice cannot be more than the stock supplied: its value at the price at the trigger is k x repay.
+	// The slice cannot be more than the stock supplied: its value at the price at the trigger is about k x repay.
 	limit(new(big.Rat).Quo(new(big.Rat).Mul(amount, price), k))
+	if capped {
+		tip = tipFor(repay)
+	}
 	if repay.Sign() <= 0 {
 		return Estimate{Reason: "the target is not above the trigger"}
 	}
 
-	sold := new(big.Rat).Quo(new(big.Rat).Mul(repay, k), price)
+	// The stock the sale takes: repay, fee and tip in USDC, at the price at the trigger less the pool fee.
+	needed := new(big.Rat).Add(new(big.Rat).Mul(repay, new(big.Rat).Add(big.NewRat(1, 1), big.NewRat(p.FeeBps, 10_000))), tip)
+	sold := needed.Quo(needed, new(big.Rat).Mul(price, poolKeep))
 	// Collateral after: the weighted value at the trigger less the weighted value of the stock sold; debt after the repay.
 	collateralAfter := new(big.Rat).Sub(atTrigger, new(big.Rat).Mul(new(big.Rat).Mul(sold, price), cf))
 	debtAfter := new(big.Rat).Sub(debtUSD, repay)

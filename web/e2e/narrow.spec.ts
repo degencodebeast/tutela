@@ -1,0 +1,70 @@
+import { expect, type Page } from "@playwright/test";
+import { test } from "./capture";
+import { installWallet } from "./wallet";
+
+// No sideways scroll at 390 x 844, in light and dark, on the loan page, the borrow screen and the guard setup (with the
+// wallet connected: the wallet line was the widest). The document width equals the window width: scrollWidth <= clientWidth, and
+// the window is 390 wide. Read-only: the specs that send transactions run after this one.
+const guardLoan = process.env.STAGED_GUARD_BORROWER ?? "";
+const protectedLoan = process.env.STAGED_PROTECTED ?? "";
+const borrowAccount = process.env.STAGED_BORROW_ACCOUNT ?? "";
+
+async function widths(page: Page): Promise<{ scrollWidth: number; clientWidth: number; widest: string }> {
+  return page.evaluate(() => {
+    const root = document.documentElement;
+    // The widest element past the window, named by tag, test id and class, so a failure says where to look.
+    let widest = "";
+    let over = 0;
+    for (const el of Array.from(document.body.querySelectorAll("*"))) {
+      const right = el.getBoundingClientRect().right;
+      if (right - root.clientWidth > over) {
+        over = right - root.clientWidth;
+        widest = `${el.tagName.toLowerCase()}[${el.getAttribute("data-testid") ?? ""}].${String(el.getAttribute("class") ?? "")} +${Math.round(over)}px`;
+      }
+    }
+    return { scrollWidth: root.scrollWidth, clientWidth: root.clientWidth, widest };
+  });
+}
+
+async function expectNoSidewaysScroll(page: Page) {
+  const w = await widths(page);
+  expect(w.clientWidth, "the window is 390 wide").toBe(390);
+  expect(w.scrollWidth, `document wider than the window; widest: ${w.widest}`).toBeLessThanOrEqual(w.clientWidth);
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test.describe(`390 px, ${colorScheme}`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, colorScheme });
+
+    test("the guard setup, before and after the wallet connects", async ({ page }) => {
+      await installWallet(page, guardLoan);
+      await page.goto(`/loan/${guardLoan}`);
+      await expect(page.getByTestId("health-factor")).toBeVisible();
+      await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("heading", { name: "Set up the guard" })).toBeVisible();
+      await expectNoSidewaysScroll(page);
+      await page.getByRole("button", { name: "Connect wallet" }).click();
+      await expect(page.getByTestId("wallet-bar")).toContainText(guardLoan.slice(2, 8));
+      await expectNoSidewaysScroll(page);
+      await page.screenshot({ path: `../logs/narrow-setup-${colorScheme}.png`, fullPage: true });
+    });
+
+    test("the loan page with a receipt", async ({ page }) => {
+      await page.goto(`/loan/${protectedLoan}`);
+      await expect(page.getByTestId("receipt").first()).toBeVisible();
+      await expectNoSidewaysScroll(page);
+      await page.screenshot({ path: `../logs/narrow-loan-${colorScheme}.png`, fullPage: true });
+    });
+
+    test("the borrow screen, before and after the wallet connects", async ({ page }) => {
+      await installWallet(page, borrowAccount);
+      await page.goto(`/borrow/${borrowAccount}`);
+      await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
+      await expectNoSidewaysScroll(page);
+      await page.getByRole("button", { name: "Connect wallet" }).click();
+      await expect(page.getByTestId("wallet-bar")).toContainText(borrowAccount.slice(2, 8));
+      await expectNoSidewaysScroll(page);
+      await page.screenshot({ path: `../logs/narrow-borrow-${colorScheme}.png`, fullPage: true });
+    });
+  });
+}
