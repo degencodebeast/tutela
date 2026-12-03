@@ -17,6 +17,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 
+	"tutela/backend/internal/config"
 	"tutela/backend/internal/loan"
 	"tutela/backend/internal/server"
 )
@@ -104,25 +105,54 @@ func TestReadDeadline_aNormalReadIsUnchanged(t *testing.T) {
 	}
 }
 
-// The deadline is one named setting below the page server's call limit for the fork (web/lib/apiClient.ts), so a hang ends here first.
-func TestReadDeadline_isBelowThePageServersForkCallLimit(t *testing.T) {
+// The deadline depends on the mode, the same two modes the page uses for its call limit (web/lib/apiClient.ts): on a fork the server's limit is below
+// FORK_CALL_TIMEOUT_MS, on mainnet below CALL_TIMEOUT_MS. A hang then ends at the server first, with a deadline (502), not at the caller (499).
+func pageLimit(t *testing.T, name string) time.Duration {
+	t.Helper()
 	src, err := os.ReadFile("../../../web/lib/apiClient.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`FORK_CALL_TIMEOUT_MS\s*=\s*([0-9_]+)`).FindSubmatch(src)
+	m := regexp.MustCompile(`\b` + name + `\s*=\s*([0-9_]+)`).FindSubmatch(src)
 	if m == nil {
-		t.Fatal("FORK_CALL_TIMEOUT_MS not found in web/lib/apiClient.ts")
+		t.Fatalf("%s not found in web/lib/apiClient.ts", name)
 	}
 	ms, err := strconv.Atoi(strings.ReplaceAll(string(m[1]), "_", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if server.ReadDeadline >= time.Duration(ms)*time.Millisecond {
-		t.Errorf("ReadDeadline %s is not below the page server's fork call limit %d ms", server.ReadDeadline, ms)
+	return time.Duration(ms) * time.Millisecond
+}
+
+func TestReadDeadline_isBelowThePageServersCallLimitInEachMode(t *testing.T) {
+	forkLimit, mainnetLimit := pageLimit(t, "FORK_CALL_TIMEOUT_MS"), pageLimit(t, "CALL_TIMEOUT_MS")
+	if got := server.ReadDeadlineFor(config.ModeFork); got >= forkLimit {
+		t.Errorf("fork deadline %s is not below the page's fork call limit %s", got, forkLimit)
 	}
-	if server.ReadDeadline < 20*time.Second {
-		t.Errorf("ReadDeadline %s is too short for a cold fork read (7 s alone, more with two forks)", server.ReadDeadline)
+	if got := server.ReadDeadlineFor(config.ModeMainnet); got >= mainnetLimit {
+		t.Errorf("mainnet deadline %s is not below the page's call limit %s", got, mainnetLimit)
+	}
+	if got := server.ReadDeadlineFor(config.ModeFork); got < 20*time.Second {
+		t.Errorf("fork deadline %s is too short for a cold fork read (7 s alone, more with two forks)", got)
+	}
+	if server.ReadDeadlineFor(config.ModeFork) != 25*time.Second || server.ReadDeadlineFor(config.ModeMainnet) != 8*time.Second {
+		t.Errorf("deadlines are fork %s and mainnet %s, want 25 s and 8 s", server.ReadDeadlineFor(config.ModeFork), server.ReadDeadlineFor(config.ModeMainnet))
+	}
+}
+
+// The server picks its deadline from its own mode: a hung read on a mainnet config ends at the mainnet deadline, long before the fork one.
+func TestReadDeadline_aMainnetConfigCutsAHungReadAtTheMainnetDeadline(t *testing.T) {
+	cfg := deployedCfg()
+	cfg.Mode = config.ModeMainnet
+	started := time.Now()
+	rec := httptest.NewRecorder()
+	server.New(cfg, hangReader{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, afterPath, nil))
+	took := time.Since(started)
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("status %d, want 502", rec.Code)
+	}
+	if want := server.ReadDeadlineFor(config.ModeMainnet); took < want || took > want+2*time.Second {
+		t.Errorf("answered after %s, want about %s", took, want)
 	}
 }
 
@@ -153,7 +183,7 @@ func TestReadDeadline_coversOnlyGETRoutes(t *testing.T) {
 	}
 	for _, r := range routes {
 		if !strings.HasPrefix(r, "GET /api/") {
-			t.Errorf("route %q is not a GET under /api/: it would get the %s read deadline", r, server.ReadDeadline)
+			t.Errorf("route %q is not a GET under /api/: it would get the read deadline", r)
 		}
 	}
 }
