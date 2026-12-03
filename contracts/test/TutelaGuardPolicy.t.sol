@@ -245,6 +245,42 @@ contract TutelaGuardPolicyForkTest is GuardFork {
         assertEq(_tipPaidTo(stranger, cut), cut * 10 / 10_000, "cut: the share, no minimum");
     }
 
+    /// A call is uncut when its amount reaches the smaller of the guard's own repay and the budget left. With 990 of
+    /// the 1,000 cap used, a call for the 10 left is uncut and pays the minimum tip; one unit less is cut and pays
+    /// the share. After it the window is full, so this is at most one minimum tip per window.
+    function test_tip_budgetLeftCall_inAPartlyUsedWindow_isUncut_andTheNextIsRefused() public {
+        _bigLoanUnderTrigger();
+        assertEq(guard.previewProtect(borrower, false, type(uint256).max).repay, CAP, "own repay: the cap");
+        _protectAs(stranger, 990e6);
+        assertEq(guard.budgetLeft(borrower), 10e6, "10 USDC left");
+
+        uint256 snap = vm.snapshotState();
+        assertEq(_tipPaidTo(keeper, 10e6 - 1), 9_999, "one unit under the budget left: cut, the share");
+        vm.revertToState(snap);
+        assertEq(_tipPaidTo(keeper, 10e6), guard.minTip(), "the budget left: uncut, the minimum tip");
+        assertEq(guard.budgetLeft(borrower), 0, "the window is full");
+
+        bytes memory refusal = abi.encodeWithSelector(TutelaGuard.WindowBudgetUsed.selector, CAP, 5e6, CAP);
+        vm.expectRevert(refusal);
+        guard.previewProtect(borrower, false, 5e6);
+        vm.expectRevert(refusal);
+        vm.prank(stranger);
+        guard.protect(borrower, false, 5e6);
+    }
+
+    /// In a fresh window the budget left is the whole cap, so the rule is the guard's own repay: on the cap path
+    /// (cap lowered to 50), 50 is uncut and pays the minimum tip, 50 less one unit is cut and pays the share.
+    function test_tip_capPath_freshWindow_amountAtTheCapIsUncut_oneUnitUnderIsCut() public {
+        _bigLoanUnderTrigger();
+        vm.prank(deployer);
+        guard.lowerSliceCap(NVDAC, 50e6);
+        assertEq(guard.budgetLeft(borrower), 50e6, "the whole cap");
+        uint256 snap = vm.snapshotState();
+        assertEq(_tipPaidTo(keeper, 50e6), guard.minTip(), "at the cap: uncut");
+        vm.revertToState(snap);
+        assertEq(_tipPaidTo(keeper, 50e6 - 1), 49_999, "one unit under: cut, the share");
+    }
+
     /// A cut call above 25,000 USDC reaches the tip ceiling: a 26,000 USDC call (the share would be 26) tips 25.
     function test_tip_cutCallAboveTheCeilingsRepay_tipsTheCeiling() public {
         guard = _deployGuard(_caps(100_000e6));

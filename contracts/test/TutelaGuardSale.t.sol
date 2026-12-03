@@ -493,6 +493,56 @@ contract TutelaGuardSaleForkTest is GuardFork {
         assertEq(IERC20(USDC).balanceOf(keeper) - before, cut.tip, "protect pays the preview's tip");
     }
 
+    /// Dust path at the edge: an amount equal to the guard's repay (the whole debt) is uncut and pays the minimum
+    /// tip; one unit under it is cut and pays the share.
+    function test_dustRule_tip_amountEqualToTheFullRepayIsUncut_oneUnitUnderIsCut() public {
+        uint256 price = ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
+        _supply(NVDAC, 30e8 * 1e8 / price);
+        _borrowExactly(20e6);
+        _setup(NVDAC, type(uint256).max);
+        _priceFallsTo(NVDAC, 0.85e18);
+        _poolFollowsOracle(NVDAC);
+        uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        assertEq(guard.previewProtect(borrower, false, type(uint256).max).repay, liveDebt, "the dust rule repays all");
+        uint256 snap = vm.snapshotState();
+        assertEq(_keeperTip(liveDebt), guard.minTip(), "equal: uncut");
+        vm.revertToState(snap);
+        assertEq(_keeperTip(liveDebt - 1), (liveDebt - 1) / 1_000, "one unit under: cut, the share");
+    }
+
+    /// Full-debt path: a debt under the minimum repay is repaid in full. The amount equal to it is uncut (its tip is
+    /// the X% bound, 2% of the debt); one unit under it is refused by the minimum repay, by protect and preview alike.
+    function test_fullDebt_tip_amountEqualToTheDebtIsUncut_oneUnitUnderIsRefused() public {
+        uint256 price = ISpokeOracle(LOAN.ORACLE()).getReservePrice(NVDAC);
+        _supply(NVDAC, 6e8 * 1e8 / price);
+        _borrowExactly(3.5e6);
+        _setup(NVDAC, type(uint256).max);
+        _priceFallsTo(NVDAC, 0.85e18);
+        _poolFollowsOracle(NVDAC);
+        uint256 liveDebt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        assertLt(liveDebt, guard.MIN_REPAY(), "a debt under the minimum repay");
+        assertEq(guard.previewProtect(borrower, false, type(uint256).max).repay, liveDebt, "repaid in full");
+
+        bytes memory refusal = abi.encodeWithSelector(TutelaGuard.RepayBelowMinimum.selector, liveDebt - 1, liveDebt);
+        vm.expectRevert(refusal);
+        guard.previewProtect(borrower, false, liveDebt - 1);
+        vm.expectRevert(refusal);
+        vm.prank(keeper);
+        guard.protect(borrower, false, liveDebt - 1);
+        assertEq(_keeperTip(liveDebt), liveDebt * 200 / 10_000, "equal: uncut, 2% of the debt");
+    }
+
+    /// One protect by the keeper with the caller amount `maxRepay`; checks that the preview's tip is the tip paid and
+    /// returns it.
+    function _keeperTip(uint256 maxRepay) internal returns (uint256 tip) {
+        uint256 previewTip = guard.previewProtect(borrower, false, maxRepay).tip;
+        uint256 before = IERC20(USDC).balanceOf(keeper);
+        vm.prank(keeper);
+        guard.protect(borrower, false, maxRepay);
+        tip = IERC20(USDC).balanceOf(keeper) - before;
+        assertEq(tip, previewTip, "the preview's tip is the tip paid");
+    }
+
     /// The dust rule at its edge: the live debt is exactly the slice cap. A debt at the cap still counts as one
     /// the cap can clear, so protect repays it in full instead of leaving under $5.
     function test_dustRule_liveDebtExactlyAtTheCap_repaysInFull() public {
