@@ -134,6 +134,34 @@ contract TutelaGuardCooldownForkTest is GuardFork {
         _refused(abi.encodeWithSelector(TutelaGuard.InCooldown.selector, before.cooldownEnds));
     }
 
+    /// In the full cooldown no protect runs, so the budget left is 0, also after the window has ended; a caller who
+    /// asks for it is refused for the cooldown, never for the budget. From the cooldown's last second on, the window
+    /// is long over and the whole cap is left, and protect takes it.
+    function test_budgetLeft_isZeroInTheFullCooldown_andTheWholeCapWhenItEnds() public {
+        _guardedLoanUnderTrigger();
+        vm.prank(keeper);
+        guard.protect(borrower, false, type(uint256).max);
+        uint256 endsAt = guard.budgetOf(borrower).cooldownEnds;
+        assertEq(guard.budgetLeft(borrower), 0, "0 in the window of the protect");
+
+        vm.warp(block.timestamp + guard.BUDGET_WINDOW());
+        _priceFallsTo(NVDAC, 1.1e18);
+        uint256 left = guard.budgetLeft(borrower);
+        assertEq(left, 0, "0 after the window, still in the cooldown");
+        vm.expectRevert(abi.encodeWithSelector(TutelaGuard.InCooldown.selector, endsAt));
+        vm.prank(keeper);
+        guard.protect(borrower, false, left);
+
+        vm.warp(endsAt - 1);
+        assertEq(guard.budgetLeft(borrower), 0, "0 at the cooldown's last second");
+        vm.warp(endsAt);
+        _priceFallsTo(NVDAC, 1.1e18);
+        left = guard.budgetLeft(borrower);
+        assertEq(left, TEST_SLICE_CAP, "the whole cap when the cooldown ends");
+        vm.prank(keeper);
+        guard.protect(borrower, false, left);
+    }
+
     /// The budget left of a borrower with no protect yet is the guarded stock's whole cap; with no rule, 0.
     function test_budgetLeft_isTheWholeCapBeforeAnyProtect_andZeroWithNoRule() public {
         assertEq(guard.budgetLeft(borrower), 0, "no rule");
