@@ -37,13 +37,13 @@ func TestGuardRoute_stagedLoanUnderItsTrigger_onFork_showsTheGuardsOwnRefusal(t 
 	rule := []*big.Int{big.NewInt(1.15e18), big.NewInt(1.255e18), big.NewInt(5), big.NewInt(1)}
 	for i, word := range rule {
 		slot := common.BigToHash(new(big.Int).Add(base, big.NewInt(int64(i))))
-		if err := client.CallContext(ctx, nil, "anvil_setStorageAt", cfg.GuardSetup, slot, common.BigToHash(word)); err != nil {
+		if err := client.CallContext(ctx, nil, "anvil_setStorageAt", cfg.Guard, slot, common.BigToHash(word)); err != nil {
 			t.Fatalf("write rule word %d: %v", i, err)
 		}
 	}
 	var ruleOut hexutil.Bytes
 	ruleOf := append(crypto.Keccak256([]byte("ruleOf(address)"))[:4], common.LeftPadBytes(borrower.Bytes(), 32)...)
-	if err := client.CallContext(ctx, &ruleOut, "eth_call", map[string]any{"to": cfg.GuardSetup, "data": hexutil.Bytes(ruleOf)}, "latest"); err != nil {
+	if err := client.CallContext(ctx, &ruleOut, "eth_call", map[string]any{"to": cfg.Guard, "data": hexutil.Bytes(ruleOf)}, "latest"); err != nil {
 		t.Fatalf("ruleOf: %v", err)
 	}
 	if len(ruleOut) != 128 || new(big.Int).SetBytes(ruleOut[96:128]).Int64() != 1 || new(big.Int).SetBytes(ruleOut[:32]).Cmp(rule[0]) != 0 {
@@ -77,31 +77,9 @@ func TestGuardRoute_stagedLoanUnderItsTrigger_onFork_carriesTheGuardsOwnPlan(t *
 	if err != nil {
 		t.Fatalf("stage loan: %v", err)
 	}
-	base := new(big.Int).SetBytes(crypto.Keccak256(
-		common.LeftPadBytes(borrower.Bytes(), 32), common.LeftPadBytes(big.NewInt(guardRulesSlot).Bytes(), 32)))
-	for i, word := range []*big.Int{big.NewInt(1.15e18), big.NewInt(1.255e18), big.NewInt(5), big.NewInt(1)} {
-		slot := common.BigToHash(new(big.Int).Add(base, big.NewInt(int64(i))))
-		if err := client.CallContext(ctx, nil, "anvil_setStorageAt", cfg.GuardSetup, slot, common.BigToHash(word)); err != nil {
-			t.Fatalf("write rule word %d: %v", i, err)
-		}
+	if err := fork.ArmGuard(ctx, client, cfg, borrower, big.NewInt(1.15e18), big.NewInt(1.255e18), new(big.Int).SetUint64(10e8)); err != nil {
+		t.Fatalf("arm: %v", err)
 	}
-	giver := common.HexToAddress("0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08")
-	taker := common.HexToAddress("0x8481204E528735aF2F3391AD98f36E757A56D695")
-	send := func(to common.Address, signature string, args ...[]byte) {
-		t.Helper()
-		data := crypto.Keccak256([]byte(signature))[:4]
-		for _, a := range args {
-			data = append(data, common.LeftPadBytes(a, 32)...)
-		}
-		var hash common.Hash
-		if err := client.CallContext(ctx, &hash, "eth_sendTransaction", map[string]any{"from": borrower, "to": to, "data": hexutil.Bytes(data), "gas": "0x2dc6c0"}); err != nil {
-			t.Fatalf("%s: %v", signature, err)
-		}
-	}
-	one, ten := []byte{1}, new(big.Int).SetUint64(10e8).Bytes()
-	send(cfg.Spoke, "setUserPositionManager(address,bool)", giver.Bytes(), one)
-	send(cfg.Spoke, "setUserPositionManager(address,bool)", taker.Bytes(), one)
-	send(taker, "approveWithdraw(address,uint256,address,uint256)", cfg.Spoke.Bytes(), big.NewInt(5).Bytes(), cfg.GuardSetup.Bytes(), ten)
 
 	code, body := get(t, server.New(cfg, loan.NewReader(client, cfg)), "/api/guard/"+borrower.Hex())
 	if code != http.StatusOK {

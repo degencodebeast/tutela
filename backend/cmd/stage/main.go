@@ -24,6 +24,7 @@ func main() {
 	// A second page test needs its own loan, so it never changes the loan of the walking path.
 	borrowerFlag := flag.String("borrower", fork.BorrowerAccount.Hex(), "address to stage (an Anvil dev account, so the page test can sign for it)")
 	walletStock := flag.String("wallet-stock", "", "stage a new borrower instead of a loan: this many NVDAc units (8 decimals) in the wallet, no deposit, no debt")
+	arm := flag.Bool("arm", false, "also turn the guard on for the staged loan: the page's default rule (1.15, 1.25) and the three approvals, with no signature (fork only)")
 	flag.Parse()
 	if !common.IsHexAddress(*borrowerFlag) {
 		log.Fatal("borrower is not an address")
@@ -62,6 +63,11 @@ func main() {
 	borrower, err := fork.StageLoan(ctx, client, config.Root(), cfg, common.HexToAddress(*borrowerFlag), fork.StagedHealthFactor)
 	if err != nil {
 		log.Fatalf("stage: %v", err) // RPC errors went through rpcerr.Safe at each call
+	}
+	if *arm {
+		if err := fork.ArmGuard(ctx, client, cfg, borrower, fork.ArmedTrigger, fork.ArmedTarget, fork.ArmedAllowance); err != nil {
+			log.Fatalf("arm: %v", err)
+		}
 	}
 	fmt.Fprintln(stdout, borrower.Hex())
 }

@@ -33,10 +33,6 @@ type Config struct {
 	Guard       common.Address
 	DeployBlock uint64
 	GuardABI    abi.ABI
-	// GuardSetup is the guard with setup, rule, top-up and revoke (TutelaGuard); Guard is the stub that
-	// still sends the protect receipts.
-	GuardSetup    common.Address
-	GuardSetupABI abi.ABI
 }
 
 // BuilderCode is the Base Builder Code. On the fork it is a marked test value.
@@ -56,14 +52,12 @@ type file struct {
 	Aave        struct {
 		Spoke common.Address `json:"spoke"`
 	} `json:"aave"`
-	Deployment    string `json:"deployment"`
-	GuardABI      string `json:"guardAbi"`
-	GuardSetupABI string `json:"guardSetupAbi"`
+	Deployment string `json:"deployment"`
+	GuardABI   string `json:"guardAbi"`
 }
 
 type deployment struct {
 	Guard       common.Address `json:"guard"`
-	GuardSetup  common.Address `json:"guardSetup"`
 	DeployBlock uint64         `json:"deployBlock"`
 }
 
@@ -115,35 +109,20 @@ func Load(root string) (Config, error) {
 		if err := readJSON(filepath.Join(root, f.Deployment), &d); err != nil {
 			return Config{}, fmt.Errorf("guard deployment (run scripts/deploy-fork.sh): %w", err)
 		}
-		abiFile, err := os.Open(filepath.Join(root, f.GuardABI))
-		if err != nil {
-			return Config{}, err
-		}
-		defer abiFile.Close()
-		if guardABI, err = abi.JSON(abiFile); err != nil {
+		if guardABI, err = loadABI(filepath.Join(root, f.GuardABI)); err != nil {
 			return Config{}, fmt.Errorf("guard ABI: %w", err)
 		}
 	}
-	// The ABI of the guard with setup, rule, top-up and revoke. A config with no guard yet (mainnet before the
-	// deploy) or no such ABI file named has none.
-	var setupABI abi.ABI
-	if f.Deployment != "" && f.GuardSetupABI != "" {
-		if setupABI, err = loadABI(filepath.Join(root, f.GuardSetupABI)); err != nil {
-			return Config{}, fmt.Errorf("guard setup ABI: %w", err)
-		}
-	}
 	return Config{
-		GuardSetup:    d.GuardSetup,
-		GuardSetupABI: setupABI,
-		Mode:          f.Mode,
-		ChainID:       f.ChainID,
-		ForkBlock:     f.Fork.BlockNumber,
-		ForkLabel:     f.Fork.Label,
-		BuilderCode:   f.BuilderCode,
-		Spoke:         f.Aave.Spoke,
-		Guard:         d.Guard,
-		DeployBlock:   d.DeployBlock,
-		GuardABI:      guardABI,
+		Mode:        f.Mode,
+		ChainID:     f.ChainID,
+		ForkBlock:   f.Fork.BlockNumber,
+		ForkLabel:   f.Fork.Label,
+		BuilderCode: f.BuilderCode,
+		Spoke:       f.Aave.Spoke,
+		Guard:       d.Guard,
+		DeployBlock: d.DeployBlock,
+		GuardABI:    guardABI,
 	}, nil
 }
 

@@ -20,7 +20,7 @@ type guardJSON struct {
 	Address      string  `json:"address"`
 	Label        string  `json:"label"`
 	HasLoan      bool    `json:"hasLoan"`
-	GuardSetup   string  `json:"guardSetup"`
+	Guard        string  `json:"guard"`
 	Spoke        string  `json:"spoke"`
 	Giver        string  `json:"giver"`
 	Taker        string  `json:"taker"`

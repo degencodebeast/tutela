@@ -33,7 +33,7 @@ func ProtectOnce(ctx context.Context, client *rpc.Client, cfg config.Config, bor
 	if reason != "" {
 		return Result{RevertReason: reason}, nil
 	}
-	data, err := cfg.GuardABI.Pack("protect", borrower, false)
+	data, err := loan.ProtectCalldata(cfg.GuardABI, borrower)
 	if err != nil {
 		return Result{}, err
 	}

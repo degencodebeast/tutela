@@ -53,7 +53,8 @@ type View struct {
 	ProtectCheck ProtectCheck
 }
 
-// Receipt is one stub receipt event of the guard.
+// Receipt is one Receipt event of the guard. HealthFactor is the health factor after the protect (Aave's, after the
+// unsold stock went back). The other fields of the event stay with the receipt screen.
 type Receipt struct {
 	TxHash       common.Hash
 	BlockNumber  uint64
@@ -86,6 +87,10 @@ func Dial(ctx context.Context, rpcURL string, cfg config.Config) (*Reader, error
 	return NewReader(client, cfg), nil
 }
 
+// SimulationCaller is the sender of the page's protect check. The guard pays the tip to its caller, and USDC refuses
+// a transfer to the zero address, so a call from the zero address would fail for a loan that can be protected.
+var SimulationCaller = common.HexToAddress("0x000000000000000000000000000000000000dEaD")
+
 // ErrGuardNotDeployed means the config names no guard. No guard read runs, and no call goes to the zero address.
 var ErrGuardNotDeployed = errors.New("guard not deployed yet")
 
@@ -101,7 +106,7 @@ func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error
 	if v.HasLoan {
 		v.HealthFactor = data.HealthFactor
 	}
-	if v.Receipts, err = r.receipts(ctx, borrower); err != nil {
+	if v.Receipts, err = r.Receipts(ctx, borrower); err != nil {
 		return View{}, fmt.Errorf("receipts: %w", rpcerr.Safe(err))
 	}
 	if v.ProtectCheck, err = r.simulateProtect(ctx, borrower); err != nil {
@@ -127,8 +132,21 @@ func ReadAccountData(ctx context.Context, eth *ethclient.Client, spoke, user com
 	return *abi.ConvertType(values[0], new(AccountData)).(*AccountData), nil
 }
 
-func (r *Reader) receipts(ctx context.Context, borrower common.Address) ([]Receipt, error) {
-	event := r.cfg.GuardABI.Events["StubReceipt"]
+// Receipts lists the guard's Receipt events for the borrower, from the deploy block, in bounded block ranges.
+func (r *Reader) Receipts(ctx context.Context, borrower common.Address) ([]Receipt, error) {
+	event, ok := r.cfg.GuardABI.Events["Receipt"]
+	if !ok {
+		return nil, errors.New("the guard ABI has no Receipt event")
+	}
+	hfAfter := -1
+	for i, in := range event.Inputs.NonIndexed() {
+		if in.Name == "healthFactorAfter" {
+			hfAfter = i
+		}
+	}
+	if hfAfter < 0 {
+		return nil, errors.New("the Receipt event has no healthFactorAfter")
+	}
 	head, err := r.eth.BlockNumber(ctx)
 	if err != nil {
 		return nil, rpcerr.Safe(err)
@@ -146,6 +164,10 @@ func (r *Reader) receipts(ctx context.Context, borrower common.Address) ([]Recei
 			return nil, rpcerr.Safe(err)
 		}
 		for _, l := range logs {
+			// Topics: event id, borrower, stock, caller (the indexed fields in the event's order).
+			if len(l.Topics) != 4 {
+				return nil, fmt.Errorf("receipt log has %d topics, want 4", len(l.Topics))
+			}
 			values, err := event.Inputs.NonIndexed().Unpack(l.Data)
 			if err != nil {
 				return nil, err
@@ -153,8 +175,8 @@ func (r *Reader) receipts(ctx context.Context, borrower common.Address) ([]Recei
 			out = append(out, Receipt{
 				TxHash:       l.TxHash,
 				BlockNumber:  l.BlockNumber,
-				Caller:       common.BytesToAddress(l.Topics[2].Bytes()),
-				HealthFactor: values[0].(*big.Int),
+				Caller:       common.BytesToAddress(l.Topics[3].Bytes()),
+				HealthFactor: values[hfAfter].(*big.Int),
 			})
 		}
 	}
@@ -162,20 +184,27 @@ func (r *Reader) receipts(ctx context.Context, borrower common.Address) ([]Recei
 }
 
 func (r *Reader) simulateProtect(ctx context.Context, borrower common.Address) (ProtectCheck, error) {
-	reason, err := SimulateProtect(ctx, r.eth, r.cfg, common.Address{}, borrower)
+	reason, err := SimulateProtect(ctx, r.eth, r.cfg, SimulationCaller, borrower)
 	if err != nil {
 		return ProtectCheck{}, err
 	}
 	return ProtectCheck{WouldSucceed: reason == "", RevertReason: reason}, nil
 }
 
-// SimulateProtect runs protect(borrower, false) as an eth_call from the given caller. It returns the decoded
+// ProtectCalldata is the call data of protect(borrower, zeroTip, maxRepay) from the shared config's guard ABI: no
+// zero-tip request, and the largest repay amount, so the size is the guard's own. The simulation and the send use it,
+// so the call that was simulated is the call that is sent. The real keeper sizes maxRepay itself.
+func ProtectCalldata(guardABI abi.ABI, borrower common.Address) ([]byte, error) {
+	return guardABI.Pack("protect", borrower, false, LargestRepay)
+}
+
+// SimulateProtect runs protect(borrower, false, LargestRepay) as an eth_call from the given caller. It returns the decoded
 // revert reason, or "" when the call would succeed. An error means the chain could not be read.
 func SimulateProtect(ctx context.Context, eth *ethclient.Client, cfg config.Config, from, borrower common.Address) (string, error) {
 	if !cfg.GuardDeployed() {
 		return "", ErrGuardNotDeployed
 	}
-	input, err := cfg.GuardABI.Pack("protect", borrower, false)
+	input, err := ProtectCalldata(cfg.GuardABI, borrower)
 	if err != nil {
 		return "", err
 	}

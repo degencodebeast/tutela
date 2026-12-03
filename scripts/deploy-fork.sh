@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Deploy the guard stub and the guard with setup, top-up and revoke to the local Anvil fork, and refresh the
-# shared config.
+# Deploy the guard to the local Anvil fork and refresh the shared config: its address and deploy block
+# (config/deployments/fork.json) and its ABI (config/abi/TutelaGuard.json, from the Foundry build).
 #
 # The host of the RPC address is written in this file (127.0.0.1) and no RPC variable is read, so this command can
 # never reach Base mainnet. The port is FORK_PORT, checked first by scripts/fork-port.sh (8545, or 8600 to 8699).
@@ -36,7 +36,5 @@ if ! forge script contracts/script/DeployFork.s.sol:DeployFork \
   tail -20 logs/deploy-fork.log >&2
   exit 1
 fi
-jq '.abi' out/GuardStub.sol/GuardStub.json > config/abi/GuardStub.json
 jq '.abi' out/TutelaGuard.sol/TutelaGuard.json > config/abi/TutelaGuard.json
 echo "Guard deployed to the fork: $(jq -r '.guard' config/deployments/fork.json) (block $(jq -r '.deployBlock' config/deployments/fork.json))."
-echo "Guard with setup, top-up and revoke: $(jq -r '.guardSetup' config/deployments/fork.json)."

@@ -1,6 +1,5 @@
 {
-  "contract": "GuardStub",
+  "contract": "TutelaGuard",
   "deployBlock": 62300000,
-  "guard": "0x7679D40aA37eB000AAbAED470DB7ba59334Fd594",
-  "guardSetup": "0x361bB3AB969F78934f25F9F2C9954efcBcb8F73F"
+  "guard": "0x7679D40aA37eB000AAbAED470DB7ba59334Fd594"
 }

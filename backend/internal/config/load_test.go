@@ -91,7 +91,7 @@ func writeConfig(t *testing.T, body string) string {
 
 func TestLoad_forkModeWithoutDeployment_stillFails(t *testing.T) {
 	unsetConfigVar(t)
-	root := writeConfig(t, `{"mode":"fork","chainId":8453,"fork":{"blockNumber":1,"label":"x"},"aave":{"spoke":"0x17905Db0e4A3514467539956c084180616AE7B8D"},"deployment":"config/deployments/missing.json","guardAbi":"config/abi/GuardStub.json"}`)
+	root := writeConfig(t, `{"mode":"fork","chainId":8453,"fork":{"blockNumber":1,"label":"x"},"aave":{"spoke":"0x17905Db0e4A3514467539956c084180616AE7B8D"},"deployment":"config/deployments/missing.json","guardAbi":"config/abi/TutelaGuard.json"}`)
 	if _, err := config.Load(root); err == nil {
 		t.Fatal("fork mode with a missing deployment must fail")
 	}

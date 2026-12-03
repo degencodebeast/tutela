@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {Script} from "forge-std/Script.sol";
-import {GuardStub} from "../src/GuardStub.sol";
 import {TutelaGuard} from "../src/TutelaGuard.sol";
 import {ISpoke} from "../src/ISpoke.sol";
 import {ISpokeLoan} from "../src/AaveV4Money.sol";
@@ -11,8 +10,8 @@ interface ICLFactory {
     function getPool(address tokenA, address tokenB, int24 tickSpacing) external view returns (address);
 }
 
-/// Deploys the guard stub (protect path) and the guard with setup, top-up and revoke to the local copy of Base,
-/// and records both addresses for the server, page and keeper. Run it only through scripts/deploy-fork.sh.
+/// Deploys the guard to the local copy of Base and records its address and deploy block for the server, page and
+/// keeper. Run it only through scripts/deploy-fork.sh.
 contract DeployFork is Script {
     /// Aave's shared position managers on Base.
     address constant GIVER = 0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08;
@@ -33,8 +32,7 @@ contract DeployFork is Script {
         require(_isAnvil(), "PLACEHOLDER_ values: fork only");
 
         vm.startBroadcast();
-        GuardStub guard = new GuardStub(spoke);
-        TutelaGuard guardSetup = new TutelaGuard(
+        TutelaGuard guard = new TutelaGuard(
             address(spoke),
             GIVER,
             TAKER,
@@ -47,9 +45,8 @@ contract DeployFork is Script {
         vm.stopBroadcast();
 
         string memory out = "deployment";
-        vm.serializeString(out, "contract", "GuardStub");
+        vm.serializeString(out, "contract", "TutelaGuard");
         vm.serializeUint(out, "deployBlock", block.number);
-        vm.serializeAddress(out, "guardSetup", address(guardSetup));
         string memory json = vm.serializeAddress(out, "guard", address(guard));
         vm.writeJson(json, "config/deployments/fork.json");
     }

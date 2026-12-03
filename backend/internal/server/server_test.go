@@ -63,6 +63,9 @@ func TestLoanRoute_stagedLoanUnderTrigger_showsHealthFactorAndProtectWouldSuccee
 	if err != nil {
 		t.Fatalf("stage loan: %v", err)
 	}
+	if err := fork.ArmGuard(ctx, client, cfg, borrower, fork.ArmedTrigger, fork.ArmedTarget, fork.ArmedAllowance); err != nil {
+		t.Fatalf("arm: %v", err)
+	}
 	h := server.New(cfg, loan.NewReader(client, cfg))
 
 	code, body := get(t, h, "/api/loan/"+borrower.Hex())
@@ -81,12 +84,15 @@ func TestLoanRoute_stagedLoanUnderTrigger_showsHealthFactorAndProtectWouldSuccee
 	}
 }
 
-func TestLoanRoute_afterKeeperProtect_listsStubReceipt(t *testing.T) {
+func TestLoanRoute_afterKeeperProtect_listsTheGuardsReceipt(t *testing.T) {
 	client, cfg := forktest.Setup(t)
 	ctx := context.Background()
 	borrower, err := fork.StageLoan(ctx, client, forktest.RepoRoot(), cfg, forktest.FreshAddress(t), fork.StagedHealthFactor)
 	if err != nil {
 		t.Fatalf("stage loan: %v", err)
+	}
+	if err := fork.ArmGuard(ctx, client, cfg, borrower, fork.ArmedTrigger, fork.ArmedTarget, fork.ArmedAllowance); err != nil {
+		t.Fatalf("arm: %v", err)
 	}
 	result, err := keeper.ProtectOnce(ctx, client, cfg, borrower)
 	if err != nil {
@@ -102,12 +108,13 @@ func TestLoanRoute_afterKeeperProtect_listsStubReceipt(t *testing.T) {
 		t.Fatalf("receipts %d, want 1: %s", len(r.Receipts), body)
 	}
 	got := r.Receipts[0]
-	if got.TxHash != result.TxHash.Hex() || !strings.EqualFold(got.Caller, fork.KeeperAccount.Hex()) || got.HealthFactor != "1.10" {
-		t.Errorf("receipt %+v, want tx %s from the keeper at 1.10", got, result.TxHash.Hex())
+	// The receipt carries the health factor after the protect: above the 1.10 it was staged at and above the 1.15 trigger.
+	if got.TxHash != result.TxHash.Hex() || !strings.EqualFold(got.Caller, fork.KeeperAccount.Hex()) || got.HealthFactor <= "1.15" || got.HealthFactor == "1.10" {
+		t.Errorf("receipt %+v, want tx %s from the keeper at a health factor after of more than 1.15", got, result.TxHash.Hex())
 	}
 }
 
-func TestLoanRoute_addressWithNoLoan_showsRevertReason(t *testing.T) {
+func TestLoanRoute_addressWithNoLoan_showsTheGuardsRefusal(t *testing.T) {
 	client, cfg := forktest.Setup(t)
 	nobody := common.HexToAddress("0x000000000000000000000000000000000000dEaD")
 
@@ -116,8 +123,8 @@ func TestLoanRoute_addressWithNoLoan_showsRevertReason(t *testing.T) {
 		t.Fatalf("status %d, body %s", code, body)
 	}
 	r := decode(t, body)
-	if r.HasLoan || r.ProtectCheck.WouldSucceed || !strings.HasPrefix(r.ProtectCheck.RevertReason, "NoLoan(") {
-		t.Errorf("hasLoan=%v protectCheck=%+v, want no loan and a NoLoan revert", r.HasLoan, r.ProtectCheck)
+	if r.HasLoan || r.ProtectCheck.WouldSucceed || !strings.HasPrefix(r.ProtectCheck.RevertReason, "RuleOff(") {
+		t.Errorf("hasLoan=%v protectCheck=%+v, want no loan and the guard's RuleOff refusal (no rule on)", r.HasLoan, r.ProtectCheck)
 	}
 }
 

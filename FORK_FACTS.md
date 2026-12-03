@@ -324,6 +324,19 @@ Test: `TutelaGuardRefusals.t.sol`. (Stand-in) for every row.
 | Guard off with no Tutela site, one call from the borrower's wallet: TakerPositionManager 0x8481204E528735aF2F3391AD98f36E757A56D695 `approveWithdraw(spoke 0x17905Db0e4A3514467539956c084180616AE7B8D, reserveId of the guarded stock, spender = the guard, amount 0)`. The allowance left becomes 0 and every protect refuses `RepayBelowMinimum(0, 5e6)`. The guard's rule stays on (`ruleOf(borrower).active`), so a status must read the allowance too. | `test_guardOffWithNoSite_takerApproveWithdrawZero_protectIsRefused` |
 | The borrower supplies then withdraws all of a non-guarded stock and turns its collateral flag off with `spoke.setUsingAsCollateral(reserveId, false, borrower)`. A stranger's 1 unit supplied on the borrower's behalf through the Giver leaves the flag off, and a pause of that stock does not stop protect. With the flag left on (Aave keeps it on after a full withdraw), the stranger's 1 unit makes protect refuse `ReservePaused` during the pause. | `test_flagTurnedOff_*`, `test_flagLeftOn_*` |
 
+## Deploy and walking path
+
+Owner: the wiring. Block 62,300,000. Run: `FORK_PORT=<port> ./scripts/deploy-fork.sh`, then `./scripts/check-deployed-code.sh`.
+
+| Fact | Evidence |
+| --- | --- |
+| `deploy-fork.sh` deploys only the real guard. It writes `config/deployments/fork.json` (guard address, deploy block) and `config/abi/TutelaGuard.json` (the Foundry build's ABI, equal to `forge inspect TutelaGuard abi`). One address and one ABI are the whole shared guard config. | `scripts/deploy-fork.sh`; `TestLoad_forkConfig_namesOneRealGuardAbi` |
+| The code on the fork equals the Foundry build once the 49 immutable byte ranges (`immutableReferences`) are zeroed in the deployed code: both hash to 0xb5ff541464cae48322c6a34ec8407491470d19dba179c026de49e75a915b3863. Unmasked, the two differ (the deployed code holds the constructor's values). | `scripts/check-deployed-code.sh`, `scripts/check-deployed-code.test.sh` |
+| The guard pays the tip to its caller, and USDC refuses a transfer to the zero address (`ERC20: transfer to the zero address`). A protect check called from the zero address fails for a loan that can be protected; the page's check calls from a fixed non-zero address. | `TestLoanRoute_stagedLoanUnderTrigger_showsHealthFactorAndProtectWouldSucceed` |
+| A loan staged for the guard is armed without a signature, because an Anvil dev account carries delegation code on Base and the setup signature fails (see Page and wallet). `fork.ArmGuard` writes the rule into the guard's storage (the rules mapping sits at slot 21) and sends the Giver and Taker approvals and the Taker withdraw allowance as direct calls from the impersonated borrower. The rule reads back through `ruleOf`, field by field. | `TestArmGuard_onFork_ruleReadsBackFieldByField_andProtectPreviewRuns` |
+| A keeper protect on an armed staged loan (rule 1.15 / 1.25, allowance 10 NVDAc) goes through and the guard emits `Receipt` with the health factor after above the 1.15 trigger. (Stand-in) | `TestLoanRoute_afterKeeperProtect_listsTheGuardsReceipt` |
+| An address with no rule is refused with `RuleOff()`. | `TestProtectOnce_noRule_reportsTheGuardsRefusalAndSendsNothing` |
+
 ## Page and wallet
 
 Owner: the loan page. Test: `web/e2e/loan-guard.spec.ts` (run by the verify skill), block 62,300,000.

@@ -135,17 +135,17 @@ func (r *Reader) readGuard(ctx context.Context, borrower common.Address) (GuardV
 	if v.HasLoan {
 		v.HealthFactor = data.HealthFactor
 	}
-	guard := cfg.GuardSetup
-	if v.Giver, err = readAddress(ctx, eth, cfg.GuardSetupABI, guard, "giver"); err != nil {
+	guard := cfg.Guard
+	if v.Giver, err = readAddress(ctx, eth, cfg.GuardABI, guard, "giver"); err != nil {
 		return GuardView{}, err
 	}
-	if v.Taker, err = readAddress(ctx, eth, cfg.GuardSetupABI, guard, "taker"); err != nil {
+	if v.Taker, err = readAddress(ctx, eth, cfg.GuardABI, guard, "taker"); err != nil {
 		return GuardView{}, err
 	}
-	if v.Limits, err = readLimits(ctx, eth, cfg.GuardSetupABI, guard); err != nil {
+	if v.Limits, err = readLimits(ctx, eth, cfg.GuardABI, guard); err != nil {
 		return GuardView{}, err
 	}
-	if v.Rule, err = readRule(ctx, eth, cfg.GuardSetupABI, guard, borrower); err != nil {
+	if v.Rule, err = readRule(ctx, eth, cfg.GuardABI, guard, borrower); err != nil {
 		return GuardView{}, err
 	}
 	if v.GiverApproved, err = isPositionManager(ctx, eth, cfg.Spoke, borrower, v.Giver); err != nil {
@@ -181,7 +181,7 @@ func (r *Reader) readRuleFigures(ctx context.Context, borrower common.Address, v
 	eth, cfg := r.eth, r.cfg
 	stock := big.NewInt(int64(v.Rule.GuardedStock))
 	var err error
-	if v.AllowanceLeft, err = readUint(ctx, eth, guardReadABI, v.Taker, "withdrawAllowance", cfg.Spoke, stock, borrower, cfg.GuardSetup); err != nil {
+	if v.AllowanceLeft, err = readUint(ctx, eth, guardReadABI, v.Taker, "withdrawAllowance", cfg.Spoke, stock, borrower, cfg.Guard); err != nil {
 		return err
 	}
 	if v.Supplied, err = readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserSuppliedAssets", stock, borrower); err != nil {
@@ -301,19 +301,19 @@ func reserveIsPaused(v any) bool {
 // previewProtect asks the guard what protect would do now. It returns the decoded refusal, or "" and the plan when
 // protect would run. Refusals that are not market causes (see notMarketCauses) give "" and no plan.
 func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (string, *ProtectPreview, error) {
-	input, err := previewProtectInput(r.cfg.GuardSetupABI, borrower)
+	input, err := previewProtectInput(r.cfg.GuardABI, borrower)
 	if err != nil {
 		return "", nil, err
 	}
-	out, err := r.eth.CallContract(ctx, ethereum.CallMsg{To: &r.cfg.GuardSetup, Data: input}, nil)
+	out, err := r.eth.CallContract(ctx, ethereum.CallMsg{To: &r.cfg.Guard, Data: input}, nil)
 	if err == nil {
-		preview, err := decodeProtectPreview(r.cfg.GuardSetupABI, out)
+		preview, err := decodeProtectPreview(r.cfg.GuardABI, out)
 		return "", preview, err
 	}
 	if !isRevert(err) {
 		return "", nil, rpcerr.Safe(err)
 	}
-	return stuckReason(revertReason(r.cfg.GuardSetupABI, err)), nil, nil
+	return stuckReason(revertReason(r.cfg.GuardABI, err)), nil, nil
 }
 
 // notMarketCauses are the guard's refusals that do not mean protect is stuck: the loan is above its trigger, the
@@ -366,14 +366,14 @@ func decodeProtectPreview(guardABI abi.ABI, out []byte) (*ProtectPreview, error)
 	return &ProtectPreview{Repay: plan.Repay, Slice: plan.Slice}, nil
 }
 
-// largestRepay is the caller repay amount that leaves the size to the guard: it repays the smaller of the
+// LargestRepay is the caller repay amount that leaves the size to the guard: it repays the smaller of the
 // caller amount and its own computed repay, so 2^256 - 1 always gives the computed repay.
-var largestRepay = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
+var LargestRepay = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
 
 // previewProtectInput is the previewProtect call data for the borrower: no zero-tip request, and the largest
 // caller repay amount, so the preview shows the guard's own plan.
 func previewProtectInput(guardABI abi.ABI, borrower common.Address) ([]byte, error) {
-	return guardABI.Pack("previewProtect", borrower, false, largestRepay)
+	return guardABI.Pack("previewProtect", borrower, false, LargestRepay)
 }
 
 func readRule(ctx context.Context, eth *ethclient.Client, a abi.ABI, guard, borrower common.Address) (Rule, error) {
