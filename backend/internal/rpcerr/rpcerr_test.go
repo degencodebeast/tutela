@@ -2,6 +2,8 @@ package rpcerr
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -27,6 +29,25 @@ func TestSafe_transportErrorNamesCancelAndTimeout(t *testing.T) {
 			}
 			if strings.Contains(got.Error(), "key-1234") {
 				t.Fatal("result holds the URL")
+			}
+		})
+	}
+}
+
+// The result never holds a part of the URL or its path, in the cancelled, the deadline and the plain case.
+func TestSafe_transportErrorNeverHoldsUrlParts(t *testing.T) {
+	const full = "https://rpc.example.invalid/v2/abcd1234secret"
+	for name, cause := range map[string]error{
+		"cancelled": context.Canceled,
+		"deadline":  context.DeadlineExceeded,
+		"plain":     errors.New("dial tcp rpc.example.invalid:443: connection refused"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := Safe(fmt.Errorf("read: %w", &url.Error{Op: "Post", URL: full, Err: cause})).Error()
+			for _, part := range []string{"example", "invalid", "abcd1234", "secret", "v2", "https", "dial", "refused", "443"} {
+				if strings.Contains(got, part) {
+					t.Fatalf("%q holds %q", got, part)
+				}
 			}
 		})
 	}
