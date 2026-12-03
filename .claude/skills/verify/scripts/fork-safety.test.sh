@@ -44,6 +44,25 @@ echo "$out" | grep -q "cannot read the free percentage" && ok "clear message for
 printf '#!/bin/sh\nexit 1\n' > "$tmp/fakebin/memory_pressure"
 timeout 3 env PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1
 check "failing memory_pressure waits (fail closed)" "$?" 124
+# swap is logged when the job starts, never a trigger. Fake sysctl on PATH.
+printf '#!/bin/sh\ncat "$MP_OUT"\n' > "$tmp/fakebin/memory_pressure"
+printf '#!/bin/sh\ncat "$SW_OUT"\n' > "$tmp/fakebin/sysctl"; chmod +x "$tmp/fakebin/sysctl"
+export SW_OUT="$tmp/sw"
+mp 42; echo "vm.swapusage: total = 18432.00M  used = 17692.69M  free = 739.31M  (encrypted)" > "$SW_OUT"
+out="$(guard 2>&1)"; rc=$?
+check "swap readable: the job starts" "$rc" 0
+echo "$out" | grep -q "memory: 42% free, swap used 17692.69M of 18432.00M; the job starts" && ok "start line has the free percentage and swap used of total" || bad "start line missing: $out"
+echo "no swap line here" > "$SW_OUT"
+out="$(guard 2>&1)"; rc=$?
+check "swap unreadable: the job still starts" "$rc" 0
+echo "$out" | grep -q "memory: 42% free, swap used unknown; the job starts" && ok "unreadable swap is logged as unknown" || bad "unknown line missing: $out"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/fakebin/sysctl"
+out="$(guard 2>&1)"; rc=$?
+check "failing sysctl: the job still starts" "$rc" 0
+echo "$out" | grep -q "swap used unknown" && ok "failing sysctl is logged as unknown" || bad "unknown line missing: $out"
+echo "vm.swapusage: total = 18432.00M  used = 18400.00M  free = 32.00M  (encrypted)" > "$SW_OUT"; printf '#!/bin/sh\ncat "$SW_OUT"\n' > "$tmp/fakebin/sysctl"
+mp 29; timeout 3 env PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1
+check "high swap with 29% free still waits (swap is no trigger)" "$?" 124
 # the setting is one named value, and a bad value is refused
 printf '#!/bin/sh\ncat "$MP_OUT"\n' > "$tmp/fakebin/memory_pressure"; mp 50
 HEAVY_MEM_FREE_PCT=60 timeout 3 env PATH="$tmp/fakebin:$PATH" HEAVY_MEM_POLL_SECS=1 bash -c '. "$1/scripts/mem-floor.sh"; wait_for_memory' _ "$repo" >/dev/null 2>&1
