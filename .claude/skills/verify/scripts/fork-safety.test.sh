@@ -75,6 +75,10 @@ echo "$out" | grep -q "example\|abcd1234\|zzz9\|secret" && bad "fork log filter 
 echo "$out" | grep -q "^plain line 127.0.0.1$" && ok "fork log filter keeps unrelated lines" || bad "unrelated line changed: $out"
 out="$(printf 'rpc.example.invalid/v2/abcd1234secret\n' | env -u BASE_RPC_URL "$repo/scripts/fork-log-filter.sh")"
 [ "$out" = "rpc.example.invalid/v2/abcd1234secret" ] && ok "fork log filter with no RPC variable only matches URLs" || bad "unset variable case: $out"
+# A key before the host (userinfo) and an upper-case host: the value and the host are matched as written and in any case.
+fake_user="https://KEYSECRET9@rpc.example.invalid/v2/x"
+out="$(printf 'src KEYSECRET9@rpc.example.invalid/v2/x end\nhost RPC.Example.INVALID:443/v9/y end\n' | BASE_RPC_URL="$fake_user" "$repo/scripts/fork-log-filter.sh")"
+echo "$out" | grep -qi "KEYSECRET9\|example\|invalid" && bad "fork log filter leaked a userinfo or upper-case host: $out" || ok "fork log filter redacts a userinfo key and an upper-case host"
 out="$(printf 'a line\n' | FORK_LOG_TS=1 "$repo/scripts/fork-log-filter.sh")"
 echo "$out" | grep -Eq "^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6} a line$" && ok "fork log filter stamps each line when FORK_LOG_TS is set" || bad "stamp missing: $out"
 grep -q "fork-log-filter.sh" "$repo/scripts/start-fork.sh" && ok "start-fork.sh sends FORK_LOG output through the filter" || bad "start-fork.sh does not use the filter"

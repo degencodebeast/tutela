@@ -16,10 +16,10 @@ exec perl -pe '
     (my $host = $bare) =~ s{^[^@/]*@}{};
     $host =~ s{[/:?#].*$}{};
     @vals = grep { length } ($v, $bare);
-    $host_re = length($host) ? qr{\Q$host\E[^\s"\x27,)]*} : undef;
+    $host_re = length($host) ? qr{\Q$host\E[^\s"\x27,)]*}i : undef;
   }
-  s{\Q$_\E}{<redacted>}g for @vals;
-  s{$host_re}{<redacted>}g if $host_re;
+  for my $x (@vals) { s{\Q$x\E}{<redacted>}gi }
+  s{$host_re}{<redacted>}gi if $host_re;
   s{(?:https?|wss?)://(?!127\.0\.0\.1[:/\s"\x27,)]|127\.0\.0\.1$)[^\s"\x27,)]+}{<redacted>}g;
   if ($stamp) { my ($s, $f) = Time::HiRes::gettimeofday(); $_ = POSIX::strftime("%H:%M:%S", localtime($s)) . sprintf(".%06d ", $f) . $_; }
 '
