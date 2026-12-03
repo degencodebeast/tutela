@@ -72,6 +72,15 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
+# The first guard read of a loan is a cold fork read: the fork fetches the contract state from its upstream. It took 7 s alone
+# and passes the page's 10 s call limit when two forks warm up at once, so the page call was cut and the server logged a 502.
+# Ask for each staged loan's guard read once here, with a long limit, before the browser starts.
+warm_start=$SECONDS
+for who in "$STAGED_BORROWER" "$STAGED_GUARD_BORROWER" "$STAGED_BORROW_ACCOUNT"; do
+  curl -sf -o /dev/null --max-time 120 -H "Authorization: Bearer $TUTELA_API_TOKEN" "$TUTELA_API_URL/api/guard/$who" || { echo "guard warm-up read failed" >&2; exit 1; }
+done
+echo "Guard reads warmed for 3 loans in $((SECONDS - warm_start)) s"
+
 . scripts/mem-floor.sh
 wait_for_memory   # the production build in the next step is a heavy job
 cd web && npm run --silent test:e2e
