@@ -105,9 +105,14 @@ func Dial(ctx context.Context, rpcURL string, cfg config.Config) (*Reader, error
 	return NewReader(client, cfg), nil
 }
 
-// SimulationCaller is the sender of the page's protect check. The guard pays the tip to its caller, and USDC refuses
-// a transfer to the zero address, so a call from the zero address would fail for a loan that can be protected.
-var SimulationCaller = common.HexToAddress("0x000000000000000000000000000000000000dEaD")
+// simulationCaller is the sender of the page's protect check and the keeper's simulations. The guard pays the tip to
+// its caller, and USDC refuses a transfer to the zero address, so a call from the zero address would fail for a loan
+// that can be protected. This address has no code and is not a precompile (it is above 0x100), so the call is a plain
+// call from an account. It is unexported and read through SimulationCaller, so no other package can change it.
+var simulationCaller = common.HexToAddress("0x000000000000000000000000000000000000dEaD")
+
+// SimulationCaller returns the fixed sender of simulated protect calls.
+func SimulationCaller() common.Address { return simulationCaller }
 
 // ErrGuardNotDeployed means the config names no guard. No guard read runs, and no call goes to the zero address.
 var ErrGuardNotDeployed = errors.New("guard not deployed yet")
@@ -244,7 +249,7 @@ func (r *Reader) Receipts(ctx context.Context, borrower common.Address) ([]Recei
 }
 
 func (r *Reader) simulateProtect(ctx context.Context, borrower common.Address) (ProtectCheck, error) {
-	reason, err := SimulateProtect(ctx, r.eth, r.cfg, SimulationCaller, borrower)
+	reason, err := SimulateProtect(ctx, r.eth, r.cfg, simulationCaller, borrower)
 	if err != nil {
 		return ProtectCheck{}, err
 	}
