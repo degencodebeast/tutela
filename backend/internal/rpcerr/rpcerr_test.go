@@ -43,8 +43,10 @@ func TestSafe_transportErrorNeverHoldsUrlParts(t *testing.T) {
 		"plain":     errors.New("dial tcp rpc.example.invalid:443: connection refused"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := Safe(fmt.Errorf("read: %w", &url.Error{Op: "Post", URL: full, Err: cause})).Error()
-			for _, part := range []string{"example", "invalid", "abcd1234", "secret", "v2", "https", "dial", "refused", "443"} {
+			// The URL sits in the url.Error and the inner error's own text holds it too.
+			inner := fmt.Errorf("dial tcp: lookup %s: %w", full, cause)
+			got := Safe(fmt.Errorf("read: %w", &url.Error{Op: "Post", URL: full, Err: inner})).Error()
+			for _, part := range []string{"example", "invalid", "rpc.", "lookup", "abcd1234", "secret", "v2", "https", "dial", "refused", "443"} {
 				if strings.Contains(got, part) {
 					t.Fatalf("%q holds %q", got, part)
 				}
