@@ -256,6 +256,26 @@ Transaction gas = execution + 21,000 + calldata gas. Prices at the pinned block:
 | A protect after which Aave's health factor is at or above the rule's target stops every protect for that borrower for 15 minutes (`InCooldown(endsAt)`); from `endsAt` on it runs again. A protect that leaves the loan under the target starts no cooldown. The budget and the cooldown belong to the borrower and stay through revoke and setup again. (Stand-in) | `TutelaGuardCooldown.t.sol` |
 | The highest trigger, 1.35, works: with the closest target (1.40) and the highest (1.60), protect from just under 1.35 brings the loan to the target. 1.35 is under the page's 1.4 safe limit and 1.35 + 0.05 fits under the 1.6 highest target. (Stand-in) | `TutelaGuardRefusals.t.sol`, `test_highestTrigger_*` |
 
+### The budget window: 2 minutes, not measurable on a fork (R2, Q62, Q69a)
+
+Test: `TutelaGuardWindow.t.sol`. A fork has no arbitrage, so no trader refills a pool after a sale: the fork can show
+the guard's own recovery (the 60 s TWAP and the fee's 120 s mean tick), not the market's. Each test puts the pool at
+the oracle price, borrows a $1.6M loan to health factor 1.02 (rule 1.35 / 1.60), sells one slice at the deploy cap
+through a first guard, moves the Aave oracle to the pool's new price, then tries a second slice at the cap through a
+second guard on the same loan (its own budget unused). (Stand-in)
+
+- After 120 s with no trade, the TWAP equals the pool's price (within 0.01%) and the fee is no higher than before the
+  sale, on every stock tested.
+- AAPLc, AMZNc, GOOGLc, METAc, TSLAc, SPCXc: the first slice leaves less USDC in the pool than one cap. The second
+  slice at the cap is refused `Oversell` at 120 s and at 600 s, the pool asking more than a million times the floor's
+  maximum stock.
+- NVDAc: about 392,756 USDC stays in the pool, but the second slice needs about 0.36% more stock than the floor's
+  maximum (1,550.20 against 1,544.56 NVDAc), at 120 s and at 600 s alike: the deeper liquidity is thinner.
+- MSFTc: its pool holds about one cap of USDC; moved to the oracle price, even the first slice at the cap is refused
+  `Oversell`.
+- So the window stays at its start value, `BUDGET_WINDOW` = 2 minutes: long enough for the TWAP and the fee to settle,
+  with the slice sized by the keeper's simulation. The market's own recovery is not measured.
+
 ### Refusals and the guard off from the wallet alone (Q30, Q39, Q42)
 
 Test: `TutelaGuardRefusals.t.sol`. (Stand-in) for every row.
