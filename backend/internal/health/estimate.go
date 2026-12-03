@@ -17,6 +17,11 @@ type ProtectParams struct {
 	// BandCeilingBps is the guard's band ceiling. The guard sizes the repay as if the whole slice at the floor price (the
 	// reference price less this band) were withdrawn; the unsold part goes back, so the health factor lands above the target.
 	BandCeilingBps int64
+	// MinRepayUSDC is the guard's minimum repay (USDC units). With AllowanceUnits it gives the minimum slice.
+	MinRepayUSDC *big.Int
+	// AllowanceUnits is the allowance of the guarded stock in token units; nil means none is set. The guard caps the repay by
+	// the stock it may withdraw: the smaller of the allowance and the stock supplied.
+	AllowanceUnits *big.Int
 	// SliceCapUSDC is the stock's slice cap in USDC units; nil means no cap.
 	SliceCapUSDC *big.Int
 }
@@ -25,6 +30,8 @@ type ProtectParams struct {
 type Estimate struct {
 	// Reason says why there is no estimate; empty when the figures are set.
 	Reason string
+	// MinSlice is the stock (whole tokens) of one minimum slice, set when the allowance is below it.
+	MinSlice *big.Rat
 	// PriceAtTrigger is the guarded stock's USD price at which the loan reaches the trigger, other collateral fixed.
 	PriceAtTrigger *big.Rat
 	RepayUSD       *big.Rat
@@ -116,8 +123,27 @@ func EstimateProtect(collateral []Collateral, debt Debt, symbol string, trigger,
 	if p.SliceCapUSDC != nil {
 		limit(new(big.Rat).Mul(scaled(p.SliceCapUSDC, debt.Decimals), usd(debt.PriceE8)))
 	}
-	// The slice cannot be more than the stock supplied: its value at the price at the trigger is about k x repay.
-	limit(new(big.Rat).Quo(new(big.Rat).Mul(amount, price), k))
+	// The guard caps the repay by the stock it may withdraw (the smaller of the allowance and the stock supplied): the need
+	// (repay + fee + the largest tip) must fit that stock at the floor price, the reference price less the band ceiling.
+	stockLimit := amount
+	if p.AllowanceUnits != nil {
+		if allowance := scaled(p.AllowanceUnits, guarded.Decimals); allowance.Cmp(stockLimit) < 0 {
+			stockLimit = allowance
+		}
+	}
+	floorPrice := new(big.Rat).Mul(price, bandKeep)
+	needPerRepay := new(big.Rat).Add(big.NewRat(1, 1), big.NewRat(p.FeeBps+p.TipMaxBps, 10_000))
+	if p.AllowanceUnits != nil && p.MinRepayUSDC != nil {
+		minRepay := scaled(p.MinRepayUSDC, debt.Decimals)
+		if debtUSD.Cmp(minRepay) < 0 {
+			minRepay = debtUSD
+		}
+		minSlice := new(big.Rat).Quo(new(big.Rat).Mul(minRepay, needPerRepay), floorPrice)
+		if stockLimit.Cmp(minSlice) < 0 {
+			return Estimate{Reason: "the guard cannot act at this allowance: it is below one minimum slice", MinSlice: minSlice}
+		}
+	}
+	limit(new(big.Rat).Quo(new(big.Rat).Mul(stockLimit, floorPrice), needPerRepay))
 	if capped {
 		tip = tipFor(repay)
 	}

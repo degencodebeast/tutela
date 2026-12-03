@@ -79,3 +79,39 @@ func TestEstimateProtect_tipBoundWinsOverTheMinimumTipOnASmallRepay(t *testing.T
 		t.Errorf("repay %s, want 20.7", s)
 	}
 }
+
+// The guard caps the repay by the stock the allowance lets it withdraw: repay <= allowance x floor price / (1 + fee + largest tip).
+// By hand: 1 NVDAc (allowance) x floor 146.25 (150 less the 2.5% band) / 1.0210 (fee 10 bps + tip bound 200 bps) = 143.24 USDC.
+func TestEstimateProtect_allowanceCapsTheRepayLikeTheGuard(t *testing.T) {
+	collateral := []health.Collateral{stock("NVDAc", 10_00000000, 150, 8000)}
+	p := health.ProtectParams{FeeBps: 10, TipShareBps: 10, TipMaxBps: 200, PoolFeePpm: 1000, BandCeilingBps: 250, MinRepayUSDC: big.NewInt(5_000000), AllowanceUnits: big.NewInt(1_00000000)}
+	got := health.EstimateProtect(collateral, debt(1000_000000), "NVDAc", rat(t, "6/5"), rat(t, "3/2"), p)
+	if got.Reason != "" || !got.Capped {
+		t.Fatalf("reason %q capped %v, want a capped estimate", got.Reason, got.Capped)
+	}
+	if s := got.RepayUSD.FloatString(2); s != "143.24" {
+		t.Errorf("repay %s, want 143.24", s)
+	}
+	if got.StockSold.Cmp(rat(t, "1")) > 0 {
+		t.Errorf("stock sold %s is above the 1 NVDAc allowance", got.StockSold.FloatString(4))
+	}
+	if got.HealthFactorAfter.Cmp(rat(t, "3/2")) >= 0 {
+		t.Errorf("health factor after %s, want under the target", got.HealthFactorAfter.FloatString(3))
+	}
+}
+
+// Below one minimum slice the guard cannot act at all: no figures, and the reason says so. One minimum slice is the withdraw for the
+// smallest repay: 5 x 1.0210 / 146.25 = 0.03491 NVDAc, so 0.01 NVDAc is too little and 0.04 NVDAc is enough.
+func TestEstimateProtect_allowanceBelowOneMinimumSlice_hasNoEstimate(t *testing.T) {
+	collateral := []health.Collateral{stock("NVDAc", 10_00000000, 150, 8000)}
+	p := health.ProtectParams{FeeBps: 10, TipShareBps: 10, TipMaxBps: 200, PoolFeePpm: 1000, BandCeilingBps: 250, MinRepayUSDC: big.NewInt(5_000000)}
+	p.AllowanceUnits = big.NewInt(1_000000)
+	got := health.EstimateProtect(collateral, debt(1000_000000), "NVDAc", rat(t, "6/5"), rat(t, "3/2"), p)
+	if got.Reason == "" || got.RepayUSD != nil || got.StockSold != nil || got.MinSlice == nil || got.MinSlice.FloatString(5) != "0.03491" {
+		t.Errorf("reason %q repay %v min slice %v, want a reason, no figures and a minimum slice of 0.03491", got.Reason, got.RepayUSD, got.MinSlice)
+	}
+	p.AllowanceUnits = big.NewInt(4_000000)
+	if got := health.EstimateProtect(collateral, debt(1000_000000), "NVDAc", rat(t, "6/5"), rat(t, "3/2"), p); got.Reason != "" {
+		t.Errorf("0.04 NVDAc gave %q", got.Reason)
+	}
+}

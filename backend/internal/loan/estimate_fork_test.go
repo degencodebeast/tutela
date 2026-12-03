@@ -3,6 +3,7 @@ package loan_test
 import (
 	"context"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/ethclient"
@@ -35,7 +36,7 @@ func TestReadEstimate_matchesARealProtectOnTheFork_withinTheTolerance(t *testing
 		t.Fatal(err)
 	}
 	reader := loan.NewReader(client, cfg)
-	est, err := reader.ReadEstimate(ctx, borrower, 5, data.HealthFactor, fork.ArmedTarget)
+	est, err := reader.ReadEstimate(ctx, borrower, 5, data.HealthFactor, fork.ArmedTarget, nil)
 	if err != nil {
 		t.Fatalf("estimate: %v", err)
 	}
@@ -64,5 +65,33 @@ func TestReadEstimate_matchesARealProtectOnTheFork_withinTheTolerance(t *testing
 		estimated, rc.StockSold, diff*100, est.RepayUSD.FloatString(2), rc.Repay, est.HealthFactorAfter.FloatString(3), loan.FormatHealthFactor(rc.HealthFactor))
 	if diff > estimateTolerance {
 		t.Errorf("estimate %.0f vs real %s units: %.2f%% apart, tolerance %.0f%%", estimated, rc.StockSold, diff*100, estimateTolerance*100)
+	}
+}
+
+// The allowance the user types caps the estimate as it caps the guard: 0.01 NVDAc is below one minimum slice of the staged
+// loan, so there are no figures and the reason says the guard cannot act at this allowance (the gate's steps, on the fork).
+func TestReadEstimate_allowanceBelowOneMinimumSlice_hasNoFigures_onFork(t *testing.T) {
+	ctx := context.Background()
+	client, cfg := forktest.Setup(t)
+	borrower, err := fork.StageLoan(ctx, client, forktest.RepoRoot(), cfg, forktest.FreshAddress(t), fork.StagedHealthFactor)
+	if err != nil {
+		t.Fatalf("stage loan: %v", err)
+	}
+	data, err := loan.ReadAccountData(ctx, ethclient.NewClient(client), cfg.Spoke, borrower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := loan.NewReader(client, cfg)
+	small, err := reader.ReadEstimate(ctx, borrower, 5, data.HealthFactor, fork.ArmedTarget, big.NewInt(1_000_000)) // 0.01 NVDAc
+	if err != nil {
+		t.Fatal(err)
+	}
+	if small.RepayUSD != nil || small.StockSold != nil || !strings.Contains(small.Reason, "cannot act at this allowance") {
+		t.Errorf("0.01 NVDAc: reason %q repay %v, want no figures", small.Reason, small.RepayUSD)
+	}
+	t.Log(small.Reason)
+	whole, err := reader.ReadEstimate(ctx, borrower, 5, data.HealthFactor, fork.ArmedTarget, big.NewInt(10_00000000)) // 10 NVDAc
+	if err != nil || whole.Reason != "" || whole.StockSold == nil {
+		t.Errorf("10 NVDAc: %v reason %q", err, whole.Reason)
 	}
 }

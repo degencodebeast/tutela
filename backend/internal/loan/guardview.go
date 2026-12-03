@@ -317,7 +317,7 @@ func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (s
 		return "", nil, nil, rpcerr.Safe(err)
 	}
 	refusal := revertReason(r.cfg.GuardABI, err)
-	wait, err := r.readWait(ctx, borrower, refusal)
+	wait, err := r.ReadWait(ctx, borrower, refusal)
 	if err != nil {
 		return "", nil, nil, err
 	}

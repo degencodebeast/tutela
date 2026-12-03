@@ -18,13 +18,27 @@ type receiptReader struct {
 	fakeReader
 	receipts []loan.Receipt
 	estimate loan.EstimateView
+	// seen records the arguments of the last ReadEstimate call; reads counts the calls.
+	seen  *estimateCall
+	reads *int
+}
+
+type estimateCall struct {
+	reserve   int
+	allowance *big.Int
 }
 
 func (r receiptReader) Read(context.Context, common.Address) (loan.View, error) {
 	return loan.View{HasLoan: true, HealthFactor: big.NewInt(1e18), Receipts: r.receipts}, nil
 }
 
-func (r receiptReader) ReadEstimate(context.Context, common.Address, int, *big.Int, *big.Int) (loan.EstimateView, error) {
+func (r receiptReader) ReadEstimate(_ context.Context, _ common.Address, reserve int, _, _, allowance *big.Int) (loan.EstimateView, error) {
+	if r.reads != nil {
+		*r.reads++
+	}
+	if r.seen != nil {
+		*r.seen = estimateCall{reserve, allowance}
+	}
 	return r.estimate, nil
 }
 
@@ -91,5 +105,35 @@ func TestEstimateRoute_figuresAreRoundedTheSafeWay_andAReasonHasNoFigures(t *tes
 	code, _ := get(t, server.New(deployedCfg(), receiptReader{}), "/api/estimate/0x00000000000000000000000000000000000b0b02?reserve=5&trigger=1250000000000000000&target=1150000000000000000")
 	if code != http.StatusBadRequest {
 		t.Errorf("target under trigger: status %d, want 400", code)
+	}
+}
+
+const estimatePath = "/api/estimate/0x00000000000000000000000000000000000b0b02?trigger=1150000000000000000&target=1250000000000000000"
+
+// The typed allowance goes to the reader, and the answer can differ with it; an absent allowance is no cap.
+func TestEstimateRoute_passesTheAllowanceToTheReader(t *testing.T) {
+	var seen estimateCall
+	h := server.New(deployedCfg(), receiptReader{seen: &seen})
+	if code, _ := get(t, h, estimatePath+"&reserve=5&allowance=1000000"); code != http.StatusOK || seen.allowance == nil || seen.allowance.Int64() != 1_000_000 || seen.reserve != 5 {
+		t.Errorf("code %d seen %+v, want reserve 5 and allowance 1000000", code, seen)
+	}
+	seen = estimateCall{}
+	get(t, h, estimatePath+"&reserve=5")
+	if seen.allowance != nil {
+		t.Errorf("allowance %v without the query key, want none", seen.allowance)
+	}
+}
+
+// An unknown reserve, USDC, or a bad allowance is a bad request before any chain read.
+func TestEstimateRoute_badReserveOrAllowance_is400WithNoChainRead(t *testing.T) {
+	reads := 0
+	h := server.New(deployedCfg(), receiptReader{reads: &reads})
+	for _, q := range []string{"&reserve=99", "&reserve=7", "&reserve=-1", "&reserve=x", "&reserve=5&allowance=abc", "&reserve=5&allowance=0", "&reserve=5&allowance=-4"} {
+		if code, body := get(t, h, estimatePath+q); code != http.StatusBadRequest {
+			t.Errorf("%s: status %d (%s), want 400", q, code, body)
+		}
+	}
+	if reads != 0 {
+		t.Errorf("%d chain reads for bad requests, want 0", reads)
 	}
 }

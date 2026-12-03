@@ -17,7 +17,7 @@ import (
 // EstimateReader plays one protect at a trigger for a loan that has no rule yet. A reader that does not implement it
 // leaves the route out.
 type EstimateReader interface {
-	ReadEstimate(ctx context.Context, borrower common.Address, reserveID int, trigger, target *big.Int) (loan.EstimateView, error)
+	ReadEstimate(ctx context.Context, borrower common.Address, reserveID int, trigger, target, allowance *big.Int) (loan.EstimateView, error)
 }
 
 // estimateResponse is the setup estimate. Every number is an estimate and the page says so.
@@ -48,12 +48,25 @@ func registerEstimateRoute(mux *http.ServeMux, cfg config.Config, reader Estimat
 		reserve, errReserve := strconv.Atoi(q.Get("reserve"))
 		trigger, okTrigger := new(big.Int).SetString(q.Get("trigger"), 10)
 		target, okTarget := new(big.Int).SetString(q.Get("target"), 10)
+		if errReserve != nil || !loan.IsStockReserve(reserve) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "not a stock reserve"})
+			return
+		}
+		// The allowance is optional: the typed allowance in token units of the stock. Present but not a number is a bad request.
+		var allowance *big.Int
+		if q.Has("allowance") {
+			var okAllowance bool
+			if allowance, okAllowance = new(big.Int).SetString(q.Get("allowance"), 10); !okAllowance || allowance.Sign() <= 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad allowance"})
+				return
+			}
+		}
 		if errReserve != nil || reserve < 0 || !okTrigger || !okTarget || trigger.Sign() <= 0 || target.Cmp(trigger) <= 0 {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad reserve, trigger or target"})
 			return
 		}
 		started := time.Now()
-		view, err := reader.ReadEstimate(r.Context(), borrower, reserve, trigger, target)
+		view, err := reader.ReadEstimate(r.Context(), borrower, reserve, trigger, target, allowance)
 		if err != nil {
 			log.Printf("estimate read failed for %s after %s: %v", borrower.Hex(), time.Since(started).Round(time.Millisecond), err)
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "chain read failed"})

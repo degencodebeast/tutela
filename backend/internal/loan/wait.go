@@ -2,13 +2,19 @@ package loan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/ethclient"
+
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"tutela/backend/internal/rpcerr"
 )
 
 // WaitKind says which normal wait holds the guard back.
@@ -30,29 +36,42 @@ type Wait struct {
 	BudgetLeft *big.Int
 }
 
-// parseWait reads the guard's decoded refusal. ok is false for any refusal that is not a normal wait.
-func parseWait(reason string) (kind WaitKind, endsAt uint64, ok bool) {
+// waitEndsAt is the argument of InCooldown: "endsAt=<digits>" (the decoder's form) or the bare digits.
+var waitEndsAt = regexp.MustCompile(`^(?:endsAt=)?([0-9]+)$`)
+
+// parseWait reads the guard's decoded refusal. ok is false for a refusal that is not a normal wait. A refusal that names a
+// wait but whose value cannot be read is an error: the page must not show it as on, off or stuck.
+func parseWait(reason string) (kind WaitKind, endsAt uint64, ok bool, err error) {
 	if strings.HasPrefix(reason, "WindowBudgetUsed(") {
-		return WaitWindow, 0, true
+		return WaitWindow, 0, true, nil
 	}
-	if args, found := strings.CutPrefix(reason, "InCooldown("); found {
-		end, err := strconv.ParseUint(strings.TrimPrefix(strings.TrimSuffix(args, ")"), "endsAt="), 10, 64)
-		if err != nil {
-			return "", 0, false
-		}
-		return WaitCooldown, end, true
+	args, found := strings.CutPrefix(reason, "InCooldown(")
+	if !found {
+		return "", 0, false, nil
 	}
-	return "", 0, false
+	m := waitEndsAt.FindStringSubmatch(strings.TrimSuffix(args, ")"))
+	if m == nil || !strings.HasSuffix(args, ")") {
+		return "", 0, false, errors.New("the cooldown refusal cannot be read")
+	}
+	end, err := strconv.ParseUint(m[1], 10, 64)
+	if err != nil {
+		return "", 0, false, errors.New("the cooldown end cannot be read")
+	}
+	return WaitCooldown, end, true, nil
 }
 
 func windowEnd(windowStart, window *big.Int) uint64 {
 	return new(big.Int).Add(windowStart, window).Uint64()
 }
 
-// readWait turns the guard's refusal into a wait. A window wait reads the borrower's budget from the contract: when the
-// window started, how long a window is, and the budget left now.
-func (r *Reader) readWait(ctx context.Context, borrower common.Address, reason string) (*Wait, error) {
-	kind, endsAt, ok := parseWait(reason)
+// ReadWait turns the guard's refusal into a wait. A window wait reads the borrower's budget from the contract: when the
+// window started, how long a window is, and the budget left. The three reads use one block number (the head, read once),
+// so a window that rolls between the calls cannot show a past end with the full budget.
+func (r *Reader) ReadWait(ctx context.Context, borrower common.Address, reason string) (*Wait, error) {
+	kind, endsAt, ok, err := parseWait(reason)
+	if err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, nil
 	}
@@ -60,7 +79,12 @@ func (r *Reader) readWait(ctx context.Context, borrower common.Address, reason s
 		return &Wait{Kind: WaitCooldown, EndsAt: endsAt}, nil
 	}
 	eth, cfg := r.eth, r.cfg
-	out, err := callABI(ctx, eth, cfg.GuardABI, cfg.Guard, "budgetOf", borrower)
+	head, err := eth.BlockNumber(ctx)
+	if err != nil {
+		return nil, rpcerr.Safe(err)
+	}
+	at := new(big.Int).SetUint64(head)
+	out, err := callABIAt(ctx, eth, cfg.GuardABI, cfg.Guard, at, "budgetOf", borrower)
 	if err != nil {
 		return nil, fmt.Errorf("budget: %w", err)
 	}
@@ -68,15 +92,35 @@ func (r *Reader) readWait(ctx context.Context, borrower common.Address, reason s
 	if err != nil {
 		return nil, err
 	}
-	window, err := readUint(ctx, eth, cfg.GuardABI, cfg.Guard, "BUDGET_WINDOW")
+	window, err := uintAt(ctx, eth, cfg.GuardABI, cfg.Guard, at, "BUDGET_WINDOW")
 	if err != nil {
 		return nil, fmt.Errorf("budget window: %w", err)
 	}
-	left, err := readUint(ctx, eth, cfg.GuardABI, cfg.Guard, "budgetLeft", borrower)
+	left, err := uintAt(ctx, eth, cfg.GuardABI, cfg.Guard, at, "budgetLeft", borrower)
 	if err != nil {
 		return nil, fmt.Errorf("budget left: %w", err)
 	}
 	return &Wait{Kind: WaitWindow, EndsAt: windowEnd(start, window), BudgetLeft: left}, nil
+}
+
+func uintAt(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Address, block *big.Int, method string, args ...any) (*big.Int, error) {
+	out, err := callABIAt(ctx, eth, a, to, block, method, args...)
+	if err != nil {
+		return nil, err
+	}
+	return out[0].(*big.Int), nil
+}
+
+func callABIAt(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Address, block *big.Int, method string, args ...any) ([]any, error) {
+	input, err := a.Pack(method, args...)
+	if err != nil {
+		return nil, err
+	}
+	out, err := eth.CallContract(ctx, ethereum.CallMsg{To: &to, Data: input}, block)
+	if err != nil {
+		return nil, rpcerr.Safe(err)
+	}
+	return a.Unpack(method, out)
 }
 
 // budgetWindowStart is the windowStart member of the Budget struct that budgetOf returns.
