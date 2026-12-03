@@ -1,9 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test as base } from "@playwright/test";
+import { redactSecrets } from "../lib/redactCapture";
 import { rpcLog } from "./rpcLog";
 
 const RPC = process.env.TUTELA_RPC_URL ?? "";
+// Everything this file writes goes through this first: the fork source (BASE_RPC_URL, read here, never written) and any non-local URL
+// are replaced before a byte reaches the disk. A fork error answer can name the source.
+const redact = (text: string) => redactSecrets(text, process.env.BASE_RPC_URL ?? "");
 async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
   const body = (await res.json()) as { result?: T; error?: { message: string } };
@@ -18,7 +22,7 @@ async function rpc<T>(method: string, params: unknown[]): Promise<T> {
 //   writes.json     the receipt and the block (number and time) of every transaction the page sent through its wallet
 //                   and of every write the test sent itself, with the time each was sent
 //   page.aria.yml   the page's text as a screen reader sees it, and failure.png the page as it looked
-// Playwright's own trace (config: retain-on-failure) is written beside them.
+// Everything written here is redacted first (lib/redactCapture.ts). Playwright's own trace (config: retain-on-failure) is written beside them.
 type PollLine = { start: string; end: string | null; ms: number | null; what: string; status: number | string | null; answer?: string };
 
 /** The page's requests that matter for a poll log: its own server's routes and the fork's JSON-RPC. No query, no address. */
@@ -62,7 +66,10 @@ export const test = base.extend<{ failureCapture: void }>({
         const line = open.get(res.request());
         close(res.request(), res.status());
         // What a fork read answered, shortened ("null" for a receipt not yet mined): a hung wait shows whether the page was told.
-        if (line && line.what.startsWith("rpc ")) void res.text().then((t) => (line.answer = t.length > 160 ? `${t.slice(0, 160)}...` : t), () => {});
+        if (line && line.what.startsWith("rpc ")) void res.text().then((t) => {
+          const clean = redact(t);
+          line.answer = clean.length > 160 ? `${clean.slice(0, 160)}...` : clean;
+        }, () => {});
       });
       page.on("requestfailed", (req) => close(req, `failed: ${req.failure()?.errorText ?? "unknown"}`));
       page.on("console", (m) => console_.push({ at: new Date().toISOString(), text: `${m.type()}: ${m.text()}` }));
@@ -73,7 +80,7 @@ export const test = base.extend<{ failureCapture: void }>({
 
       if (testInfo.status === testInfo.expectedStatus) return;
       const dir = testInfo.outputDir;
-      const put = (name: string, value: unknown) => writeFileSync(path.join(dir, name), typeof value === "string" ? value : `${JSON.stringify(value, null, 2)}\n`);
+      const put = (name: string, value: unknown) => writeFileSync(path.join(dir, name), redact(typeof value === "string" ? value : `${JSON.stringify(value, null, 2)}\n`));
       const attempt = async <T>(f: () => Promise<T>): Promise<T | string> => {
         try {
           return await f();

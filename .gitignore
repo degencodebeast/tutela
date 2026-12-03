@@ -10,3 +10,4 @@ broadcast/
 web/test-results/
 web/playwright-report/
 web/AGENTS.md
+logs/

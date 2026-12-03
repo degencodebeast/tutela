@@ -64,6 +64,8 @@ export type Mounted = {
   tree: () => ReactNode;
   /** Runs the queued state changes and effects, and waits for the promises that are already resolved. */
   settle: () => Promise<void>;
+  /** Runs every effect cleanup, as React does when the panel leaves the screen. */
+  unmount: () => void;
 };
 
 /** Calls `panel(props)` and keeps its hook state. Effects run after each render, as in React. */
@@ -91,6 +93,12 @@ export function mount<P>(panel: (props: P) => ReactElement, props: P): Mounted {
   f.dirty = true;
   f.run();
   return {
+    unmount: () => {
+      for (const h of f.hooks) {
+        const slot = h as Partial<EffectSlot> | null;
+        if (slot && typeof slot === "object" && typeof slot.cleanup === "function") slot.cleanup();
+      }
+    },
     tree: () => output,
     settle: async () => {
       for (let n = 0; n < 20; n++) {

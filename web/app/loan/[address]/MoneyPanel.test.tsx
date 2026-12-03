@@ -59,4 +59,33 @@ describe("MoneyPanel and the health factor after read", () => {
     await panel.settle();
     expect(readsFor("2000000")).toBe(1);
   });
+
+  it("cancels a read that has not started when the panel goes away or a send starts", async () => {
+    const panel = mount(MoneyPanel, { view, wallet: {} as never, walletReady: true, tab: "repay" as const, onTab: vi.fn(), onChanged: vi.fn() });
+    const amount = () => find(panel.tree(), (p) => p.id === "money-amount").props as { onChange: (e: unknown) => void };
+    amount().onChange({ target: { value: "1" } });
+    await panel.settle();
+    vi.advanceTimersByTime(300);
+    await panel.settle();
+    amount().onChange({ target: { value: "2" } });
+    await panel.settle();
+    vi.advanceTimersByTime(100); // a read for 2 is pending
+    sendRepay.mockReturnValue(new Promise(() => {}));
+    void (find(panel.tree(), (p) => p.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
+    await panel.settle();
+    vi.advanceTimersByTime(5_000);
+    await panel.settle();
+    expect(readsFor("2000000")).toBe(1); // the send's own fresh read, not a second from the cancelled timer
+    panel.unmount();
+  });
+
+  it("a read that has not started does not go out after the panel goes away", async () => {
+    const panel = mount(MoneyPanel, { view, wallet: {} as never, walletReady: true, tab: "repay" as const, onTab: vi.fn(), onChanged: vi.fn() });
+    (find(panel.tree(), (p) => p.id === "money-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
+    await panel.settle();
+    vi.advanceTimersByTime(100);
+    panel.unmount();
+    vi.advanceTimersByTime(5_000);
+    expect(readsFor("1000000")).toBe(0);
+  });
 });

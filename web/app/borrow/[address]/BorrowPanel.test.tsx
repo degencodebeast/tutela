@@ -66,4 +66,35 @@ describe("BorrowPanel and the health factor after read", () => {
     await panel.settle();
     expect(readsFor("2000000")).toBe(1);
   });
+
+  it("cancels a read that has not started when the panel goes away or a send starts", async () => {
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const input = (id: string) => find(panel.tree(), (p) => p.id === id).props as { onChange: (e: unknown) => void };
+    input("borrow-amount").onChange({ target: { value: "1" } });
+    await panel.settle();
+    vi.advanceTimersByTime(100); // the debounced read is pending
+    panel.unmount();
+    vi.advanceTimersByTime(5_000);
+    expect(readsFor("1000000")).toBe(0);
+  });
+
+  it("a send that starts while a read is pending cancels it: only the send's own read goes out", async () => {
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const input = (id: string) => find(panel.tree(), (p) => p.id === id).props as { onChange: (e: unknown) => void };
+    input("borrow-amount").onChange({ target: { value: "1" } });
+    await panel.settle();
+    vi.advanceTimersByTime(300);
+    await panel.settle();
+    (find(panel.tree(), (p) => p.type === "checkbox").props as { onChange: (e: unknown) => void }).onChange({ target: { checked: true } });
+    await panel.settle();
+    input("borrow-amount").onChange({ target: { value: "2" } });
+    await panel.settle();
+    vi.advanceTimersByTime(100); // a read for 2 is pending
+    sendBorrow.mockReturnValue(new Promise(() => {}));
+    void (find(panel.tree(), (p) => p.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
+    await panel.settle();
+    vi.advanceTimersByTime(5_000);
+    await panel.settle();
+    expect(readsFor("2000000")).toBe(1); // the send's own fresh read, not a second from the cancelled timer
+  });
 });
