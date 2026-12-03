@@ -45,4 +45,23 @@ printf '#!/bin/sh\nexec true\n' > "$t3/.git/hooks/pre-commit"; chmod +x "$t3/.gi
 (cd "$t3" && ./scripts/install-hooks.sh >/dev/null 2>&1)
 printf '// %s\n' "$(q 67c)" > "$t3/b.txt"; git -C "$t3" add b.txt
 git -C "$t3" commit -q -m m >/dev/null 2>&1 && bad "an exec hook skipped the scan" || ok "a hook ending in exec still runs the scan"
+# A hook whose first line has no trailing newline: the block must not join the #! line, so git can still run the hook.
+t4="$(mktemp -d)"; trap 'rm -rf "$t" "$t2" "$t3" "$t4" "$t5"' EXIT
+git -C "$t4" init -q; git -C "$t4" config user.email t@example.invalid; git -C "$t4" config user.name t
+mkdir -p "$t4/scripts"; cp "$here/qid-scan.sh" "$here/install-hooks.sh" "$t4/scripts/"
+printf '#!/bin/sh' > "$t4/.git/hooks/pre-commit"; chmod +x "$t4/.git/hooks/pre-commit"
+(cd "$t4" && ./scripts/install-hooks.sh >/dev/null 2>&1)
+[ "$(sed -n 1p "$t4/.git/hooks/pre-commit")" = "#!/bin/sh" ] && ok "a first line without a newline stays on its own line" || bad "the block joined the first line: $(sed -n 1p "$t4/.git/hooks/pre-commit")"
+printf 'a\n' > "$t4/a.txt"; git -C "$t4" add a.txt
+git -C "$t4" commit -q -m m >/dev/null 2>&1 && ok "git runs a hook that had no trailing newline" || bad "git could not run the hook"
+# A symlinked hook stays a symlink: the install refuses, says why, and changes neither the link nor its target.
+t5="$(mktemp -d)"
+git -C "$t5" init -q
+mkdir -p "$t5/scripts"; cp "$here/qid-scan.sh" "$here/install-hooks.sh" "$t5/scripts/"
+printf '#!/bin/sh\nexit 0\n' > "$t5/shared-hook"; chmod +x "$t5/shared-hook"; ln -s "$t5/shared-hook" "$t5/.git/hooks/pre-commit"
+shared_before="$(cksum < "$t5/shared-hook")"
+(cd "$t5" && ./scripts/install-hooks.sh > "$t5/out" 2>&1); rc=$?
+[ -L "$t5/.git/hooks/pre-commit" ] && ok "a symlinked hook is still a symlink" || bad "the symlink became a plain file"
+[ "$(cksum < "$t5/shared-hook")" = "$shared_before" ] && ok "the symlink's target is unchanged" || bad "the symlink's target was changed"
+[ "$rc" != 0 ] && grep -qi "symlink" "$t5/out" && ok "the refusal says it is a symlink" || bad "no refusal (rc $rc): $(cat "$t5/out")"
 exit $fail
