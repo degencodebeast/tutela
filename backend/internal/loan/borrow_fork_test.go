@@ -111,25 +111,45 @@ func TestReadBorrowAfter_matchesAavesHealthFactorAfterTheRealDepositAndBorrow(t 
 
 // The USDC borrow rate equals the Hub's own figure, read here with a separate call: the hub and asset id typed from
 // the pinned block (hub 0xa4d5...864E, asset 7), no part of the reader's own lookup. The rate moves a little with
-// each block (interest), so both reads are at the same head: no block is mined in between.
+// each block (interest), and the fork mines a block every second, so a cold first read can span blocks. The reader reads at the
+// head, so the test reads the head before and after the reader and reads the hub at the first head; the pair counts only when the
+// head did not move in between (then the reader read at that same block). A pair that spans a block is read again.
 func TestReadBorrowRate_equalsTheHubsDrawnRate(t *testing.T) {
 	client, cfg := forktest.Setup(t)
 	ctx := context.Background()
-	got, err := loan.NewReader(client, cfg).ReadBorrowRate(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	eth := ethclient.NewClient(client)
 	hub := common.HexToAddress("0xa4d5947Eb727A052bae69C593FfC84247EC9864E")
 	hubABI, err := abi.JSON(strings.NewReader(`[{"type":"function","name":"getAssetDrawnRate","stateMutability":"view","inputs":[{"name":"assetId","type":"uint256"}],"outputs":[{"name":"","type":"uint256"}]}]`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	input, _ := hubABI.Pack("getAssetDrawnRate", big.NewInt(7))
-	out, err := ethclient.NewClient(client).CallContract(ctx, callMsg(hub, input), nil)
-	if err != nil {
-		t.Fatal(err)
+	var got, want *big.Int
+	for attempt := 0; ; attempt++ {
+		if attempt == 10 {
+			t.Fatal("the head moved during every one of 10 attempts")
+		}
+		first, err := eth.BlockNumber(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err = loan.NewReader(client, cfg).ReadBorrowRate(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := eth.CallContract(ctx, callMsg(hub, input), new(big.Int).SetUint64(first))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = new(big.Int).SetBytes(out)
+		last, err := eth.BlockNumber(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if last == first {
+			break
+		}
 	}
-	want := new(big.Int).SetBytes(out)
 	if got.Cmp(want) != 0 {
 		t.Errorf("rate %s, want %s", got, want)
 	}
