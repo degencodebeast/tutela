@@ -42,3 +42,15 @@ func TestKeeperBinary_refusesAKeyFileWiderThan0400_beforeAnyNetworkCall(t *testi
 		}
 	}
 }
+
+// The main path builds every RPC client with keeper.DialClient (a deadline on each request), never a plain dial.
+func TestKeeperMain_buildsItsClientsWithDialClient(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	if !strings.Contains(text, "keeper.DialClient(ctx, u, perRequest)") || strings.Contains(text, "rpc.DialContext(") {
+		t.Error("main.go does not build its RPC clients with keeper.DialClient")
+	}
+}

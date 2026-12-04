@@ -8,9 +8,11 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+	"tutela/backend/internal/rpcerr"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -553,5 +555,33 @@ func TestReplace_threeBumpsFitUnderTheCap_theLastReachesIt_theFourthIsRefused(t 
 	}
 	if _, err := chain.Replace(ctx, prev, addr(1), false, big.NewInt(1)); !errors.Is(err, ErrCostCap) {
 		t.Errorf("the fourth bump: %v, want ErrCostCap", err)
+	}
+}
+
+// One request to a node that never answers ends at the per-request deadline, with no context deadline from the caller.
+func TestDialClient_aSingleRequest_endsAtThePerRequestDeadline(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	client, err := DialClient(context.Background(), srv.URL, 300*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	var out string
+	err = client.CallContext(context.Background(), &out, "eth_blockNumber") // no deadline from the caller
+	if err == nil {
+		t.Fatal("an unanswered request was not an error")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("the request took %s with a 300 ms per-request deadline", took)
+	}
+	if strings.Contains(rpcerr.Safe(err).Error(), srv.URL) {
+		t.Error("the error holds the address")
 	}
 }
