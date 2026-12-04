@@ -418,3 +418,111 @@ func TestInFlight_aDroppedTransaction_atTheCap_stuckAlert(t *testing.T) {
 		t.Fatalf("alerts %+v", r.alerts.got)
 	}
 }
+
+// The recheck at the wait limit fails for a reason that is not a guard error (a plain revert string, as an eth_call that runs
+// out of gas gives): nothing is decided. The pending protect is kept, not cancelled, and the recheck runs again next block.
+func TestInFlight_recheckFailsForANonGuardReason_keepsTheProtect_noCancel(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.hold = true
+	r.tick(2)
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult {
+		return loan.SimResult{Name: "Error", Reason: "IG"} // out of gas inside the eth_call
+	}
+	r.ticks(14, 2)
+	if len(r.f.cancels) != 0 || len(r.f.replaced) != 0 || !r.k.busy() {
+		t.Fatalf("cancels %d replaced %d busy %v: a failed recheck must keep the pending protect", len(r.f.cancels), len(r.f.replaced), r.k.busy())
+	}
+	if s := r.k.Status(b); s.Failures > 3 {
+		t.Errorf("status %+v", s)
+	}
+	// The recheck works again: now it replaces (the loan still needs protection).
+	r.f.simulate = newFake().simulate
+	r.tick(2)
+	if len(r.f.replaced) != 1 || len(r.f.cancels) != 0 {
+		t.Errorf("replaced %d cancels %d after the recheck worked", len(r.f.replaced), len(r.f.cancels))
+	}
+}
+
+func TestInFlight_recheckReadFails_keepsTheProtect(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.hold = true
+	r.tick(2)
+	r.f.loansErr = errors.New("rpc transport error")
+	r.ticks(14, 2)
+	if len(r.f.cancels) != 0 || !r.k.busy() {
+		t.Errorf("cancels %d busy %v", len(r.f.cancels), r.k.busy())
+	}
+}
+
+// Only a guard error or a recovered loan cancels: a decoded guard refusal at the wait limit cancels.
+func TestInFlight_guardRefusesAtTheWaitLimit_cancels(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.hold = true
+	r.tick(2)
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult {
+		return refuse("ReservePaused", "ReservePaused(reserveId=5)")
+	}
+	r.ticks(10, 2)
+	if len(r.f.cancels) != 1 {
+		t.Errorf("cancels %d, want the guard's refusal to cancel the pending protect", len(r.f.cancels))
+	}
+}
+
+// Every watched loan has one decision line in every cycle: above its trigger, protect ready, waiting behind which loan,
+// waiting in a cooldown, refused with the reason, a protect in flight.
+func TestLogs_everyWatchedLoanHasOneDecisionLinePerCycle(t *testing.T) {
+	r := newRig(t)
+	a, b, c, d := addr(1), addr(2), addr(3), addr(4)
+	for _, x := range []common.Address{a, b, c, d} {
+		r.f.under(x)
+	}
+	lc := r.f.loans[c]
+	lc.HealthFactor = big.NewInt(1.30e18) // above its trigger
+	r.f.loans[c] = lc
+	ld := r.f.loans[d]
+	ld.HealthFactor = big.NewInt(1.06e18) // the lowest: goes first
+	r.f.loans[d] = ld
+	r.tick(2)
+	want := map[common.Address]string{a: "waits behind loan " + d.Hex(), b: "waits behind loan " + d.Hex(), c: "above its trigger", d: "protect sent"}
+	for who, text := range want {
+		found := 0
+		for _, l := range r.logs {
+			if strings.HasPrefix(l, "cycle block") && strings.Contains(l, "loan "+who.Hex()+" health factor") {
+				found++
+				if !strings.Contains(l, text) {
+					t.Errorf("loan %s line %q does not say %q", who.Hex(), l, text)
+				}
+			}
+		}
+		if found != 1 {
+			t.Errorf("loan %s has %d decision lines, want 1", who.Hex(), found)
+		}
+	}
+}
+
+// While a protect is in flight, every watched loan still has a line in each cycle.
+func TestLogs_whileAProtectIsInFlight_everyWatchedLoanStillHasALine(t *testing.T) {
+	r := newRig(t)
+	a, b := addr(1), addr(2)
+	r.f.under(a)
+	r.f.under(b)
+	r.f.hold = true
+	r.tick(2)
+	r.logs = nil
+	r.tick(2)
+	for _, who := range []common.Address{a, b} {
+		n := 0
+		for _, l := range r.logs {
+			if strings.HasPrefix(l, "cycle block") && strings.Contains(l, "loan "+who.Hex()+" waits") {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("loan %s has %d lines while a protect is in flight, want 1", who.Hex(), n)
+		}
+	}
+}

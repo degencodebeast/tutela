@@ -148,3 +148,14 @@ func (e *env) noKeyInLogs(t *testing.T) {
 }
 
 var _ = keeper.KindWatching
+
+// kc is a client of the fork with the keeper's own per-request deadline (keeper.DialClient).
+func (e *env) kc(t *testing.T) *rpc.Client {
+	t.Helper()
+	c, err := keepertest.DialFork(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	return c
+}

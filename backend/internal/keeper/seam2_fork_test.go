@@ -158,7 +158,7 @@ func TestSeam2_oneBatchedCallPerBlock_forManyLoans(t *testing.T) {
 	e.staged(t, hfAbove)
 	e.staged(t, hfAbove)
 	counter, proxied := countingProxy(t, e)
-	rig := keepertest.New(t, proxied, e.cfg)
+	rig := keepertest.NewWith(t, proxied, e.cfg)
 	if err := rig.Keeper.Tick(e.ctx); err != nil { // the first cycle scans the events
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestSeam2_oldFeed_stuckAlertWithReason_afterNFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	hook := newHook(t)
-	rig, err := keepertest.Build(e.ctx, e.client, e.cfg, t.TempDir(), settingsNoBeat(), keeper.NewWebhookAlerter(hook.srv.URL, time.Second), nil)
+	rig, err := keepertest.Build(e.ctx, e.kc(t), e.cfg, t.TempDir(), settingsNoBeat(), keeper.NewWebhookAlerter(hook.srv.URL, time.Second), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -644,7 +644,7 @@ func TestSeam2_aDroppedSend_isResentAtTheSameNonce_underTheCostCap(t *testing.T)
 	nonce0 := e.nonce(t)
 	hook := newHook(t)
 	set := settingsNoBeat()
-	rig, err := keepertest.Build(e.ctx, e.client, e.cfg, t.TempDir(), set, keeper.NewWebhookAlerter(hook.srv.URL, 5*time.Second), nil)
+	rig, err := keepertest.Build(e.ctx, e.kc(t), e.cfg, t.TempDir(), set, keeper.NewWebhookAlerter(hook.srv.URL, 5*time.Second), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -763,7 +763,7 @@ func TestSeam2_restartWithAPendingTransaction_cancelsTheGap_thenProtects(t *test
 	e.manualMining(t)
 	e.tick(t) // the first process sends a protect that stays pending
 	// A new process with the same key: a new keeper on the same account.
-	again, err := keepertest.Reuse(e.ctx, e.client, e.cfg, e.rig)
+	again, err := keepertest.Reuse(e.ctx, e.kc(t), e.cfg, e.rig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -841,7 +841,7 @@ func TestSeam2_cycleTime_warmFork_normalAndPerLoan(t *testing.T) {
 	a, b := e.staged(t, hfAbove), e.staged(t, hfAbove)
 	set := settingsNoBeat()
 	set.Recheck = 0 // re-read a needs-you loan on every cycle
-	rig, err := keepertest.Build(e.ctx, e.client, e.cfg, t.TempDir(), set, nil, nil)
+	rig, err := keepertest.Build(e.ctx, e.kc(t), e.cfg, t.TempDir(), set, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -871,7 +871,7 @@ func TestSeam2_cycleTime_warmFork_normalAndPerLoan(t *testing.T) {
 	if err := fork.SetRuleActive(e.ctx, e.client, e.cfg, b, true); err != nil {
 		t.Fatal(err)
 	}
-	two, err := keepertest.Build(e.ctx, e.client, e.cfg, t.TempDir(), set, nil, nil)
+	two, err := keepertest.Build(e.ctx, e.kc(t), e.cfg, t.TempDir(), set, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -881,7 +881,7 @@ func TestSeam2_cycleTime_warmFork_normalAndPerLoan(t *testing.T) {
 	if err := fork.SendAs(e.ctx, e.client, c, takerOf(t, e), "approveWithdraw", e.cfg.Spoke, big.NewInt(nvdacReserve), e.cfg.Guard, new(big.Int)); err != nil {
 		t.Fatal(err)
 	}
-	heavy, err := keepertest.Build(e.ctx, e.client, e.cfg, t.TempDir(), set, nil, nil)
+	heavy, err := keepertest.Build(e.ctx, e.kc(t), e.cfg, t.TempDir(), set, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

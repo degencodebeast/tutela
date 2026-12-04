@@ -34,8 +34,6 @@ type Settings struct {
 	HeartbeatEvery time.Duration
 	// ScanRange bounds each log query of the rule scan.
 	ScanRange uint64
-	// Debug logs one line per watched loan per cycle (its health factor and trigger).
-	Debug bool
 	// CycleTimeout bounds one whole cycle (Run gives each Tick this long); 0 means no bound.
 	CycleTimeout time.Duration
 	// WaitBlocks is how many blocks a sent protect may stay without a receipt before the keeper looks again and replaces
@@ -81,10 +79,24 @@ type Keeper struct {
 	lowGas      bool
 	lastBeat    time.Time
 	inflight    *inflight
+	out         outcome
+	rechecking  bool // a recheck of an in-flight protect counts no failure toward N
+	decisions   map[common.Address]string
 	capAlerted  bool
 	recovery    []*recovering
 	recovered   bool
 }
+
+// outcome is what the last look at a loan decided. A pending protect is cancelled only on a recovered loan or a refusal
+// from the guard itself; any other failure of a recheck leaves it pending.
+type outcome int
+
+const (
+	outUnknown      outcome = iota // a read failed, or a revert that is not a guard error: nothing is decided
+	outPlan                        // the loan needs protection and a call simulates
+	outRecovered                   // the loan is at or above its trigger, or has no rule or no debt
+	outGuardRefusal                // the guard itself refuses (a decoded guard error), or the borrower's guard is off
+)
 
 type loanState struct {
 	status      Status
@@ -99,7 +111,7 @@ func New(chain Chain, set Settings, alerts Alerter, heartbeat Heartbeater, logf 
 		logf = func(string, ...any) {}
 	}
 	return &Keeper{chain: chain, set: set, alerts: alerts, heartbeat: heartbeat, logf: logf, now: time.Now,
-		watched: map[common.Address]bool{}, state: map[common.Address]*loanState{}}
+		watched: map[common.Address]bool{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
 }
 
 // Status reports the keeper's view of one loan.
@@ -145,6 +157,7 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	if k.busy() {
 		// One protect is in flight (or a restart cancel): read its receipt once, never wait, and send nothing above it.
 		k.advance(ctx, head)
+		k.logBusy(head)
 		k.lastHead, k.started = head.Number, true
 		k.healthy(ctx)
 		return nil
@@ -162,9 +175,6 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	var plans []*sendPlan
 	var par *Params
 	for _, lr := range loans {
-		if k.set.Debug && lr.ReadOK && lr.HasLoan {
-			k.logf("cycle block %d time %d: loan %s health factor %s trigger %s active %v", head.Number, head.Time, lr.Borrower.Hex(), loan.FormatHealthFactor(lr.HealthFactor), loan.FormatHealthFactor(lr.Trigger), lr.Active)
-		}
 		p, err := k.handle(ctx, head, lr, &par)
 		if err != nil {
 			k.logf("loan %s: read failed, trying again next block: %v", lr.Borrower.Hex(), err)
@@ -175,6 +185,7 @@ func (k *Keeper) Tick(ctx context.Context) error {
 		}
 	}
 	k.sendFirst(ctx, head, plans)
+	k.logDecisions(head, loans)
 	k.lastHead, k.started = head.Number, true
 	k.healthy(ctx)
 	return nil
@@ -264,16 +275,20 @@ type sendPlan struct {
 // handle decides what one watched loan needs in this block. It returns a send plan only for a simulated call that passed.
 func (k *Keeper) handle(ctx context.Context, head Head, lr LoanRead, par **Params) (*sendPlan, error) {
 	b := lr.Borrower
+	k.out = outUnknown
 	if !lr.ReadOK {
+		k.decide(b, outUnknown, "the batched read failed for this loan; trying again next block")
 		return nil, errors.New("the batched read failed for this loan")
 	}
 	if !lr.Active {
 		k.logf("loan %s: its rule is off now; the keeper stops watching it", b.Hex())
 		delete(k.watched, b)
 		delete(k.state, b)
+		k.decide(b, outRecovered, "its rule is off; no longer watched")
 		return nil, nil
 	}
 	if !lr.HasLoan {
+		k.decide(b, outRecovered, "no debt")
 		return nil, nil
 	}
 	s := k.st(b)
@@ -282,21 +297,26 @@ func (k *Keeper) handle(ctx context.Context, head Head, lr LoanRead, par **Param
 			k.logf("loan %s: %s cleared, the health factor is at or above the trigger", b.Hex(), s.status.Kind)
 		}
 		*s = loanState{status: Status{Kind: KindWatching}}
+		k.decide(b, outRecovered, "above its trigger; nothing to do")
 		return nil, nil
 	}
 	if head.Time < s.status.WakeAt {
+		k.decide(b, outGuardRefusal, "%s: %s, waiting until block time %d", s.status.Kind, s.status.Detail, s.status.WakeAt)
 		return nil, nil
 	}
 	br, err := k.chain.Borrower(ctx, b)
 	if err != nil {
+		k.decide(b, outUnknown, "cannot read the borrower's guard state: %v; trying again next block", err)
 		return nil, err
 	}
 	if k.borrowerCause(s, head, b, br) {
+		k.decide(b, outGuardRefusal, "%s: %s", s.status.Kind, s.status.Detail)
 		return nil, nil
 	}
 	if *par == nil {
 		p, err := k.chain.Params(ctx)
 		if err != nil {
+			k.decide(b, outUnknown, "cannot read the guard's limits: %v; trying again next block", err)
 			return nil, err
 		}
 		*par = &p
@@ -305,18 +325,25 @@ func (k *Keeper) handle(ctx context.Context, head Head, lr LoanRead, par **Param
 	left := br.BudgetLeft
 	if head.Time < br.Budget.CooldownEnds {
 		k.wait(s, b, br.Budget.CooldownEnds, "in the full cooldown")
+		k.decide(b, outGuardRefusal, "waiting, in the full cooldown until block time %d", br.Budget.CooldownEnds)
 		return nil, nil
 	}
 	windowEnd := br.Budget.WindowStart + p.BudgetWindow
 	if left.Sign() == 0 {
 		k.wait(s, b, max(windowEnd, head.Time+1), "the window's repay budget is used")
+		k.decide(b, outGuardRefusal, "waiting, the window's repay budget is used until block time %d", windowEnd)
 		return nil, nil
 	}
 	plan, err := k.size(ctx, head, s, b, br, p, left, windowEnd)
+	if err != nil {
+		k.decide(b, outUnknown, "cannot size a protect: %v; trying again next block", err)
+		return nil, err
+	}
 	if plan != nil {
 		plan.hf = lr.HealthFactor
+		k.decide(b, outPlan, "protect ready (repay up to %s units, zero tip %v)", plan.maxRepay, plan.zeroTip)
 	}
-	return plan, err
+	return plan, nil
 }
 
 // borrowerCause marks the loan "needs you" or "stopped by user" for a borrower-state cause and says so. No simulation, no retry.
@@ -434,21 +461,32 @@ func (k *Keeper) size(ctx context.Context, head Head, s *loanState, b common.Add
 func (k *Keeper) refused(s *loanState, head Head, b common.Address, br BorrowerRead, p *Params, left *big.Int, windowEnd uint64, res loan.SimResult) *sendPlan {
 	switch {
 	case res.Empty:
+		k.decide(b, outUnknown, "the call reverted with no error data: a read failure, not a guard refusal; trying again next block")
 		k.logf("loan %s: the call reverted with no error data; a read failure, not a guard refusal; trying again next block", b.Hex())
 	case res.Name == "WindowBudgetUsed":
+		k.decide(b, outGuardRefusal, "refused: %s; waiting", res.Reason)
 		k.wait(s, b, max(windowEnd, head.Time+1), "the window's repay budget is used")
 	case res.Name == "InCooldown":
+		k.decide(b, outGuardRefusal, "refused: %s; waiting", res.Reason)
 		k.wait(s, b, max(br.Budget.CooldownEnds, endsAt(res.Reason), head.Time+1), "in the full cooldown")
 	case res.Name == "HealthAboveTrigger":
+		k.decide(b, outRecovered, "the guard says the health factor is at or above the trigger")
 		k.logf("loan %s: the guard says the health factor is at or above the trigger now; nothing to protect", b.Hex())
 		*s = loanState{status: Status{Kind: KindWatching}}
 	case res.Name == "RuleOff":
+		k.decide(b, outRecovered, "the guard says there is no rule on")
 		k.logf("loan %s: the guard says there is no rule on; the keeper stops watching it", b.Hex())
 		delete(k.watched, b)
 		delete(k.state, b)
 	case res.Name == "RepayBelowMinimum" && left.Cmp(p.MinRepay) < 0:
+		k.decide(b, outGuardRefusal, "the budget left is under the minimum repay; waiting for the next window")
 		k.wait(s, b, max(windowEnd, head.Time+1), "the budget left is under the minimum repay; waiting for the next window")
 	default:
+		if guardError(res.Name) {
+			k.decide(b, outGuardRefusal, "refused: %s", res.Reason)
+		} else {
+			k.decide(b, outUnknown, "the call fails for a reason that is not a guard error: %s", res.Reason)
+		}
 		k.count(context.Background(), s, head, b, res.Reason)
 	}
 	return nil
@@ -457,6 +495,7 @@ func (k *Keeper) refused(s *loanState, head Head, b common.Address, br BorrowerR
 // settling is the jump wait: the floor is above the pool price at every size. It shows "Waiting for prices to
 // settle" and does not count for SettleWindow seconds; after that it counts like any market cause.
 func (k *Keeper) settling(ctx context.Context, s *loanState, head Head, b common.Address, reason string) *sendPlan {
+	k.decide(b, outGuardRefusal, "waiting for prices to settle: %s", reason)
 	if s.settleSince == 0 {
 		s.settleSince = head.Time
 	}
@@ -473,6 +512,10 @@ func (k *Keeper) settling(ctx context.Context, s *loanState, head Head, b common
 
 // count adds one failure for a market cause. At N it raises the stuck alert once, then backs off.
 func (k *Keeper) count(ctx context.Context, s *loanState, head Head, b common.Address, reason string) {
+	if k.rechecking {
+		k.logf("loan %s: the recheck of the pending protect fails (not counted): %s", b.Hex(), reason)
+		return
+	}
 	failures := s.status.Failures + 1
 	s.status = Status{Kind: KindWatching, Detail: reason, Failures: failures}
 	k.logf("loan %s: protect failed (%d of %d): %s", b.Hex(), failures, k.set.StuckAfter, reason)
@@ -514,4 +557,41 @@ func endsAt(reason string) uint64 {
 		n = n*10 + uint64(c-'0')
 	}
 	return n
+}
+
+// decide records the outcome and the one decision line this cycle gives a loan.
+func (k *Keeper) decide(b common.Address, o outcome, format string, args ...any) {
+	k.out = o
+	k.decisions[b] = fmt.Sprintf(format, args...)
+}
+
+// guardError says whether a refusal name is a decoded error of the guard (a custom error), not a plain revert string, an
+// unknown selector or an empty revert.
+func guardError(name string) bool { return name != "" && name != "unknown" && name != "Error" }
+
+// logDecisions writes the one decision line of each watched loan for this cycle: no loan is ever left without a line.
+func (k *Keeper) logDecisions(head Head, loans []LoanRead) {
+	for _, lr := range loans {
+		d := k.decisions[lr.Borrower]
+		if d == "" {
+			d = "no decision"
+		}
+		hf, trig := "-", "-"
+		if lr.ReadOK && lr.HasLoan && lr.HealthFactor != nil && lr.Trigger != nil {
+			hf, trig = loan.FormatHealthFactor(lr.HealthFactor), loan.FormatHealthFactor(lr.Trigger)
+		}
+		k.logf("cycle block %d: loan %s health factor %s trigger %s: %s", head.Number, lr.Borrower.Hex(), hf, trig, d)
+		delete(k.decisions, lr.Borrower)
+	}
+}
+
+// logBusy gives each watched loan its line while a transaction is in flight.
+func (k *Keeper) logBusy(head Head) {
+	why := "a restart cancel is clearing a pending nonce"
+	if k.inflight != nil {
+		why = fmt.Sprintf("the protect of loan %s is in flight (nonce %d)", k.inflight.plan.borrower.Hex(), k.inflight.sent.Nonce)
+	}
+	for _, b := range k.Watched() {
+		k.logf("cycle block %d: loan %s waits: %s", head.Number, b.Hex(), why)
+	}
 }

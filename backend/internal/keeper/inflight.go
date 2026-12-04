@@ -49,6 +49,7 @@ func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
 	first := plans[0]
 	for _, p := range plans[1:] {
 		k.logf("loan %s: waits behind loan %s (one protect in flight per keeper account)", p.borrower.Hex(), first.borrower.Hex())
+		k.decisions[p.borrower] = fmt.Sprintf("protect ready, waits behind loan %s (one protect in flight per keeper account)", first.borrower.Hex())
 	}
 	sent, err := k.chain.Send(ctx, first.borrower, first.zeroTip, first.maxRepay)
 	if err != nil {
@@ -62,6 +63,7 @@ func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
 	}
 	k.capAlerted = false
 	k.inflight = &inflight{plan: first, sent: sent, hashes: []sentHash{{hash: sent.Hash}}, sentBlock: head.Number}
+	k.decisions[first.borrower] = fmt.Sprintf("protect sent (nonce %d)", sent.Nonce)
 	s := k.st(first.borrower)
 	s.status = Status{Kind: KindWaiting, Detail: "protect sent, waiting for the receipt", Failures: s.status.Failures}
 	k.logf("loan %s: protect sent (nonce %d, %s)", first.borrower.Hex(), sent.Nonce, describe(sent))
@@ -119,7 +121,14 @@ func (k *Keeper) act(ctx context.Context, head Head, in *inflight) {
 	}
 	var plan *sendPlan
 	if !in.cancel {
-		plan = k.recheck(ctx, head, b)
+		var o outcome
+		plan, o = k.recheck(ctx, head, b)
+		if o == outUnknown {
+			// A failed read or a revert that is not a guard error says nothing about whether protection is still needed: keep
+			// the pending protect and look again next block. Cancelling here could cancel a needed protect.
+			k.logf("loan %s: the recheck of the pending protect failed for a reason that is not a guard refusal; keeping it and trying again next block", b.Hex())
+			return
+		}
 	}
 	k.sendReplacement(ctx, head, in, plan)
 }
@@ -157,18 +166,30 @@ func (k *Keeper) sendReplacement(ctx context.Context, head Head, in *inflight, p
 	}
 }
 
-// recheck reads the loan again and simulates: a plan if it still needs protection and the call passes, else nil.
-func (k *Keeper) recheck(ctx context.Context, head Head, b common.Address) *sendPlan {
+// recheck reads the loan again and simulates. It gives a plan if the loan still needs protection and the call passes; nil
+// with outRecovered if the loan recovered; nil with outGuardRefusal if the guard itself refuses; nil with outUnknown for any
+// other failure (a read error, an empty revert, a plain revert string): nothing is decided then.
+func (k *Keeper) recheck(ctx context.Context, head Head, b common.Address) (*sendPlan, outcome) {
 	lr, err := k.chain.Loans(ctx, []common.Address{b})
 	if err != nil || len(lr) != 1 {
-		return nil
+		k.logf("loan %s: the recheck could not read the loan: %v", b.Hex(), err)
+		return nil, outUnknown
 	}
+	if s, ok := k.state[b]; ok {
+		s.status.WakeAt = 0 // a back-off or a wait must not stand in for a fresh look
+	}
+	k.rechecking = true
+	defer func() { k.rechecking = false }()
 	var par *Params
 	plan, err := k.handle(ctx, head, lr[0], &par)
 	if err != nil {
-		return nil
+		return nil, outUnknown
 	}
-	return plan
+	if plan != nil {
+		return plan, outPlan
+	}
+	delete(k.decisions, b)
+	return nil, k.out
 }
 
 func (k *Keeper) stuckInflight(ctx context.Context, in *inflight, reason string) {
@@ -277,7 +298,13 @@ func (k *Keeper) resendDropped(ctx context.Context, head Head, in *inflight) {
 	k.logf("loan %s: the node dropped the transaction at nonce %d (no receipt, not in its pool)", b.Hex(), in.sent.Nonce)
 	in.missing = 0
 	if !in.cancel {
-		if plan := k.recheck(ctx, head, b); plan != nil {
+		plan, o := k.recheck(ctx, head, b)
+		if o == outUnknown {
+			k.logf("loan %s: the recheck of the dropped protect failed for a reason that is not a guard refusal; trying again next block", b.Hex())
+			in.missing = 2 // still dropped: look again next block
+			return
+		}
+		if plan != nil {
 			k.sendReplacement(ctx, head, in, plan)
 			return
 		}

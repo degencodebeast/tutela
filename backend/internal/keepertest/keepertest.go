@@ -6,6 +6,8 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
+	"tutela/backend/internal/forktest"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/rpc"
@@ -49,12 +51,35 @@ func Build(ctx context.Context, client *rpc.Client, cfg config.Config, dir strin
 	return &Rig{Chain: chain, Keeper: keeper.New(chain, set, alerts, beat, logs.Printf), Address: addr, KeyFile: path, Logs: logs}, nil
 }
 
-// New is Build for a test.
-func New(t *testing.T, client *rpc.Client, cfg config.Config) *Rig {
+// ForkCallTimeout is the deadline of each request the fork rig's keeper makes: the keeper's own mechanism (DialClient), with
+// a value for a fork whose reads of cold state can be slow.
+const ForkCallTimeout = 30 * time.Second
+
+// DialFork dials the fork with the keeper's per-request deadline, as the keeper's main path does.
+func DialFork(ctx context.Context) (*rpc.Client, error) {
+	url, err := forktest.ForkRPC()
+	if err != nil {
+		return nil, err
+	}
+	return keeper.DialClient(ctx, url, ForkCallTimeout)
+}
+
+// New is Build for a test, on a client of its own with a deadline on each request (keeper.DialClient).
+func New(t *testing.T, _ *rpc.Client, cfg config.Config) *Rig {
+	t.Helper()
+	kc, err := DialFork(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(kc.Close)
+	return NewWith(t, kc, cfg)
+}
+
+// NewWith is Build for a test on the given client (for example one behind a counting proxy).
+func NewWith(t *testing.T, client *rpc.Client, cfg config.Config) *Rig {
 	t.Helper()
 	set := keeper.DefaultSettings()
 	set.HeartbeatEvery = 0
-	set.Debug = true
 	r, err := Build(context.Background(), client, cfg, t.TempDir(), set, nil, nil)
 	if err != nil {
 		t.Fatalf("keeper rig: %v", err)
@@ -77,7 +102,6 @@ func Reuse(ctx context.Context, client *rpc.Client, cfg config.Config, prev *Rig
 	}
 	set := keeper.DefaultSettings()
 	set.HeartbeatEvery = 0
-	set.Debug = true
 	logs := &Log{}
 	return &Rig{Chain: chain, Keeper: keeper.New(chain, set, nil, nil, logs.Printf), Address: prev.Address, KeyFile: prev.KeyFile, Logs: logs}, nil
 }
