@@ -518,7 +518,7 @@ func (c *RealChain) plan(ctx context.Context, e *ethclient.Client, prev *Sent, s
 	if transfer {
 		p.gas = cancelGas
 	} else {
-		est, err := e.EstimateGas(ctx, ethereum.CallMsg{From: c.from, To: &to, Data: data})
+		est, err := e.EstimateGasAtBlock(ctx, ethereum.CallMsg{From: c.from, To: &to, Data: data}, head.Number) // at the head read above, never the node's default (pending)
 		if err != nil {
 			// Say why: the guard's own decoded refusal, if the call reverts.
 			if res, serr := loan.SimulateCall(ctx, e, &c.cfg.GuardABI, c.from, to, data); serr == nil && !res.OK {

@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -9,6 +10,12 @@ import (
 )
 
 // stubNode is a local JSON-RPC node scripted per method. A method it has no answer for gets a JSON-RPC error.
+// rpcFail is what a scripted answer returns to make the node answer a JSON-RPC error.
+type rpcFail struct {
+	code int
+	msg  string
+}
+
 type stubNode struct {
 	mu      sync.Mutex
 	answers map[string]func(params []json.RawMessage) any
@@ -44,7 +51,12 @@ func newStubNode(t *testing.T) *stubNode {
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"error":{"code":-32601,"message":"method not scripted"}}`))
 			return
 		}
-		res, _ := json.Marshal(f(req.Params))
+		out := f(req.Params)
+		if fail, ok := out.(rpcFail); ok {
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%q}}`, req.ID, fail.code, fail.msg)
+			return
+		}
+		res, _ := json.Marshal(out)
 		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":` + string(res) + `}`))
 	}))
 	t.Cleanup(n.srv.Close)

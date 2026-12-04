@@ -585,3 +585,36 @@ func TestDialClient_aSingleRequest_endsAtThePerRequestDeadline(t *testing.T) {
 		t.Error("the error holds the address")
 	}
 }
+
+// Every estimate is made at the block the keeper read, never at the node's default (pending on many nodes). A node whose pending
+// state already holds the keeper's own held protect refuses an estimate of the replacement; the same call at the latest block
+// passes. The replacement must still go out.
+func TestReplace_estimatesAtTheHeadBlock_notThePendingState(t *testing.T) {
+	chain, n := stubChain(t)
+	first, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawBlock string
+	n.on("eth_estimateGas", func(p []json.RawMessage) any {
+		if len(p) < 2 {
+			return rpcFail{3, "execution reverted"} // no block given: the node's default is the pending state
+		}
+		var tag string
+		_ = json.Unmarshal(p[1], &tag)
+		sawBlock = tag
+		if tag == "pending" {
+			return rpcFail{3, "execution reverted"}
+		}
+		return "0x1e8480"
+	})
+	if _, err := chain.Replace(context.Background(), first, addr(1), false, big.NewInt(1)); err != nil {
+		t.Fatalf("the replacement was refused: %v", err)
+	}
+	if sawBlock != "0x64" { // the stub's head is block 100
+		t.Errorf("the estimate was made at %q, want the head block 0x64", sawBlock)
+	}
+	if len(n.raw) != 2 {
+		t.Errorf("%d transactions sent, want the first and its replacement", len(n.raw))
+	}
+}
