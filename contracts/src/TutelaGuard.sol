@@ -21,7 +21,9 @@ import {CollateralChecks} from "./CollateralChecks.sol";
 /// short one.
 ///
 /// Protect: anyone may call it for a loan whose rule is on and whose health factor is under the trigger. The
-/// guard computes every size from live Aave reads; the caller passes only the borrower and a zero-tip flag.
+/// guard computes every size from live Aave reads. The caller passes the borrower, a zero-tip flag and a caller
+/// amount (maxRepay): protect(borrower, zeroTip, maxRepay). maxRepay caps the repay; when it cuts the repay under the
+/// guard's own, the tip is the cut tip on that repay (share x repay up to the ceiling, with no minimum tip).
 ///
 /// Ownership is two-step: a transfer takes effect when the new owner accepts. Renounce leaves no owner, so
 /// every owner-only power stops for good.
