@@ -36,7 +36,7 @@ func TestStuckReason_marketCause_isKept(t *testing.T) {
 func TestStuckReason_healthStaysUnderOne_namesTheLimit(t *testing.T) {
 	cases := map[string]string{
 		"0": "caller's amount",
-		"1": "window budget",
+		"1": "volume budget",
 		"2": "slice cap",
 		"3": "allowance",
 		"4": "guarded stock supplied",

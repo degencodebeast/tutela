@@ -330,7 +330,7 @@ func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (s
 var notMarketCauses = []string{"HealthAboveTrigger(", "RuleOff(", "WindowBudgetUsed(", "InCooldown("}
 
 // underOneLimits names the guard's RepayLimit codes in HealthStaysUnderOne(limit, healthFactor), in its enum order.
-var underOneLimits = []string{"caller's amount", "window budget", "slice cap", "allowance", "guarded stock supplied"}
+var underOneLimits = []string{"caller's amount", "volume budget", "slice cap", "allowance", "guarded stock supplied"}
 
 // stuckReason is the decoded refusal, or "" when the refusal is not a market cause. A loan under 1 that one protect
 // cannot bring back gets a sentence that names the limit setting the repay, so the borrower knows what to raise.
