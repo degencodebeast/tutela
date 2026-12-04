@@ -537,8 +537,18 @@ func (e *env) pending(t *testing.T) []poolTx {
 	return out
 }
 
-// holdByGasLimit lowers the block gas limit under the keeper's transaction, so every block is mined without it and it stays
-// in the pool (a transaction that does not fit a block is skipped, not evicted). The returned function restores the limit.
+// mineHeld mines one block with the block gas limit set under the keeper's transaction, then restores the limit: the block
+// is mined without the transaction, which stays in the pool (a transaction that does not fit a block is skipped, not
+// evicted). The limit is back to normal before the keeper reads or simulates anything, because an eth_call is held to the
+// block gas limit too.
+func (e *env) mineHeld(t *testing.T, limit uint64) {
+	t.Helper()
+	restore := e.holdByGasLimit(t, limit)
+	e.mine(t)
+	restore()
+}
+
+// holdByGasLimit lowers the block gas limit. The returned function restores it.
 func (e *env) holdByGasLimit(t *testing.T, limit uint64) func() {
 	t.Helper()
 	var head struct {
@@ -600,9 +610,8 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 	if len(first) != 1 || uint64(first[0].Nonce) != nonce0 {
 		t.Fatalf("pool %+v, want one keeper transaction at nonce %d; raw: %s; keeper log:\n%s", first, nonce0, e.poolDump(), e.rig.Logs.Text())
 	}
-	restore := e.holdByGasLimit(t, 1_000_000) // under the transaction's gas
 	for range 11 {
-		e.mine(t)
+		e.mineHeld(t, 1_000_000) // under the transaction's gas: the block is mined without it
 		e.tick(t)
 		if p := e.pending(t); len(p) != 1 || uint64(p[0].Nonce) != nonce0 {
 			t.Fatalf("pool %+v during the hold: want one live transaction at nonce %d; raw: %s; nonce now %d; keeper log:\n%s", p, nonce0, e.poolDump(), e.nonce(t), e.rig.Logs.Text())
@@ -616,8 +625,7 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 		repl[0].FeeCap.ToInt().Cmp(first[0].FeeCap.ToInt()) <= 0 || repl[0].TipCap.ToInt().Cmp(first[0].TipCap.ToInt()) <= 0 {
 		t.Fatalf("pool %+v after the wait, first %+v: want the same nonce with both fees higher; keeper log:\n%s", repl, first, e.rig.Logs.Text())
 	}
-	restore()
-	e.mine(t)
+	e.mine(t) // a block with room: the replacement mines
 	e.tick(t)
 	if len(e.receipts(t, b)) != 1 || e.nonce(t) != nonce0+1 {
 		t.Fatalf("receipts %d nonce %d -> %d; keeper txs %s; log:\n%s", len(e.receipts(t, b)), nonce0, e.nonce(t), e.keeperTxs(), e.rig.Logs.Text())
@@ -671,8 +679,11 @@ func TestSeam2_aDroppedSend_isResentAtTheSameNonce_underTheCostCap(t *testing.T)
 		t.Fatal(err)
 	}
 	e.mine(t)
-	for i := 0; i < 8 && len(e.pending(t)) == 0; i++ {
+	for i := 0; i < 8; i++ {
 		e.tick(t)
+		if len(e.pending(t)) > 0 { // the resend is in the pool: stop before a block mines it
+			break
+		}
 		e.mine(t)
 	}
 	p := e.pending(t)

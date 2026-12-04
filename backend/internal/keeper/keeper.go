@@ -34,6 +34,8 @@ type Settings struct {
 	HeartbeatEvery time.Duration
 	// ScanRange bounds each log query of the rule scan.
 	ScanRange uint64
+	// Debug logs one line per watched loan per cycle (its health factor and trigger).
+	Debug bool
 	// CycleTimeout bounds one whole cycle (Run gives each Tick this long); 0 means no bound.
 	CycleTimeout time.Duration
 	// WaitBlocks is how many blocks a sent protect may stay without a receipt before the keeper looks again and replaces
@@ -160,6 +162,9 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	var plans []*sendPlan
 	var par *Params
 	for _, lr := range loans {
+		if k.set.Debug && lr.ReadOK && lr.HasLoan {
+			k.logf("cycle block %d time %d: loan %s health factor %s trigger %s active %v", head.Number, head.Time, lr.Borrower.Hex(), loan.FormatHealthFactor(lr.HealthFactor), loan.FormatHealthFactor(lr.Trigger), lr.Active)
+		}
 		p, err := k.handle(ctx, head, lr, &par)
 		if err != nil {
 			k.logf("loan %s: read failed, trying again next block: %v", lr.Borrower.Hex(), err)
