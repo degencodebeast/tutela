@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
@@ -328,11 +329,22 @@ func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (s
 // rule is off, or protect waits for the next window of the volume budget or for the end of the full cooldown.
 var notMarketCauses = []string{"HealthAboveTrigger(", "RuleOff(", "WindowBudgetUsed(", "InCooldown("}
 
-// stuckReason is the decoded refusal, or "" when the refusal is not a market cause.
+// underOneLimits names the guard's RepayLimit codes in HealthStaysUnderOne(limit, healthFactor), in its enum order.
+var underOneLimits = []string{"caller's amount", "window budget", "slice cap", "allowance", "guarded stock supplied"}
+
+// stuckReason is the decoded refusal, or "" when the refusal is not a market cause. A loan under 1 that one protect
+// cannot bring back gets a sentence that names the limit setting the repay, so the borrower knows what to raise.
 func stuckReason(reason string) string {
 	for _, notMarket := range notMarketCauses {
 		if strings.HasPrefix(reason, notMarket) {
 			return ""
+		}
+	}
+	if code, ok := strings.CutPrefix(reason, "HealthStaysUnderOne(limit="); ok {
+		code, _, _ = strings.Cut(code, ",")
+		if i, err := strconv.Atoi(code); err == nil && i >= 0 && i < len(underOneLimits) {
+			return "Loan is below 1. The " + underOneLimits[i] +
+				" limits this protect, so it cannot bring the loan back; the guard cannot act."
 		}
 	}
 	return reason

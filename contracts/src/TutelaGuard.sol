@@ -141,6 +141,12 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     uint256 private constant PPM = 1_000_000;
     uint256 private constant BAND_CEILING_PPM = BAND_CEILING_BPS * (PPM / BPS);
     uint256 private constant RAY = 1e27;
+    /// Aave refuses a withdraw that leaves the health factor under this (the spoke's HealthFactorBelowThreshold).
+    uint256 private constant AAVE_MIN_HEALTH_FACTOR = 1e18;
+    /// Aave rounds its share math in its own favour: a repay can lower the debt by a little less than the repay, and
+    /// a withdraw can lower the collateral by a little more than the slice. The under-1 check models a repay this
+    /// many USDC units smaller and a slice this many stock units larger (FORK_FACTS.md, Guard policy).
+    uint256 private constant AAVE_ROUNDING_UNITS = 2;
     /// The swap's price limit for a stock-to-USDC sale (token1 in): the pool's highest price, so the swap never
     /// stops early on price. The floor is enforced by the maximum stock input instead.
     uint160 private constant MAX_SQRT_PRICE_LESS_ONE = 1461446703485210103287273052203988822378723970342 - 1;
@@ -406,8 +412,10 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     }
 
     /// The protect that would run now with the same arguments, or its revert. It runs the same plan as protect, so
-    /// the repay, floor and slice agree. It cannot see Oversell: that check runs in the swap callback, against what
-    /// the pool really asks; only a simulated protect shows it.
+    /// the repay, floor and slice agree, and it refuses a plan whose withdraw Aave would refuse under 1
+    /// (HealthStaysUnderOne). It cannot see two checks that run only inside the call: Oversell, in the swap callback
+    /// against what the pool really asks, and the borrower's position-manager approvals (with the Giver or Taker
+    /// removed, Aave reverts Unauthorized). Only a simulated protect shows them.
     function previewProtect(address borrower, bool zeroTip, uint256 maxRepay) external view returns (Plan memory) {
         return _plan(borrower, zeroTip, maxRepay);
     }
@@ -527,6 +535,43 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         if (plan.healthFactorAfter <= plan.healthFactorBefore) {
             revert HealthNotRaised(plan.healthFactorBefore, plan.healthFactorAfter);
         }
+        _checkAboveOne(plan, reads, maxRepay, cap, needPerRepayBps);
+    }
+
+    /// Aave checks the health factor right after the withdraw (the repay comes first) and refuses it under 1, so
+    /// the plan refuses first, with the limit that set the repay. A repay of the whole debt leaves none, so Aave
+    /// lets any withdraw through.
+    function _checkAboveOne(
+        Plan memory plan,
+        LoanReads memory reads,
+        uint256 maxRepay,
+        uint256 cap,
+        uint256 needPerRepayBps
+    ) private view {
+        if (plan.repay == reads.liveDebt) return;
+        uint256 rounded = _healthFactorAfter(
+            reads, plan.repay - Math.min(plan.repay, AAVE_ROUNDING_UNITS), plan.slice + AAVE_ROUNDING_UNITS
+        );
+        if (rounded >= AAVE_MIN_HEALTH_FACTOR) return;
+        revert HealthStaysUnderOne(_limitOf(plan, reads, maxRepay, cap, needPerRepayBps), rounded);
+    }
+
+    /// The limit that set a repay short of the target: a guard limit the repay equals (slice cap, then allowance,
+    /// then guarded stock supplied), else the caller's amount, which is the window's budget when it asks for
+    /// exactly the budget left.
+    function _limitOf(Plan memory plan, LoanReads memory reads, uint256 maxRepay, uint256 cap, uint256 needPerRepayBps)
+        private
+        view
+        returns (RepayLimit)
+    {
+        if (plan.repay == cap) return RepayLimit.SliceCap;
+        uint256 allowance = taker.withdrawAllowance(address(spoke), plan.stock, plan.borrower, address(this));
+        uint256 balanceLimit = _repayLimit(reads, reads.supplied, needPerRepayBps);
+        uint256 allowanceLimit = _repayLimit(reads, Math.min(allowance, reads.supplied), needPerRepayBps);
+        if (plan.repay == allowanceLimit && allowanceLimit < balanceLimit) return RepayLimit.Allowance;
+        if (plan.repay == balanceLimit) return RepayLimit.GuardedStock;
+        uint256 used = _repaidInWindow(plan.borrower);
+        return used != 0 && used < cap && maxRepay == cap - used ? RepayLimit.WindowBudget : RepayLimit.CallerAmount;
     }
 
     function _checkCooldown(address borrower) private view {

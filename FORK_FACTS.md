@@ -313,6 +313,19 @@ second guard on the same loan (its own budget unused). (Stand-in)
 - So the window stays at its start value, `BUDGET_WINDOW` = 2 minutes: long enough for the TWAP and the fee to settle,
   with the slice sized by the keeper's simulation. The market's own recovery is not measured.
 
+### A loan under 1: the preview refuses what Aave would refuse
+
+Tests: `TutelaGuardUnderOne.t.sol`, `test_previewRefuses_whenTheCallerAmountLeavesTheLoanUnderOne`
+(`TutelaGuardInvariant.t.sol`), `test_protectBelowOne_at097_capTooSmall_previewAndProtectRefuse`
+(`TutelaGuardProtect.t.sol`). (Stand-in) for every row.
+
+| Fact | Test |
+| --- | --- |
+| Protect repays first, then withdraws, and Aave checks the health factor right after the withdraw (rows at the top of this file). A loan under 1 whose repay is set by a limit too small to bring it to 1 was refused by Aave with `HealthFactorBelowThreshold()` (0x851aedc1) while `previewProtect` passed: each of the five cases below reverted that way on the real spoke before the guard check. Now the preview and protect both refuse first with `HealthStaysUnderOne(limit, healthFactor)`, and nothing moves. | `test_underOne_*_refuses` |
+| The limit codes: 0 the caller's amount (100 USDC at 0.97), 1 the window's budget left (900 of a 1,000 USDC cap used at 1.05, then a call for the 100 left at 0.97), 2 the slice cap (1,000 USDC at 0.97), 3 the withdraw allowance (3 NVDAc at 0.97), 4 the guarded stock supplied (3 NVDAc beside 1,000 AAPLc at 0.97). | `test_underOne_callerAmount_refuses`, `..._windowBudget_...`, `..._sliceCap_...`, `..._allowance_...`, `..._guardedStock_...` |
+| The guard's modeled health factor after the withdraw (FORK_FACTS row on the health factor from spoke reads) reads a little above Aave's, by 7.8e6 to 13.6e6 wei (about 1e-11) at four repays from 536.75 to 2,000 USDC on a loan at 0.996: Aave's repay lowered the debt by 1 USDC unit less than the repay in 3 of the 4, and both its repay and withdraw round their shares in Aave's favour. At the boundary the plain model said 1.000000000006 for a repay Aave refused (536.748151 USDC); Aave let 536.748152 through. So the check models a repay 2 USDC units smaller and a slice 2 stock units larger (`AAVE_ROUNDING_UNITS`). Its cost there: the guard's smallest accepted repay is 536.748157 USDC (5 units more), where Aave's health factor right after the withdraw is 1.000000000045. With no margin the boundary test fails: the guard accepts a plan Aave refuses. | `test_underOne_boundary_matchesTheSpoke` |
+| A health factor of exactly 1.0 after the withdraw is not reachable with whole USDC units here (one unit moves it by about 4e6 wei), so the boundary test checks the guard's smallest accepted caller amount: Aave lets it through with a health factor of at least 1 and at most 1 + 1e-9, the protect passes, and one unit less the preview refuses. | `test_underOne_boundary_matchesTheSpoke` |
+
 ### Refusals and the guard off from the wallet alone
 
 Test: `TutelaGuardRefusals.t.sol`. (Stand-in) for every row.
