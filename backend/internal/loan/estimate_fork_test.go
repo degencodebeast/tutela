@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"tutela/backend/internal/fork"
@@ -93,5 +94,31 @@ func TestReadEstimate_allowanceBelowOneMinimumSlice_hasNoFigures_onFork(t *testi
 	whole, err := reader.ReadEstimate(ctx, borrower, 5, data.HealthFactor, fork.ArmedTarget, big.NewInt(10_00000000)) // 10 NVDAc
 	if err != nil || whole.Reason != "" || whole.StockSold == nil {
 		t.Errorf("10 NVDAc: %v reason %q", err, whole.Reason)
+	}
+}
+
+// The real guard agrees with the estimate: armed with an allowance of 0.01 NVDAc (below one minimum slice), protect on a
+// loan under its trigger is refused, nothing is sent, and no receipt exists.
+func TestRealGuard_refusesAProtectAtAnAllowanceBelowOneMinimumSlice_onFork(t *testing.T) {
+	ctx := context.Background()
+	client, cfg := forktest.Setup(t)
+	borrower, err := fork.StageLoan(ctx, client, forktest.RepoRoot(), cfg, forktest.FreshAddress(t), fork.StagedHealthFactor)
+	if err != nil {
+		t.Fatalf("stage loan: %v", err)
+	}
+	if err := fork.ArmGuard(ctx, client, cfg, borrower, fork.ArmedTrigger, fork.ArmedTarget, big.NewInt(1_000_000)); err != nil {
+		t.Fatalf("arm: %v", err)
+	}
+	result, err := keeper.ProtectOnce(ctx, client, cfg, borrower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.RevertReason == "" || result.TxHash != (common.Hash{}) {
+		t.Fatalf("keeper result %+v, want a refusal and no transaction", result)
+	}
+	t.Logf("the guard refuses: %s", result.RevertReason)
+	receipts, err := loan.NewReader(client, cfg).Receipts(ctx, borrower)
+	if err != nil || len(receipts) != 0 {
+		t.Errorf("%d receipts (%v), want none", len(receipts), err)
 	}
 }
