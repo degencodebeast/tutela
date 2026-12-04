@@ -110,20 +110,16 @@ func main() {
 	}
 	k := keeper.New(chain, set, alerts, beat, log.Printf)
 	if *once {
-		// A send is mined by the next block, so one cycle only sends; the next reads the receipt. Run cycles until nothing is in
-		// flight, at most 12.
-		for range 12 {
-			if err := k.Tick(ctx); err != nil {
-				os.Exit(1)
-			}
-			if k.Idle() {
-				break
-			}
-			time.Sleep(700 * time.Millisecond)
-		}
+		// A send is mined by the next block: run cycles until nothing is in flight, at most 12. At the cap with a transaction
+		// still in flight the exit code is 1.
+		runErr := k.RunOnce(ctx, 12, 700*time.Millisecond)
 		for _, b := range k.Watched() {
 			s := k.Status(b)
 			fmt.Fprintf(stdout, "loan %s: %s %s\n", b.Hex(), s.Kind, s.Detail)
+		}
+		if runErr != nil {
+			log.Print(runErr)
+			os.Exit(1)
 		}
 		return
 	}

@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	"context"
 	"errors"
 	"math/big"
 	"strings"
@@ -634,5 +635,50 @@ func TestHealthStaysUnderOne_countsTowardN_andTheStuckAlertCarriesTheReason(t *t
 	}
 	if s := r.k.Status(b); s.Kind != KindStuck || s.Failures != 3 {
 		t.Errorf("status %+v", s)
+	}
+}
+
+// RunOnce: the send mines at the second cycle: it returns after cycle 2, idle, with the protect mined.
+func TestRunOnce_theSendMinesAtTheSecondCycle_returnsIdleAfterTwoCycles(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.autoAdvance = true
+	r.f.nilReads = 1 // the receipt read right after the send finds nothing; the next cycle's read finds it
+	if err := r.k.RunOnce(context.Background(), 12, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !r.k.Idle() || r.k.Status(b).Kind != KindProtected || len(r.f.sent) != 1 {
+		t.Errorf("idle %v status %+v sent %d", r.k.Idle(), r.k.Status(b), len(r.f.sent))
+	}
+	if r.f.loansCalls != 1 { // cycle 1 read the loans and sent; cycle 2 only read the receipt
+		t.Errorf("%d loan reads, want 1: the second cycle only reads the receipt", r.f.loansCalls)
+	}
+}
+
+// RunOnce: a send that never mines stops at the cap and says so; it never returns success.
+func TestRunOnce_aSendThatNeverMines_stopsAtTheCap_andReturnsStillInFlight(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.autoAdvance = true
+	r.f.hold = true
+	err := r.k.RunOnce(context.Background(), 4, 0)
+	if !errors.Is(err, ErrStillInFlight) {
+		t.Fatalf("err %v, want ErrStillInFlight", err)
+	}
+	if len(r.f.sent) != 1 || r.k.Idle() {
+		t.Errorf("sent %d idle %v", len(r.f.sent), r.k.Idle())
+	}
+}
+
+// RunOnce with nothing to do returns at once, idle.
+func TestRunOnce_nothingToDo_returnsAfterOneCycle(t *testing.T) {
+	r := newRig(t)
+	r.f.autoAdvance = true
+	if err := r.k.RunOnce(context.Background(), 12, 0); err != nil {
+		t.Fatal(err)
+	}
+	if r.f.loansCalls > 1 {
+		t.Errorf("%d cycles", r.f.loansCalls)
 	}
 }

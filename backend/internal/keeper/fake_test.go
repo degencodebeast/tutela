@@ -45,6 +45,8 @@ type fakeChain struct {
 	cancels      []Sent
 	maxCost      *big.Int // total cost cap: 1,000,000 gas x the next fee cap; nil is no cap
 	receiptReads int
+	autoAdvance  bool // each Head read is a new block, as a running chain gives
+	nilReads     int  // the next this many receipt reads find nothing
 	dropped      bool // the node no longer knows any transaction
 	sendErr      error
 	loansErr     error
@@ -87,8 +89,13 @@ func (f *fakeChain) under(b common.Address) {
 
 func (f *fakeChain) block(dt uint64) { f.head.Number++; f.head.Time += dt }
 
-func (f *fakeChain) Head(context.Context) (Head, error) { return f.head, f.headErr }
-func (f *fakeChain) DeployBlock() uint64                { return f.deploy }
+func (f *fakeChain) Head(context.Context) (Head, error) {
+	if f.autoAdvance {
+		f.block(2)
+	}
+	return f.head, f.headErr
+}
+func (f *fakeChain) DeployBlock() uint64 { return f.deploy }
 func (f *fakeChain) RuleEvents(_ context.Context, from, to uint64) ([]RuleEvent, error) {
 	f.scans = append(f.scans, [2]uint64{from, to})
 	var out []RuleEvent
@@ -178,6 +185,10 @@ func (f *fakeChain) Receipt(_ context.Context, h common.Hash) (*Receipt, error) 
 		return nil, nil
 	}
 	if f.hold {
+		return nil, nil
+	}
+	if f.nilReads > 0 {
+		f.nilReads--
 		return nil, nil
 	}
 	r := f.receipt

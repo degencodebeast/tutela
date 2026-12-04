@@ -54,15 +54,3 @@ func TestKeeperMain_buildsItsClientsWithDialClient(t *testing.T) {
 		t.Error("main.go does not build its RPC clients with keeper.DialClient")
 	}
 }
-
-// -once runs cycles until nothing is in flight (a send is mined by the next block, so the first cycle only sends), with a bound.
-func TestKeeperMain_onceRunsCyclesUntilIdle(t *testing.T) {
-	src, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(src)
-	if !strings.Contains(text, "for range 12 {") || !strings.Contains(text, "k.Idle()") {
-		t.Error("-once does not run bounded cycles until the keeper is idle")
-	}
-}
