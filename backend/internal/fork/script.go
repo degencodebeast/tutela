@@ -72,23 +72,46 @@ func SendAs(ctx context.Context, client *rpc.Client, from, to common.Address, me
 	return send(ctx, client, from, to, armABI, method, args...)
 }
 
-// NewKeeperKey makes a fresh random key at path (mode 0400, refused if the file exists) and funds its account with
-// anvil_setBalance. The key exists only in that file: no key is written in any source file. Fork only.
+// A keeper key made by the stage command lives only at <OS temp folder>/tutela-keeper-key-<random>/keeper.key. Both the
+// maker and the remover check this exact shape, so the remover can delete nothing else.
+const (
+	keyDirPrefix = "tutela-keeper-key-"
+	keyFileName  = "keeper.key"
+)
+
+// checkKeeperKeyPath accepts only the exact shape above, with the folder directly under the OS temp folder.
+func checkKeeperKeyPath(path string) error {
+	if filepath.Base(path) != keyFileName || !strings.HasPrefix(filepath.Base(filepath.Dir(path)), keyDirPrefix) {
+		return errors.New("not a keeper key path: it must be <temp folder>/" + keyDirPrefix + "<random>/" + keyFileName)
+	}
+	return underTempDir(path)
+}
+
+// NewKeeperKey makes a fresh random key at path (mode 0400, refused if the file exists, exact shape only) and funds its
+// account with anvil_setBalance. The key exists only in that file: no key is written in any source file. Fork only.
 func NewKeeperKey(ctx context.Context, client *rpc.Client, cfg config.Config, path string) (common.Address, error) {
 	if err := requireAnvilNode(ctx, client, cfg); err != nil {
 		return common.Address{}, err
 	}
-	if err := underTempDir(path); err != nil {
+	if err := checkKeeperKeyPath(path); err != nil {
 		return common.Address{}, err
 	}
 	addr, err := WriteKeyFile(path)
 	if err != nil {
 		return common.Address{}, err
 	}
-	if err := client.CallContext(ctx, nil, "anvil_setBalance", addr, hexutil.EncodeBig(new(big.Int).Mul(big.NewInt(10), big.NewInt(1e18)))); err != nil {
-		return common.Address{}, fmt.Errorf("fund the keeper: %w", rpcerr.Safe(err))
+	return addr, FundAccount(ctx, client, cfg, addr)
+}
+
+// FundAccount gives the account 10 ETH with anvil_setBalance. Fork only.
+func FundAccount(ctx context.Context, client *rpc.Client, cfg config.Config, addr common.Address) error {
+	if err := requireAnvilNode(ctx, client, cfg); err != nil {
+		return err
 	}
-	return addr, nil
+	if err := client.CallContext(ctx, nil, "anvil_setBalance", addr, hexutil.EncodeBig(new(big.Int).Mul(big.NewInt(10), big.NewInt(1e18)))); err != nil {
+		return fmt.Errorf("fund the account: %w", rpcerr.Safe(err))
+	}
+	return nil
 }
 
 // WriteKeyFile writes a fresh random key to path with mode 0400 and returns its address. It refuses an existing file.
@@ -124,15 +147,20 @@ func underTempDir(path string) error {
 	return nil
 }
 
-// RemoveKeeperKey deletes a key file made by NewKeeperKey and its folder (when empty), by Go code. Same path rule.
+// RemoveKeeperKey deletes one key file of the exact shape above, by Go code, and its folder only if the folder is then
+// empty. Another file in the folder, or any other path, is never removed.
 func RemoveKeeperKey(path string) error {
-	if err := underTempDir(path); err != nil {
+	if err := checkKeeperKeyPath(path); err != nil {
 		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o400 {
+		return errors.New("not a keeper key file (a regular file with mode 0400)")
 	}
 	if err := os.Remove(path); err != nil {
 		return errors.New("cannot remove the key file")
 	}
-	_ = os.Remove(filepath.Dir(path))
+	_ = os.Remove(filepath.Dir(path)) // fails, and keeps the folder, if anything else is in it
 	return nil
 }
 

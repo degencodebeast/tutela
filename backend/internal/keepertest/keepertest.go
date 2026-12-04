@@ -30,8 +30,11 @@ func Build(ctx context.Context, client *rpc.Client, cfg config.Config, dir strin
 		return nil, err
 	}
 	path := filepath.Join(dir, "keeper.key")
-	addr, err := fork.NewKeeperKey(ctx, client, cfg, path)
+	addr, err := fork.WriteKeyFile(path)
 	if err != nil {
+		return nil, err
+	}
+	if err := fork.FundAccount(ctx, client, cfg, addr); err != nil {
 		return nil, err
 	}
 	key, err := keeper.LoadKey(path)
@@ -56,4 +59,23 @@ func New(t *testing.T, client *rpc.Client, cfg config.Config) *Rig {
 		t.Fatalf("keeper rig: %v", err)
 	}
 	return r
+}
+
+// Reuse makes a new keeper on the same account and key file as an earlier rig: a restarted process. Fork only.
+func Reuse(ctx context.Context, client *rpc.Client, cfg config.Config, prev *Rig) (*Rig, error) {
+	if err := fork.RequireAnvil(ctx, client); err != nil {
+		return nil, err
+	}
+	key, err := keeper.LoadKey(prev.KeyFile)
+	if err != nil {
+		return nil, err
+	}
+	chain, err := keeper.NewChain(ctx, []*rpc.Client{client}, cfg, key, keeper.DefaultGasLimit)
+	if err != nil {
+		return nil, err
+	}
+	set := keeper.DefaultSettings()
+	set.HeartbeatEvery = 0
+	logs := &Log{}
+	return &Rig{Chain: chain, Keeper: keeper.New(chain, set, nil, nil, logs.Printf), Address: prev.Address, KeyFile: prev.KeyFile, Logs: logs}, nil
 }

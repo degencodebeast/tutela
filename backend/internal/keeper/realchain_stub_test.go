@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"strings"
 	"testing"
@@ -39,7 +40,8 @@ func scriptedNode(t *testing.T) *stubNode {
 		"nonce": "0x0000000000000000", "mixHash": "0x" + strings.Repeat("00", 32),
 	})
 	n.value("eth_maxPriorityFeePerGas", "0x3b9aca00")
-	n.value("eth_getTransactionCount", hexutil.EncodeUint64(stubGuardNonce))
+	// The pending count includes what was sent, as a real node's does.
+	n.on("eth_getTransactionCount", func([]json.RawMessage) any { return hexutil.EncodeUint64(stubGuardNonce + uint64(len(n.raw))) })
 	n.on("eth_sendRawTransaction", func([]json.RawMessage) any { return "0x" + strings.Repeat("ab", 32) })
 	return n
 }
@@ -122,35 +124,7 @@ func mustSuffix(t *testing.T, code string) []byte {
 	return s
 }
 
-// A nonce is read from the node once per cycle, not once per send; a failed send makes the next one read it again.
-func TestSend_nonceIsReadOncePerCycle_andAgainAfterAFailedSend(t *testing.T) {
-	cfg := stubConfig(t)
-	n := scriptedNode(t)
-	client, _ := rpc.Dial(n.srv.URL)
-	key, _ := crypto.GenerateKey()
-	chain, _ := NewChain(context.Background(), []*rpc.Client{client}, cfg, key, 0)
-	ctx := context.Background()
-	_, _ = chain.Head(ctx)
-	base := n.calls["eth_getTransactionCount"]
-	_, _ = chain.Send(ctx, addr(1), false, big.NewInt(1))
-	_, _ = chain.Send(ctx, addr(2), false, big.NewInt(1))
-	if got := n.calls["eth_getTransactionCount"] - base; got != 1 {
-		t.Errorf("nonce read %d times for 2 sends in one cycle", got)
-	}
-	delete(n.answers, "eth_sendRawTransaction") // the node now refuses the send
-	if _, err := chain.Send(ctx, addr(3), false, big.NewInt(1)); err == nil {
-		t.Fatal("a refused send was not an error")
-	}
-	n.on("eth_sendRawTransaction", func([]json.RawMessage) any { return "0x" + strings.Repeat("ab", 32) })
-	if _, err := chain.Send(ctx, addr(4), false, big.NewInt(1)); err != nil {
-		t.Fatal(err)
-	}
-	if got := n.calls["eth_getTransactionCount"] - base; got != 2 {
-		t.Errorf("nonce read %d times, want a fresh read after the failed send", got)
-	}
-}
-
-// R20: one backup RPC. When the main node fails, the backup answers; the keeper's reads go on.
+// One backup RPC. When the main node fails, the backup answers; the keeper's reads go on.
 func TestBackupRPC_takesOverWhenTheMainNodeFails(t *testing.T) {
 	cfg := stubConfig(t)
 	main, backup := scriptedNode(t), scriptedNode(t)
@@ -221,5 +195,117 @@ func TestSimulate_andSend_useTheSameCallData(t *testing.T) {
 	}
 	if got := common.Bytes2Hex(decodeRaw(t, n.raw[0]).Data()); got != strings.TrimPrefix(simulated, "0x") {
 		t.Errorf("sent %s, simulated %s", got, simulated)
+	}
+}
+
+func stubChain(t *testing.T) (*RealChain, *stubNode) {
+	t.Helper()
+	n := scriptedNode(t)
+	client, _ := rpc.Dial(n.srv.URL)
+	key, _ := crypto.GenerateKey()
+	chain, err := NewChain(context.Background(), []*rpc.Client{client}, stubConfig(t), key, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return chain, n
+}
+
+// A replacement is the same call at the SAME nonce with both fees at least 12.5% higher, signed by the keeper, with the suffix.
+func TestReplace_sameNonce_bothFeesRaised_sameCallDataSuffixIncluded(t *testing.T) {
+	chain, n := stubChain(t)
+	ctx := context.Background()
+	first, err := chain.Send(ctx, addr(1), false, big.NewInt(555))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := chain.Replace(ctx, first, addr(1), false, big.NewInt(555))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := decodeRaw(t, n.raw[0]), decodeRaw(t, n.raw[1])
+	floor := func(v *big.Int) *big.Int {
+		return new(big.Int).Div(new(big.Int).Mul(v, big.NewInt(1125)), big.NewInt(1000))
+	}
+	if b.Nonce() != a.Nonce() || next.Nonce != first.Nonce {
+		t.Fatalf("nonces %d and %d, want the same", a.Nonce(), b.Nonce())
+	}
+	if b.GasTipCap().Cmp(floor(a.GasTipCap())) < 0 || b.GasFeeCap().Cmp(floor(a.GasFeeCap())) < 0 {
+		t.Errorf("fees tip %s->%s cap %s->%s: both must rise by at least 12.5%%", a.GasTipCap(), b.GasTipCap(), a.GasFeeCap(), b.GasFeeCap())
+	}
+	if !bytes.Equal(a.Data(), b.Data()) || !bytes.HasSuffix(b.Data(), mustSuffix(t, stubConfig(t).BuilderCode.Value)) {
+		t.Error("the replacement is not the same call with the suffix")
+	}
+}
+
+func TestCancel_isAZeroValueTransferToItself_atTheSameNonce_withHigherFees(t *testing.T) {
+	chain, n := stubChain(t)
+	ctx := context.Background()
+	first, _ := chain.Send(ctx, addr(1), false, big.NewInt(555))
+	c, err := chain.Cancel(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, tx := decodeRaw(t, n.raw[0]), decodeRaw(t, n.raw[1])
+	if tx.Nonce() != a.Nonce() || tx.To() == nil || *tx.To() != chain.Address() || tx.Value().Sign() != 0 || len(tx.Data()) != 0 || tx.Gas() != 21_000 {
+		t.Errorf("cancel nonce %d to %v value %s data %x gas %d", tx.Nonce(), tx.To(), tx.Value(), tx.Data(), tx.Gas())
+	}
+	if tx.GasFeeCap().Cmp(a.GasFeeCap()) <= 0 || tx.GasTipCap().Cmp(a.GasTipCap()) <= 0 || c.Nonce != first.Nonce {
+		t.Error("the cancel does not pay more than the transaction it replaces")
+	}
+}
+
+// The fee cap: a replacement above the cap is refused with ErrFeeCap and nothing is sent, on the main node or the backup.
+func TestReplace_aboveTheFeeCap_isRefused_nothingSent(t *testing.T) {
+	chain, n := stubChain(t)
+	ctx := context.Background()
+	first, err := chain.Send(ctx, addr(1), false, big.NewInt(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain.SetMaxFeePerGas(first.FeeCap) // no room for a bump
+	if _, err := chain.Replace(ctx, first, addr(1), false, big.NewInt(1)); !errors.Is(err, ErrFeeCap) {
+		t.Fatalf("err %v, want ErrFeeCap", err)
+	}
+	if _, err := chain.Cancel(ctx, first); !errors.Is(err, ErrFeeCap) {
+		t.Fatalf("cancel err %v", err)
+	}
+	if len(n.raw) != 1 {
+		t.Errorf("%d transactions sent, want only the first", len(n.raw))
+	}
+}
+
+func TestCancelNonce_eachAttemptDoublesTheFee_atTheGivenNonce(t *testing.T) {
+	chain, n := stubChain(t)
+	ctx := context.Background()
+	if _, err := chain.CancelNonce(ctx, 12, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chain.CancelNonce(ctx, 12, 1); err != nil {
+		t.Fatal(err)
+	}
+	a, b := decodeRaw(t, n.raw[0]), decodeRaw(t, n.raw[1])
+	if a.Nonce() != 12 || b.Nonce() != 12 || b.GasFeeCap().Cmp(new(big.Int).Mul(a.GasFeeCap(), big.NewInt(2))) != 0 {
+		t.Errorf("nonces %d %d fees %s %s", a.Nonce(), b.Nonce(), a.GasFeeCap(), b.GasFeeCap())
+	}
+}
+
+func TestReceipt_isNilWhenNotMined_andNoncesReadLatestAndPending(t *testing.T) {
+	chain, n := stubChain(t)
+	n.on("eth_getTransactionReceipt", func([]json.RawMessage) any { return nil })
+	r, err := chain.Receipt(context.Background(), common.HexToHash("0x01"))
+	if err != nil || r != nil {
+		t.Fatalf("receipt %v err %v", r, err)
+	}
+	n.on("eth_getTransactionCount", func(p []json.RawMessage) any {
+		var tag string
+		_ = json.Unmarshal(p[1], &tag)
+		if tag == "pending" {
+			return "0x9"
+		}
+		return "0x7"
+	})
+	l, p, err := chain.Nonces(context.Background())
+	if err != nil || l != 7 || p != 9 {
+		t.Errorf("latest %d pending %d err %v", l, p, err)
 	}
 }

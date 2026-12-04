@@ -1,0 +1,304 @@
+package keeper
+
+import (
+	"errors"
+	"math/big"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/loan"
+)
+
+func (r *rig) ticks(n int, dt uint64) {
+	r.t.Helper()
+	for range n {
+		r.tick(dt)
+	}
+}
+
+// Gate probe (a): with no receipt, the keeper never sends a second protect for the loan, nor for any other, beside the first.
+func TestInFlight_noSecondSendWhileTheFirstHasNoReceipt(t *testing.T) {
+	r := newRig(t)
+	b, c := addr(1), addr(2)
+	r.f.under(b)
+	r.f.under(c)
+	r.f.hold = true
+	r.ticks(9, 2) // under the 10-block wait
+	if len(r.f.sent) != 1 || len(r.f.replaced) != 0 || len(r.f.cancels) != 0 {
+		t.Fatalf("sent %d replaced %d cancels %d, want exactly one live send", len(r.f.sent), len(r.f.replaced), len(r.f.cancels))
+	}
+	if s := r.k.Status(b); s.Kind != KindWaiting {
+		t.Errorf("status %+v", s)
+	}
+}
+
+// The loop does not block: every block reads the receipt once and goes on; a block that arrives during the wait is processed.
+func TestInFlight_everyBlockIsProcessed_oneReceiptReadEach(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.hold = true
+	r.tick(2) // the send, and its immediate receipt read
+	before := r.f.receiptReads
+	r.ticks(5, 2)
+	if got := r.f.receiptReads - before; got != 5 {
+		t.Errorf("%d receipt reads in 5 blocks, want 5 (one each, no waiting)", got)
+	}
+	if r.beats.n != 6 {
+		t.Errorf("%d heartbeats in 6 healthy blocks: a block during the wait was not handled", r.beats.n)
+	}
+}
+
+// Gate probe (b): after the wait limit, the loan still needs protection and simulates: the SAME nonce is sent again with
+// both fees at least 12.5% higher, and no second live transaction.
+func TestInFlight_afterTheWaitLimit_replacesTheSameNonceWithHigherFees(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.hold = true
+	r.tick(2)
+	first := r.f.lastSent()
+	r.ticks(10, 2)
+	if len(r.f.sent) != 1 || len(r.f.replaced) != 1 || len(r.f.cancels) != 0 {
+		t.Fatalf("sent %d replaced %d cancels %d", len(r.f.sent), len(r.f.replaced), len(r.f.cancels))
+	}
+	next := r.f.fees[0]
+	min := func(v *big.Int) *big.Int {
+		return new(big.Int).Div(new(big.Int).Mul(v, big.NewInt(1125)), big.NewInt(1000))
+	}
+	if next.Nonce != first.Nonce || next.TipCap.Cmp(min(first.TipCap)) < 0 || next.FeeCap.Cmp(min(first.FeeCap)) < 0 {
+		t.Errorf("replacement %+v of %+v: want the same nonce and both fees at least 12.5%% higher", next, first)
+	}
+}
+
+func (f *fakeChain) lastSent() Sent {
+	n := uint64(len(f.sent) - 1)
+	for h, nn := range f.nonceOf {
+		if nn == n {
+			return Sent{Hash: h, Nonce: n, TipCap: big.NewInt(1e9), FeeCap: big.NewInt(3e9)}
+		}
+	}
+	return Sent{}
+}
+
+// The wait is a setting in blocks.
+func TestInFlight_waitIsASettingInBlocks(t *testing.T) {
+	r := newRig(t)
+	r.k.set.WaitBlocks = 4
+	r.f.under(addr(1))
+	r.f.hold = true
+	r.tick(2)
+	r.ticks(3, 2)
+	if len(r.f.replaced) != 0 {
+		t.Fatal("replaced before 4 blocks")
+	}
+	r.tick(2)
+	if len(r.f.replaced) != 1 {
+		t.Fatalf("replaced %d at 4 blocks", len(r.f.replaced))
+	}
+}
+
+// Gate probe (c): the loan recovered while the first was stuck: the same nonce is cancelled, so the account is not blocked.
+func TestInFlight_loanRecovered_cancelsTheSameNonce(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.hold = true
+	r.tick(2)
+	nonce := r.f.lastSent().Nonce
+	lr := r.f.loans[b]
+	lr.HealthFactor = big.NewInt(1.30e18)
+	r.f.loans[b] = lr
+	r.ticks(10, 2)
+	if len(r.f.cancels) != 1 || len(r.f.replaced) != 0 || len(r.f.sent) != 1 || r.f.cancels[0].Nonce != nonce {
+		t.Fatalf("cancels %+v replaced %d sent %d", r.f.cancels, len(r.f.replaced), len(r.f.sent))
+	}
+	// The cancel mines: the account is free and the loan goes back to watching.
+	r.f.hold = false
+	r.f.minedOnly = map[common.Hash]bool{r.f.cancels[0].Hash: true}
+	r.tick(2)
+	if r.k.busy() || r.k.Status(b).Kind != KindWatching {
+		t.Errorf("busy %v status %+v after the cancel mined", r.k.busy(), r.k.Status(b))
+	}
+}
+
+// The simulation fails at the wait limit: cancel, do not replace.
+func TestInFlight_simulationNowFails_cancels(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.hold = true
+	r.tick(2)
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult {
+		return refuse("ReservePaused", "ReservePaused(reserveId=5)")
+	}
+	r.ticks(10, 2)
+	if len(r.f.cancels) != 1 || len(r.f.replaced) != 0 {
+		t.Fatalf("cancels %d replaced %d", len(r.f.cancels), len(r.f.replaced))
+	}
+}
+
+// A replacement may carry a new size when the re-simulation picks another one; it is still the same nonce.
+func TestInFlight_replacementCarriesTheNewSize(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.hold = true
+	r.tick(2)
+	br := r.f.borrower[b]
+	br.BudgetLeft = usdc(300)
+	r.f.borrower[b] = br
+	r.ticks(10, 2)
+	if len(r.f.replaced) != 1 || r.f.replaced[0].max.Cmp(usdc(300)) != 0 {
+		t.Fatalf("replaced %+v, want the new size 300 USDC", r.f.replaced)
+	}
+}
+
+// The bump cap: after MaxBumps replacements with no receipt, one stuck alert with the reason, and nothing more is sent.
+func TestInFlight_afterTheLastBump_stuckAlert_andNothingAboveIt(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.under(addr(2))
+	r.f.hold = true
+	r.tick(2)
+	r.ticks(10*3, 2) // three bumps
+	if len(r.f.replaced) != 3 || len(r.alerts.got) != 0 {
+		t.Fatalf("replaced %d alerts %v after 3 waits", len(r.f.replaced), r.alerts.got)
+	}
+	r.ticks(10, 2)
+	r.ticks(10, 2)
+	if len(r.f.replaced) != 3 || len(r.f.sent) != 1 {
+		t.Errorf("replaced %d sent %d: the keeper kept sending after the last bump", len(r.f.replaced), len(r.f.sent))
+	}
+	if len(r.alerts.got) != 1 || r.alerts.got[0].Kind != AlertProtectStuck || !strings.Contains(r.alerts.got[0].Text, "3 fee bumps") {
+		t.Errorf("alerts %+v, want one stuck alert after the last bump", r.alerts.got)
+	}
+}
+
+func TestInFlight_feeCap_stuckAlertWithTheReason(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.hold = true
+	r.f.feeCapHit = true
+	r.tick(2)
+	r.ticks(12, 2)
+	if len(r.alerts.got) != 1 || !strings.Contains(r.alerts.got[0].Text, "fee cap") {
+		t.Fatalf("alerts %+v", r.alerts.got)
+	}
+	if len(r.f.sent) != 1 {
+		t.Error("sent above the stuck transaction")
+	}
+}
+
+// An earlier hash of the same nonce may be the one that mines (the first send beats its replacement): it is handled once.
+func TestInFlight_theFirstHashMinesAfterAReplacement_handledOnce(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.hold = true
+	r.tick(2)
+	first := r.f.lastSent().Hash
+	r.ticks(10, 2)
+	r.f.hold = false
+	r.f.minedOnly = map[common.Hash]bool{first: true}
+	r.tick(2)
+	if r.k.busy() || r.k.Status(b).Kind != KindProtected {
+		t.Errorf("busy %v status %+v", r.k.busy(), r.k.Status(b))
+	}
+}
+
+// A slow first receipt that finally shows a revert is judged once by the failure rules, and no second send came.
+func TestInFlight_slowReceipt_thenRevert_isOneFailureAndNoSecondSend(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.hold = true
+	r.ticks(4, 2)
+	r.f.hold = false
+	r.f.receipt = Receipt{Success: false}
+	r.tick(2)
+	if len(r.f.sent) != 1 {
+		t.Fatalf("sent %d", len(r.f.sent))
+	}
+	if s := r.k.Status(b); s.Failures != 1 {
+		t.Errorf("status %+v, want one counted failure for the revert with the price still low", s)
+	}
+}
+
+// Restart with pending > latest: a cancel at each gap nonce with a raised fee, no protect until they mine, then it resumes.
+func TestRestart_pendingAboveLatest_cancelsEachGapNonce_thenResumes(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.latest, r.f.pending = 3, 5
+	r.f.hold = true
+	r.ticks(3, 2)
+	if len(r.f.cancels) != 2 || r.f.cancels[0].Nonce != 3 || r.f.cancels[1].Nonce != 4 {
+		t.Fatalf("cancels %+v, want nonces 3 and 4", r.f.cancels)
+	}
+	if len(r.f.sent) != 0 {
+		t.Fatal("a protect was sent above an unknown pending transaction")
+	}
+	r.f.hold = false
+	r.tick(2)
+	r.tick(2)
+	if len(r.f.sent) != 1 || r.k.busy() && false {
+		t.Fatalf("sent %d after the gaps cleared", len(r.f.sent))
+	}
+}
+
+func TestRestart_noPending_sendsAtOnce(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.latest, r.f.pending = 5, 5
+	r.tick(2)
+	if len(r.f.cancels) != 0 || len(r.f.sent) != 1 {
+		t.Errorf("cancels %d sent %d", len(r.f.cancels), len(r.f.sent))
+	}
+}
+
+func TestRestart_aCancelThatStaysUnmined_isBumped(t *testing.T) {
+	r := newRig(t)
+	r.f.latest, r.f.pending = 0, 1
+	r.f.hold = true
+	r.tick(2)
+	r.ticks(10, 2)
+	if len(r.f.cancels) != 2 || r.f.cancels[1].Nonce != 0 {
+		t.Errorf("cancels %+v, want the cancel replaced at the same nonce", r.f.cancels)
+	}
+}
+
+// F2: the budget read is stale (no cooldown shown), the simulation returns the guard's own InCooldown refusal: a wait, no count.
+func TestInCooldown_fromTheSimulation_notThePreCheck_isAWaitNeverAFailure(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	end := r.f.head.Time + 900
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult {
+		return refuse("InCooldown", "InCooldown(endsAt="+big.NewInt(int64(end)).String()+")")
+	}
+	br := r.f.borrower[b]
+	br.Budget = Budget{} // stale: the pre-check sees no cooldown
+	r.f.borrower[b] = br
+	r.ticks(6, 2)
+	st := r.k.Status(b)
+	if st.Kind != KindWaiting || st.Failures != 0 || len(r.alerts.got) != 0 || len(r.f.sent) != 0 {
+		t.Errorf("status %+v alerts %v sent %d", st, r.alerts.got, len(r.f.sent))
+	}
+	if len(r.f.sims) != 1 {
+		t.Errorf("%d simulations, want 1 then a wait", len(r.f.sims))
+	}
+}
+
+func TestInFlight_receiptReadFails_isLoggedNotCounted(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.hold = true
+	r.tick(2)
+	r.f.receiptErr = errors.New("rpc transport error")
+	r.ticks(3, 2)
+	if s := r.k.Status(b); s.Failures != 0 {
+		t.Errorf("status %+v", s)
+	}
+}

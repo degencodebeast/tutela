@@ -67,7 +67,7 @@ export STAGED_PROTECTED
 echo "Staged loan with the guard on: $STAGED_PROTECTED"
 # The real keeper, one cycle. Its key is a fresh random key made for this run in a 0400 file (no key in any source file) and
 # its account is funded on the fork. The keeper finds the armed loan from the guard's RuleSet event.
-KEEPER_KEY_DIR="$(mktemp -d)"
+KEEPER_KEY_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tutela-keeper-key-XXXXXX")"
 KEEPER_KEY_FILE="$KEEPER_KEY_DIR/keeper.key"
 export KEEPER_KEY_FILE
 backend/bin/stage -keeper-key-file "$KEEPER_KEY_FILE" > /dev/null

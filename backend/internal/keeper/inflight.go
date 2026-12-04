@@ -1,0 +1,222 @@
+package keeper
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+
+	"github.com/ethereum/go-ethereum/common"
+)
+
+// inflight is the one protect the keeper account has on the network. While it has no receipt the keeper sends nothing
+// with a higher nonce, for this loan or any other. A transaction that stays unmined is replaced at the SAME nonce with
+// higher fees, or cancelled, and never sent again beside the first.
+type inflight struct {
+	plan      *sendPlan
+	sent      Sent
+	hashes    []sentHash // every transaction sent at this nonce: any of them may be the one that mines
+	sentBlock uint64     // the block of the last send or replacement
+	bumps     int
+	cancel    bool // the live transaction is a cancel, not a protect
+	alerted   bool
+}
+
+type sentHash struct {
+	hash   common.Hash
+	cancel bool
+}
+
+// recovering is a transaction sent at a restart to clear a pending nonce that this process did not send.
+type recovering struct {
+	sent      Sent
+	hashes    []common.Hash
+	sentBlock uint64
+	attempts  int
+	alerted   bool
+}
+
+func (k *Keeper) busy() bool { return k.inflight != nil || len(k.recovery) > 0 }
+
+// sendFirst sends the plan of the loan with the lowest health factor and tracks it. Other loans wait behind it: one
+// protect is in flight per keeper account.
+func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
+	if len(plans) == 0 {
+		return
+	}
+	sort.SliceStable(plans, func(i, j int) bool { return plans[i].hf.Cmp(plans[j].hf) < 0 })
+	first := plans[0]
+	for _, p := range plans[1:] {
+		k.logf("loan %s: waits behind loan %s (one protect in flight per keeper account)", p.borrower.Hex(), first.borrower.Hex())
+	}
+	sent, err := k.chain.Send(ctx, first.borrower, first.zeroTip, first.maxRepay)
+	if err != nil {
+		k.logf("loan %s: send failed, trying again next block: %v", first.borrower.Hex(), err)
+		return
+	}
+	k.inflight = &inflight{plan: first, sent: sent, hashes: []sentHash{{hash: sent.Hash}}, sentBlock: head.Number}
+	s := k.st(first.borrower)
+	s.status = Status{Kind: KindWaiting, Detail: "protect sent, waiting for the receipt", Failures: s.status.Failures}
+	k.logf("loan %s: protect sent (nonce %d)", first.borrower.Hex(), sent.Nonce)
+	k.advance(ctx, head) // the receipt may already be there
+}
+
+// advance moves the in-flight work one step: one receipt read for each pending transaction, and, once a transaction has
+// waited WaitBlocks without a receipt, one replacement or cancel. It never waits.
+func (k *Keeper) advance(ctx context.Context, head Head) {
+	if in := k.inflight; in != nil {
+		for _, h := range in.hashes {
+			r, err := k.chain.Receipt(ctx, h.hash)
+			if err != nil {
+				k.logf("loan %s: cannot read the receipt: %v", in.plan.borrower.Hex(), err)
+				return
+			}
+			if r != nil {
+				k.finish(ctx, head, in, h, r)
+				return
+			}
+		}
+		if head.Number >= in.sentBlock && head.Number-in.sentBlock >= k.set.WaitBlocks {
+			k.act(ctx, head, in)
+		}
+	}
+	k.advanceRecovery(ctx, head)
+}
+
+func (k *Keeper) finish(ctx context.Context, head Head, in *inflight, h sentHash, r *Receipt) {
+	k.inflight = nil
+	b := in.plan.borrower
+	s := k.st(b)
+	switch {
+	case h.cancel:
+		k.logf("loan %s: the cancel was mined; no protect was made", b.Hex())
+		s.status = Status{Kind: KindWatching}
+	case r.Success:
+		k.logf("loan %s: protect mined (%s)", b.Hex(), h.hash.Hex())
+		*s = loanState{status: Status{Kind: KindProtected}}
+	default:
+		k.reverted(ctx, head, s, b)
+	}
+}
+
+// act looks again at a protect that has no receipt after WaitBlocks. If the loan still needs protection and the call still
+// simulates, it replaces the same nonce with the call at higher fees; otherwise it cancels at the same nonce. After
+// MaxBumps, or at the fee cap, it raises the stuck alert once and keeps the account blocked rather than send above it.
+func (k *Keeper) act(ctx context.Context, head Head, in *inflight) {
+	b := in.plan.borrower
+	if in.bumps >= k.set.MaxBumps {
+		k.stuckInflight(ctx, in, fmt.Sprintf("still without a receipt after %d fee bumps", in.bumps))
+		return
+	}
+	var plan *sendPlan
+	if !in.cancel {
+		plan = k.recheck(ctx, head, b)
+	}
+	var next Sent
+	var err error
+	if plan != nil {
+		next, err = k.chain.Replace(ctx, in.sent, plan.borrower, plan.zeroTip, plan.maxRepay)
+		in.plan = plan
+	} else {
+		next, err = k.chain.Cancel(ctx, in.sent)
+		in.cancel = true
+	}
+	switch {
+	case errors.Is(err, ErrFeeCap):
+		k.stuckInflight(ctx, in, "the replacement would pass the fee cap")
+	case err != nil:
+		k.logf("loan %s: cannot replace the transaction at nonce %d: %v", b.Hex(), in.sent.Nonce, err)
+	default:
+		what := "replaced with a higher fee"
+		if in.cancel {
+			what = "cancelled with a zero-value transfer"
+		}
+		k.logf("loan %s: no receipt after %d blocks; nonce %d %s", b.Hex(), k.set.WaitBlocks, in.sent.Nonce, what)
+		in.sent, in.sentBlock = next, head.Number
+		in.hashes = append(in.hashes, sentHash{next.Hash, in.cancel})
+		in.bumps++
+	}
+}
+
+// recheck reads the loan again and simulates: a plan if it still needs protection and the call passes, else nil.
+func (k *Keeper) recheck(ctx context.Context, head Head, b common.Address) *sendPlan {
+	lr, err := k.chain.Loans(ctx, []common.Address{b})
+	if err != nil || len(lr) != 1 {
+		return nil
+	}
+	var par *Params
+	plan, err := k.handle(ctx, head, lr[0], &par)
+	if err != nil {
+		return nil
+	}
+	return plan
+}
+
+func (k *Keeper) stuckInflight(ctx context.Context, in *inflight, reason string) {
+	if in.alerted {
+		return
+	}
+	in.alerted = true
+	b := in.plan.borrower
+	k.alert(ctx, Alert{Kind: AlertProtectStuck, Borrower: b, Text: fmt.Sprintf("Protect is stuck for %s: the transaction at nonce %d has no receipt, %s. The keeper sends nothing above it.", b.Hex(), in.sent.Nonce, reason)})
+}
+
+// recover runs once at the start: if the account has more pending than latest transactions, some earlier process left
+// them in flight and their contents cannot be read reliably. It sends a cancel (a zero-value transfer to itself) at each
+// gap nonce with a raised fee and waits for them to mine before any protect.
+func (k *Keeper) recover(ctx context.Context) {
+	latest, pending, err := k.chain.Nonces(ctx)
+	if err != nil {
+		k.logf("cannot read the keeper nonces: %v", err)
+		return
+	}
+	k.recovered = true
+	for n := latest; n < pending; n++ {
+		sent, err := k.chain.CancelNonce(ctx, n, 0)
+		if err != nil {
+			k.logf("cannot cancel the pending transaction at nonce %d: %v", n, err)
+			k.recovered = false
+			continue
+		}
+		k.logf("restart: a transaction is pending at nonce %d; sent a cancel to clear it", n)
+		k.recovery = append(k.recovery, &recovering{sent: sent, hashes: []common.Hash{sent.Hash}})
+	}
+}
+
+func (k *Keeper) advanceRecovery(ctx context.Context, head Head) {
+	var left []*recovering
+	for _, r := range k.recovery {
+		mined := false
+		for _, h := range r.hashes {
+			if rc, err := k.chain.Receipt(ctx, h); err == nil && rc != nil {
+				mined = true
+			}
+		}
+		if mined {
+			k.logf("restart: nonce %d is clear", r.sent.Nonce)
+			continue
+		}
+		if r.sentBlock == 0 {
+			r.sentBlock = head.Number
+		}
+		if head.Number-r.sentBlock >= k.set.WaitBlocks {
+			next, err := k.chain.Cancel(ctx, r.sent)
+			switch {
+			case errors.Is(err, ErrFeeCap):
+				if !r.alerted {
+					r.alerted = true
+					k.alert(ctx, Alert{Kind: AlertProtectStuck, Text: fmt.Sprintf("The keeper cannot clear its pending transaction at nonce %d: the cancel would pass the fee cap.", r.sent.Nonce)})
+				}
+			case err == nil:
+				r.sent, r.sentBlock = next, head.Number
+				r.hashes = append(r.hashes, next.Hash)
+				r.attempts++
+			}
+		}
+		left = append(left, r)
+	}
+	if len(k.recovery) > 0 && len(left) == 0 {
+		k.logf("restart: every pending transaction is clear; the keeper resumes")
+	}
+	k.recovery = left
+}

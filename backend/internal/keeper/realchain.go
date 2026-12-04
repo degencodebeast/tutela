@@ -8,7 +8,6 @@ import (
 	"math/big"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -64,12 +63,10 @@ type RealChain struct {
 	suffix   []byte
 	chainID  *big.Int
 	gasLimit uint64
-	waitCap  time.Duration
+	maxFee   *big.Int
 
-	mu         sync.Mutex
-	active     int
-	nonce      uint64
-	nonceKnown bool
+	mu     sync.Mutex
+	active int
 }
 
 // NewChain makes the real chain. clients[0] is the main node; a second one is the backup. The Builder Code suffix
@@ -88,7 +85,7 @@ func NewChain(ctx context.Context, clients []*rpc.Client, cfg config.Config, key
 	if gasLimit == 0 {
 		gasLimit = DefaultGasLimit
 	}
-	c := &RealChain{clients: clients, cfg: cfg, key: key, from: crypto.PubkeyToAddress(key.PublicKey), suffix: suffix, gasLimit: gasLimit, waitCap: 60 * time.Second}
+	c := &RealChain{clients: clients, cfg: cfg, key: key, from: crypto.PubkeyToAddress(key.PublicKey), suffix: suffix, gasLimit: gasLimit, maxFee: DefaultMaxFeePerGas}
 	var id *big.Int
 	if err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) { id, err = e.ChainID(ctx); return }); err != nil {
 		return nil, fmt.Errorf("chain id: %w", err)
@@ -132,9 +129,6 @@ func (c *RealChain) Head(ctx context.Context) (Head, error) {
 	if err != nil {
 		return Head{}, err
 	}
-	c.mu.Lock()
-	c.nonceKnown = false // a new cycle starts from the node's pending nonce
-	c.mu.Unlock()
 	return Head{Number: h.Number.Uint64(), Time: h.Time}, nil
 }
 
@@ -394,76 +388,157 @@ func (c *RealChain) Simulate(ctx context.Context, b common.Address, zeroTip bool
 	return res, err
 }
 
-// Send signs and sends protect with the next nonce. The nonce comes from the node's pending count once per cycle and
-// counts up here, so two loans that cross in one block use two nonces.
-func (c *RealChain) Send(ctx context.Context, b common.Address, zeroTip bool, maxRepay *big.Int) (common.Hash, error) {
-	data, err := c.protectData(b, zeroTip, maxRepay)
-	if err != nil {
-		return common.Hash{}, err
-	}
-	var hash common.Hash
-	err = c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) error {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if !c.nonceKnown {
-			n, err := e.PendingNonceAt(ctx, c.from)
-			if err != nil {
-				return err
-			}
-			c.nonce, c.nonceKnown = n, true
-		}
-		head, err := e.HeaderByNumber(ctx, nil)
-		if err != nil {
-			return err
-		}
-		tip, err := e.SuggestGasTipCap(ctx)
-		if err != nil {
-			return err
-		}
-		feeCap := new(big.Int).Add(new(big.Int).Mul(head.BaseFee, big.NewInt(2)), tip)
-		tx, err := types.SignNewTx(c.key, types.LatestSignerForChainID(c.chainID), &types.DynamicFeeTx{
-			ChainID: c.chainID, Nonce: c.nonce, GasTipCap: tip, GasFeeCap: feeCap, Gas: c.gasLimit, To: &c.cfg.Guard, Data: data,
-		})
-		if err != nil {
-			return err
-		}
-		if err := e.SendTransaction(ctx, tx); err != nil {
-			c.nonceKnown = false
-			return err
-		}
-		c.nonce++
-		hash = tx.Hash()
-		return nil
-	})
-	return hash, err
+// DefaultMaxFeePerGas is the keeper's cap on the fee cap of any transaction: 10 gwei, far above Base's usual fee.
+var DefaultMaxFeePerGas = big.NewInt(10e9)
+
+// SetMaxFeePerGas sets the cap that no sent or replaced transaction's fee cap may pass.
+func (c *RealChain) SetMaxFeePerGas(v *big.Int) { c.maxFee = new(big.Int).Set(v) }
+
+// bump raises a fee by 12.5% and one unit, so a replacement clears the node's minimum (10% on op-geth).
+func bump(v *big.Int) *big.Int {
+	out := new(big.Int).Mul(v, big.NewInt(1125))
+	out.Div(out, big.NewInt(1000))
+	return out.Add(out, big.NewInt(1))
 }
 
-func (c *RealChain) Wait(ctx context.Context, hash common.Hash) (Receipt, error) {
-	waitCtx, cancel := context.WithTimeout(ctx, c.waitCap)
-	defer cancel()
-	t := time.NewTicker(100 * time.Millisecond)
-	defer t.Stop()
-	for {
-		var r *types.Receipt
-		err := c.do(waitCtx, func(e *ethclient.Client, _ *rpc.Client) (err error) {
-			r, err = e.TransactionReceipt(waitCtx, hash)
-			if errors.Is(err, ethereum.NotFound) {
-				return nil
-			}
-			return
-		})
-		if err != nil {
-			return Receipt{}, err
+// fees picks the tip and the fee cap for a transaction: the node's suggestion, or, for a replacement of prev, at least
+// prev's both fees raised by 12.5%. scale multiplies both (restart cancels). A fee cap above the limit is ErrFeeCap.
+func (c *RealChain) fees(ctx context.Context, e *ethclient.Client, prev *Sent, scale int64) (tip, feeCap *big.Int, err error) {
+	head, err := e.HeaderByNumber(ctx, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	if tip, err = e.SuggestGasTipCap(ctx); err != nil {
+		return nil, nil, err
+	}
+	feeCap = new(big.Int).Add(new(big.Int).Mul(head.BaseFee, big.NewInt(2)), tip)
+	if scale > 1 {
+		tip, feeCap = new(big.Int).Mul(tip, big.NewInt(scale)), new(big.Int).Mul(feeCap, big.NewInt(scale))
+	}
+	if prev != nil {
+		if b := bump(prev.TipCap); b.Cmp(tip) > 0 {
+			tip = b
 		}
-		if r != nil {
-			return Receipt{Success: r.Status == types.ReceiptStatusSuccessful}, nil
-		}
-		select {
-		case <-waitCtx.Done():
-			return Receipt{}, fmt.Errorf("no receipt for %s: %w", hash.Hex(), waitCtx.Err())
-		case <-t.C:
+		if b := bump(prev.FeeCap); b.Cmp(feeCap) > 0 {
+			feeCap = b
 		}
 	}
+	if feeCap.Cmp(tip) < 0 {
+		feeCap = new(big.Int).Set(tip)
+	}
+	if feeCap.Cmp(c.maxFee) > 0 {
+		return nil, nil, ErrFeeCap
+	}
+	return tip, feeCap, nil
+}
+
+// sign signs and sends one transaction at the given nonce.
+func (c *RealChain) sign(ctx context.Context, e *ethclient.Client, nonce uint64, to common.Address, data []byte, gas uint64, tip, feeCap *big.Int) (Sent, error) {
+	tx, err := types.SignNewTx(c.key, types.LatestSignerForChainID(c.chainID), &types.DynamicFeeTx{
+		ChainID: c.chainID, Nonce: nonce, GasTipCap: tip, GasFeeCap: feeCap, Gas: gas, To: &to, Data: data,
+	})
+	if err != nil {
+		return Sent{}, err
+	}
+	if err := e.SendTransaction(ctx, tx); err != nil {
+		return Sent{}, err
+	}
+	return Sent{Hash: tx.Hash(), Nonce: nonce, TipCap: tip, FeeCap: feeCap}, nil
+}
+
+// withFees runs one send on a node, translating the cap refusal so it is not retried on the backup.
+func (c *RealChain) withFees(ctx context.Context, prev *Sent, scale int64, f func(e *ethclient.Client, tip, feeCap *big.Int) (Sent, error)) (Sent, error) {
+	var out Sent
+	var capped bool
+	err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) error {
+		tip, feeCap, err := c.fees(ctx, e, prev, scale)
+		if errors.Is(err, ErrFeeCap) {
+			capped = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		out, err = f(e, tip, feeCap)
+		return err
+	})
+	if err != nil {
+		return Sent{}, err
+	}
+	if capped {
+		return Sent{}, ErrFeeCap
+	}
+	return out, nil
+}
+
+// Send signs and sends protect. The nonce comes from the node's pending count; the keeper tracks one protect at a time, so
+// it never sends above a pending one (see Keeper).
+func (c *RealChain) Send(ctx context.Context, b common.Address, zeroTip bool, maxRepay *big.Int) (Sent, error) {
+	data, err := c.protectData(b, zeroTip, maxRepay)
+	if err != nil {
+		return Sent{}, err
+	}
+	return c.withFees(ctx, nil, 1, func(e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		nonce, err := e.PendingNonceAt(ctx, c.from)
+		if err != nil {
+			return Sent{}, err
+		}
+		return c.sign(ctx, e, nonce, c.cfg.Guard, data, c.gasLimit, tip, feeCap)
+	})
+}
+
+func (c *RealChain) Replace(ctx context.Context, prev Sent, b common.Address, zeroTip bool, maxRepay *big.Int) (Sent, error) {
+	data, err := c.protectData(b, zeroTip, maxRepay)
+	if err != nil {
+		return Sent{}, err
+	}
+	return c.withFees(ctx, &prev, 1, func(e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+		return c.sign(ctx, e, prev.Nonce, c.cfg.Guard, data, c.gasLimit, tip, feeCap)
+	})
+}
+
+// cancelGas is the gas of a plain transfer.
+const cancelGas = 21_000
+
+func (c *RealChain) Cancel(ctx context.Context, prev Sent) (Sent, error) {
+	return c.withFees(ctx, &prev, 1, func(e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+		return c.sign(ctx, e, prev.Nonce, c.from, nil, cancelGas, tip, feeCap)
+	})
+}
+
+func (c *RealChain) CancelNonce(ctx context.Context, nonce uint64, attempt int) (Sent, error) {
+	return c.withFees(ctx, nil, int64(2)<<attempt, func(e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+		return c.sign(ctx, e, nonce, c.from, nil, cancelGas, tip, feeCap)
+	})
+}
+
+func (c *RealChain) Receipt(ctx context.Context, hash common.Hash) (*Receipt, error) {
+	var r *types.Receipt
+	err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) {
+		r, err = e.TransactionReceipt(ctx, hash)
+		if errors.Is(err, ethereum.NotFound) {
+			r, err = nil, nil
+		}
+		return
+	})
+	if err != nil || r == nil {
+		return nil, err
+	}
+	return &Receipt{Success: r.Status == types.ReceiptStatusSuccessful}, nil
+}
+
+func (c *RealChain) Nonces(ctx context.Context) (latest, pending uint64, err error) {
+	err = c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) error {
+		var err error
+		if latest, err = e.NonceAt(ctx, c.from, nil); err != nil {
+			return err
+		}
+		pending, err = e.PendingNonceAt(ctx, c.from)
+		return err
+	})
+	return
 }
 
 func (c *RealChain) Balance(ctx context.Context) (*big.Int, error) {

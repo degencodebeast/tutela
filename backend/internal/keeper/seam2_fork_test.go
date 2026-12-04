@@ -107,16 +107,22 @@ func setRuleInactive(t *testing.T, e *env, b common.Address) {
 	}
 }
 
-// R54: two loans under their trigger in one block are both protected with two nonces, and one batched read covers both.
-func TestSeam2_twoLoansCrossInOneBlock_bothAreProtected_withTwoNonces(t *testing.T) {
+// Two loans under their trigger in one block: one protect in flight per keeper account, the lowest health factor first. The
+// first cycle protects one loan; the second protects the other with the next nonce.
+func TestSeam2_twoLoansCrossInOneBlock_bothAreProtected_oneAtATime_withTwoNonces(t *testing.T) {
 	e := setup(t)
 	a, b := e.staged(t, hfAbove), e.staged(t, hfAbove)
 	e.tick(t)
 	nonce0 := e.nonce(t)
 	e.fall(t, 250) // both cross together
 	e.tick(t)
+	done := len(e.receipts(t, a)) + len(e.receipts(t, b))
+	if done != 1 || e.nonce(t) != nonce0+1 {
+		t.Fatalf("after the first cycle: %d loans protected, nonce %d -> %d; want exactly one at one nonce; log:\n%s", done, nonce0, e.nonce(t), e.rig.Logs.Text())
+	}
+	e.tick(t)
 	if len(e.receipts(t, a)) != 1 || len(e.receipts(t, b)) != 1 {
-		t.Fatalf("receipts a=%d b=%d; log:\n%s", len(e.receipts(t, a)), len(e.receipts(t, b)), e.rig.Logs.Text())
+		t.Fatalf("receipts a=%d b=%d after the second cycle; log:\n%s", len(e.receipts(t, a)), len(e.receipts(t, b)), e.rig.Logs.Text())
 	}
 	if got := e.nonce(t); got != nonce0+2 {
 		t.Errorf("nonce %d -> %d, want two transactions with two nonces", nonce0, got)
@@ -457,5 +463,163 @@ func TestSeam2_noRule_theGuardRefusesWithRuleOff_andTheKeeperSendsNothing(t *tes
 	e.tick(t)
 	if e.nonce(t) != nonce {
 		t.Error("the keeper sent a transaction with no loan to watch")
+	}
+}
+
+func (e *env) automine(t *testing.T, on bool) {
+	t.Helper()
+	if err := e.client.CallContext(e.ctx, nil, "evm_setAutomine", on); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) mine(t *testing.T) {
+	t.Helper()
+	if err := e.client.CallContext(e.ctx, nil, "evm_mine"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type poolTx struct {
+	Hash   common.Hash    `json:"hash"`
+	Nonce  hexutil.Uint64 `json:"nonce"`
+	FeeCap *hexutil.Big   `json:"maxFeePerGas"`
+	TipCap *hexutil.Big   `json:"maxPriorityFeePerGas"`
+}
+
+// pending lists the keeper account's transactions in the node's pool.
+func (e *env) pending(t *testing.T) []poolTx {
+	t.Helper()
+	var content struct {
+		Pending map[string]map[string]poolTx `json:"pending"`
+	}
+	if err := e.client.CallContext(e.ctx, &content, "txpool_content"); err != nil {
+		t.Fatal(err)
+	}
+	var out []poolTx
+	for from, byNonce := range content.Pending {
+		if strings.EqualFold(from, e.rig.Address.Hex()) {
+			for _, tx := range byNonce {
+				out = append(out, tx)
+			}
+		}
+	}
+	return out
+}
+
+// A send that is held (a fee spike keeps it out of every block): the keeper keeps exactly one live transaction, never one
+// more at a higher nonce; after the wait it replaces the SAME nonce with higher fees; the replacement mines; one protect.
+func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
+	e := setup(t)
+	b := e.staged(t, big.NewInt(1.12e18))
+	nonce0 := e.nonce(t)
+	e.automine(t, false)
+	t.Cleanup(func() { _ = e.client.CallContext(context.Background(), nil, "evm_setAutomine", true) })
+	e.tick(t) // sends, and the transaction waits in the pool
+	first := e.pending(t)
+	if len(first) != 1 || uint64(first[0].Nonce) != nonce0 {
+		t.Fatalf("pool %+v, want one keeper transaction at nonce %d", first, nonce0)
+	}
+	// A base fee far above the transaction's fee cap: blocks are mined, the transaction is not included.
+	if err := e.client.CallContext(e.ctx, nil, "anvil_setNextBlockBaseFeePerGas", hexutil.EncodeBig(big.NewInt(5e9))); err != nil {
+		t.Fatal(err)
+	}
+	for range 11 {
+		e.mine(t)
+		e.tick(t)
+		if p := e.pending(t); len(p) != 1 || uint64(p[0].Nonce) != nonce0 {
+			t.Fatalf("pool %+v during the hold: want one live transaction at nonce %d", p, nonce0)
+		}
+	}
+	if len(e.receipts(t, b)) != 0 {
+		t.Fatalf("the held transaction mined; log:\n%s", e.rig.Logs.Text())
+	}
+	repl := e.pending(t)
+	if len(repl) != 1 || repl[0].Hash == first[0].Hash || uint64(repl[0].Nonce) != nonce0 ||
+		repl[0].FeeCap.ToInt().Cmp(first[0].FeeCap.ToInt()) <= 0 || repl[0].TipCap.ToInt().Cmp(first[0].TipCap.ToInt()) <= 0 {
+		t.Fatalf("pool %+v after the wait, first %+v: want the same nonce with both fees higher", repl, first)
+	}
+	// The replacement carries a fee cap that clears the spike: it mines and the protect lands once.
+	e.mine(t)
+	e.tick(t)
+	if len(e.receipts(t, b)) != 1 || e.nonce(t) != nonce0+1 {
+		t.Fatalf("receipts %d nonce %d -> %d; log:\n%s", len(e.receipts(t, b)), nonce0, e.nonce(t), e.rig.Logs.Text())
+	}
+	e.noKeyInLogs(t)
+}
+
+// Restart with a transaction left pending by an earlier process: the new keeper cancels that nonce with a higher fee, waits
+// for it to mine, and only then sends its own protect, at the next nonce.
+func TestSeam2_restartWithAPendingTransaction_cancelsTheGap_thenProtects(t *testing.T) {
+	e := setup(t)
+	b := e.staged(t, big.NewInt(1.12e18))
+	nonce0 := e.nonce(t)
+	e.automine(t, false)
+	t.Cleanup(func() { _ = e.client.CallContext(context.Background(), nil, "evm_setAutomine", true) })
+	e.tick(t) // the first process sends a protect that stays pending
+	// A new process with the same key: a new keeper on the same account.
+	again, err := keepertest.Reuse(e.ctx, e.client, e.cfg, e.rig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := again.Keeper.Tick(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := e.pending(t)
+	if len(p) != 1 || uint64(p[0].Nonce) != nonce0 || len(e.receipts(t, b)) != 0 {
+		t.Fatalf("pool %+v: want the cancel replacing the pending transaction at nonce %d; log:\n%s", p, nonce0, again.Logs.Text())
+	}
+	e.automine(t, true)
+	e.mine(t)
+	for range 3 {
+		if err := again.Keeper.Tick(e.ctx); err != nil {
+			t.Fatal(err)
+		}
+		e.mine(t)
+	}
+	rs := e.receipts(t, b)
+	if len(rs) != 1 || e.nonce(t) != nonce0+2 {
+		t.Fatalf("receipts %d nonce %d -> %d, want the cancel at %d and one protect at %d; log:\n%s", len(rs), nonce0, e.nonce(t), nonce0, nonce0+1, again.Logs.Text())
+	}
+}
+
+// staleBudget makes the keeper's budget read show no cooldown, so the pre-check passes and the guard's own refusal comes
+// from the preview and the simulation.
+type staleBudget struct{ keeper.Chain }
+
+func (s staleBudget) Borrower(ctx context.Context, b common.Address) (keeper.BorrowerRead, error) {
+	r, err := s.Chain.Borrower(ctx, b)
+	r.Budget = keeper.Budget{}
+	r.BudgetLeft = new(big.Int).Mul(big.NewInt(1000), big.NewInt(1e6))
+	return r, err
+}
+
+// The real InCooldown revert, decoded from the guard's own error data, goes through the keeper: a wait, never a failure.
+func TestSeam2_realInCooldownRevert_throughTheKeeper_isAWaitNeverAFailure(t *testing.T) {
+	e := setup(t)
+	b := e.staged(t, big.NewInt(1.12e18))
+	e.tick(t)
+	if len(e.receipts(t, b)) != 1 || e.hf(t, b).Cmp(fork.ArmedTarget) < 0 {
+		t.Skipf("the first protect did not reach the target, so no full cooldown")
+	}
+	e.fall(t, 1500)
+	set := keeper.DefaultSettings()
+	set.HeartbeatEvery = 0
+	logs := &keepertest.Log{}
+	k := keeper.New(staleBudget{e.rig.Chain}, set, nil, nil, logs.Printf)
+	nonce := e.nonce(t)
+	for range 3 {
+		if err := k.Tick(e.ctx); err != nil {
+			t.Fatal(err)
+		}
+		e.market.Warp(e.ctx, 2)
+	}
+	st := k.Status(b)
+	if st.Kind != keeper.KindWaiting || st.Failures != 0 || e.nonce(t) != nonce {
+		t.Fatalf("status %+v nonce %d->%d; log:\n%s", st, nonce, e.nonce(t), logs.Text())
+	}
+	res, err := e.rig.Chain.Simulate(e.ctx, b, false, big.NewInt(5e6))
+	if err != nil || res.Name != "InCooldown" {
+		t.Errorf("simulation %+v err %v, want the guard's InCooldown revert", res, err)
 	}
 }

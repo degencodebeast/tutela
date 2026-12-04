@@ -5,6 +5,7 @@ package keeper
 
 import (
 	"context"
+	"errors"
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -66,6 +67,18 @@ type Plan struct {
 // Receipt is the outcome of a mined transaction.
 type Receipt struct{ Success bool }
 
+// Sent is one signed transaction the keeper put on the network: its hash, its nonce and the two fee values it was signed
+// with. A replacement at the same nonce must carry higher fees than these.
+type Sent struct {
+	Hash   common.Hash
+	Nonce  uint64
+	TipCap *big.Int
+	FeeCap *big.Int
+}
+
+// ErrFeeCap means a replacement would carry a fee above the keeper's cap.
+var ErrFeeCap = errors.New("the replacement fee is above the fee cap")
+
 // Chain is everything the keeper reads and writes. The real one (NewChain) talks to one or two RPC nodes and signs
 // with the key file; a test can script another.
 type Chain interface {
@@ -81,8 +94,19 @@ type Chain interface {
 	Preview(ctx context.Context, borrower common.Address, zeroTip bool, maxRepay *big.Int) (Plan, loan.SimResult, error)
 	// Simulate is the protect call itself as an eth_call, with the same call data Send sends.
 	Simulate(ctx context.Context, borrower common.Address, zeroTip bool, maxRepay *big.Int) (loan.SimResult, error)
-	Send(ctx context.Context, borrower common.Address, zeroTip bool, maxRepay *big.Int) (common.Hash, error)
-	Wait(ctx context.Context, hash common.Hash) (Receipt, error)
+	// Send signs and sends protect with the account's next nonce.
+	Send(ctx context.Context, borrower common.Address, zeroTip bool, maxRepay *big.Int) (Sent, error)
+	// Replace sends protect again at the SAME nonce as prev, with both fees raised (at least 12.5%). ErrFeeCap if above the cap.
+	Replace(ctx context.Context, prev Sent, borrower common.Address, zeroTip bool, maxRepay *big.Int) (Sent, error)
+	// Cancel replaces prev at the same nonce with a zero-value transfer to the keeper's own account, fees raised.
+	Cancel(ctx context.Context, prev Sent) (Sent, error)
+	// CancelNonce sends such a transfer at a nonce whose transaction is unknown (restart). attempt 0 is the first try; each
+	// later attempt doubles the fee.
+	CancelNonce(ctx context.Context, nonce uint64, attempt int) (Sent, error)
+	// Receipt reads one receipt without waiting: nil when the transaction is not mined.
+	Receipt(ctx context.Context, hash common.Hash) (*Receipt, error)
+	// Nonces are the keeper account's latest and pending transaction counts.
+	Nonces(ctx context.Context) (latest, pending uint64, err error)
 	// Balance is the keeper account's balance in wei.
 	Balance(ctx context.Context) (*big.Int, error)
 }

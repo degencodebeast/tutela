@@ -19,6 +19,13 @@ if ! cast block-number --rpc-timeout 5 --rpc-url "http://127.0.0.1:${FORK_PORT}"
 fi
 [ "$forge_status" = 0 ] || exit "$forge_status"
 echo "== server and keeper tests (seam 2, fork)"
-scripts/run-test.sh go-test bash -c 'cd backend && go vet ./... && go test -count=1 -p 1 ./...'
+# The keeper package alone takes about 17 minutes on a fork (12 scenarios, each with cold swaps), above go test's default
+# 10 minute limit, so the limit is 35 minutes: about twice the measured time, never unlimited. The time of each package
+# is printed below, so growth shows. If the keeper package passes 20 minutes, report it before raising the limit.
+go_status=0
+scripts/run-test.sh go-test bash -c 'cd backend && go vet ./... && go test -count=1 -p 1 -timeout 35m ./...' || go_status=$?
+echo "== time of each package"
+grep -hE '^(ok|FAIL)[[:space:]]' logs/go-test.2.log logs/go-test.1.log 2>/dev/null | awk '!seen[$2]++' || true
+[ "$go_status" = 0 ] || exit "$go_status"
 echo "== page type check and unit tests"
 scripts/run-test.sh web-test bash -c 'cd web && npm run --silent typecheck && npm run --silent test'

@@ -412,18 +412,36 @@ func TestAfterRevoke_nothingIsSent_andTheLoanIsDropped(t *testing.T) {
 	}
 }
 
-// R54: two loans crossing in one block are both sent, in order.
-func TestTwoLoansInOneBlock_bothAreSent(t *testing.T) {
+// Two loans under the trigger in one block: one protect in flight per keeper account. The loan with the lowest health
+// factor goes first; the other waits behind it and goes in the next cycle, with the next nonce. One batched read each block.
+func TestTwoLoansInOneBlock_lowestHealthFactorFirst_theOtherWaitsBehind_thenGoes(t *testing.T) {
 	r := newRig(t)
 	a, b := addr(20), addr(21)
 	r.f.under(a)
 	r.f.under(b)
+	lb := r.f.loans[b]
+	lb.HealthFactor = big.NewInt(1.07e18) // lower than a (1.10)
+	r.f.loans[b] = lb
 	r.tick(2)
-	if len(r.f.sent) != 2 || r.f.sent[0].b == r.f.sent[1].b {
-		t.Fatalf("sent %+v", r.f.sent)
+	if len(r.f.sent) != 1 || r.f.sent[0].b != b {
+		t.Fatalf("sent %+v, want only the loan with the lowest health factor", r.f.sent)
 	}
-	if r.f.loansCalls != 1 {
-		t.Errorf("%d batched reads for 2 loans, want 1", r.f.loansCalls)
+	waited := false
+	for _, l := range r.logs {
+		waited = waited || strings.Contains(l, "waits behind")
+	}
+	if !waited {
+		t.Error("the loan that waits behind was not logged")
+	}
+	healed := r.f.loans[b]
+	healed.HealthFactor = big.NewInt(1.30e18) // the first protect raised its loan
+	r.f.loans[b] = healed
+	r.tick(2)
+	if len(r.f.sent) != 2 || r.f.sent[1].b != a {
+		t.Fatalf("sent %+v, want the second loan in the next cycle", r.f.sent)
+	}
+	if r.f.nonceOf[common.BigToHash(big.NewInt(2))] != 1 {
+		t.Errorf("the second protect did not take the next nonce")
 	}
 }
 

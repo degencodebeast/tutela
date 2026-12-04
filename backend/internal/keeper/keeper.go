@@ -34,6 +34,11 @@ type Settings struct {
 	HeartbeatEvery time.Duration
 	// ScanRange bounds each log query of the rule scan.
 	ScanRange uint64
+	// WaitBlocks is how many blocks a sent protect may stay without a receipt before the keeper looks again and replaces
+	// or cancels it (default 10, about 20 s on Base).
+	WaitBlocks uint64
+	// MaxBumps is how many times one transaction's fee is raised before the stuck alert.
+	MaxBumps int
 }
 
 // DefaultSettings are the starting values.
@@ -41,7 +46,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		StuckAfter: 3, Backoff: 30, BackoffMax: 600, SettleWindow: 120, Recheck: 30,
 		CutPercents: []int64{75, 70, 80}, DownAfter: 3,
-		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: 10_000,
+		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: 10_000, WaitBlocks: 10, MaxBumps: 3,
 	}
 }
 
@@ -71,6 +76,9 @@ type Keeper struct {
 	down        bool
 	lowGas      bool
 	lastBeat    time.Time
+	inflight    *inflight
+	recovery    []*recovering
+	recovered   bool
 }
 
 type loanState struct {
@@ -126,6 +134,16 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	if k.started && head.Number == k.lastHead {
 		return nil
 	}
+	if !k.recovered {
+		k.recover(ctx)
+	}
+	if k.busy() {
+		// One protect is in flight (or a restart cancel): read its receipt once, never wait, and send nothing above it.
+		k.advance(ctx, head)
+		k.lastHead, k.started = head.Number, true
+		k.healthy(ctx)
+		return nil
+	}
 	if err := k.syncRules(ctx, head); err != nil {
 		return k.readFailed(ctx, "rules", err)
 	}
@@ -148,7 +166,7 @@ func (k *Keeper) Tick(ctx context.Context) error {
 			plans = append(plans, p)
 		}
 	}
-	k.send(ctx, head, plans)
+	k.sendFirst(ctx, head, plans)
 	k.lastHead, k.started = head.Number, true
 	k.healthy(ctx)
 	return nil
@@ -232,6 +250,7 @@ type sendPlan struct {
 	borrower common.Address
 	zeroTip  bool
 	maxRepay *big.Int
+	hf       *big.Int // the loan's health factor, to pick the lowest first
 }
 
 // handle decides what one watched loan needs in this block. It returns a send plan only for a simulated call that passed.
@@ -284,7 +303,11 @@ func (k *Keeper) handle(ctx context.Context, head Head, lr LoanRead, par **Param
 		k.wait(s, b, max(windowEnd, head.Time+1), "the window's repay budget is used")
 		return nil, nil
 	}
-	return k.size(ctx, head, s, b, br, p, left, windowEnd)
+	plan, err := k.size(ctx, head, s, b, br, p, left, windowEnd)
+	if plan != nil {
+		plan.hf = lr.HealthFactor
+	}
+	return plan, err
 }
 
 // borrowerCause marks the loan "needs you" or "stopped by user" for a borrower-state cause and says so. No simulation, no retry.
@@ -349,7 +372,7 @@ func (k *Keeper) size(ctx context.Context, head Head, s *loanState, b common.Add
 	}
 	if sim.OK {
 		s.settleSince = 0
-		return &sendPlan{b, zero, left}, nil
+		return &sendPlan{b, zero, left, nil}, nil
 	}
 	if !sizeCauses[sim.Name] {
 		return k.refused(s, head, b, br, p, left, windowEnd, sim), nil
@@ -391,7 +414,7 @@ func (k *Keeper) size(ctx context.Context, head Head, s *loanState, b common.Add
 		if r.OK {
 			s.settleSince = 0
 			k.logf("loan %s: the uncut size does not sell; sending %s of repay units", b.Hex(), c)
-			return &sendPlan{b, zero, c}, nil
+			return &sendPlan{b, zero, c, nil}, nil
 		}
 		last = r
 	}
@@ -406,7 +429,7 @@ func (k *Keeper) refused(s *loanState, head Head, b common.Address, br BorrowerR
 	case res.Name == "WindowBudgetUsed":
 		k.wait(s, b, max(windowEnd, head.Time+1), "the window's repay budget is used")
 	case res.Name == "InCooldown":
-		k.wait(s, b, max(br.Budget.CooldownEnds, head.Time+1), "in the full cooldown")
+		k.wait(s, b, max(br.Budget.CooldownEnds, endsAt(res.Reason), head.Time+1), "in the full cooldown")
 	case res.Name == "HealthAboveTrigger":
 		*s = loanState{status: Status{Kind: KindWatching}}
 	case res.Name == "RuleOff":
@@ -455,37 +478,6 @@ func (k *Keeper) count(ctx context.Context, s *loanState, head Head, b common.Ad
 	s.status = Status{Kind: KindStuck, Detail: reason, Failures: failures, WakeAt: head.Time + s.backoff}
 }
 
-// send sends each passed simulation with the next nonce in turn, then waits for the receipts. Two loans that cross in
-// one block use two nonces and both go.
-func (k *Keeper) send(ctx context.Context, head Head, plans []*sendPlan) {
-	type pending struct {
-		p    *sendPlan
-		hash common.Hash
-	}
-	var sent []pending
-	for _, p := range plans {
-		hash, err := k.chain.Send(ctx, p.borrower, p.zeroTip, p.maxRepay)
-		if err != nil {
-			k.logf("loan %s: send failed, trying again next block: %v", p.borrower.Hex(), err)
-			continue
-		}
-		sent = append(sent, pending{p, hash})
-	}
-	for _, e := range sent {
-		s := k.st(e.p.borrower)
-		r, err := k.chain.Wait(ctx, e.hash)
-		switch {
-		case err != nil:
-			k.logf("loan %s: no receipt yet: %v", e.p.borrower.Hex(), err)
-		case r.Success:
-			k.logf("loan %s: protect sent and mined (%s)", e.p.borrower.Hex(), e.hash.Hex())
-			*s = loanState{status: Status{Kind: KindProtected}}
-		default:
-			k.reverted(ctx, head, s, e.p.borrower)
-		}
-	}
-}
-
 // reverted handles a mined protect that failed. If the price recovered meanwhile, or the rule is gone, it is not a failure.
 func (k *Keeper) reverted(ctx context.Context, head Head, s *loanState, b common.Address) {
 	now, err := k.chain.Loans(ctx, []common.Address{b})
@@ -495,4 +487,20 @@ func (k *Keeper) reverted(ctx context.Context, head Head, s *loanState, b common
 		return
 	}
 	k.count(ctx, s, head, b, "the sent protect reverted (a race with a price move)")
+}
+
+// endsAt reads the end time from a decoded InCooldown(endsAt=N) refusal; 0 when there is none.
+func endsAt(reason string) uint64 {
+	i := strings.Index(reason, "endsAt=")
+	if i < 0 {
+		return 0
+	}
+	var n uint64
+	for _, c := range reason[i+len("endsAt="):] {
+		if c < '0' || c > '9' {
+			break
+		}
+		n = n*10 + uint64(c-'0')
+	}
+	return n
 }

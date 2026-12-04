@@ -12,6 +12,8 @@ const (
 	HeartbeatURLVar = "TUTELA_KEEPER_HEARTBEAT_URL"
 	AlertURLVar     = "TUTELA_KEEPER_ALERT_URL"
 	LowGasVar       = "TUTELA_KEEPER_LOW_GAS_WEI"
+	WaitBlocksVar   = "TUTELA_KEEPER_WAIT_BLOCKS"
+	MaxFeeVar       = "TUTELA_KEEPER_MAX_FEE_PER_GAS_WEI"
 )
 
 // Env is what the keeper reads from the environment at start, besides the main RPC address.
@@ -21,6 +23,8 @@ type Env struct {
 	HeartbeatURL string
 	AlertURL     string
 	LowGasWei    *big.Int // nil: the default level
+	WaitBlocks   uint64   // 0: the default (10 blocks)
+	MaxFee       *big.Int // nil: DefaultMaxFeePerGas
 }
 
 // ReadEnv reads the keeper's environment through get. The key file is required; the rest may be empty.
@@ -35,6 +39,20 @@ func ReadEnv(get func(string) string) (Env, error) {
 			return Env{}, fmt.Errorf("%s must be a whole number of wei", LowGasVar)
 		}
 		e.LowGasWei = n
+	}
+	if v := get(WaitBlocksVar); v != "" {
+		n, ok := new(big.Int).SetString(v, 10)
+		if !ok || n.Sign() <= 0 || !n.IsUint64() {
+			return Env{}, fmt.Errorf("%s must be a whole number of blocks above 0", WaitBlocksVar)
+		}
+		e.WaitBlocks = n.Uint64()
+	}
+	if v := get(MaxFeeVar); v != "" {
+		n, ok := new(big.Int).SetString(v, 10)
+		if !ok || n.Sign() <= 0 {
+			return Env{}, fmt.Errorf("%s must be a whole number of wei above 0", MaxFeeVar)
+		}
+		e.MaxFee = n
 	}
 	return e, nil
 }

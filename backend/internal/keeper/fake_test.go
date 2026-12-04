@@ -16,23 +16,35 @@ import (
 
 // fakeChain is a scripted chain for the decision rules. Each field is read when the keeper calls it.
 type fakeChain struct {
-	mu         sync.Mutex
-	head       Head
-	headErr    error
-	deploy     uint64
-	events     map[uint64][]RuleEvent
-	scans      [][2]uint64
-	loans      map[common.Address]LoanRead
-	loansCalls int
-	params     Params
-	borrower   map[common.Address]BorrowerRead
-	preview    func(b common.Address, zero bool, max *big.Int) (Plan, loan.SimResult)
-	simulate   func(b common.Address, zero bool, max *big.Int) loan.SimResult
-	previews   int
-	sims       []simCall
-	sent       []simCall
-	receipt    Receipt
-	balance    *big.Int
+	mu           sync.Mutex
+	head         Head
+	headErr      error
+	deploy       uint64
+	events       map[uint64][]RuleEvent
+	scans        [][2]uint64
+	loans        map[common.Address]LoanRead
+	loansCalls   int
+	params       Params
+	borrower     map[common.Address]BorrowerRead
+	preview      func(b common.Address, zero bool, max *big.Int) (Plan, loan.SimResult)
+	simulate     func(b common.Address, zero bool, max *big.Int) loan.SimResult
+	previews     int
+	sims         []simCall
+	sent         []simCall
+	receipt      Receipt
+	balance      *big.Int
+	hashN        int64
+	pending      uint64
+	latest       uint64
+	nonceOf      map[common.Hash]uint64
+	hold         bool
+	receiptErr   error
+	minedOnly    map[common.Hash]bool
+	replaced     []simCall
+	fees         []Sent
+	cancels      []Sent
+	feeCapHit    bool
+	receiptReads int
 }
 
 type simCall struct {
@@ -52,6 +64,7 @@ func newFake() *fakeChain {
 		borrower: map[common.Address]BorrowerRead{},
 		params:   Params{MinRepay: usdc(5), MinTip: big.NewInt(100_000), BudgetWindow: 120, TwapWindow: 60},
 		receipt:  Receipt{Success: true},
+		nonceOf:  map[common.Hash]uint64{},
 		balance:  big.NewInt(5e18),
 		preview: func(common.Address, bool, *big.Int) (Plan, loan.SimResult) {
 			return Plan{Repay: usdc(800), Tip: big.NewInt(800_000)}, loan.SimResult{OK: true}
@@ -102,12 +115,67 @@ func (f *fakeChain) Simulate(_ context.Context, b common.Address, zero bool, max
 	f.sims = append(f.sims, simCall{b, zero, new(big.Int).Set(max)})
 	return f.simulate(b, zero, max), nil
 }
-func (f *fakeChain) Send(_ context.Context, b common.Address, zero bool, max *big.Int) (common.Hash, error) {
-	f.sent = append(f.sent, simCall{b, zero, new(big.Int).Set(max)})
-	return common.BigToHash(big.NewInt(int64(len(f.sent)))), nil
+func (f *fakeChain) newSent(nonce uint64, prev *Sent) Sent {
+	f.hashN++
+	tip, feeCap := big.NewInt(1e9), big.NewInt(3e9)
+	if prev != nil {
+		tip, feeCap = bump(prev.TipCap), bump(prev.FeeCap)
+	}
+	return Sent{Hash: common.BigToHash(big.NewInt(f.hashN)), Nonce: nonce, TipCap: tip, FeeCap: feeCap}
 }
-func (f *fakeChain) Wait(context.Context, common.Hash) (Receipt, error) { return f.receipt, nil }
-func (f *fakeChain) Balance(context.Context) (*big.Int, error)          { return f.balance, nil }
+
+// Send takes the next nonce of the account, as a node's pending count does.
+func (f *fakeChain) Send(_ context.Context, b common.Address, zero bool, max *big.Int) (Sent, error) {
+	f.sent = append(f.sent, simCall{b, zero, new(big.Int).Set(max)})
+	s := f.newSent(f.pending, nil)
+	f.pending++
+	f.nonceOf[s.Hash] = s.Nonce
+	return s, nil
+}
+func (f *fakeChain) Replace(_ context.Context, prev Sent, b common.Address, zero bool, max *big.Int) (Sent, error) {
+	if f.feeCapHit {
+		return Sent{}, ErrFeeCap
+	}
+	f.replaced = append(f.replaced, simCall{b, zero, new(big.Int).Set(max)})
+	s := f.newSent(prev.Nonce, &prev)
+	f.fees = append(f.fees, s)
+	return s, nil
+}
+func (f *fakeChain) Cancel(_ context.Context, prev Sent) (Sent, error) {
+	if f.feeCapHit {
+		return Sent{}, ErrFeeCap
+	}
+	s := f.newSent(prev.Nonce, &prev)
+	f.cancels = append(f.cancels, s)
+	return s, nil
+}
+func (f *fakeChain) CancelNonce(_ context.Context, nonce uint64, attempt int) (Sent, error) {
+	s := f.newSent(nonce, nil)
+	f.cancels = append(f.cancels, s)
+	return s, nil
+}
+
+// Receipt answers nil while hold is set, else the scripted outcome. A hash in minedOnly mines alone.
+func (f *fakeChain) Receipt(_ context.Context, h common.Hash) (*Receipt, error) {
+	f.receiptReads++
+	if f.receiptErr != nil {
+		return nil, f.receiptErr
+	}
+	if f.minedOnly != nil {
+		if f.minedOnly[h] {
+			r := f.receipt
+			return &r, nil
+		}
+		return nil, nil
+	}
+	if f.hold {
+		return nil, nil
+	}
+	r := f.receipt
+	return &r, nil
+}
+func (f *fakeChain) Nonces(context.Context) (uint64, uint64, error) { return f.latest, f.pending, nil }
+func (f *fakeChain) Balance(context.Context) (*big.Int, error)      { return f.balance, nil }
 
 type recAlerts struct{ got []Alert }
 

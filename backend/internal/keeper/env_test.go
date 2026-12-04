@@ -20,3 +20,17 @@ func TestReadEnv_keyFileRequired_lowGasParsed(t *testing.T) {
 		t.Error("a bad low-gas value was accepted")
 	}
 }
+
+func TestReadEnv_waitBlocksAndFeeCap_areSettings(t *testing.T) {
+	vars := map[string]string{KeyFileVar: "/k", WaitBlocksVar: "6", MaxFeeVar: "25000000000"}
+	e, err := ReadEnv(func(k string) string { return vars[k] })
+	if err != nil || e.WaitBlocks != 6 || e.MaxFee.String() != "25000000000" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	for _, bad := range []struct{ k, v string }{{WaitBlocksVar, "0"}, {WaitBlocksVar, "ten"}, {MaxFeeVar, "-1"}, {MaxFeeVar, "1 gwei"}} {
+		v2 := map[string]string{KeyFileVar: "/k", bad.k: bad.v}
+		if _, err := ReadEnv(func(k string) string { return v2[k] }); err == nil {
+			t.Errorf("%s=%q accepted", bad.k, bad.v)
+		}
+	}
+}

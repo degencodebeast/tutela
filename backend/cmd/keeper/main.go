@@ -80,6 +80,12 @@ func main() {
 	log.Printf("keeper account %s, %d RPC node(s)", crypto.PubkeyToAddress(key.PublicKey).Hex(), len(clients))
 
 	set := keeper.DefaultSettings()
+	if env.WaitBlocks > 0 {
+		set.WaitBlocks = env.WaitBlocks
+	}
+	if env.MaxFee != nil {
+		chain.SetMaxFeePerGas(env.MaxFee)
+	}
 	if env.LowGasWei != nil {
 		set.LowGasWei = env.LowGasWei
 	}
