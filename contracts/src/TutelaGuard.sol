@@ -79,8 +79,11 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         uint256 debtValueRay;
         /// USDC debt, drawn + premium, as the spoke reports it (rounded up).
         uint256 liveDebt;
-        /// Guarded stock supplied.
+        /// Guarded stock supplied, and the supply shares behind it.
         uint256 supplied;
+        uint256 suppliedShares;
+        /// The USDC debt's drawn index (ray): the asset units one drawn share is worth.
+        uint256 drawnIndex;
         /// Latest collateral factor of the guarded stock (bps); 0 when the stock is not collateral.
         uint256 stockFactor;
         /// Aave oracle prices in USD, 8 decimals, and the token units.
@@ -143,10 +146,6 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     uint256 private constant RAY = 1e27;
     /// Aave refuses a withdraw that leaves the health factor under this (the spoke's HealthFactorBelowThreshold).
     uint256 private constant AAVE_MIN_HEALTH_FACTOR = 1e18;
-    /// Aave rounds its share math in its own favour: a repay can lower the debt by a little less than the repay, and
-    /// a withdraw can lower the collateral by a little more than the slice. The under-1 check models a repay this
-    /// many USDC units smaller and a slice this many stock units larger (FORK_FACTS.md, Guard policy).
-    uint256 private constant AAVE_ROUNDING_UNITS = 2;
     /// The swap's price limit for a stock-to-USDC sale (token1 in): the pool's highest price, so the swap never
     /// stops early on price. The floor is enforced by the maximum stock input instead.
     uint160 private constant MAX_SQRT_PRICE_LESS_ONE = 1461446703485210103287273052203988822378723970342 - 1;
@@ -549,9 +548,15 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         uint256 needPerRepayBps
     ) private view {
         if (plan.repay == reads.liveDebt) return;
-        uint256 rounded = _healthFactorAfter(
-            reads, plan.repay - Math.min(plan.repay, AAVE_ROUNDING_UNITS), plan.slice + AAVE_ROUNDING_UNITS
-        );
+        // Aave rounds its share math in its own favour. A repay burns whole drawn shares, rounded down, so the debt
+        // can fall by up to one share's worth (the drawn index, in USDC units) less than the repay, plus a unit for
+        // the premium debt. A withdraw burns whole supply shares, rounded up, so the stock can fall by up to one
+        // share's worth more than the slice, plus a unit. The check models both at their worst (FORK_FACTS.md,
+        // Guard policy).
+        uint256 debtUnits = Math.ceilDiv(reads.drawnIndex, RAY) + 1;
+        uint256 stockUnits = (reads.suppliedShares == 0 ? 1 : Math.ceilDiv(reads.supplied, reads.suppliedShares)) + 1;
+        uint256 rounded =
+            _healthFactorAfter(reads, plan.repay - Math.min(plan.repay, debtUnits), plan.slice + stockUnits);
         if (rounded >= AAVE_MIN_HEALTH_FACTOR) return;
         revert HealthStaysUnderOne(_limitOf(plan, reads, maxRepay, cap, needPerRepayBps), rounded);
     }
@@ -620,6 +625,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         }
         reads.liveDebt = loan.getUserTotalDebt(USDC_RESERVE, borrower);
         reads.supplied = loan.getUserSuppliedAssets(stock, borrower);
+        reads.suppliedShares = loan.getUserPosition(stock, borrower).suppliedShares;
         reads.stockPrice = oracle.getReservePrice(stock);
         reads.usdcPrice = oracle.getReservePrice(USDC_RESERVE);
         reads.stockUnit = 10 ** loan.getReserve(stock).decimals;
@@ -645,8 +651,9 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
             if (r == stock) reads.stockFactor = factor;
         }
         if (borrowing) {
-            uint256 debtRay = uint256(loan.getUserPosition(r, borrower).drawnShares)
-                * IHubDrawnIndex(reserve.hub).getAssetDrawnIndex(reserve.assetId)
+            uint256 drawnIndex = IHubDrawnIndex(reserve.hub).getAssetDrawnIndex(reserve.assetId);
+            if (r == USDC_RESERVE) reads.drawnIndex = drawnIndex;
+            uint256 debtRay = uint256(loan.getUserPosition(r, borrower).drawnShares) * drawnIndex
                 + loan.getUserPremiumDebtRay(r, borrower);
             reads.debtValueRay += debtRay * valuePerUnit;
         }

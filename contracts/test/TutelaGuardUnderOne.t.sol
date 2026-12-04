@@ -2,6 +2,8 @@
 pragma solidity 0.8.30;
 
 import {TutelaGuard} from "../src/TutelaGuard.sol";
+import {IHubDrawnIndex, ISpokeLoan} from "../src/AaveV4Money.sol";
+import {IAaveOracleSources, IFeed} from "../src/CollateralChecks.sol";
 import {GuardFork} from "./GuardFork.sol";
 
 /// Seam 1 on the local copy of Base: a loan under 1 whose repay is set by a limit too small to bring it back. Aave
@@ -61,16 +63,47 @@ contract TutelaGuardUnderOneForkTest is GuardFork {
 
     /// The boundary, on a loan at 0.996 with no tip, against the real spoke. The guard's smallest accepted caller
     /// amount goes through Aave (its health factor right after the withdraw is at least 1) and the protect passes;
-    /// one unit less, the preview refuses. Aave's own health factor there is under the guard's plain model (the
-    /// rounding the margin covers) and above 1 by at most 1e-9.
+    /// one unit less, the preview refuses.
     function test_underOne_boundary_matchesTheSpoke() public {
         _openLoan(NVDAC, 1_000e8, 1.5e18);
         _setup(NVDAC, 1_000e8);
         _priceFallsTo(NVDAC, 0.996e18);
+        uint256 smallest = _assertBoundaryHoldsOnTheSpoke();
+        vm.prank(keeper);
+        guard.protect(borrower, true, smallest);
+        assertGe(LOAN.getUserAccountData(borrower).healthFactor, 1e18, "the protect at the boundary went through");
+    }
+
+    /// The same boundary 62 years on, when the USDC drawn index has grown to about 3.1: one drawn share is then worth
+    /// about 3 USDC units, so Aave's repay rounding can cost up to 3 units, and the margin grows with the index.
+    /// (Much later the swap pool's price read overflows on the fork, so 62 years is about as far as this goes.)
+    /// The feed's time is refreshed (the guard refuses a feed older than 25 hours); the oracle price rises to put
+    /// the loan back at 0.996, so the check uses Aave by hand, not a sale against the pool's older price.
+    function test_underOne_boundary_atARaisedDrawnIndex_matchesTheSpoke() public {
+        _openLoan(NVDAC, 1_000e8, 1.5e18);
+        _setup(NVDAC, 1_000e8);
+        vm.warp(block.timestamp + 62 * 365 days);
+        IFeed feed = IFeed(IAaveOracleSources(LOAN.ORACLE()).getReserveSource(NVDAC));
+        (uint80 round, int256 answer, uint256 startedAt,, uint80 answeredIn) = feed.latestRoundData();
+        vm.mockCall(
+            address(feed),
+            abi.encodeCall(IFeed.latestRoundData, ()),
+            abi.encode(round, answer, startedAt, block.timestamp, answeredIn)
+        );
+        ISpokeLoan.Reserve memory usdc = LOAN.getReserve(USDC_RESERVE);
+        assertGt(IHubDrawnIndex(usdc.hub).getAssetDrawnIndex(usdc.assetId), 3e27, "drawn index above 3");
+        _priceFallsTo(NVDAC, 0.996e18);
+        _assertBoundaryHoldsOnTheSpoke();
+    }
+
+    /// Finds the guard's smallest accepted no-tip caller amount and checks it against the spoke: Aave lets that plan's
+    /// withdraw through with a health factor of at least 1 and at most 1 + 1e-9, the plain model reads at or above
+    /// Aave, and one unit less the preview refuses for the caller's amount.
+    function _assertBoundaryHoldsOnTheSpoke() internal returns (uint256 smallest) {
         uint256 lo = 5e6;
-        uint256 hi = 5_000e6;
+        uint256 hi = 50_000e6;
         assertFalse(_previewPasses(lo), "5 USDC leaves the loan under 1");
-        assertTrue(_previewPasses(hi), "5,000 USDC brings it back");
+        assertTrue(_previewPasses(hi), "50,000 USDC brings it back");
         while (hi - lo > 1) {
             uint256 mid = (lo + hi) / 2;
             if (_previewPasses(mid)) hi = mid;
@@ -82,15 +115,12 @@ contract TutelaGuardUnderOneForkTest is GuardFork {
         assertGe(aaveHealthFactor, 1e18, "at least 1 right after the withdraw");
         assertLe(aaveHealthFactor, 1e18 + 1e9, "and only just");
         assertLe(aaveHealthFactor, plan.healthFactorAfter, "the plain model reads at or above Aave");
-
         try guard.previewProtect(borrower, true, lo) {
             assertTrue(false, "one unit less, the preview refuses");
         } catch (bytes memory err) {
             _assertUnderOne(err, TutelaGuard.RepayLimit.CallerAmount);
         }
-        vm.prank(keeper);
-        guard.protect(borrower, true, hi);
-        assertGe(LOAN.getUserAccountData(borrower).healthFactor, 1e18, "the protect at the boundary went through");
+        return hi;
     }
 
     function _previewPasses(uint256 maxRepay) internal view returns (bool) {
