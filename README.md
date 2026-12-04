@@ -163,7 +163,7 @@ Pool caps come from one block. Pool liquidity moves.
 
 Label: **an estimate, by my count, read from Base mainnet history; not a forecast.**
 
-Method: all 47 liquidations on Aave V4's stock market on Base, blocks 51,478,830 to 61,764,831. For each one, the guard's fee, tip and floor rules were applied at the block before the liquidation, with a quote of the stock's pool at that block. It assumes each borrower had the guard on with the 1.15 trigger; none of them used Tutela.
+Method: all 47 liquidations on Aave V4's stock market on Base, blocks 51,478,830 to 61,764,831. For each one, the guard's fee, tip and floor rules were applied at the block before the liquidation, with a quote of the stock's pool at that block. For the 31, it assumes each borrower had the guard on with the 1.15 trigger and enough withdraw allowance; none of them used Tutela. It also assumes the guard repaid what the liquidator repaid; the real guard sizes its own repay.
 
 - By my count, the guard could have acted in 31 of the 47.
 - In those 31, the guard would have cost about 1% of the debt (median), against about 5% of the debt lost to the liquidation bonus (median).
@@ -182,7 +182,7 @@ Each limit is stated on the page too.
 
 - Protect below health factor 1 is a race with liquidators. It works only if the repay, then the withdraw, leaves the health factor at or above 1: a loan at 0.97 is rescued when sized to 1.02 and refused when sized to 0.995 ([FORK_FACTS.md](FORK_FACTS.md), Aave section, line 16; stand-in token).
 - By my count, the guard could have acted in 31 of 47 past liquidations. In 16 it could not: 7 had no pool or too thin a pool, 6 fell below the floor in one move, and 3 came from the borrower's own action seconds earlier. If its capped slice cannot bring the loan back above health factor 1.0, the guard says "cannot act". It never sells below your floor to try. See [Replay of past liquidations](#replay-of-past-liquidations).
-- When the guard says "cannot act" for a loan under 1.0, the page names the limit that binds (the caller's amount, the window budget, the slice cap, the allowance or the guarded stock supplied), so you know what to raise.
+- When the guard says "cannot act" for a loan under 1.0, the page names the limit that binds (the caller's amount, the volume budget left in the window, the slice cap, the allowance or the guarded stock supplied), so you know what to raise.
 - A loan with less than one minimum slice of the guarded stock (5 USDC of repay) is treated as guard off: protect refuses `RepayBelowMinimum`.
 - Thin pool: the guard may fail to sell, and it alerts.
 - The band ceiling is the largest loss a sandwich can take on one slice, because an attacker can raise a dynamic pool fee and so widen the band to the ceiling. That is 2.5% of the slice sold, on an open market. A large loan sold in N slices can lose up to the band ceiling on each slice.
@@ -199,7 +199,7 @@ Each limit is stated on the page too.
 
 **Keeper and tip**
 
-- The Tutela keeper (not in this release yet) has one protect in flight per keeper account. The next protect waits for that one's receipt, or for its replace or cancel. Waiting loans go lowest health factor first, and each wait is logged.
+- The Tutela keeper (not in this release yet) has one protect in flight per keeper account. The next protect waits until that one is mined, or its replacement or its cancel is mined. Waiting loans go lowest health factor first, and each wait is logged. A protect held at the keeper's fee cap stays in flight, so every other loan of that keeper account keeps waiting: the keeper does not send above the cap.
 - A keeper call cut below the full size (a small loan in a fast fall) earns only the 0.1% share, with no minimum tip. That can be below its gas, so third-party keepers may skip it. Tutela's own keeper still sends it. Measured: a cut 5 USDC call uses 1,311,184 execution gas, costs 0.011260 USDC and tips 0.005 USDC ([FORK_FACTS.md](FORK_FACTS.md), line 239; test `test_cutFiveUsdcCall_tipIsUnderItsGas`).
 - A remainder under the 5 USDC minimum repay waits for the next window, at most 2 minutes, except a remainder that is the full debt or the repay to target. Any caller can leave such a remainder; the borrower loses up to 2 minutes of protection ([FORK_FACTS.md](FORK_FACTS.md), line 275).
 - A small protect costs about 1.3M execution gas. Its 0.10 USDC tip stops covering the L2 cost above a base fee of about 0.044 gwei, 8.9 times the pinned block's.
