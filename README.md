@@ -18,10 +18,11 @@ On Aave V4's stock market on Base, no loan automation we found works from a plai
 4. [What the guard enforces, and what Aave enforces](#what-the-guard-enforces-and-what-aave-enforces)
 5. [Owner powers](#owner-powers)
 6. [Measured numbers](#measured-numbers)
-7. [Stated limits](#stated-limits)
-8. [Who can use the site](#who-can-use-the-site)
-9. [Takeover Book and buyer pool (next)](#takeover-book-and-buyer-pool-next)
-10. [Not in this release](#not-in-this-release)
+7. [Replay of past liquidations](#replay-of-past-liquidations)
+8. [Stated limits](#stated-limits)
+9. [Who can use the site](#who-can-use-the-site)
+10. [Takeover Book and buyer pool (next)](#takeover-book-and-buyer-pool-next)
+11. [Not in this release](#not-in-this-release)
 
 ## Verify it yourself
 
@@ -158,6 +159,21 @@ Fork measurements. Label: **measured on a fork at block 62,300,000**, with a pla
 
 Pool caps come from one block. Pool liquidity moves.
 
+## Replay of past liquidations
+
+Label: **an estimate, by my count, read from Base mainnet history; not a forecast.**
+
+Method: all 47 liquidations on Aave V4's stock market on Base, blocks 51,478,830 to 61,764,831. For each one, the guard's fee, tip and floor rules were applied at the block before the liquidation, with a quote of the stock's pool at that block. It assumes each borrower had the guard on with the 1.15 trigger; none of them used Tutela.
+
+- By my count, the guard could have acted in 31 of the 47.
+- In those 31, the guard would have cost about 1% of the debt (median), against about 5% of the debt lost to the liquidation bonus (median).
+- In 16 it could not help:
+  - 7 had no pool or too thin a pool: 5 came before the stock pools existed, and in 2 the pool could not deliver the USDC needed;
+  - 6 fell below the floor in one move;
+  - 3 came from the borrower's own action (a borrow or a collateral withdraw) seconds before the liquidation.
+- A fast price jump can skip past the floor. When that happens, the guard does not sell, and the liquidation goes ahead.
+- The loans were small (median debt 21.31 USD), so the dollar totals are small. They say nothing about larger loans.
+
 ## Stated limits
 
 Each limit is stated on the page too.
@@ -165,6 +181,8 @@ Each limit is stated on the page too.
 **Protection**
 
 - Protect below health factor 1 is a race with liquidators. It works only if the repay, then the withdraw, leaves the health factor at or above 1: a loan at 0.97 is rescued when sized to 1.02 and refused when sized to 0.995 ([FORK_FACTS.md](FORK_FACTS.md), Aave section, line 16; stand-in token).
+- By my count, the guard could have acted in 31 of 47 past liquidations. In 16 it could not: 7 had no pool or too thin a pool, 6 fell below the floor in one move, and 3 came from the borrower's own action seconds earlier. If its capped slice cannot bring the loan back above health factor 1.0, the guard says "cannot act". It never sells below your floor to try. See [Replay of past liquidations](#replay-of-past-liquidations).
+- When the guard says "cannot act" for a loan under 1.0, the page names the limit that binds (the caller's amount, the window budget, the slice cap, the allowance or the guarded stock supplied), so you know what to raise.
 - A loan with less than one minimum slice of the guarded stock (5 USDC of repay) is treated as guard off: protect refuses `RepayBelowMinimum`.
 - Thin pool: the guard may fail to sell, and it alerts.
 - The band ceiling is the largest loss a sandwich can take on one slice, because an attacker can raise a dynamic pool fee and so widen the band to the ceiling. That is 2.5% of the slice sold, on an open market. A large loan sold in N slices can lose up to the band ceiling on each slice.
@@ -179,8 +197,9 @@ Each limit is stated on the page too.
 - If another collateral stock of the loan is paused by Aave or its price feed is stale, Tutela refuses to act and shows why. A stranger can add a tiny amount to an empty stock of your loan to make this happen during an Aave pause. Turning off an unused stock as collateral prevents this: after a stranger supplies 1 unit, the collateral flag stays off and a pause of that stock does not stop protect. Fork-tested on a stand-in token ([contracts/test/TutelaGuardRefusals.t.sol](contracts/test/TutelaGuardRefusals.t.sol), `test_flagTurnedOff_*`); confirmed on mainnet: filled at mainnet deploy. Valuing a paused stock at 0 in sizing is a post-hackathon fix.
 - Aave permits: a borrower who signs Aave permits for the guard outside the page, on another nonce key, can leave an allowance that a later revoke does not clear. The page uses one key.
 
-**Keeper tip**
+**Keeper and tip**
 
+- The Tutela keeper (not in this release yet) has one protect in flight per keeper account. The next protect waits for that one's receipt, or for its replace or cancel. Waiting loans go lowest health factor first, and each wait is logged.
 - A keeper call cut below the full size (a small loan in a fast fall) earns only the 0.1% share, with no minimum tip. That can be below its gas, so third-party keepers may skip it. Tutela's own keeper still sends it. Measured: a cut 5 USDC call uses 1,311,184 execution gas, costs 0.011260 USDC and tips 0.005 USDC ([FORK_FACTS.md](FORK_FACTS.md), line 239; test `test_cutFiveUsdcCall_tipIsUnderItsGas`).
 - A remainder under the 5 USDC minimum repay waits for the next window, at most 2 minutes, except a remainder that is the full debt or the repay to target. Any caller can leave such a remainder; the borrower loses up to 2 minutes of protection ([FORK_FACTS.md](FORK_FACTS.md), line 275).
 - A small protect costs about 1.3M execution gas. Its 0.10 USDC tip stops covering the L2 cost above a base fee of about 0.044 gwei, 8.9 times the pinned block's.
