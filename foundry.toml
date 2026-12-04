@@ -20,6 +20,18 @@ fs_permissions = [
   { access = "write", path = "./config/deployments" },
 ]
 
+# Invariant runs x depth for every invariant test. The same values sit inline on each invariant function; this default
+# also covers a contract that inherits invariants (inline values do not reach it). FOUNDRY_PROFILE=deep runs them longer,
+# for invariant runs only; each invariant also carries inline deep.* values (see contracts/test/TutelaGuardInvariant.t.sol).
+[profile.default.invariant]
+runs = 16
+depth = 12
+fail_on_revert = false
+
+[profile.deep.invariant]
+runs = 64
+depth = 32
+
 # The fork address is not set here: every fork test takes it from contracts/test/fork/ForkPort.sol, which reads FORK_PORT and checks it.
 # fork_source: the mainnet fork source, read from BASE_RPC_URL; only scripts/start-fork.sh uses it.
 [rpc_endpoints]

@@ -8,6 +8,13 @@ import {ITakerPermits, WithdrawPermit} from "../src/AavePermits.sol";
 import {ISpokeLoan, ISpokeOracle} from "../src/AaveV4Money.sol";
 import {GuardFork} from "./GuardFork.sol";
 
+// Runs x depth: 16 x 12 from foundry.toml's default profile and inline on each invariant. For a longer run of these
+// invariants, use the deep profile (64 x 32):
+//   FOUNDRY_PROFILE=deep forge test --match-path contracts/test/TutelaGuardInvariant.t.sol
+// Forge applies an inline default.* value under every profile unless an inline value for that profile exists, so each
+// invariant also carries its deep.* values. The deep profile sets only invariant runs and depth: it is meant for this
+// file, and the fuzz suites run under it as under the default profile.
+
 /// Test only. Drives the guard on the fork for the invariant runs: price moves, time, protects by the keeper and
 /// by strangers with any caller amount, the owner's lower-only powers, and a stranger's attempts at every setting.
 /// It keeps its own count of what the guard did (ghosts) for the invariants to compare.
@@ -168,6 +175,8 @@ contract TutelaGuardAllowanceInvariantForkTest is GuardInvariantSetup {
     /// forge-config: default.invariant.runs = 16
     /// forge-config: default.invariant.depth = 12
     /// forge-config: default.invariant.fail-on-revert = false
+    /// forge-config: deep.invariant.runs = 64
+    /// forge-config: deep.invariant.depth = 32
     function invariant_withdrawnNeverAboveTheAllowanceCap() public view {
         assertLe(handler.withdrawn(), ALLOWANCE_CAP, "withdrawn <= allowance cap");
         assertEq(_allowanceLeft(NVDAC), ALLOWANCE_CAP - handler.withdrawn(), "the allowance left is the rest");
@@ -176,6 +185,8 @@ contract TutelaGuardAllowanceInvariantForkTest is GuardInvariantSetup {
     /// forge-config: default.invariant.runs = 16
     /// forge-config: default.invariant.depth = 12
     /// forge-config: default.invariant.fail-on-revert = false
+    /// forge-config: deep.invariant.runs = 64
+    /// forge-config: deep.invariant.depth = 32
     function invariant_aProtectGoesThroughWhenItsPreviewDoes() public view {
         assertFalse(handler.previewPassedProtectReverted(), "no protect reverted after its preview passed");
     }
@@ -191,6 +202,8 @@ contract TutelaGuardInvariantForkTest is GuardInvariantSetup {
     /// forge-config: default.invariant.runs = 16
     /// forge-config: default.invariant.depth = 12
     /// forge-config: default.invariant.fail-on-revert = false
+    /// forge-config: deep.invariant.runs = 64
+    /// forge-config: deep.invariant.depth = 32
     function invariant_guardHoldsNoTokens() public view {
         assertEq(IERC20(USDC).balanceOf(address(guard)), 0, "no USDC");
         assertEq(IERC20(LOAN.getReserve(NVDAC).underlying).balanceOf(address(guard)), 0, "no stock");
@@ -199,6 +212,8 @@ contract TutelaGuardInvariantForkTest is GuardInvariantSetup {
     /// forge-config: default.invariant.runs = 16
     /// forge-config: default.invariant.depth = 12
     /// forge-config: default.invariant.fail-on-revert = false
+    /// forge-config: deep.invariant.runs = 64
+    /// forge-config: deep.invariant.depth = 32
     function invariant_ownerPowersOnlyLowerOrStayInBounds() public view {
         assertLe(guard.feeBps(), guard.FEE_BPS(), "fee <= 0.1%");
         assertLe(guard.sliceCap(NVDAC), CAP, "cap never raised");
@@ -209,6 +224,8 @@ contract TutelaGuardInvariantForkTest is GuardInvariantSetup {
     /// forge-config: default.invariant.runs = 16
     /// forge-config: default.invariant.depth = 12
     /// forge-config: default.invariant.fail-on-revert = false
+    /// forge-config: deep.invariant.runs = 64
+    /// forge-config: deep.invariant.depth = 32
     function invariant_aStrangerCannotEditSettings() public view {
         assertFalse(handler.strangerEdited(), "no stranger settings call succeeded");
         TutelaGuard.Rule memory rule = guard.ruleOf(borrower);
@@ -221,6 +238,8 @@ contract TutelaGuardInvariantForkTest is GuardInvariantSetup {
     /// forge-config: default.invariant.runs = 16
     /// forge-config: default.invariant.depth = 12
     /// forge-config: default.invariant.fail-on-revert = false
+    /// forge-config: deep.invariant.runs = 64
+    /// forge-config: deep.invariant.depth = 32
     function invariant_repaidPerWindowNeverAboveTheCap() public view {
         assertFalse(handler.budgetBroken(), "every window held at most the cap");
         assertFalse(handler.cooldownBroken(), "no protect inside a full cooldown");
