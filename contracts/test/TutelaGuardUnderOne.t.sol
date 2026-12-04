@@ -68,7 +68,7 @@ contract TutelaGuardUnderOneForkTest is GuardFork {
         _openLoan(NVDAC, 1_000e8, 1.5e18);
         _setup(NVDAC, 1_000e8);
         _priceFallsTo(NVDAC, 0.996e18);
-        uint256 smallest = _assertBoundaryHoldsOnTheSpoke();
+        uint256 smallest = _assertBoundaryHoldsOnTheSpoke(5e6, 50_000e6, 1e9);
         vm.prank(keeper);
         guard.protect(borrower, true, smallest);
         assertGe(LOAN.getUserAccountData(borrower).healthFactor, 1e18, "the protect at the boundary went through");
@@ -93,17 +93,48 @@ contract TutelaGuardUnderOneForkTest is GuardFork {
         ISpokeLoan.Reserve memory usdc = LOAN.getReserve(USDC_RESERVE);
         assertGt(IHubDrawnIndex(usdc.hub).getAssetDrawnIndex(usdc.assetId), 3e27, "drawn index above 3");
         _priceFallsTo(NVDAC, 0.996e18);
-        _assertBoundaryHoldsOnTheSpoke();
+        _assertBoundaryHoldsOnTheSpoke(5e6, 50_000e6, 1e9);
     }
 
-    /// Finds the guard's smallest accepted no-tip caller amount and checks it against the spoke: Aave lets that plan's
-    /// withdraw through with a health factor of at least 1 and at most 1 + 1e-9, the plain model reads at or above
-    /// Aave, and one unit less the preview refuses for the caller's amount.
-    function _assertBoundaryHoldsOnTheSpoke() internal returns (uint256 smallest) {
-        uint256 lo = 5e6;
-        uint256 hi = 50_000e6;
-        assertFalse(_previewPasses(lo), "5 USDC leaves the loan under 1");
-        assertTrue(_previewPasses(hi), "50,000 USDC brings it back");
+    /// The boundary with the stock margin held out: the loan opens at a health factor of 100, so the stock's oracle
+    /// price falls to about 1% before the loan reaches 0.97, and a stock unit is then worth about 0.02 USDC units.
+    /// The slice margin then adds almost no slack, and only the repay margin covers Aave's repay rounding (up to one
+    /// drawn share, about 1 USDC unit at the fork's index). The pool is left at its price, above the floor. At this
+    /// debt (about 1,300 USDC) one USDC unit moves the health factor by about 7.7e8, so "only just" is 5e9.
+    function test_underOne_boundary_atALowStockPrice_pinsTheRepayMargin() public {
+        _openLoan(NVDAC, 1_000e8, 100e18);
+        _setup(NVDAC, 1_000e8);
+        _priceFallsTo(NVDAC, 0.97e18);
+        _assertBoundaryHoldsOnTheSpoke(5e6, 5_000e6, 5e9);
+    }
+
+    /// The raised-index boundary with the stock margin held out: the loan opens at a health factor of 100 and 62
+    /// years pass (drawn index about 3.1, so Aave's repay rounding can cost up to about 3 USDC units); the stock's
+    /// price then falls to about 3%, where the slice margin adds almost no slack.
+    function test_underOne_boundary_atARaisedIndexAndALowStockPrice_pinsTheRepayMargin() public {
+        _openLoan(NVDAC, 1_000e8, 100e18);
+        _setup(NVDAC, 1_000e8);
+        vm.warp(block.timestamp + 62 * 365 days);
+        IFeed feed = IFeed(IAaveOracleSources(LOAN.ORACLE()).getReserveSource(NVDAC));
+        (uint80 round, int256 answer, uint256 startedAt,, uint80 answeredIn) = feed.latestRoundData();
+        vm.mockCall(
+            address(feed),
+            abi.encodeCall(IFeed.latestRoundData, ()),
+            abi.encode(round, answer, startedAt, block.timestamp, answeredIn)
+        );
+        _priceFallsTo(NVDAC, 0.97e18);
+        _assertBoundaryHoldsOnTheSpoke(5e6, 50_000e6, 5e9);
+    }
+
+    /// Finds the guard's smallest accepted no-tip caller amount between lo and hi and checks it against the spoke: Aave
+    /// lets that plan's withdraw through with a health factor of at least 1e18 and at most 1e18 + within, the plain
+    /// model reads at or above Aave, and one unit less the preview refuses for the caller's amount.
+    function _assertBoundaryHoldsOnTheSpoke(uint256 lo, uint256 hi, uint256 within)
+        internal
+        returns (uint256 smallest)
+    {
+        assertFalse(_previewPasses(lo), "the lower end leaves the loan under 1");
+        assertTrue(_previewPasses(hi), "the upper end brings it back");
         while (hi - lo > 1) {
             uint256 mid = (lo + hi) / 2;
             if (_previewPasses(mid)) hi = mid;
@@ -113,7 +144,7 @@ contract TutelaGuardUnderOneForkTest is GuardFork {
         (bool withdrawn, uint256 aaveHealthFactor) = _aaveRepayThenWithdraw(NVDAC, plan.repay, plan.slice);
         assertTrue(withdrawn, "Aave lets the withdraw through at the guard's boundary");
         assertGe(aaveHealthFactor, 1e18, "at least 1 right after the withdraw");
-        assertLe(aaveHealthFactor, 1e18 + 1e9, "and only just");
+        assertLe(aaveHealthFactor, 1e18 + within, "and only just");
         assertLe(aaveHealthFactor, plan.healthFactorAfter, "the plain model reads at or above Aave");
         try guard.previewProtect(borrower, true, lo) {
             assertTrue(false, "one unit less, the preview refuses");
