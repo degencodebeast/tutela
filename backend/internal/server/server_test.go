@@ -96,11 +96,8 @@ func TestLoanRoute_afterKeeperProtect_listsTheGuardsReceipt(t *testing.T) {
 		t.Fatalf("arm: %v", err)
 	}
 	rig := keepertest.New(t, client, cfg)
-	if err := rig.Keeper.Tick(ctx); err != nil {
+	if err := rig.TickUntil(ctx, borrower, keeper.KindProtected, 12); err != nil { // a send is mined by the next block
 		t.Fatalf("keeper: %v", err)
-	}
-	if st := rig.Keeper.Status(borrower); st.Kind != keeper.KindProtected {
-		t.Fatalf("keeper status %+v, want a sent protect", st)
 	}
 
 	_, body := get(t, server.New(cfg, loan.NewReader(client, cfg)), "/api/loan/"+borrower.Hex())

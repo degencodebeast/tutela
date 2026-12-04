@@ -4,6 +4,7 @@ package keepertest
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -106,4 +107,19 @@ func Reuse(ctx context.Context, client *rpc.Client, cfg config.Config, prev *Rig
 	set.Debug = true
 	logs := &Log{}
 	return &Rig{Chain: chain, Keeper: keeper.New(chain, set, nil, nil, logs.Printf), Address: prev.Address, KeyFile: prev.KeyFile, Logs: logs}, nil
+}
+
+// TickUntil runs keeper cycles until the loan has the wanted status, at most tries cycles with a short wait between them. A
+// send is mined by the next block, so the cycle after it is the one that reads the receipt.
+func (r *Rig) TickUntil(ctx context.Context, b common.Address, want keeper.Kind, tries int) error {
+	for range tries {
+		if err := r.Keeper.Tick(ctx); err != nil {
+			return err
+		}
+		if r.Keeper.Status(b).Kind == want {
+			return nil
+		}
+		time.Sleep(700 * time.Millisecond)
+	}
+	return fmt.Errorf("the loan is %q after %d cycles, want %q", r.Keeper.Status(b).Kind, tries, want)
 }

@@ -46,11 +46,8 @@ func TestReadEstimate_matchesARealProtectOnTheFork_withinTheTolerance(t *testing
 	}
 
 	rig := keepertest.New(t, client, cfg)
-	if err := rig.Keeper.Tick(ctx); err != nil {
-		t.Fatalf("keeper: %v", err)
-	}
-	if st := rig.Keeper.Status(borrower); st.Kind != keeper.KindProtected {
-		t.Fatalf("keeper status %+v, want a mined protect; log:\n%s", st, rig.Logs.Text())
+	if err := rig.TickUntil(ctx, borrower, keeper.KindProtected, 12); err != nil { // a send is mined by the next block
+		t.Fatalf("keeper: %v; log:\n%s", err, rig.Logs.Text())
 	}
 	receipts, err := reader.Receipts(ctx, borrower)
 	if err != nil || len(receipts) != 1 {
