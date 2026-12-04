@@ -11,3 +11,5 @@ web/test-results/
 web/playwright-report/
 web/AGENTS.md
 logs/
+fizz_data/
+crytic-export/

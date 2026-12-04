@@ -15,6 +15,8 @@ fs_permissions = [
   { access = "read", path = "./config" },
   { access = "read", path = "./scripts/fork-port-bad-values.txt" },
   { access = "read", path = "./backend/internal/weekend/testdata" },
+  { access = "read", path = "./contracts/src/TutelaGuard.sol" },
+  { access = "read", path = "./contracts/test/fizz/GuardMathFuzz.sol" },
   { access = "write", path = "./config/deployments" },
 ]
 
