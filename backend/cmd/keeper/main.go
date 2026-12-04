@@ -110,8 +110,16 @@ func main() {
 	}
 	k := keeper.New(chain, set, alerts, beat, log.Printf)
 	if *once {
-		if err := k.Tick(ctx); err != nil {
-			os.Exit(1)
+		// A send is mined by the next block, so one cycle only sends; the next reads the receipt. Run cycles until nothing is in
+		// flight, at most 12.
+		for range 12 {
+			if err := k.Tick(ctx); err != nil {
+				os.Exit(1)
+			}
+			if k.Idle() {
+				break
+			}
+			time.Sleep(700 * time.Millisecond)
 		}
 		for _, b := range k.Watched() {
 			s := k.Status(b)

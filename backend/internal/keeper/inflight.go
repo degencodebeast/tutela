@@ -315,3 +315,6 @@ func (k *Keeper) resendDropped(ctx context.Context, head Head, in *inflight) {
 		s.status = Status{Kind: KindWatching}
 	}
 }
+
+// Idle says whether the keeper has nothing in flight: no protect or cancel waits for a receipt.
+func (k *Keeper) Idle() bool { return !k.busy() }
