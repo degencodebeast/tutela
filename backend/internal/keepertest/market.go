@@ -265,10 +265,20 @@ func (m *Market) PoolAtOracle(ctx context.Context, usdcPrice *big.Int) error {
 	return m.MovePool(ctx, new(big.Int).Div(new(big.Int).Mul(p, big.NewInt(1e18)), usdcPrice))
 }
 
-// Warp moves the chain clock forward by seconds and mines one block.
+// Warp mines one block whose timestamp is the latest block's plus seconds. It sets the next block's timestamp itself, so it
+// also works when the fork fixes the interval between blocks (a fixed interval ignores evm_increaseTime).
 func (m *Market) Warp(ctx context.Context, seconds int64) error {
-	if err := m.Client.CallContext(ctx, nil, "evm_increaseTime", seconds); err != nil {
-		return errors.New("evm_increaseTime failed")
+	var head struct {
+		Time hexutil.Uint64 `json:"timestamp"`
+	}
+	if err := m.Client.CallContext(ctx, &head, "eth_getBlockByNumber", "latest", false); err != nil {
+		return errors.New("read head failed")
+	}
+	if seconds < 1 {
+		seconds = 1
+	}
+	if err := m.Client.CallContext(ctx, nil, "evm_setNextBlockTimestamp", uint64(head.Time)+uint64(seconds)); err != nil {
+		return errors.New("evm_setNextBlockTimestamp failed")
 	}
 	return m.Client.CallContext(ctx, nil, "evm_mine")
 }

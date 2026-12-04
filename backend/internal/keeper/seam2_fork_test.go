@@ -124,7 +124,13 @@ func TestSeam2_twoLoansCrossInOneBlock_bothAreProtected_oneAtATime_withTwoNonces
 	nonce0 := e.nonce(t)
 	e.fall(t, 250) // both cross together
 	e.tick(t)
-	done := len(e.receipts(t, a)) + len(e.receipts(t, b))
+	var done int
+	for i := 0; i < 10; i++ { // the protect's block may land a moment after the send
+		if done = len(e.receipts(t, a)) + len(e.receipts(t, b)); done > 0 {
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
 	if done != 1 || e.nonce(t) != nonce0+1 {
 		t.Fatalf("after the first cycle: %d loans protected, nonce %d -> %d; want exactly one at one nonce; keeper txs %s; log:\n%s", done, nonce0, e.nonce(t), e.keeperTxs(), e.rig.Logs.Text())
 	}

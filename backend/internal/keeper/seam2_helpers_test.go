@@ -74,6 +74,7 @@ func setup(t *testing.T) *env {
 	// Registered here, right after they are read, so it runs also when the test fails or times out, and before the snapshot
 	// is reverted.
 	t.Cleanup(e.restoreMining)
+	e.deterministicTime(t)
 	e.assertMining(t)
 	usdcOut, err := m.OraclePriceOf(ctx, loan.USDCReserve)
 	if err != nil {
@@ -188,12 +189,30 @@ func (e *env) kc(t *testing.T) *rpc.Client {
 	return c
 }
 
+// deterministicTime makes chain time depend on the test and not on the machine. The fork mines an empty block every second
+// (interval mining), so chain time runs with the wall clock, and a slow swap on a cold fork lets minutes of chain time pass:
+// the 60 s TWAP and the fee catch up before the keeper looks, and the price scenarios see no wait. Here a transaction is mined
+// at once (automine), no empty block is mined, and each block is exactly one second after the one before; time then moves only
+// with a transaction, a mined block or Warp.
+func (e *env) deterministicTime(t *testing.T) {
+	t.Helper()
+	for _, c := range []struct {
+		method string
+		args   []any
+	}{{"evm_setIntervalMining", []any{0}}, {"evm_setAutomine", []any{true}}, {"anvil_setBlockTimestampInterval", []any{1}}} {
+		if err := e.client.CallContext(e.ctx, nil, c.method, c.args...); err != nil {
+			t.Fatalf("%s: %v", c.method, err)
+		}
+	}
+}
+
 // resumeMining puts the block gas limit and the mining mode back (the fork's own: interval mining of 1 second) and keeps the
 // pool as it is: a scenario that resumes mining wants its pending transaction mined.
 func (e *env) resumeMining() {
 	bg := context.Background()
 	_ = e.client.CallContext(bg, nil, "evm_setBlockGasLimit", e.gasLimit)
 	_ = e.client.CallContext(bg, nil, "evm_setAutomine", e.startAutomine)
+	_ = e.client.CallContext(bg, nil, "anvil_removeBlockTimestampInterval")
 	_ = e.client.CallContext(bg, nil, "evm_setIntervalMining", e.startInterval)
 }
 
