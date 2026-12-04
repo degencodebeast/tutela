@@ -541,9 +541,6 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 	e := setup(t)
 	b := e.staged(t, big.NewInt(1.12e18))
 	nonce0 := e.nonce(t)
-	// The default cap leaves no room to bump on the fork (Anvil's 1 gwei tip already sits at the cap's ceiling), so this
-	// scenario, and only this one, uses a cap with room.
-	e.rig.Chain.SetMaxCostWei(keepertest.RoomyCostWei)
 	e.manualMining(t)
 	e.tick(t) // sends, and the transaction waits in the pool
 	first := e.pending(t)

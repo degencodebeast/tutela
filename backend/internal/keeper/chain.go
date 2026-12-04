@@ -76,6 +76,7 @@ type Sent struct {
 	FeeCap *big.Int
 	// For the log: the gas limit, Base's L1 data fee and the base fee at the time of signing.
 	Gas     uint64
+	Bumps   int // how many times this nonce has been replaced
 	L1Fee   *big.Int
 	BaseFee *big.Int
 }

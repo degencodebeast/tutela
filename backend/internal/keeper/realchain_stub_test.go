@@ -331,7 +331,7 @@ func TestReceipt_isNilWhenNotMined_andNoncesReadLatestAndPending(t *testing.T) {
 }
 
 // Anvil suggests a 1 gwei priority fee. With the default cost cap the first send is not refused: maxFeePerGas is held to
-// (cap - L1 fee) / gas, and the priority fee to maxFeePerGas minus the base fee. The gas is the simulated gas plus 20%.
+// (cap - L1 fee) / gas / 1.125^3 (room for three bumps), and the priority fee to maxFeePerGas minus the base fee. The gas is the simulated gas plus 20%.
 func TestSend_aHighSuggestedTip_isClamped_notRefused_atTheDefaultCap_bothFieldsAndTheGas(t *testing.T) {
 	chain, n := stubChain(t)
 	l1 := big.NewInt(1e13)
@@ -344,7 +344,8 @@ func TestSend_aHighSuggestedTip_isClamped_notRefused_atTheDefaultCap_bothFieldsA
 	}
 	tx := decodeRaw(t, n.raw[0])
 	const gas, baseFee = 2_400_000, 5_000_000 // 2,000,000 + 20%; the stub's base fee
-	wantCap := new(big.Int).Div(new(big.Int).Sub(DefaultMaxCostWei, l1), big.NewInt(gas))
+	allowed := new(big.Int).Div(new(big.Int).Sub(DefaultMaxCostWei, l1), big.NewInt(gas))
+	wantCap := headroom(allowed, DefaultBumpRoom) // the first send leaves room for 3 bumps of 12.5%
 	wantTip := new(big.Int).Sub(wantCap, big.NewInt(baseFee))
 	if tx.Gas() != gas || tx.GasFeeCap().Cmp(wantCap) != 0 || tx.GasTipCap().Cmp(wantTip) != 0 {
 		t.Errorf("gas %d maxFeePerGas %s maxPriorityFeePerGas %s, want gas %d, %s and %s", tx.Gas(), tx.GasFeeCap(), tx.GasTipCap(), gas, wantCap, wantTip)
@@ -514,5 +515,41 @@ func TestTick_aHungLogQuery_endsWithinTheDeadline_andTheNextCycleRuns(t *testing
 	}
 	if beats.n != 1 {
 		t.Errorf("heartbeats %d after the next, healthy cycle", beats.n)
+	}
+}
+
+// The first send leaves room: three bumps of at least 12.5% all fit, the last one reaches the full cap, a fourth is refused.
+func TestReplace_threeBumpsFitUnderTheCap_theLastReachesIt_theFourthIsRefused(t *testing.T) {
+	chain, n := stubChain(t)
+	n.value("eth_maxPriorityFeePerGas", "0x3b9aca00") // Anvil's 1 gwei: the suggestion is above the cap from the start
+	ctx := context.Background()
+	l1 := big.NewInt(1e9) // the stub's default L1 fee
+	allowed := new(big.Int).Div(new(big.Int).Sub(DefaultMaxCostWei, l1), big.NewInt(2_400_000))
+	prev, err := chain.Send(ctx, addr(1), false, big.NewInt(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prev.FeeCap.Cmp(allowed) >= 0 {
+		t.Fatalf("first fee cap %s is not under the cap %s", prev.FeeCap, allowed)
+	}
+	for i := 1; i <= 3; i++ {
+		next, err := chain.Replace(ctx, prev, addr(1), false, big.NewInt(1))
+		if err != nil {
+			t.Fatalf("bump %d refused: %v", i, err)
+		}
+		min := new(big.Int).Div(new(big.Int).Mul(prev.FeeCap, big.NewInt(1125)), big.NewInt(1000))
+		if next.FeeCap.Cmp(min) < 0 || next.TipCap.Cmp(new(big.Int).Div(new(big.Int).Mul(prev.TipCap, big.NewInt(1125)), big.NewInt(1000))) < 0 {
+			t.Errorf("bump %d: fee cap %s -> %s, tip %s -> %s, want both up at least 12.5%%", i, prev.FeeCap, next.FeeCap, prev.TipCap, next.TipCap)
+		}
+		if total := new(big.Int).Add(new(big.Int).Mul(next.FeeCap, new(big.Int).SetUint64(next.Gas)), next.L1Fee); total.Cmp(DefaultMaxCostWei) > 0 {
+			t.Errorf("bump %d costs %s, over the cap", i, total)
+		}
+		prev = next
+	}
+	if prev.FeeCap.Cmp(allowed) != 0 {
+		t.Errorf("the last bump is at %s, want the full cap %s", prev.FeeCap, allowed)
+	}
+	if _, err := chain.Replace(ctx, prev, addr(1), false, big.NewInt(1)); !errors.Is(err, ErrCostCap) {
+		t.Errorf("the fourth bump: %v, want ErrCostCap", err)
 	}
 }

@@ -61,6 +61,7 @@ type RealChain struct {
 	suffix      []byte
 	chainID     *big.Int
 	maxCost     *big.Int
+	bumpRoom    int // the bumps the first send leaves room for
 	callTimeout time.Duration
 
 	mu     sync.Mutex
@@ -80,7 +81,7 @@ func NewChain(ctx context.Context, clients []*rpc.Client, cfg config.Config, key
 	if err != nil {
 		return nil, err
 	}
-	c := &RealChain{clients: clients, cfg: cfg, key: key, from: crypto.PubkeyToAddress(key.PublicKey), suffix: suffix, maxCost: DefaultMaxCostWei, callTimeout: DefaultCallTimeout}
+	c := &RealChain{clients: clients, cfg: cfg, key: key, from: crypto.PubkeyToAddress(key.PublicKey), suffix: suffix, maxCost: DefaultMaxCostWei, bumpRoom: DefaultBumpRoom, callTimeout: DefaultCallTimeout}
 	var id *big.Int
 	if err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
 		id, err = e.ChainID(ctx)
@@ -399,6 +400,12 @@ const DefaultCallTimeout = 20 * time.Second
 // SetCallTimeout sets the deadline of each chain call.
 func (c *RealChain) SetCallTimeout(d time.Duration) { c.callTimeout = d }
 
+// DefaultBumpRoom is how many 12.5% bumps the first send leaves room for under the cost cap (the keeper's MaxBumps).
+const DefaultBumpRoom = 3
+
+// SetBumpRoom sets how many bumps the first send leaves room for.
+func (c *RealChain) SetBumpRoom(n int) { c.bumpRoom = n }
+
 // DefaultMaxCostWei is the most one transaction may cost the keeper: gas limit x maxFeePerGas plus the L1 data fee.
 // 3e14 wei = 0.0003 ETH, about $0.51 at 1,689.45 USD per ETH (the Chainlink ETH/USD feed at the pinned fork block).
 // The L1 data fee (about 5e8 wei on a protect, under 0.2% of the cap) is taken off the cap before the fee cap is set.
@@ -458,6 +465,7 @@ type txPlan struct {
 	data     []byte
 	nonce    uint64
 	nonceSet bool
+	bumps    int
 }
 
 func (c *RealChain) draft(p txPlan, tip, feeCap *big.Int) (*types.Transaction, error) {
@@ -520,9 +528,22 @@ func (c *RealChain) plan(ctx context.Context, e *ethclient.Client, prev *Sent, s
 	if budget.Sign() <= 0 || allowed.Cmp(head.BaseFee) < 0 {
 		return p, ErrBaseFeeAboveCap
 	}
+	// Headroom: the first send stays under allowed / 1.125^bumpRoom, so each bump (+12.5%) still fits; bump n may rise to
+	// allowed / 1.125^(bumpRoom - n), and the last one to the full cap. A restart cancel (scale > 1) has no headroom.
+	remaining := c.bumpRoom
+	if prev != nil {
+		remaining = max(c.bumpRoom-(prev.Bumps+1), 0)
+	}
+	ceiling := allowed
+	if scale == 1 {
+		ceiling = headroom(allowed, remaining)
+	}
+	if ceiling.Cmp(head.BaseFee) < 0 {
+		ceiling = allowed // the headroom would go under the base fee; the base fee itself fits the full cap
+	}
 	p.feeCap = suggestedCap
-	if p.feeCap.Cmp(allowed) > 0 {
-		p.feeCap = allowed
+	if p.feeCap.Cmp(ceiling) > 0 {
+		p.feeCap = ceiling
 	}
 	gap := new(big.Int).Sub(p.feeCap, head.BaseFee)
 	p.tip = suggestedTip
@@ -543,6 +564,7 @@ func (c *RealChain) plan(ctx context.Context, e *ethclient.Client, prev *Sent, s
 		if p.tip.Cmp(p.feeCap) > 0 {
 			p.feeCap = new(big.Int).Set(p.tip)
 		}
+		p.bumps = prev.Bumps + 1
 	}
 	return p, nil
 }
@@ -556,7 +578,7 @@ func (c *RealChain) sendPlan(ctx context.Context, e *ethclient.Client, p txPlan)
 	if err := e.SendTransaction(ctx, tx); err != nil {
 		return Sent{}, err
 	}
-	return Sent{Hash: tx.Hash(), Nonce: p.nonce, TipCap: p.tip, FeeCap: p.feeCap, Gas: p.gas, L1Fee: p.l1, BaseFee: p.baseFee}, nil
+	return Sent{Hash: tx.Hash(), Nonce: p.nonce, TipCap: p.tip, FeeCap: p.feeCap, Gas: p.gas, L1Fee: p.l1, BaseFee: p.baseFee, Bumps: p.bumps}, nil
 }
 
 // withPlan plans on a node and runs f; a cap or L1 refusal is not retried on the backup node.
@@ -666,3 +688,13 @@ func (c *RealChain) Balance(ctx context.Context) (*big.Int, error) {
 }
 
 var _ Chain = (*RealChain)(nil)
+
+// headroom is v / 1.125^n, rounded down.
+func headroom(v *big.Int, n int) *big.Int {
+	out := new(big.Int).Set(v)
+	for range n {
+		out.Mul(out, big.NewInt(1000))
+		out.Div(out, big.NewInt(1125))
+	}
+	return out
+}

@@ -16,10 +16,6 @@ import (
 	"tutela/backend/internal/keeper"
 )
 
-// RoomyCostWei is a cost cap with room to bump: 2e16 wei. A test that needs a replacement to carry a higher fee sets it,
-// because on the fork Anvil's 1 gwei suggested tip already puts the first fee at the default cap's ceiling.
-var RoomyCostWei = big.NewInt(2e16)
-
 // Rig is a real keeper on the fork.
 type Rig struct {
 	Chain   *keeper.RealChain
