@@ -45,6 +45,7 @@ type fakeChain struct {
 	cancels      []Sent
 	maxCost      *big.Int // total cost cap: 1,000,000 gas x the next fee cap; nil is no cap
 	receiptReads int
+	dropped      bool // the node no longer knows any transaction
 	sendErr      error
 }
 
@@ -231,3 +232,5 @@ var _ = time.Second
 func (f *fakeChain) overCap(prev Sent) bool {
 	return f.maxCost != nil && new(big.Int).Mul(bump(prev.FeeCap), big.NewInt(1_000_000)).Cmp(f.maxCost) > 0
 }
+
+func (f *fakeChain) Known(context.Context, common.Hash) (bool, error) { return !f.dropped, nil }

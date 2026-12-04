@@ -52,13 +52,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	perRequest := keeper.DefaultCallTimeout
+	if env.CallTimeout > 0 {
+		perRequest = env.CallTimeout
+	}
 	urls := []string{rpcURL}
 	if env.BackupRPCURL != "" {
 		urls = append(urls, env.BackupRPCURL)
 	}
 	var clients []*rpc.Client
 	for _, u := range urls {
-		client, err := rpc.DialContext(ctx, u)
+		client, err := keeper.DialClient(ctx, u, perRequest)
 		if err != nil {
 			log.Fatal("rpc dial failed")
 		}
@@ -83,8 +87,9 @@ func main() {
 	if env.WaitBlocks > 0 {
 		set.WaitBlocks = env.WaitBlocks
 	}
-	if env.CallTimeout > 0 {
-		chain.SetCallTimeout(env.CallTimeout)
+	if env.CycleTimeout > 0 {
+		chain.SetCycleTimeout(env.CycleTimeout)
+		set.CycleTimeout = env.CycleTimeout
 	}
 	if env.MaxCost != nil {
 		chain.SetMaxCostWei(env.MaxCost)

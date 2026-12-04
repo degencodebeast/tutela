@@ -20,6 +20,7 @@ type inflight struct {
 	bumps     int
 	cancel    bool // the live transaction is a cancel, not a protect
 	alerted   bool
+	missing   int // consecutive blocks in which the node knew none of the hashes
 }
 
 type sentHash struct {
@@ -82,7 +83,9 @@ func (k *Keeper) advance(ctx context.Context, head Head) {
 				return
 			}
 		}
-		if head.Number >= in.sentBlock && head.Number-in.sentBlock >= k.set.WaitBlocks {
+		if k.dropped(ctx, in) {
+			k.resendDropped(ctx, head, in)
+		} else if head.Number >= in.sentBlock && head.Number-in.sentBlock >= k.set.WaitBlocks {
 			k.act(ctx, head, in)
 		}
 	}
@@ -118,6 +121,12 @@ func (k *Keeper) act(ctx context.Context, head Head, in *inflight) {
 	if !in.cancel {
 		plan = k.recheck(ctx, head, b)
 	}
+	k.sendReplacement(ctx, head, in, plan)
+}
+
+// sendReplacement replaces the transaction at its nonce with the plan (higher fees), or with a cancel when plan is nil.
+func (k *Keeper) sendReplacement(ctx context.Context, head Head, in *inflight, plan *sendPlan) {
+	b := in.plan.borrower
 	var next Sent
 	var err error
 	if plan != nil {
@@ -237,4 +246,45 @@ func describe(s Sent) string {
 		return "no fee data"
 	}
 	return fmt.Sprintf("gas %d, maxFeePerGas %s, maxPriorityFeePerGas %s, base fee %s, L1 fee %s wei", s.Gas, s.FeeCap, s.TipCap, s.BaseFee, s.L1Fee)
+}
+
+// Inflight is the transaction the keeper has on the network now, if any.
+func (k *Keeper) Inflight() (Sent, bool) {
+	if k.inflight == nil {
+		return Sent{}, false
+	}
+	return k.inflight.sent, true
+}
+
+// dropped says whether the node has lost the transaction: no receipt, and for two blocks in a row the node knew none of its
+// hashes. A node drops a pending transaction whose fee cap falls under the base fee. Waiting on it would be for ever.
+func (k *Keeper) dropped(ctx context.Context, in *inflight) bool {
+	for _, h := range in.hashes {
+		known, err := k.chain.Known(ctx, h.hash)
+		if err != nil || known {
+			in.missing = 0
+			return false
+		}
+	}
+	in.missing++
+	return in.missing >= 2
+}
+
+// resendDropped sends a dropped protect again at the same nonce under the cap rules (the same path as a replacement), if the
+// loan still needs protection and the call still simulates. If not, there is nothing to cancel: the nonce is free.
+func (k *Keeper) resendDropped(ctx context.Context, head Head, in *inflight) {
+	b := in.plan.borrower
+	k.logf("loan %s: the node dropped the transaction at nonce %d (no receipt, not in its pool)", b.Hex(), in.sent.Nonce)
+	in.missing = 0
+	if !in.cancel {
+		if plan := k.recheck(ctx, head, b); plan != nil {
+			k.sendReplacement(ctx, head, in, plan)
+			return
+		}
+	}
+	k.logf("loan %s: nothing to resend; the nonce is free", b.Hex())
+	k.inflight = nil
+	if s, ok := k.state[b]; ok {
+		s.status = Status{Kind: KindWatching}
+	}
 }

@@ -360,3 +360,61 @@ func TestSend_l1FeeUnreadable_oneAlertWithTheReason_noSend(t *testing.T) {
 		t.Fatalf("sent %d alerts %+v", len(r.f.sent), r.alerts.got)
 	}
 }
+
+// The node drops the pending transaction (a fee cap under the base fee): no receipt, not in its pool, the nonce has not
+// moved. The keeper sees it after two blocks, sends the call again at the SAME nonce with higher fees, and does not wait
+// for ever.
+func TestInFlight_aDroppedTransaction_isResentAtTheSameNonce_notAwaitedForEver(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.hold = true
+	r.tick(2)
+	first := r.f.lastSent()
+	r.f.dropped = true
+	r.tick(2) // missing for one block: not yet
+	if len(r.f.replaced) != 0 {
+		t.Fatal("replaced after one missing block")
+	}
+	r.tick(2)
+	if len(r.f.replaced) != 1 || len(r.f.sent) != 1 || len(r.f.cancels) != 0 {
+		t.Fatalf("replaced %d sent %d cancels %d, want one resend at the same nonce", len(r.f.replaced), len(r.f.sent), len(r.f.cancels))
+	}
+	if r.f.fees[0].Nonce != first.Nonce {
+		t.Errorf("resent at nonce %d, the first was %d", r.f.fees[0].Nonce, first.Nonce)
+	}
+	if !strings.Contains(strings.Join(r.logs, "\n"), "dropped the transaction") {
+		t.Error("the drop was not logged")
+	}
+}
+
+// A dropped protect whose loan recovered: there is nothing to cancel or resend; the nonce is free and the keeper goes on.
+func TestInFlight_aDroppedTransaction_loanRecovered_nothingResent_accountFree(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.hold = true
+	r.tick(2)
+	r.f.dropped = true
+	lr := r.f.loans[b]
+	lr.HealthFactor = big.NewInt(1.30e18)
+	r.f.loans[b] = lr
+	r.ticks(2, 2)
+	if len(r.f.replaced) != 0 || len(r.f.cancels) != 0 || r.k.busy() {
+		t.Errorf("replaced %d cancels %d busy %v", len(r.f.replaced), len(r.f.cancels), r.k.busy())
+	}
+}
+
+// A dropped resend that would pass the cost cap raises the stuck alert; the keeper does not wait on it for ever either.
+func TestInFlight_aDroppedTransaction_atTheCap_stuckAlert(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.hold = true
+	r.f.maxCost = big.NewInt(1) // every bump is over the cap
+	r.tick(2)
+	r.f.dropped = true
+	r.ticks(3, 2)
+	if len(r.alerts.got) != 1 || !strings.Contains(r.alerts.got[0].Text, "cost cap") {
+		t.Fatalf("alerts %+v", r.alerts.got)
+	}
+}

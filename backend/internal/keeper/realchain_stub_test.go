@@ -454,7 +454,7 @@ func TestDefaultMaxCostWei_isAboutFiftyCents(t *testing.T) {
 	}
 }
 
-// A node that never answers eth_getLogs: the cycle ends with an error inside the call deadline, the error is logged, and
+// A node that never answers eth_getLogs: the cycle ends with an error inside the per-request deadline (300 ms here), the error is logged, and
 // the next cycle runs and works once the node answers. One hung call never blocks the keeper for good.
 func TestTick_aHungLogQuery_endsWithinTheDeadline_andTheNextCycleRuns(t *testing.T) {
 	n := scriptedNode(t)
@@ -483,7 +483,10 @@ func TestTick_aHungLogQuery_endsWithinTheDeadline_andTheNextCycleRuns(t *testing
 	})
 	t.Cleanup(func() { close(release) })
 	n.value("eth_getBalance", "0x4563918244f40000")
-	client, _ := rpc.Dial(n.srv.URL)
+	client, err := DialClient(context.Background(), n.srv.URL, 300*time.Millisecond) // a deadline on each request
+	if err != nil {
+		t.Fatal(err)
+	}
 	key, _ := crypto.GenerateKey()
 	cfg := stubConfig(t)
 	cfg.DeployBlock = 90 // under the stub's head 100, so the rule scan asks for logs
@@ -491,7 +494,6 @@ func TestTick_aHungLogQuery_endsWithinTheDeadline_andTheNextCycleRuns(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain.SetCallTimeout(300 * time.Millisecond)
 	var logs []string
 	set := DefaultSettings()
 	set.HeartbeatEvery = 0

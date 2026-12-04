@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -54,15 +55,15 @@ const loansPerCall = 200
 
 // RealChain reads and writes the real guard through one or two RPC nodes and signs with the keeper's key.
 type RealChain struct {
-	clients     []*rpc.Client
-	cfg         config.Config
-	key         *ecdsa.PrivateKey
-	from        common.Address
-	suffix      []byte
-	chainID     *big.Int
-	maxCost     *big.Int
-	bumpRoom    int // the bumps the first send leaves room for
-	callTimeout time.Duration
+	clients   []*rpc.Client
+	cfg       config.Config
+	key       *ecdsa.PrivateKey
+	from      common.Address
+	suffix    []byte
+	chainID   *big.Int
+	maxCost   *big.Int
+	bumpRoom  int // the bumps the first send leaves room for
+	opTimeout time.Duration
 
 	mu     sync.Mutex
 	active int
@@ -81,7 +82,7 @@ func NewChain(ctx context.Context, clients []*rpc.Client, cfg config.Config, key
 	if err != nil {
 		return nil, err
 	}
-	c := &RealChain{clients: clients, cfg: cfg, key: key, from: crypto.PubkeyToAddress(key.PublicKey), suffix: suffix, maxCost: DefaultMaxCostWei, bumpRoom: DefaultBumpRoom, callTimeout: DefaultCallTimeout}
+	c := &RealChain{clients: clients, cfg: cfg, key: key, from: crypto.PubkeyToAddress(key.PublicKey), suffix: suffix, maxCost: DefaultMaxCostWei, bumpRoom: DefaultBumpRoom, opTimeout: DefaultCycleTimeout}
 	var id *big.Int
 	if err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
 		id, err = e.ChainID(ctx)
@@ -109,7 +110,7 @@ func (c *RealChain) do(ctx context.Context, fn func(context.Context, *ethclient.
 	for i := range c.clients {
 		idx := (first + i) % len(c.clients)
 		cl := c.clients[idx]
-		cctx, cancel := context.WithTimeout(ctx, c.callTimeout)
+		cctx, cancel := context.WithTimeout(ctx, c.opTimeout)
 		err = fn(cctx, ethclient.NewClient(cl), cl)
 		cancel()
 		if err == nil {
@@ -393,12 +394,24 @@ func (c *RealChain) Simulate(ctx context.Context, b common.Address, zeroTip bool
 	return res, err
 }
 
-// DefaultCallTimeout is the deadline of every chain call. A node that does not answer gives an error after it, which the
-// keeper logs and counts toward the down alert; it never blocks a cycle for good.
+// DefaultCallTimeout is the deadline of each RPC request (a setting). A node that does not answer a request gives an error
+// after it. It is applied to the HTTP request by DialClient, so a read of many calls is not cut at 20 s in total.
 const DefaultCallTimeout = 20 * time.Second
 
-// SetCallTimeout sets the deadline of each chain call.
-func (c *RealChain) SetCallTimeout(d time.Duration) { c.callTimeout = d }
+// DefaultCycleTimeout bounds one whole read operation (such as the guard read of one loan, about 25 requests) and one whole
+// keeper cycle (a setting). It is larger than a request on purpose.
+const DefaultCycleTimeout = 120 * time.Second
+
+// SetCycleTimeout sets the bound of one read operation.
+func (c *RealChain) SetCycleTimeout(d time.Duration) { c.opTimeout = d }
+
+// DialClient dials an RPC address with a deadline on each request. Errors never hold the address.
+func DialClient(ctx context.Context, url string, perRequest time.Duration) (*rpc.Client, error) {
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return rpc.DialContext(ctx, url)
+	}
+	return rpc.DialOptions(ctx, url, rpc.WithHTTPClient(&http.Client{Timeout: perRequest}))
+}
 
 // DefaultBumpRoom is how many 12.5% bumps the first send leaves room for under the cost cap (the keeper's MaxBumps).
 const DefaultBumpRoom = 3
@@ -664,6 +677,20 @@ func (c *RealChain) Receipt(ctx context.Context, hash common.Hash) (*Receipt, er
 		return nil, err
 	}
 	return &Receipt{Success: r.Status == types.ReceiptStatusSuccessful}, nil
+}
+
+func (c *RealChain) Known(ctx context.Context, hash common.Hash) (bool, error) {
+	known := false
+	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) error {
+		tx, _, err := e.TransactionByHash(ctx, hash)
+		if errors.Is(err, ethereum.NotFound) {
+			known = false
+			return nil
+		}
+		known = tx != nil
+		return err
+	})
+	return known, err
 }
 
 func (c *RealChain) Nonces(ctx context.Context) (latest, pending uint64, err error) {

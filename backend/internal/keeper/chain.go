@@ -110,6 +110,9 @@ type Chain interface {
 	CancelNonce(ctx context.Context, nonce uint64, attempt int) (Sent, error)
 	// Receipt reads one receipt without waiting: nil when the transaction is not mined.
 	Receipt(ctx context.Context, hash common.Hash) (*Receipt, error)
+	// Known says whether the node still has the transaction (in its pool or mined). A node can drop a pending transaction
+	// whose fee cap falls under the base fee: then it is not known, there is no receipt, and the nonce has not moved.
+	Known(ctx context.Context, hash common.Hash) (bool, error)
 	// Nonces are the keeper account's latest and pending transaction counts.
 	Nonces(ctx context.Context) (latest, pending uint64, err error)
 	// Balance is the keeper account's balance in wei.

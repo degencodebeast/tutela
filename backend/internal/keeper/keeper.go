@@ -34,6 +34,8 @@ type Settings struct {
 	HeartbeatEvery time.Duration
 	// ScanRange bounds each log query of the rule scan.
 	ScanRange uint64
+	// CycleTimeout bounds one whole cycle (Run gives each Tick this long); 0 means no bound.
+	CycleTimeout time.Duration
 	// WaitBlocks is how many blocks a sent protect may stay without a receipt before the keeper looks again and replaces
 	// or cancels it (default 10, about 20 s on Base).
 	WaitBlocks uint64
@@ -46,7 +48,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		StuckAfter: 3, Backoff: 30, BackoffMax: 600, SettleWindow: 120, Recheck: 30,
 		CutPercents: []int64{75, 70, 80}, DownAfter: 3,
-		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: 10_000, WaitBlocks: 10, MaxBumps: 3,
+		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: 10_000, WaitBlocks: 10, MaxBumps: 3, CycleTimeout: DefaultCycleTimeout,
 	}
 }
 

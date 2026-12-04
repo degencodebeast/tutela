@@ -121,7 +121,7 @@ func TestSeam2_twoLoansCrossInOneBlock_bothAreProtected_oneAtATime_withTwoNonces
 	e.tick(t)
 	done := len(e.receipts(t, a)) + len(e.receipts(t, b))
 	if done != 1 || e.nonce(t) != nonce0+1 {
-		t.Fatalf("after the first cycle: %d loans protected, nonce %d -> %d; want exactly one at one nonce; log:\n%s", done, nonce0, e.nonce(t), e.rig.Logs.Text())
+		t.Fatalf("after the first cycle: %d loans protected, nonce %d -> %d; want exactly one at one nonce; keeper txs %s; log:\n%s", done, nonce0, e.nonce(t), e.keeperTxs(), e.rig.Logs.Text())
 	}
 	e.tick(t)
 	if len(e.receipts(t, a)) != 1 || len(e.receipts(t, b)) != 1 {
@@ -535,8 +535,59 @@ func (e *env) pending(t *testing.T) []poolTx {
 	return out
 }
 
-// A send that is held (a fee spike keeps it out of every block): the keeper keeps exactly one live transaction, never one
-// more at a higher nonce; after the wait it replaces the SAME nonce with higher fees; the replacement mines; one protect.
+// holdByGasLimit lowers the block gas limit under the keeper's transaction, so every block is mined without it and it stays
+// in the pool (a transaction that does not fit a block is skipped, not evicted). The returned function restores the limit.
+func (e *env) holdByGasLimit(t *testing.T, limit uint64) func() {
+	t.Helper()
+	var head struct {
+		GasLimit hexutil.Uint64 `json:"gasLimit"`
+	}
+	if err := e.client.CallContext(e.ctx, &head, "eth_getBlockByNumber", "latest", false); err != nil {
+		t.Fatal(err)
+	}
+	set := func(v uint64) {
+		if err := e.client.CallContext(e.ctx, nil, "evm_setBlockGasLimit", v); err != nil {
+			t.Fatalf("evm_setBlockGasLimit: %v", err)
+		}
+	}
+	original := uint64(head.GasLimit)
+	set(limit)
+	restore := func() { set(original) }
+	t.Cleanup(func() { _ = e.client.CallContext(context.Background(), nil, "evm_setBlockGasLimit", original) })
+	return restore
+}
+
+// keeperTxs describes the keeper's mined transactions in the last blocks: block, gas limit, status, gas used. For failure messages.
+func (e *env) keeperTxs() string {
+	var head hexutil.Uint64
+	_ = e.client.CallContext(e.ctx, &head, "eth_blockNumber")
+	out := ""
+	for n := uint64(head); n+20 > uint64(head) && n > 0; n-- {
+		var blk struct {
+			Transactions []struct {
+				Hash common.Hash    `json:"hash"`
+				From common.Address `json:"from"`
+				Gas  hexutil.Uint64 `json:"gas"`
+			} `json:"transactions"`
+		}
+		_ = e.client.CallContext(e.ctx, &blk, "eth_getBlockByNumber", hexutil.EncodeUint64(n), true)
+		for _, tx := range blk.Transactions {
+			if tx.From == e.rig.Address {
+				var r struct {
+					Status  string `json:"status"`
+					GasUsed string `json:"gasUsed"`
+				}
+				_ = e.client.CallContext(e.ctx, &r, "eth_getTransactionReceipt", tx.Hash)
+				out += fmt.Sprintf("[block %d gas limit %d status %s gasUsed %s] ", n, uint64(tx.Gas), r.Status, r.GasUsed)
+			}
+		}
+	}
+	return out
+}
+
+// A send that is held (no block has room for it): the keeper keeps exactly one live transaction, never one more at a higher
+// nonce; after the wait it replaces the SAME nonce with higher fees; once blocks have room again, the replacement mines and
+// one protect lands. All at the default cost cap.
 func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 	e := setup(t)
 	b := e.staged(t, big.NewInt(1.12e18))
@@ -547,10 +598,7 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 	if len(first) != 1 || uint64(first[0].Nonce) != nonce0 {
 		t.Fatalf("pool %+v, want one keeper transaction at nonce %d; raw: %s; keeper log:\n%s", first, nonce0, e.poolDump(), e.rig.Logs.Text())
 	}
-	// A base fee far above the transaction's fee cap: blocks are mined, the transaction is not included.
-	if err := e.client.CallContext(e.ctx, nil, "anvil_setNextBlockBaseFeePerGas", hexutil.EncodeBig(big.NewInt(5e9))); err != nil {
-		t.Fatal(err)
-	}
+	restore := e.holdByGasLimit(t, 1_000_000) // under the transaction's gas
 	for range 11 {
 		e.mine(t)
 		e.tick(t)
@@ -564,16 +612,77 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 	repl := e.pending(t)
 	if len(repl) != 1 || repl[0].Hash == first[0].Hash || uint64(repl[0].Nonce) != nonce0 ||
 		repl[0].FeeCap.ToInt().Cmp(first[0].FeeCap.ToInt()) <= 0 || repl[0].TipCap.ToInt().Cmp(first[0].TipCap.ToInt()) <= 0 {
-		t.Fatalf("pool %+v after the wait, first %+v: want the same nonce with both fees higher", repl, first)
+		t.Fatalf("pool %+v after the wait, first %+v: want the same nonce with both fees higher; keeper log:\n%s", repl, first, e.rig.Logs.Text())
 	}
-	// The replacement carries a fee cap that clears the spike: it mines and the protect lands once.
+	restore()
 	e.mine(t)
 	e.tick(t)
 	if len(e.receipts(t, b)) != 1 || e.nonce(t) != nonce0+1 {
-		t.Fatalf("receipts %d nonce %d -> %d; log:\n%s", len(e.receipts(t, b)), nonce0, e.nonce(t), e.rig.Logs.Text())
+		t.Fatalf("receipts %d nonce %d -> %d; keeper txs %s; log:\n%s", len(e.receipts(t, b)), nonce0, e.nonce(t), e.keeperTxs(), e.rig.Logs.Text())
 	}
 	e.noKeyInLogs(t)
 	e.reportCost(t, b)
+}
+
+// A node drops a pending protect whose fee cap falls under the base fee (Anvil does it when a block is mined above it). No
+// receipt, not in the pool, the nonce unmoved: the keeper sees it, does not wait for ever, and resends at the SAME nonce under
+// the cost cap. While the base fee is above what the cap allows it refuses with the reason and alerts once; when the base fee
+// is back, the resend goes through and the protect lands.
+func TestSeam2_aDroppedSend_isResentAtTheSameNonce_underTheCostCap(t *testing.T) {
+	e := setup(t)
+	b := e.staged(t, big.NewInt(1.12e18))
+	nonce0 := e.nonce(t)
+	hook := newHook(t)
+	set := settingsNoBeat()
+	rig, err := keepertest.Build(e.ctx, e.client, e.cfg, t.TempDir(), set, keeper.NewWebhookAlerter(hook.srv.URL, 5*time.Second), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.rig = rig
+	e.manualMining(t)
+	e.tick(t)
+	if p := e.pending(t); len(p) != 1 {
+		t.Fatalf("pool %+v, want the keeper's transaction; raw: %s", p, e.poolDump())
+	}
+	// A block mined at a base fee far above the transaction's fee cap: the node drops the transaction.
+	if err := e.client.CallContext(e.ctx, nil, "anvil_setNextBlockBaseFeePerGas", hexutil.EncodeBig(big.NewInt(5e9))); err != nil {
+		t.Fatal(err)
+	}
+	e.mine(t)
+	if p := e.pending(t); len(p) != 0 || e.nonce(t) != nonce0 {
+		t.Fatalf("pool %+v nonce %d: the node should have dropped the transaction", p, e.nonce(t))
+	}
+	for range 3 {
+		e.tick(t)
+		e.mine(t)
+	}
+	// The base fee is far above what the cap allows: refused with the reason, one alert, nothing sent.
+	if p := e.pending(t); len(p) != 0 {
+		t.Fatalf("pool %+v: a resend went out above the cap; log:\n%s", p, rig.Logs.Text())
+	}
+	alerts := hook.take()
+	if len(alerts) != 1 || !strings.Contains(alerts[0]["text"], "cost cap is below the base fee") {
+		t.Fatalf("alerts %v; log:\n%s", alerts, rig.Logs.Text())
+	}
+	// The base fee is back down: the next resend goes through at the same nonce, and it mines.
+	if err := e.client.CallContext(e.ctx, nil, "anvil_setNextBlockBaseFeePerGas", hexutil.EncodeBig(big.NewInt(1_000))); err != nil {
+		t.Fatal(err)
+	}
+	e.mine(t)
+	for i := 0; i < 8 && len(e.pending(t)) == 0; i++ {
+		e.tick(t)
+		e.mine(t)
+	}
+	p := e.pending(t)
+	if len(p) != 1 || uint64(p[0].Nonce) != nonce0 {
+		t.Fatalf("pool %+v, want one resend at nonce %d; log:\n%s", p, nonce0, rig.Logs.Text())
+	}
+	e.resumeMining(t)
+	e.mine(t)
+	e.tick(t)
+	if len(e.receipts(t, b)) != 1 || e.nonce(t) != nonce0+1 {
+		t.Fatalf("receipts %d nonce %d -> %d; keeper txs %s; log:\n%s", len(e.receipts(t, b)), nonce0, e.nonce(t), e.keeperTxs(), rig.Logs.Text())
+	}
 }
 
 // reportCost measures the mined protect: gas used, the fee paid, Base's L1 data fee (from the gas price oracle, as in
