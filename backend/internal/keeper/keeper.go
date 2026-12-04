@@ -431,6 +431,7 @@ func (k *Keeper) refused(s *loanState, head Head, b common.Address, br BorrowerR
 	case res.Name == "InCooldown":
 		k.wait(s, b, max(br.Budget.CooldownEnds, endsAt(res.Reason), head.Time+1), "in the full cooldown")
 	case res.Name == "HealthAboveTrigger":
+		k.logf("loan %s: the guard says the health factor is at or above the trigger now; nothing to protect", b.Hex())
 		*s = loanState{status: Status{Kind: KindWatching}}
 	case res.Name == "RuleOff":
 		delete(k.watched, b)

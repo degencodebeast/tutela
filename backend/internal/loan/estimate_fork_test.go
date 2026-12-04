@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"tutela/backend/internal/fork"
 	"tutela/backend/internal/forktest"
 	"tutela/backend/internal/keeper"
+	"tutela/backend/internal/keepertest"
 	"tutela/backend/internal/loan"
 )
 
@@ -45,9 +45,12 @@ func TestReadEstimate_matchesARealProtectOnTheFork_withinTheTolerance(t *testing
 		t.Fatalf("no estimate for the staged loan: %q", est.Reason)
 	}
 
-	result, err := keeper.ProtectOnce(ctx, client, cfg, borrower)
-	if err != nil || result.RevertReason != "" {
-		t.Fatalf("keeper: %v %+v", err, result)
+	rig := keepertest.New(t, client, cfg)
+	if err := rig.Keeper.Tick(ctx); err != nil {
+		t.Fatalf("keeper: %v", err)
+	}
+	if st := rig.Keeper.Status(borrower); st.Kind != keeper.KindProtected {
+		t.Fatalf("keeper status %+v, want a mined protect; log:\n%s", st, rig.Logs.Text())
 	}
 	receipts, err := reader.Receipts(ctx, borrower)
 	if err != nil || len(receipts) != 1 {
@@ -109,14 +112,23 @@ func TestRealGuard_refusesAProtectAtAnAllowanceBelowOneMinimumSlice_onFork(t *te
 	if err := fork.ArmGuard(ctx, client, cfg, borrower, fork.ArmedTrigger, fork.ArmedTarget, big.NewInt(1_000_000)); err != nil {
 		t.Fatalf("arm: %v", err)
 	}
-	result, err := keeper.ProtectOnce(ctx, client, cfg, borrower)
-	if err != nil {
+	rig := keepertest.New(t, client, cfg)
+	nonce, _ := ethclient.NewClient(client).NonceAt(ctx, rig.Address, nil)
+	if err := rig.Keeper.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if result.RevertReason == "" || result.TxHash != (common.Hash{}) {
-		t.Fatalf("keeper result %+v, want a refusal and no transaction", result)
+	if st := rig.Keeper.Status(borrower); st.Kind != keeper.KindNeedsYou {
+		t.Fatalf("keeper status %+v, want needs you (allowance below one minimum slice)", st)
 	}
-	t.Logf("the guard refuses: %s", result.RevertReason)
+	if after, _ := ethclient.NewClient(client).NonceAt(ctx, rig.Address, nil); after != nonce {
+		t.Fatal("the keeper sent a transaction")
+	}
+	// The guard itself refuses the same call: simulated directly, it reverts RepayBelowMinimum.
+	res, err := rig.Chain.Simulate(ctx, borrower, false, loan.LargestRepay)
+	if err != nil || res.OK || res.Name != "RepayBelowMinimum" {
+		t.Fatalf("simulation %+v err %v, want the guard's RepayBelowMinimum", res, err)
+	}
+	t.Logf("the guard refuses: %s", res.Reason)
 	receipts, err := loan.NewReader(client, cfg).Receipts(ctx, borrower)
 	if err != nil || len(receipts) != 0 {
 		t.Errorf("%d receipts (%v), want none", len(receipts), err)

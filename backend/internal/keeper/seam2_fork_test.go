@@ -469,11 +469,28 @@ func TestSeam2_noRule_theGuardRefusesWithRuleOff_andTheKeeperSendsNothing(t *tes
 	}
 }
 
-func (e *env) automine(t *testing.T, on bool) {
+// manualMining stops the fork's own blocks (the mine-on-send and the empty block every second), so a test decides when a
+// block is mined. It starts both again when the test ends.
+func (e *env) manualMining(t *testing.T) {
 	t.Helper()
-	if err := e.client.CallContext(e.ctx, nil, "evm_setAutomine", on); err != nil {
-		t.Fatal(err)
+	for _, c := range []struct {
+		method string
+		arg    any
+	}{{"evm_setAutomine", false}, {"evm_setIntervalMining", 0}} {
+		if err := e.client.CallContext(e.ctx, nil, c.method, c.arg); err != nil {
+			t.Fatal(err)
+		}
 	}
+	t.Cleanup(func() {
+		_ = e.client.CallContext(context.Background(), nil, "evm_setAutomine", true)
+		_ = e.client.CallContext(context.Background(), nil, "evm_setIntervalMining", 1)
+	})
+}
+
+func (e *env) resumeMining(t *testing.T) {
+	t.Helper()
+	_ = e.client.CallContext(e.ctx, nil, "evm_setAutomine", true)
+	_ = e.client.CallContext(e.ctx, nil, "evm_setIntervalMining", 1)
 }
 
 func (e *env) mine(t *testing.T) {
@@ -524,8 +541,7 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 	e := setup(t)
 	b := e.staged(t, big.NewInt(1.12e18))
 	nonce0 := e.nonce(t)
-	e.automine(t, false)
-	t.Cleanup(func() { _ = e.client.CallContext(context.Background(), nil, "evm_setAutomine", true) })
+	e.manualMining(t)
 	e.tick(t) // sends, and the transaction waits in the pool
 	first := e.pending(t)
 	if len(first) != 1 || uint64(first[0].Nonce) != nonce0 {
@@ -613,8 +629,7 @@ func TestSeam2_restartWithAPendingTransaction_cancelsTheGap_thenProtects(t *test
 	e := setup(t)
 	b := e.staged(t, big.NewInt(1.12e18))
 	nonce0 := e.nonce(t)
-	e.automine(t, false)
-	t.Cleanup(func() { _ = e.client.CallContext(context.Background(), nil, "evm_setAutomine", true) })
+	e.manualMining(t)
 	e.tick(t) // the first process sends a protect that stays pending
 	// A new process with the same key: a new keeper on the same account.
 	again, err := keepertest.Reuse(e.ctx, e.client, e.cfg, e.rig)
@@ -628,7 +643,7 @@ func TestSeam2_restartWithAPendingTransaction_cancelsTheGap_thenProtects(t *test
 	if len(p) != 1 || uint64(p[0].Nonce) != nonce0 || len(e.receipts(t, b)) != 0 {
 		t.Fatalf("pool %+v: want the cancel replacing the pending transaction at nonce %d; log:\n%s", p, nonce0, again.Logs.Text())
 	}
-	e.automine(t, true)
+	e.resumeMining(t)
 	e.mine(t)
 	for range 3 {
 		if err := again.Keeper.Tick(e.ctx); err != nil {
