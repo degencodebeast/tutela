@@ -78,7 +78,10 @@ func TestSeam2_priceFallsAcrossTheTrigger_sendsWithinNBlocks_nothingBefore(t *te
 func TestSeam2_inCooldown_isAWait_andAfterRevoke_nothingIsSent(t *testing.T) {
 	e := setup(t)
 	b := e.staged(t, big.NewInt(1.12e18)) // under the trigger from the start
-	e.tick(t)
+	for i := 0; i < 6 && len(e.receipts(t, b)) == 0; i++ { // a send is mined by the next block
+		e.tick(t)
+		e.market.Warp(e.ctx, 1)
+	}
 	if len(e.receipts(t, b)) != 1 {
 		t.Fatalf("first protect missing; status %+v; log:\n%s", e.rig.Keeper.Status(b), e.rig.Logs.Text())
 	}
@@ -491,9 +494,9 @@ func (e *env) manualMining(t *testing.T) {
 	t.Cleanup(e.restoreMining)
 }
 
-func (e *env) resumeMining(t *testing.T) {
+func (e *env) resumeMiningNow(t *testing.T) {
 	t.Helper()
-	e.restoreMining()
+	e.resumeMining()
 }
 
 func (e *env) mine(t *testing.T) {
@@ -689,7 +692,7 @@ func TestSeam2_aDroppedSend_isResentAtTheSameNonce_underTheCostCap(t *testing.T)
 	if len(p) != 1 || uint64(p[0].Nonce) != nonce0 {
 		t.Fatalf("pool %+v, want one resend at nonce %d; log:\n%s", p, nonce0, rig.Logs.Text())
 	}
-	e.resumeMining(t)
+	e.resumeMiningNow(t)
 	e.mine(t)
 	e.tick(t)
 	if len(e.receipts(t, b)) != 1 || e.nonce(t) != nonce0+1 {
@@ -773,7 +776,7 @@ func TestSeam2_restartWithAPendingTransaction_cancelsTheGap_thenProtects(t *test
 	if len(p) != 1 || uint64(p[0].Nonce) != nonce0 || len(e.receipts(t, b)) != 0 {
 		t.Fatalf("pool %+v: want the cancel replacing the pending transaction at nonce %d; log:\n%s", p, nonce0, again.Logs.Text())
 	}
-	e.resumeMining(t)
+	e.resumeMiningNow(t)
 	e.mine(t)
 	for range 3 {
 		if err := again.Keeper.Tick(e.ctx); err != nil {
@@ -802,9 +805,12 @@ func (s staleBudget) Borrower(ctx context.Context, b common.Address) (keeper.Bor
 func TestSeam2_realInCooldownRevert_throughTheKeeper_isAWaitNeverAFailure(t *testing.T) {
 	e := setup(t)
 	b := e.staged(t, big.NewInt(1.12e18))
-	e.tick(t)
+	for i := 0; i < 6 && len(e.receipts(t, b)) == 0; i++ { // a send is mined by the next block
+		e.tick(t)
+		e.market.Warp(e.ctx, 1)
+	}
 	if len(e.receipts(t, b)) != 1 || e.hf(t, b).Cmp(fork.ArmedTarget) < 0 {
-		t.Skipf("the first protect did not reach the target, so no full cooldown")
+		t.Skipf("the first protect did not reach the target, so no full cooldown (health factor %s, target %s)", e.hf(t, b), fork.ArmedTarget)
 	}
 	e.fall(t, 1500)
 	set := keeper.DefaultSettings()

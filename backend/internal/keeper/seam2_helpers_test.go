@@ -188,14 +188,19 @@ func (e *env) kc(t *testing.T) *rpc.Client {
 	return c
 }
 
-// restoreMining puts the block gas limit and the mining mode back (the fork's own: interval mining of 1 second), and drops
-// any transaction a failed test left in the pool.
-func (e *env) restoreMining() {
+// resumeMining puts the block gas limit and the mining mode back (the fork's own: interval mining of 1 second) and keeps the
+// pool as it is: a scenario that resumes mining wants its pending transaction mined.
+func (e *env) resumeMining() {
 	bg := context.Background()
 	_ = e.client.CallContext(bg, nil, "evm_setBlockGasLimit", e.gasLimit)
 	_ = e.client.CallContext(bg, nil, "evm_setAutomine", e.startAutomine)
 	_ = e.client.CallContext(bg, nil, "evm_setIntervalMining", e.startInterval)
-	_ = e.client.CallContext(bg, nil, "anvil_dropAllTransactions")
+}
+
+// restoreMining is resumeMining and also drops any transaction a failed test left in the pool. It runs at the end of a test.
+func (e *env) restoreMining() {
+	e.resumeMining()
+	_ = e.client.CallContext(context.Background(), nil, "anvil_dropAllTransactions")
 }
 
 // assertMining sends a transaction that does nothing and fails the scenario at once if the fork does not mine it within 3 s: an
