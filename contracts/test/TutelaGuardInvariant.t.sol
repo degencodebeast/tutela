@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
-import {Test, console} from "forge-std/Test.sol";
+import {Test} from "forge-std/Test.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {TutelaGuard} from "../src/TutelaGuard.sol";
 import {ITakerPermits, WithdrawPermit} from "../src/AavePermits.sol";
 import {ISpokeLoan, ISpokeOracle} from "../src/AaveV4Money.sol";
 import {GuardFork} from "./GuardFork.sol";
-import {IAaveSpoke} from "./fork/AaveV4.sol";
 
 /// Test only. Drives the guard on the fork for the invariant runs: price moves, time, protects by the keeper and
 /// by strangers with any caller amount, the owner's lower-only powers, and a stranger's attempts at every setting.
@@ -35,12 +34,9 @@ contract GuardHandler is Test {
     /// Set if a stranger's settings call ever succeeded.
     bool public strangerEdited;
     /// Set if a protect reverted after its preview in the same state passed, for any cause but Oversell (the one
-    /// check the preview cannot see). The guard sizes the withdraw within the allowance, so Aave never refuses it.
+    /// check the preview cannot see). The guard sizes the withdraw within the allowance and refuses a plan that
+    /// would leave the health factor under 1, so Aave never refuses it.
     bool public previewPassedProtectReverted;
-    /// TEMPORARY, removed with the guard fix that makes the preview refuse it: protects that Aave refused with
-    /// HealthFactorBelowThreshold after the preview passed. The preview checks only that the health factor rises,
-    /// not Aave's check that it is at least 1 right after the withdraw (test_knownGap_previewPassesButAaveRefusesTheWithdraw).
-    uint256 public knownGapReverts;
 
     constructor(TutelaGuard guard_, address borrower_, address owner_) {
         guard = guard_;
@@ -79,10 +75,7 @@ contract GuardHandler is Test {
         vm.prank(caller);
         try guard.protect(borrower, zeroTip, maxRepay) {}
         catch (bytes memory err) {
-            if (previewed && err.length >= 4 && bytes4(err) == IAaveSpoke.HealthFactorBelowThreshold.selector) {
-                knownGapReverts++;
-                console.log("known gap: preview passed, Aave refused the withdraw under 1; count", knownGapReverts);
-            } else if (previewed && (err.length < 4 || bytes4(err) != TutelaGuard.Oversell.selector)) {
+            if (previewed && (err.length < 4 || bytes4(err) != TutelaGuard.Oversell.selector)) {
                 previewPassedProtectReverted = true;
             }
             return;
@@ -234,30 +227,14 @@ contract TutelaGuardInvariantForkTest is GuardInvariantSetup {
         assertLe(guard.budgetOf(borrower).repaidInWindow, CAP, "the stored window too");
     }
 
-    /// KNOWN GAP, today's behavior: the preview passes, then Aave refuses the withdraw because the health factor
-    /// right after it is under 1 (the repay raises it, from 0.996 to 0.997, but not to 1). The guard fix must flip
-    /// this test to "the preview refuses", then remove the handler's knownGapReverts counter.
-    /// The shrunk sequence from a 64 x 32 run: three price moves, then protect with no tip and a 122.99 USDC amount.
-    function test_knownGap_previewPassesButAaveRefusesTheWithdraw() public {
+    /// The shrunk sequence from a 64 x 32 run: three price moves put the loan at 0.996, then a no-tip call of
+    /// 122.99 USDC raises the health factor (to 0.997) but not to 1, so Aave would refuse the withdraw. The preview
+    /// and protect both refuse first with HealthStaysUnderOne(CallerAmount, ...).
+    function test_previewRefuses_whenTheCallerAmountLeavesTheLoanUnderOne() public {
         handler.movePrice(25000000);
         handler.movePrice(27479094099516528805927983792856104607503830910370644346288792744035090310);
         handler.movePrice(21261);
-        uint256 maxRepay = 122_986_688;
-        TutelaGuard.Plan memory plan = guard.previewProtect(borrower, true, maxRepay);
-        assertEq(plan.repay, maxRepay, "the preview plans the caller's amount");
-        assertLt(plan.healthFactorBefore, 1e18, "under 1 before");
-        assertGt(plan.healthFactorAfter, plan.healthFactorBefore, "the plan raises the health factor");
-        assertLt(plan.healthFactorAfter, 1e18, "but leaves it under 1 after the withdraw");
-        uint256 debt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
-        uint256 supplied = LOAN.getUserSuppliedAssets(NVDAC, borrower);
-        uint256 allowance = _allowanceLeft(NVDAC);
-
-        vm.expectRevert(IAaveSpoke.HealthFactorBelowThreshold.selector);
-        vm.prank(makeAddr("keeper"));
-        guard.protect(borrower, true, maxRepay);
-        assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debt, "debt unchanged");
-        assertEq(LOAN.getUserSuppliedAssets(NVDAC, borrower), supplied, "stock unchanged");
-        assertEq(_allowanceLeft(NVDAC), allowance, "allowance unchanged");
+        _assertRefusedUnderOne(TutelaGuard.RepayLimit.CallerAmount, true, 122_986_688);
     }
 
     /// The handler's protect works on the starting loan, so the runs reach the money path.

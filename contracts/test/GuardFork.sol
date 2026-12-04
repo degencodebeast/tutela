@@ -11,7 +11,7 @@ import {
     SetUserPositionManagers,
     WithdrawPermit
 } from "../src/AavePermits.sol";
-import {ISpokeLoan, ISpokeOracle} from "../src/AaveV4Money.sol";
+import {IGiver, ISpokeLoan, ISpokeOracle, ITakerWithdraw} from "../src/AaveV4Money.sol";
 import {ISpoke} from "../src/ISpoke.sol";
 import {StandInStockToken} from "../src/fork/StandInStockToken.sol";
 import {ForkPort} from "./fork/ForkPort.sol";
@@ -136,6 +136,61 @@ abstract contract GuardFork is Test {
         WithdrawPermit memory p = _permit(stock, amount);
         vm.prank(borrower);
         guard.topUp(p, _sign(_permitDigest(p)));
+    }
+
+    /// Both the preview and protect refuse with HealthStaysUnderOne(limit, a health factor under 1), and nothing
+    /// moves: debt, guarded stock and allowance stay as they were.
+    function _assertRefusedUnderOne(TutelaGuard.RepayLimit limit, bool zeroTip, uint256 maxRepay) internal {
+        uint256 stock = guard.ruleOf(borrower).guardedStock;
+        uint256 debt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        uint256 supplied = LOAN.getUserSuppliedAssets(stock, borrower);
+        uint256 allowance = _allowanceLeft(stock);
+        try guard.previewProtect(borrower, zeroTip, maxRepay) {
+            assertTrue(false, "the preview refuses");
+        } catch (bytes memory err) {
+            _assertUnderOne(err, limit);
+        }
+        vm.prank(keeper);
+        try guard.protect(borrower, zeroTip, maxRepay) {
+            assertTrue(false, "protect refuses");
+        } catch (bytes memory err) {
+            _assertUnderOne(err, limit);
+        }
+        assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debt, "debt unchanged");
+        assertEq(LOAN.getUserSuppliedAssets(stock, borrower), supplied, "stock unchanged");
+        assertEq(_allowanceLeft(stock), allowance, "allowance unchanged");
+    }
+
+    /// The modeled health factor in a HealthStaysUnderOne refusal, after checking its limit and that it is under 1.
+    function _assertUnderOne(bytes memory err, TutelaGuard.RepayLimit limit) internal pure returns (uint256 hf) {
+        assertEq(bytes4(err), TutelaGuard.HealthStaysUnderOne.selector, "refused with HealthStaysUnderOne");
+        bytes memory args = new bytes(err.length - 4);
+        for (uint256 i; i < args.length; i++) {
+            args[i] = err[i + 4];
+        }
+        TutelaGuard.RepayLimit got;
+        (got, hf) = abi.decode(args, (TutelaGuard.RepayLimit, uint256));
+        assertEq(uint8(got), uint8(limit), "the limit that set the repay");
+        assertLt(hf, 1e18, "modeled health factor under 1");
+    }
+
+    /// The guard's two Aave steps done by hand as the guard (repay `repay` USDC, then withdraw `slice` of `stock`),
+    /// on a snapshot that is undone: whether Aave lets the withdraw through, and its health factor right after.
+    function _aaveRepayThenWithdraw(uint256 stock, uint256 repay, uint256 slice)
+        internal
+        returns (bool withdrawn, uint256 healthFactor)
+    {
+        uint256 snap = vm.snapshotState();
+        deal(USDC, address(guard), repay);
+        vm.startPrank(address(guard));
+        IERC20(USDC).approve(GIVER, repay);
+        IGiver(GIVER).repayOnBehalfOf(SPOKE, USDC_RESERVE, repay, borrower);
+        try ITakerWithdraw(TAKER).withdrawOnBehalfOf(SPOKE, stock, slice, borrower) {
+            withdrawn = true;
+        } catch {}
+        vm.stopPrank();
+        healthFactor = LOAN.getUserAccountData(borrower).healthFactor;
+        vm.revertToState(snap);
     }
 
     function _openLoan(uint256 stock, uint256 amount, uint256 hf) internal {

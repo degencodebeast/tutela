@@ -1,6 +1,14 @@
 package loan
 
-import "testing"
+import (
+	"math/big"
+	"os"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
+)
 
 // After any protect, the guard refuses the next one for the rest of the short window (the volume budget), and
 // for 15 minutes after a protect that reached the target. Both are waits, not a stuck protect.
@@ -20,5 +28,52 @@ func TestStuckReason_marketCause_isKept(t *testing.T) {
 	const reason = "FeeAtCeiling(5, 25000)"
 	if got := stuckReason(reason); got != reason {
 		t.Errorf("stuckReason = %q, want %q", got, reason)
+	}
+}
+
+// A loan under 1 whose repay is set too small to bring it back: the stuck text names the limit, so the borrower
+// knows what to raise. The codes are the guard's RepayLimit order.
+func TestStuckReason_healthStaysUnderOne_namesTheLimit(t *testing.T) {
+	cases := map[string]string{
+		"0": "caller's amount",
+		"1": "window budget",
+		"2": "slice cap",
+		"3": "allowance",
+		"4": "guarded stock supplied",
+	}
+	for code, limit := range cases {
+		reason := "HealthStaysUnderOne(limit=" + code + ", healthFactor=0.97)"
+		want := "Loan is below 1. The " + limit + " limits this protect, so it cannot bring the loan back; the guard cannot act."
+		if got := stuckReason(reason); got != want {
+			t.Errorf("stuckReason(%q) = %q, want %q", reason, got, want)
+		}
+	}
+}
+
+// A code the server does not know keeps the decoded refusal, so nothing is hidden.
+func TestStuckReason_healthStaysUnderOne_unknownCode_keepsTheRefusal(t *testing.T) {
+	const reason = "HealthStaysUnderOne(limit=9, healthFactor=0.97)"
+	if got := stuckReason(reason); got != reason {
+		t.Errorf("stuckReason = %q, want %q", got, reason)
+	}
+}
+
+// The guard's revert data, decoded with the committed ABI, gives the stuck text for the slice cap.
+func TestStuckReason_healthStaysUnderOne_fromTheCommittedABI(t *testing.T) {
+	f, err := os.Open("../../../config/abi/TutelaGuard.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	guardABI, err := abi.JSON(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := crypto.Keccak256([]byte("HealthStaysUnderOne(uint8,uint256)"))[:4]
+	data = append(data, common.LeftPadBytes(big.NewInt(2).Bytes(), 32)...)
+	data = append(data, common.LeftPadBytes(new(big.Int).Mul(big.NewInt(97), big.NewInt(1e16)).Bytes(), 32)...)
+	want := "Loan is below 1. The slice cap limits this protect, so it cannot bring the loan back; the guard cannot act."
+	if got := stuckReason(DecodeRevert(guardABI, data)); got != want {
+		t.Errorf("stuck text = %q, want %q", got, want)
 	}
 }

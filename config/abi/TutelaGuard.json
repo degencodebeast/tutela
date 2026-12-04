@@ -1338,6 +1338,22 @@
   },
   {
     "type": "error",
+    "name": "HealthStaysUnderOne",
+    "inputs": [
+      {
+        "name": "limit",
+        "type": "uint8",
+        "internalType": "enum TutelaGuard.RepayLimit"
+      },
+      {
+        "name": "healthFactor",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "InCooldown",
     "inputs": [
       {

@@ -36,6 +36,17 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         bool active;
     }
 
+    /// The limit that set a protect's repay below the guard's own repay to the target: the caller's amount, the
+    /// window's budget left (a call for exactly the budget left), the slice cap, the withdraw allowance, or the
+    /// guarded stock supplied.
+    enum RepayLimit {
+        CallerAmount,
+        WindowBudget,
+        SliceCap,
+        Allowance,
+        GuardedStock
+    }
+
     /// One protect, as the guard sizes it. USDC amounts have 6 decimals; health factors have 18.
     struct Plan {
         address borrower;
@@ -223,6 +234,10 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     error MinTipOutOfBounds(uint256 requested);
     /// A protect reached the target less than FULL_COOLDOWN ago; protect runs again from `endsAt` on.
     error InCooldown(uint256 endsAt);
+    /// Aave would refuse the withdraw: right after it the loan's health factor would be under 1. `limit` set the
+    /// repay too small to bring the loan back; `healthFactor` is the modeled one after the withdraw, with the
+    /// rounding margin.
+    error HealthStaysUnderOne(RepayLimit limit, uint256 healthFactor);
 
     /// @param pools_ Per reserve id, the stock's USDC pool (USDC token0, the stock token1); 0 for the USDC reserve.
     /// @param sliceCaps_ Slice cap per reserve id, in USDC; the USDC reserve's entry must be 0.

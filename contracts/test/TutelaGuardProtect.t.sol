@@ -485,23 +485,14 @@ contract TutelaGuardProtectForkTest is GuardFork {
         assertApproxEqAbs(LOAN.getUserAccountData(borrower).healthFactor, 1.25e18, TARGET_TOLERANCE, "at target");
     }
 
-    /// A loan at 0.97 whose slice cap leaves it under 1 after the withdraw: Aave refuses the withdraw and the
-    /// whole call reverts with nothing changed.
-    function test_protectBelowOne_at097_capTooSmall_revertsCleanly() public {
+    /// A loan at 0.97 whose slice cap leaves it under 1 after the withdraw, which Aave would refuse: the preview and
+    /// protect both refuse first with HealthStaysUnderOne(SliceCap, ...), with nothing changed.
+    function test_protectBelowOne_at097_capTooSmall_previewAndProtectRefuse() public {
         guard = _deployGuard(_caps(1_000e6));
         _openLoan(NVDAC, 1_000e8, 1.5e18);
         _setup(NVDAC, 1_000e8);
         _priceFallsTo(NVDAC, 0.97e18);
-        uint256 debt = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
-        uint256 supplied = LOAN.getUserSuppliedAssets(NVDAC, borrower);
-        uint256 allowance = _allowanceLeft(NVDAC);
-
-        vm.expectRevert(IAaveSpoke.HealthFactorBelowThreshold.selector);
-        vm.prank(keeper);
-        guard.protect(borrower, false, type(uint256).max);
-        assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debt, "debt unchanged");
-        assertEq(LOAN.getUserSuppliedAssets(NVDAC, borrower), supplied, "stock unchanged");
-        assertEq(_allowanceLeft(NVDAC), allowance, "allowance unchanged");
+        _assertRefusedUnderOne(TutelaGuard.RepayLimit.SliceCap, false, type(uint256).max);
     }
 
     // ---------------------------------------------------------------- preconditions and callback
