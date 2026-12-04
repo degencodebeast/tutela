@@ -682,3 +682,30 @@ func TestRunOnce_nothingToDo_returnsAfterOneCycle(t *testing.T) {
 		t.Errorf("%d cycles", r.f.loansCalls)
 	}
 }
+
+// The transaction mines between the receipt read of a cycle and the recheck that follows it (the node mines in bursts). The
+// keeper reads the receipts once more before it replaces or cancels, finds it mined, and sends nothing at that nonce.
+func TestInFlight_minedBetweenTheReceiptReadAndTheRecheck_isNotCancelled(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.hold = true
+	r.tick(2)
+	released := false
+	r.f.onLoans = func() { // the recheck reads the loan: the protect mines at that moment, and the guard is in its cooldown
+		if !released {
+			released = true
+			r.f.hold = false
+			lr := r.f.loans[b]
+			lr.HealthFactor = big.NewInt(1.30e18)
+			r.f.loans[b] = lr
+		}
+	}
+	r.ticks(10, 2)
+	if len(r.f.cancels) != 0 || len(r.f.replaced) != 0 {
+		t.Fatalf("cancels %d replaced %d: the protect had mined", len(r.f.cancels), len(r.f.replaced))
+	}
+	if r.k.busy() || r.k.Status(b).Kind != KindProtected {
+		t.Errorf("busy %v status %+v, want the mined protect recorded", r.k.busy(), r.k.Status(b))
+	}
+}

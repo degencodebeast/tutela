@@ -123,6 +123,9 @@ func (k *Keeper) act(ctx context.Context, head Head, in *inflight) {
 	if !in.cancel {
 		var o outcome
 		plan, o = k.recheck(ctx, head, b)
+		if k.minedNow(ctx, head, in) { // it may have mined while the recheck ran
+			return
+		}
 		if o == outUnknown {
 			// A failed read or a revert that is not a guard error says nothing about whether protection is still needed: keep
 			// the pending protect and look again next block. Cancelling here could cancel a needed protect.
@@ -318,3 +321,14 @@ func (k *Keeper) resendDropped(ctx context.Context, head Head, in *inflight) {
 
 // Idle says whether the keeper has nothing in flight: no protect or cancel waits for a receipt.
 func (k *Keeper) Idle() bool { return !k.busy() }
+
+// minedNow reads the receipts of the in-flight transaction once more and records the result if one is there.
+func (k *Keeper) minedNow(ctx context.Context, head Head, in *inflight) bool {
+	for _, h := range in.hashes {
+		if r, err := k.chain.Receipt(ctx, h.hash); err == nil && r != nil {
+			k.finish(ctx, head, in, h, r)
+			return true
+		}
+	}
+	return false
+}

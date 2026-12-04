@@ -45,9 +45,10 @@ type fakeChain struct {
 	cancels      []Sent
 	maxCost      *big.Int // total cost cap: 1,000,000 gas x the next fee cap; nil is no cap
 	receiptReads int
-	autoAdvance  bool // each Head read is a new block, as a running chain gives
-	nilReads     int  // the next this many receipt reads find nothing
-	dropped      bool // the node no longer knows any transaction
+	onLoans      func() // runs when Loans is read (a transaction can mine between two reads)
+	autoAdvance  bool   // each Head read is a new block, as a running chain gives
+	nilReads     int    // the next this many receipt reads find nothing
+	dropped      bool   // the node no longer knows any transaction
 	sendErr      error
 	loansErr     error
 }
@@ -106,6 +107,9 @@ func (f *fakeChain) RuleEvents(_ context.Context, from, to uint64) ([]RuleEvent,
 }
 func (f *fakeChain) Loans(_ context.Context, bs []common.Address) ([]LoanRead, error) {
 	f.loansCalls++
+	if f.onLoans != nil {
+		f.onLoans()
+	}
 	if f.loansErr != nil && f.loansCalls >= 2 {
 		return nil, f.loansErr
 	}
