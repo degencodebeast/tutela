@@ -548,25 +548,19 @@ func (e *env) mineHeld(t *testing.T, limit uint64) {
 	restore()
 }
 
-// holdByGasLimit lowers the block gas limit. The returned function restores it.
+// holdByGasLimit lowers the block gas limit and returns a function that puts it back to the limit the fork had when the test
+// began (e.gasLimit, read once in setup). It must not read the latest block's limit: a block mined under the low limit
+// carries the low limit, and "restoring" that would leave the fork stuck with it.
 func (e *env) holdByGasLimit(t *testing.T, limit uint64) func() {
 	t.Helper()
-	var head struct {
-		GasLimit hexutil.Uint64 `json:"gasLimit"`
-	}
-	if err := e.client.CallContext(e.ctx, &head, "eth_getBlockByNumber", "latest", false); err != nil {
-		t.Fatal(err)
-	}
 	set := func(v uint64) {
 		if err := e.client.CallContext(e.ctx, nil, "evm_setBlockGasLimit", v); err != nil {
 			t.Fatalf("evm_setBlockGasLimit: %v", err)
 		}
 	}
-	original := uint64(head.GasLimit)
 	set(limit)
-	restore := func() { set(original) }
-	t.Cleanup(func() { _ = e.client.CallContext(context.Background(), nil, "evm_setBlockGasLimit", original) })
-	return restore
+	t.Cleanup(func() { _ = e.client.CallContext(context.Background(), nil, "evm_setBlockGasLimit", e.gasLimit) })
+	return func() { set(e.gasLimit) }
 }
 
 // keeperTxs describes the keeper's mined transactions in the last blocks: block, gas limit, status, gas used. For failure messages.

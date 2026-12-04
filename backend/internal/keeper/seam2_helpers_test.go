@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
 
@@ -31,6 +32,8 @@ type env struct {
 	rig    *keepertest.Rig
 	market *keepertest.Market
 	usdc   *big.Int
+	// gasLimit is the block gas limit at the start of the test, to put back after a hold.
+	gasLimit uint64
 }
 
 // setup connects to the fork (restored at the end of the test), puts the stock's pool at its oracle price and lets the
@@ -47,6 +50,13 @@ func setup(t *testing.T) *env {
 		t.Fatalf("market: %v", err)
 	}
 	e.market = m
+	var head struct {
+		GasLimit hexutil.Uint64 `json:"gasLimit"`
+	}
+	if err := client.CallContext(ctx, &head, "eth_getBlockByNumber", "latest", false); err != nil {
+		t.Fatal(err)
+	}
+	e.gasLimit = uint64(head.GasLimit)
 	usdcOut, err := m.OraclePriceOf(ctx, loan.USDCReserve)
 	if err != nil {
 		t.Fatal(err)
