@@ -545,31 +545,38 @@ func TestRestart_afterClearingAPendingNonce_theFirstRuleScanStartsAtTheDeployBlo
 	}
 }
 
-// A forced low start (a scan position below the deploy block) is clamped to the deploy block, logged once, alerted once, and
-// no query goes below the floor.
+// A forced low start (a scan position below the deploy block) is clamped to the deploy block, logged once and alerted once
+// for the episode, and no query goes below the floor. When a cycle needs no clamp the episode ends: a later one is a new
+// episode, logged and alerted again.
 func TestRuleScan_aLowStart_isClamped_loggedOnce_alertedOnce_noQueryBelowTheFloor(t *testing.T) {
 	r := newRig(t)
 	r.f.deploy = 50
 	r.f.under(addr(1))
 	r.k.scanned = 3 // a path that computed a start far below the floor
 	r.tick(2)
-	r.k.scanned = 7 // and again in a later cycle
+	r.k.scanned = 7 // and again in the next cycle: the same episode
 	r.tick(2)
+	clampLines := func() int {
+		n := 0
+		for _, l := range r.logs {
+			if strings.HasPrefix(l, "the rule scan was about to start") {
+				n++
+			}
+		}
+		return n
+	}
+	if clampLines() != 1 || len(r.alerts.got) != 1 || !strings.Contains(r.alerts.got[0].Text, "below the guard's deploy block") {
+		t.Errorf("clamp lines %d alerts %+v after two clamped cycles in a row, want 1 and 1", clampLines(), r.alerts.got)
+	}
+	r.tick(2) // a cycle that needs no clamp ends the episode
+	r.k.scanned = 9
+	r.tick(2) // a new episode
+	if clampLines() != 2 || len(r.alerts.got) != 2 {
+		t.Errorf("clamp lines %d alerts %d after a second episode, want 2 and 2", clampLines(), len(r.alerts.got))
+	}
 	for _, s := range r.f.scans {
 		if s[0] < 50 {
 			t.Errorf("a query for blocks %d to %d is below the floor 50", s[0], s[1])
 		}
-	}
-	clamps := 0
-	for _, l := range r.logs {
-		if strings.HasPrefix(l, "the rule scan was about to start") {
-			clamps++
-		}
-	}
-	if clamps != 2 { // each clamp is logged; the alert is the one per episode
-		t.Errorf("%d clamp lines, want one for each of the two forced low starts", clamps)
-	}
-	if len(r.alerts.got) != 1 || !strings.Contains(r.alerts.got[0].Text, "below the guard's deploy block") {
-		t.Errorf("alerts %+v, want exactly one", r.alerts.got)
 	}
 }

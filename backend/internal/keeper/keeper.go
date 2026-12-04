@@ -85,7 +85,7 @@ type Keeper struct {
 	rechecking   bool // a recheck of an in-flight protect counts no failure toward N
 	decisions    map[common.Address]string
 	capAlerted   bool
-	floorAlerted bool
+	floorEpisode bool // a clamp of the rule scan is under way: logged and alerted once, until a cycle needs none
 	recovery     []*recovering
 	recovered    bool
 }
@@ -255,12 +255,14 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 		from = floor
 	}
 	if from < floor {
-		k.logf("the rule scan was about to start at block %d, below the guard's deploy block %d; starting at %d", from, floor, floor)
-		if !k.floorAlerted {
-			k.floorAlerted = true
+		if !k.floorEpisode {
+			k.floorEpisode = true
+			k.logf("the rule scan was about to start at block %d, below the guard's deploy block %d; starting at %d", from, floor, floor)
 			k.alert(ctx, Alert{Kind: AlertProtectStuck, Text: fmt.Sprintf("The keeper's rule scan computed a start at block %d, below the guard's deploy block %d. It starts at the deploy block.", from, floor)})
 		}
 		from = floor
+	} else {
+		k.floorEpisode = false
 	}
 	for from <= head.Number {
 		to := min(from+k.set.ScanRange-1, head.Number)
