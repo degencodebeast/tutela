@@ -199,7 +199,7 @@ Each limit is stated on the page too.
 
 **Keeper and tip**
 
-- The Tutela keeper (not in this release yet) has one protect in flight per keeper account. The next protect waits until that one is mined, or its replacement or its cancel is mined. Waiting loans go lowest health factor first, and each wait is logged. A protect held at the keeper's fee cap stays in flight, so every other loan of that keeper account keeps waiting: the keeper does not send above the cap.
+- The Tutela keeper has one protect in flight per keeper account. The next protect waits until that one is mined, or its replacement or its cancel is mined. Waiting loans go lowest health factor first, and each wait is logged. A protect held at the keeper's fee cap, or after its last fee bump, stays in flight, so every other loan of that keeper account keeps waiting: the keeper raises a stuck alert and does not send above the cap.
 - A keeper call cut below the full size (a small loan in a fast fall) earns only the 0.1% share, with no minimum tip. That can be below its gas, so third-party keepers may skip it. Tutela's own keeper still sends it. Measured: a cut 5 USDC call uses 1,311,184 execution gas, costs 0.011260 USDC and tips 0.005 USDC ([FORK_FACTS.md](FORK_FACTS.md), line 239; test `test_cutFiveUsdcCall_tipIsUnderItsGas`).
 - A remainder under the 5 USDC minimum repay waits for the next window, at most 2 minutes, except a remainder that is the full debt or the repay to target. Any caller can leave such a remainder; the borrower loses up to 2 minutes of protection ([FORK_FACTS.md](FORK_FACTS.md), line 275).
 - A small protect costs about 1.3M execution gas. Its 0.10 USDC tip stops covering the L2 cost above a base fee of about 0.044 gwei, 8.9 times the pinned block's.
@@ -239,7 +239,7 @@ The Takeover Book and the buyer pool are a next step. They are in design only: n
 
 - Wallet address sanctions screening.
 - The Takeover Book and buyer pool above.
-- The keeper that watches loans and calls protect on mainnet (filled after the keeper merges).
+- The keeper running on mainnet (filled at mainnet deploy).
 - The guard on mainnet, its verified source and the mainnet receipts above.
 - Setup estimate and receipts on the loan page.
 - The end-to-end rehearsal record, the demo video and the judge page.
