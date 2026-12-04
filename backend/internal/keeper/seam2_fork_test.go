@@ -191,6 +191,7 @@ func TestSeam2_oneBatchedCallPerBlock_forManyLoans(t *testing.T) {
 // refusal is the floor and not the fee.
 func TestSeam2_priceJump_waitsForPricesToSettle_thenSends(t *testing.T) {
 	e := setup(t)
+	e.deterministicTime(t) // a time-exact price move: chain time must not follow the wall clock
 	b := e.staged(t, big.NewInt(1.20e18))
 	e.fall(t, 500) // one 5% step: HF about 1.14
 	var waited bool
@@ -219,6 +220,7 @@ func TestSeam2_priceJump_waitsForPricesToSettle_thenSends(t *testing.T) {
 // not the price wait: it is a market cause that counts toward N, and the keeper sends nothing until the fee falls back.
 func TestSeam2_bigJump_feeAtCeiling_isCounted_notThePriceWait_thenSendsWhenTheFeeFalls(t *testing.T) {
 	e := setup(t)
+	e.deterministicTime(t) // a time-exact price move: chain time must not follow the wall clock
 	b := e.staged(t, big.NewInt(1.30e18))
 	e.fall(t, 1500)
 	e.tick(t)

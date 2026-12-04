@@ -74,7 +74,6 @@ func setup(t *testing.T) *env {
 	// Registered here, right after they are read, so it runs also when the test fails or times out, and before the snapshot
 	// is reverted.
 	t.Cleanup(e.restoreMining)
-	e.deterministicTime(t)
 	e.assertMining(t)
 	usdcOut, err := m.OraclePriceOf(ctx, loan.USDCReserve)
 	if err != nil {
@@ -189,7 +188,8 @@ func (e *env) kc(t *testing.T) *rpc.Client {
 	return c
 }
 
-// deterministicTime makes chain time depend on the test and not on the machine. The fork mines an empty block every second
+// deterministicTime makes chain time depend on the test and not on the machine. Only the scenarios that need a time-exact price
+// move call it (the price jump and the fee spike); the others run under the fork's own interval mining, as on mainnet. The fork mines an empty block every second
 // (interval mining), so chain time runs with the wall clock, and a slow swap on a cold fork lets minutes of chain time pass:
 // the 60 s TWAP and the fee catch up before the keeper looks, and the price scenarios see no wait. Here a transaction is mined
 // at once (automine), no empty block is mined, and each block is exactly one second after the one before; time then moves only
