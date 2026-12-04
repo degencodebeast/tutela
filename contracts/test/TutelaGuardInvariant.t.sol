@@ -33,6 +33,9 @@ contract GuardHandler is Test {
     bool public cooldownBroken;
     /// Set if a stranger's settings call ever succeeded.
     bool public strangerEdited;
+    /// Set if a protect reverted after its preview in the same state passed, for any cause but Oversell (the one
+    /// check the preview cannot see). The guard sizes the withdraw within the allowance, so Aave never refuses it.
+    bool public previewPassedProtectReverted;
 
     constructor(TutelaGuard guard_, address borrower_, address owner_) {
         guard = guard_;
@@ -62,13 +65,18 @@ contract GuardHandler is Test {
         uint256 allowanceBefore = _allowance();
         uint256 cap = guard.sliceCap(NVDAC);
         uint256 repay;
+        bool previewed;
         // The preview in the same state sizes the same repay as the protect that follows.
         try guard.previewProtect(borrower, zeroTip, maxRepay) returns (TutelaGuard.Plan memory plan) {
             repay = plan.repay;
+            previewed = true;
         } catch {}
         vm.prank(caller);
         try guard.protect(borrower, zeroTip, maxRepay) {}
-        catch {
+        catch (bytes memory err) {
+            if (previewed && (err.length < 4 || bytes4(err) != TutelaGuard.Oversell.selector)) {
+                previewPassedProtectReverted = true;
+            }
             return;
         }
         protects++;
@@ -124,11 +132,12 @@ contract GuardHandler is Test {
 
 /// Seam 1 invariants on the local copy of Base (scripts/start-fork.sh), at the pinned block in config/tutela.json,
 /// with the real guard and its real NVDAc pool (stock stand-in). A 1,000 NVDAc loan under its trigger with a
-/// 2,000 USDC slice cap and a 500 NVDAc allowance cap; the handler moves the price and time and calls protect.
+/// 2,000 USDC slice cap and a 20 NVDAc allowance cap (about two protects of stock), so the guard's allowance limit
+/// binds within a run; the handler moves the price and time and calls protect.
 /// Fixed run count: 16 runs of depth 12 (R14, R11, R2).
 contract TutelaGuardInvariantForkTest is GuardFork {
     uint256 constant CAP = 2_000e6;
-    uint256 constant ALLOWANCE_CAP = 500e8;
+    uint256 constant ALLOWANCE_CAP = 20e8;
 
     GuardHandler handler;
     TutelaGuard.Rule ruleAtStart;
@@ -158,6 +167,13 @@ contract TutelaGuardInvariantForkTest is GuardFork {
     function invariant_withdrawnNeverAboveTheAllowanceCap() public view {
         assertLe(handler.withdrawn(), ALLOWANCE_CAP, "withdrawn <= allowance cap");
         assertEq(_allowanceLeft(NVDAC), ALLOWANCE_CAP - handler.withdrawn(), "the allowance left is the rest");
+    }
+
+    /// forge-config: default.invariant.runs = 16
+    /// forge-config: default.invariant.depth = 12
+    /// forge-config: default.invariant.fail-on-revert = false
+    function invariant_aProtectGoesThroughWhenItsPreviewDoes() public view {
+        assertFalse(handler.previewPassedProtectReverted(), "no protect reverted after its preview passed");
     }
 
     /// forge-config: default.invariant.runs = 16
