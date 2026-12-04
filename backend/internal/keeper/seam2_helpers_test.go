@@ -34,6 +34,9 @@ type env struct {
 	usdc   *big.Int
 	// gasLimit is the block gas limit at the start of the test, to put back after a hold.
 	gasLimit uint64
+	// The mining mode at the start: the fork runs interval mining with mixed mining, so automine reads false.
+	startAutomine bool
+	startInterval uint64
 }
 
 // setup connects to the fork (restored at the end of the test), puts the stock's pool at its oracle price and lets the
@@ -57,22 +60,21 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.gasLimit = uint64(head.GasLimit)
-	// A scenario starts from the fork's normal mining and block gas limit; if an earlier test left them changed, say so at once.
-	var automine bool
-	if err := client.CallContext(ctx, &automine, "anvil_getAutomine"); err == nil && !automine {
-		t.Fatal("the fork starts this test with automine off: an earlier test left it so")
-	}
+	// A scenario starts from the fork's normal mining and block gas limit; read them now, put them back at the end, and say so
+	// at once if an earlier test left the block gas limit low.
 	if e.gasLimit < 10_000_000 {
 		t.Fatalf("the fork starts this test with a block gas limit of %d: an earlier test left it low", e.gasLimit)
 	}
-	// Put the mining mode and the gas limit back when the test ends, also when it fails or times out. Registered here, right
-	// after they are read, so it runs before the snapshot is reverted.
-	t.Cleanup(func() {
-		bg := context.Background()
-		_ = client.CallContext(bg, nil, "evm_setBlockGasLimit", e.gasLimit)
-		_ = client.CallContext(bg, nil, "evm_setAutomine", true)
-		_ = client.CallContext(bg, nil, "evm_setIntervalMining", 1)
-	})
+	var startAutomine bool
+	if err := client.CallContext(ctx, &startAutomine, "anvil_getAutomine"); err != nil {
+		t.Fatalf("anvil_getAutomine: %v", err)
+	}
+	var startInterval uint64
+	_ = client.CallContext(ctx, &startInterval, "anvil_getIntervalMining")
+	e.startAutomine, e.startInterval = startAutomine, startInterval
+	// Registered here, right after they are read, so it runs also when the test fails or times out, and before the snapshot
+	// is reverted.
+	t.Cleanup(e.restoreMining)
 	usdcOut, err := m.OraclePriceOf(ctx, loan.USDCReserve)
 	if err != nil {
 		t.Fatal(err)
@@ -184,4 +186,14 @@ func (e *env) kc(t *testing.T) *rpc.Client {
 	}
 	t.Cleanup(c.Close)
 	return c
+}
+
+// restoreMining puts the block gas limit and the mining mode back to what the test found.
+func (e *env) restoreMining() {
+	bg := context.Background()
+	_ = e.client.CallContext(bg, nil, "evm_setBlockGasLimit", e.gasLimit)
+	_ = e.client.CallContext(bg, nil, "evm_setAutomine", e.startAutomine)
+	if e.startInterval > 0 {
+		_ = e.client.CallContext(bg, nil, "evm_setIntervalMining", e.startInterval)
+	}
 }

@@ -71,22 +71,23 @@ type Keeper struct {
 	logf      func(format string, args ...any)
 	now       func() time.Time
 
-	scanned     uint64 // the last block the rule scan covered
-	started     bool
-	watched     map[common.Address]bool
-	state       map[common.Address]*loanState
-	lastHead    uint64
-	failedTicks int
-	down        bool
-	lowGas      bool
-	lastBeat    time.Time
-	inflight    *inflight
-	out         outcome
-	rechecking  bool // a recheck of an in-flight protect counts no failure toward N
-	decisions   map[common.Address]string
-	capAlerted  bool
-	recovery    []*recovering
-	recovered   bool
+	scanned      uint64 // the last block the rule scan covered
+	started      bool
+	watched      map[common.Address]bool
+	state        map[common.Address]*loanState
+	lastHead     uint64
+	failedTicks  int
+	down         bool
+	lowGas       bool
+	lastBeat     time.Time
+	inflight     *inflight
+	out          outcome
+	rechecking   bool // a recheck of an in-flight protect counts no failure toward N
+	decisions    map[common.Address]string
+	capAlerted   bool
+	floorAlerted bool
+	recovery     []*recovering
+	recovered    bool
 }
 
 // outcome is what the last look at a loan decided. A pending protect is cancelled only on a recovered loan or a refusal
@@ -248,9 +249,18 @@ func (k *Keeper) alert(ctx context.Context, a Alert) {
 // syncRules reads the guard's RuleSet and Revoked events since the last scan, from the deploy block on a fresh start,
 // so a restart finds every active rule.
 func (k *Keeper) syncRules(ctx context.Context, head Head) error {
+	floor := k.chain.DeployBlock() // the scan never asks for a block below the guard's deploy block
 	from := k.scanned + 1
-	if k.scanned == 0 { // nothing scanned yet: start at the guard's deploy block, whatever happened in earlier cycles
-		from = k.chain.DeployBlock()
+	if k.scanned == 0 { // nothing scanned yet: start at the deploy block, whatever happened in earlier cycles
+		from = floor
+	}
+	if from < floor {
+		k.logf("the rule scan was about to start at block %d, below the guard's deploy block %d; starting at %d", from, floor, floor)
+		if !k.floorAlerted {
+			k.floorAlerted = true
+			k.alert(ctx, Alert{Kind: AlertProtectStuck, Text: fmt.Sprintf("The keeper's rule scan computed a start at block %d, below the guard's deploy block %d. It starts at the deploy block.", from, floor)})
+		}
+		from = floor
 	}
 	for from <= head.Number {
 		to := min(from+k.set.ScanRange-1, head.Number)

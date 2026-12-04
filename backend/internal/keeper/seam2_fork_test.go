@@ -488,16 +488,12 @@ func (e *env) manualMining(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() {
-		_ = e.client.CallContext(context.Background(), nil, "evm_setAutomine", true)
-		_ = e.client.CallContext(context.Background(), nil, "evm_setIntervalMining", 1)
-	})
+	t.Cleanup(e.restoreMining)
 }
 
 func (e *env) resumeMining(t *testing.T) {
 	t.Helper()
-	_ = e.client.CallContext(e.ctx, nil, "evm_setAutomine", true)
-	_ = e.client.CallContext(e.ctx, nil, "evm_setIntervalMining", 1)
+	e.restoreMining()
 }
 
 func (e *env) mine(t *testing.T) {

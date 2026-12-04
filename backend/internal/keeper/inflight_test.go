@@ -544,3 +544,32 @@ func TestRestart_afterClearingAPendingNonce_theFirstRuleScanStartsAtTheDeployBlo
 		t.Errorf("the first scan starts at block %d, want the deploy block %d", got, r.f.deploy)
 	}
 }
+
+// A forced low start (a scan position below the deploy block) is clamped to the deploy block, logged once, alerted once, and
+// no query goes below the floor.
+func TestRuleScan_aLowStart_isClamped_loggedOnce_alertedOnce_noQueryBelowTheFloor(t *testing.T) {
+	r := newRig(t)
+	r.f.deploy = 50
+	r.f.under(addr(1))
+	r.k.scanned = 3 // a path that computed a start far below the floor
+	r.tick(2)
+	r.k.scanned = 7 // and again in a later cycle
+	r.tick(2)
+	for _, s := range r.f.scans {
+		if s[0] < 50 {
+			t.Errorf("a query for blocks %d to %d is below the floor 50", s[0], s[1])
+		}
+	}
+	clamps := 0
+	for _, l := range r.logs {
+		if strings.HasPrefix(l, "the rule scan was about to start") {
+			clamps++
+		}
+	}
+	if clamps != 2 { // each clamp is logged; the alert is the one per episode
+		t.Errorf("%d clamp lines, want one for each of the two forced low starts", clamps)
+	}
+	if len(r.alerts.got) != 1 || !strings.Contains(r.alerts.got[0].Text, "below the guard's deploy block") {
+		t.Errorf("alerts %+v, want exactly one", r.alerts.got)
+	}
+}

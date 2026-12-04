@@ -141,6 +141,12 @@ func (c *RealChain) Head(ctx context.Context) (Head, error) {
 func (c *RealChain) DeployBlock() uint64 { return c.cfg.DeployBlock }
 
 func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEvent, error) {
+	if from < c.cfg.DeployBlock { // a second floor: no log query goes below the guard's deploy block
+		from = c.cfg.DeployBlock
+	}
+	if to < from {
+		return nil, nil
+	}
 	set, revoked := c.cfg.GuardABI.Events["RuleSet"], c.cfg.GuardABI.Events["Revoked"]
 	var logs []types.Log
 	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
