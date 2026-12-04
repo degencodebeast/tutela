@@ -616,10 +616,19 @@ func (e *env) reportCost(t *testing.T, b common.Address) {
 	}
 	gasWei := new(big.Int).Mul(new(big.Int).SetUint64(uint64(rc.GasUsed)), rc.Effective.ToInt())
 	t.Logf("COST: gasUsed %d, effectiveGasPrice %s wei, gas fee %s wei, L1 data fee %s wei, ETH/USD %.2f", uint64(rc.GasUsed), rc.Effective.ToInt(), gasWei, l1, ethUSD)
-	limitCost := new(big.Int).Mul(new(big.Int).SetUint64(keeper.DefaultGasLimit), tx.GasFeeCap())
-	t.Logf("COST: gas limit x fee cap of the protect %s wei; default cost cap %s wei, about $%.2f at that ETH price", limitCost, keeper.DefaultMaxCostWei, ethUSD*0.0003)
-	if limitCost.Cmp(keeper.DefaultMaxCostWei) > 0 {
-		t.Errorf("a normal protect (gas limit x fee cap %s wei) is over the default cost cap %s", limitCost, keeper.DefaultMaxCostWei)
+	// What the protect costs at Base's own fee (FORK_FACTS method): gas used x the block's base fee, plus the L1 data fee.
+	var hdr struct {
+		BaseFee *hexutil.Big `json:"baseFeePerGas"`
+	}
+	if err := e.client.CallContext(e.ctx, &hdr, "eth_getBlockByNumber", hexutil.EncodeUint64(rs[0].BlockNumber), false); err != nil {
+		t.Fatal(err)
+	}
+	atBase := new(big.Int).Mul(new(big.Int).SetUint64(uint64(rc.GasUsed)), hdr.BaseFee.ToInt())
+	atBase.Add(atBase, l1)
+	usd := ethUSD * float64(new(big.Int).Div(atBase, big.NewInt(1e9)).Int64()) / 1e9
+	t.Logf("COST: at the block's base fee %s wei the protect costs %s wei with the L1 fee (about $%.4f); the default cap is %s wei (about $%.2f); Anvil's own tip made the real fee %s wei", hdr.BaseFee.ToInt(), atBase, usd, keeper.DefaultMaxCostWei, ethUSD*0.0003, gasWei)
+	if atBase.Cmp(keeper.DefaultMaxCostWei) > 0 {
+		t.Errorf("a protect at Base's fee costs %s wei, over the default cost cap %s", atBase, keeper.DefaultMaxCostWei)
 	}
 }
 

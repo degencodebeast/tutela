@@ -4,6 +4,7 @@ package keepertest
 
 import (
 	"context"
+	"math/big"
 	"path/filepath"
 	"testing"
 
@@ -14,6 +15,10 @@ import (
 	"tutela/backend/internal/fork"
 	"tutela/backend/internal/keeper"
 )
+
+// ForkMaxCostWei is the cost cap of a keeper on the fork: 2e16 wei. Anvil suggests a priority fee of 1 gwei, about 1,000 times
+// Base's, so with the default cap (3e14 wei, about $0.50) the first send is refused on the fork (the cap doing its job).
+var ForkMaxCostWei = big.NewInt(2e16)
 
 // Rig is a real keeper on the fork.
 type Rig struct {
@@ -45,6 +50,7 @@ func Build(ctx context.Context, client *rpc.Client, cfg config.Config, dir strin
 	if err != nil {
 		return nil, err
 	}
+	chain.SetMaxCostWei(ForkMaxCostWei)
 	logs := &Log{}
 	return &Rig{Chain: chain, Keeper: keeper.New(chain, set, alerts, beat, logs.Printf), Address: addr, KeyFile: path, Logs: logs}, nil
 }
@@ -74,6 +80,7 @@ func Reuse(ctx context.Context, client *rpc.Client, cfg config.Config, prev *Rig
 	if err != nil {
 		return nil, err
 	}
+	chain.SetMaxCostWei(ForkMaxCostWei)
 	set := keeper.DefaultSettings()
 	set.HeartbeatEvery = 0
 	logs := &Log{}
