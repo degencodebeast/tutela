@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -16,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/rpc"
@@ -487,6 +490,14 @@ type poolTx struct {
 	TipCap *hexutil.Big   `json:"maxPriorityFeePerGas"`
 }
 
+// poolDump is what the node says about its pool right now, raw, for a failure message.
+func (e *env) poolDump() string {
+	var content, status json.RawMessage
+	_ = e.client.CallContext(e.ctx, &content, "txpool_content")
+	_ = e.client.CallContext(e.ctx, &status, "txpool_status")
+	return fmt.Sprintf("txpool_status=%s txpool_content=%s keeper=%s", status, content, e.rig.Address.Hex())
+}
+
 // pending lists the keeper account's transactions in the node's pool.
 func (e *env) pending(t *testing.T) []poolTx {
 	t.Helper()
@@ -518,7 +529,7 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 	e.tick(t) // sends, and the transaction waits in the pool
 	first := e.pending(t)
 	if len(first) != 1 || uint64(first[0].Nonce) != nonce0 {
-		t.Fatalf("pool %+v, want one keeper transaction at nonce %d", first, nonce0)
+		t.Fatalf("pool %+v, want one keeper transaction at nonce %d; raw: %s", first, nonce0, e.poolDump())
 	}
 	// A base fee far above the transaction's fee cap: blocks are mined, the transaction is not included.
 	if err := e.client.CallContext(e.ctx, nil, "anvil_setNextBlockBaseFeePerGas", hexutil.EncodeBig(big.NewInt(5e9))); err != nil {
@@ -528,7 +539,7 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 		e.mine(t)
 		e.tick(t)
 		if p := e.pending(t); len(p) != 1 || uint64(p[0].Nonce) != nonce0 {
-			t.Fatalf("pool %+v during the hold: want one live transaction at nonce %d", p, nonce0)
+			t.Fatalf("pool %+v during the hold: want one live transaction at nonce %d; raw: %s; nonce now %d", p, nonce0, e.poolDump(), e.nonce(t))
 		}
 	}
 	if len(e.receipts(t, b)) != 0 {
@@ -546,6 +557,54 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 		t.Fatalf("receipts %d nonce %d -> %d; log:\n%s", len(e.receipts(t, b)), nonce0, e.nonce(t), e.rig.Logs.Text())
 	}
 	e.noKeyInLogs(t)
+	e.reportCost(t, b)
+}
+
+// reportCost measures the mined protect: gas used, the fee paid, Base's L1 data fee (from the gas price oracle, as in
+// FORK_FACTS), and the ETH/USD price from the Chainlink feed on the fork. The default cost cap must leave room for it.
+func (e *env) reportCost(t *testing.T, b common.Address) {
+	t.Helper()
+	rs := e.receipts(t, b)
+	if len(rs) == 0 {
+		return
+	}
+	var rc struct {
+		GasUsed   hexutil.Uint64 `json:"gasUsed"`
+		Effective *hexutil.Big   `json:"effectiveGasPrice"`
+	}
+	if err := e.client.CallContext(e.ctx, &rc, "eth_getTransactionReceipt", rs[0].TxHash); err != nil {
+		t.Fatal(err)
+	}
+	tx, _, err := e.eth.TransactionByHash(e.ctx, rs[0].TxHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oracleABI, _ := abi.JSON(strings.NewReader(`[{"type":"function","name":"getL1Fee","stateMutability":"view","inputs":[{"name":"_data","type":"bytes"}],"outputs":[{"name":"","type":"uint256"}]}]`))
+	in, _ := oracleABI.Pack("getL1Fee", tx.Data())
+	gpo := common.HexToAddress("0x420000000000000000000000000000000000000F")
+	out, err := e.eth.CallContract(e.ctx, ethereum.CallMsg{To: &gpo, Data: in}, nil)
+	l1 := new(big.Int)
+	if err == nil {
+		l1.SetBytes(out)
+	}
+	feedABI, _ := abi.JSON(strings.NewReader(`[{"type":"function","name":"latestRoundData","stateMutability":"view","inputs":[],"outputs":[{"name":"","type":"uint80"},{"name":"","type":"int256"},{"name":"","type":"uint256"},{"name":"","type":"uint256"},{"name":"","type":"uint80"}]}]`))
+	fin, _ := feedABI.Pack("latestRoundData")
+	feed := common.HexToAddress("0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70")
+	fout, ferr := e.eth.CallContract(e.ctx, ethereum.CallMsg{To: &feed, Data: fin}, nil)
+	ethUSD := 0.0
+	if ferr == nil {
+		if v, err := feedABI.Unpack("latestRoundData", fout); err == nil {
+			f, _ := new(big.Float).Quo(new(big.Float).SetInt(v[1].(*big.Int)), big.NewFloat(1e8)).Float64()
+			ethUSD = f
+		}
+	}
+	gasWei := new(big.Int).Mul(new(big.Int).SetUint64(uint64(rc.GasUsed)), rc.Effective.ToInt())
+	t.Logf("COST: gasUsed %d, effectiveGasPrice %s wei, gas fee %s wei, L1 data fee %s wei, ETH/USD %.2f", uint64(rc.GasUsed), rc.Effective.ToInt(), gasWei, l1, ethUSD)
+	limitCost := new(big.Int).Mul(new(big.Int).SetUint64(keeper.DefaultGasLimit), tx.GasFeeCap())
+	t.Logf("COST: gas limit x fee cap of the protect %s wei; default cost cap %s wei, about $%.2f at that ETH price", limitCost, keeper.DefaultMaxCostWei, ethUSD*0.0003)
+	if limitCost.Cmp(keeper.DefaultMaxCostWei) > 0 {
+		t.Errorf("a normal protect (gas limit x fee cap %s wei) is over the default cost cap %s", limitCost, keeper.DefaultMaxCostWei)
+	}
 }
 
 // Restart with a transaction left pending by an earlier process: the new keeper cancels that nonce with a higher fee, waits

@@ -41,8 +41,8 @@ Gas: each protect is sent with a gas limit of 5,000,000 and a fee cap of twice t
 The keeper account has at most one protect in flight. It does not wait on a receipt: each block it reads the receipt once.
 After `TUTELA_KEEPER_WAIT_BLOCKS` blocks (default 10, about 20 s on Base) without a receipt it simulates again. If the loan
 still needs protection it sends the call again at the SAME nonce with both fees at least 12.5% higher; otherwise it
-cancels that nonce with a zero-value transfer to itself. After 3 bumps, or at the fee cap (`TUTELA_KEEPER_MAX_FEE_PER_GAS_WEI`,
-default 10 gwei), it raises the `protect-stuck` alert and sends nothing above the stuck transaction. At a restart, if the
+cancels that nonce with a zero-value transfer to itself. After 3 bumps, or when the next bump would push the total cost of the transaction (gas x fee cap) over the cost cap (`TUTELA_KEEPER_MAX_COST_WEI`,
+default 300000000000000 wei, about $0.51), it raises the `protect-stuck` alert and sends nothing above the stuck transaction. At a restart, if the
 account has more pending than latest transactions, it cancels each gap nonce with a higher fee and waits for them to mine
 before it protects anything. With several loans under their trigger, the lowest health factor goes first.
 

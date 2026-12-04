@@ -34,12 +34,12 @@ func scriptedNode(t *testing.T) *stubNode {
 	n.value("eth_chainId", "0x2105") // 8453
 	n.value("eth_getBlockByNumber", map[string]any{
 		"number": "0x64", "hash": "0x" + strings.Repeat("11", 32), "parentHash": "0x" + strings.Repeat("22", 32), "timestamp": "0x1000",
-		"baseFeePerGas": "0x5f5e100", "gasLimit": "0x1c9c380", "gasUsed": "0x0", "miner": "0x" + strings.Repeat("00", 20),
+		"baseFeePerGas": "0x4c4b40", "gasLimit": "0x1c9c380", "gasUsed": "0x0", "miner": "0x" + strings.Repeat("00", 20),
 		"stateRoot": "0x" + strings.Repeat("00", 32), "transactionsRoot": "0x" + strings.Repeat("00", 32), "receiptsRoot": "0x" + strings.Repeat("00", 32),
 		"logsBloom": "0x" + strings.Repeat("00", 256), "difficulty": "0x0", "extraData": "0x", "sha3Uncles": "0x" + strings.Repeat("00", 32),
 		"nonce": "0x0000000000000000", "mixHash": "0x" + strings.Repeat("00", 32),
 	})
-	n.value("eth_maxPriorityFeePerGas", "0x3b9aca00")
+	n.value("eth_maxPriorityFeePerGas", "0xf4240")
 	// The pending count includes what was sent, as a real node's does.
 	n.on("eth_getTransactionCount", func([]json.RawMessage) any { return hexutil.EncodeUint64(stubGuardNonce + uint64(len(n.raw))) })
 	n.on("eth_sendRawTransaction", func([]json.RawMessage) any { return "0x" + strings.Repeat("ab", 32) })
@@ -254,23 +254,25 @@ func TestCancel_isAZeroValueTransferToItself_atTheSameNonce_withHigherFees(t *te
 	}
 }
 
-// The fee cap: a replacement above the cap is refused with ErrFeeCap and nothing is sent, on the main node or the backup.
-func TestReplace_aboveTheFeeCap_isRefused_nothingSent(t *testing.T) {
+// The cost cap: a replacement whose gas x fee cap passes the cap is refused with ErrCostCap and nothing is sent, on the main node or the backup.
+func TestReplace_overTheCostCap_isRefused_nothingSent(t *testing.T) {
 	chain, n := stubChain(t)
 	ctx := context.Background()
 	first, err := chain.Send(ctx, addr(1), false, big.NewInt(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain.SetMaxFeePerGas(first.FeeCap) // no room for a bump
-	if _, err := chain.Replace(ctx, first, addr(1), false, big.NewInt(1)); !errors.Is(err, ErrFeeCap) {
-		t.Fatalf("err %v, want ErrFeeCap", err)
-	}
-	if _, err := chain.Cancel(ctx, first); !errors.Is(err, ErrFeeCap) {
-		t.Fatalf("cancel err %v", err)
+	// The cap is exactly what the first transaction costs (gas x fee cap): there is no room for a bump.
+	chain.SetMaxCostWei(new(big.Int).Mul(first.FeeCap, new(big.Int).SetUint64(DefaultGasLimit)))
+	if _, err := chain.Replace(ctx, first, addr(1), false, big.NewInt(1)); !errors.Is(err, ErrCostCap) {
+		t.Fatalf("err %v, want ErrCostCap", err)
 	}
 	if len(n.raw) != 1 {
 		t.Errorf("%d transactions sent, want only the first", len(n.raw))
+	}
+	// A cancel is a 21,000 gas transfer: its total cost is far under the cap, so it still goes.
+	if _, err := chain.Cancel(ctx, first); err != nil {
+		t.Errorf("cancel err %v", err)
 	}
 }
 
@@ -307,5 +309,24 @@ func TestReceipt_isNilWhenNotMined_andNoncesReadLatestAndPending(t *testing.T) {
 	l, p, err := chain.Nonces(context.Background())
 	if err != nil || l != 7 || p != 9 {
 		t.Errorf("latest %d pending %d err %v", l, p, err)
+	}
+}
+
+// The default cap is about $0.50: 3e14 wei at 1,689.45 USD per ETH (Chainlink ETH/USD at the pinned fork block).
+func TestDefaultMaxCostWei_isAboutFiftyCents(t *testing.T) {
+	usd := new(big.Float).Quo(new(big.Float).SetInt(DefaultMaxCostWei), big.NewFloat(1e18))
+	usd.Mul(usd, big.NewFloat(1689.45))
+	got, _ := usd.Float64()
+	if got < 0.45 || got > 0.55 {
+		t.Errorf("default cap is $%.3f", got)
+	}
+	chain, _ := stubChain(t)
+	if chain.maxCost.Cmp(DefaultMaxCostWei) != 0 {
+		t.Error("a new chain does not start with the default cap")
+	}
+	// A normal protect (5,000,000 gas at 2 x 0.005 gwei + tip) is far under the cap.
+	normal := new(big.Int).Mul(big.NewInt(30_000_000), big.NewInt(DefaultGasLimit))
+	if normal.Cmp(DefaultMaxCostWei) > 0 {
+		t.Error("a normal fee would already pass the cap")
 	}
 }

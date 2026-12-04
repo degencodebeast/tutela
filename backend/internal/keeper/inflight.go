@@ -122,8 +122,8 @@ func (k *Keeper) act(ctx context.Context, head Head, in *inflight) {
 		in.cancel = true
 	}
 	switch {
-	case errors.Is(err, ErrFeeCap):
-		k.stuckInflight(ctx, in, "the replacement would pass the fee cap")
+	case errors.Is(err, ErrCostCap):
+		k.stuckInflight(ctx, in, "the next bump would push the total cost of the transaction over the cost cap")
 	case err != nil:
 		k.logf("loan %s: cannot replace the transaction at nonce %d: %v", b.Hex(), in.sent.Nonce, err)
 	default:
@@ -202,10 +202,10 @@ func (k *Keeper) advanceRecovery(ctx context.Context, head Head) {
 		if head.Number-r.sentBlock >= k.set.WaitBlocks {
 			next, err := k.chain.Cancel(ctx, r.sent)
 			switch {
-			case errors.Is(err, ErrFeeCap):
+			case errors.Is(err, ErrCostCap):
 				if !r.alerted {
 					r.alerted = true
-					k.alert(ctx, Alert{Kind: AlertProtectStuck, Text: fmt.Sprintf("The keeper cannot clear its pending transaction at nonce %d: the cancel would pass the fee cap.", r.sent.Nonce)})
+					k.alert(ctx, Alert{Kind: AlertProtectStuck, Text: fmt.Sprintf("The keeper cannot clear its pending transaction at nonce %d: the cancel would pass the cost cap.", r.sent.Nonce)})
 				}
 			case err == nil:
 				r.sent, r.sentBlock = next, head.Number

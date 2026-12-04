@@ -175,18 +175,27 @@ func TestInFlight_afterTheLastBump_stuckAlert_andNothingAboveIt(t *testing.T) {
 	}
 }
 
-func TestInFlight_feeCap_stuckAlertWithTheReason(t *testing.T) {
+// The cost cap: the first bump fits, the next would push gas x fee cap over the cap. The keeper does not bump, raises one
+// stuck alert that says why, and sends nothing above the stuck nonce.
+func TestInFlight_nextBumpOverTheCostCap_noBump_stuckAlertWithTheReason_nothingAbove(t *testing.T) {
 	r := newRig(t)
 	r.f.under(addr(1))
+	r.f.under(addr(2))
 	r.f.hold = true
-	r.f.feeCapHit = true
+	// The fake's first fee cap is 3e9; one bump gives 3.375e9 and the next 3.797e9. At 1,000,000 gas the cap sits between.
+	r.f.maxCost = new(big.Int).Mul(big.NewInt(3_500_000_000), big.NewInt(1_000_000))
 	r.tick(2)
-	r.ticks(12, 2)
-	if len(r.alerts.got) != 1 || !strings.Contains(r.alerts.got[0].Text, "fee cap") {
-		t.Fatalf("alerts %+v", r.alerts.got)
+	r.ticks(10, 2) // the first bump fits
+	if len(r.f.replaced) != 1 || len(r.alerts.got) != 0 {
+		t.Fatalf("replaced %d alerts %v after the first wait", len(r.f.replaced), r.alerts.got)
 	}
-	if len(r.f.sent) != 1 {
-		t.Error("sent above the stuck transaction")
+	r.ticks(10, 2) // the next bump would pass the cap
+	r.ticks(20, 2)
+	if len(r.f.replaced) != 1 || len(r.f.cancels) != 0 || len(r.f.sent) != 1 {
+		t.Errorf("replaced %d cancels %d sent %d: the keeper bumped past the cap or sent above the stuck nonce", len(r.f.replaced), len(r.f.cancels), len(r.f.sent))
+	}
+	if len(r.alerts.got) != 1 || r.alerts.got[0].Kind != AlertProtectStuck || !strings.Contains(r.alerts.got[0].Text, "total cost") || !strings.Contains(r.alerts.got[0].Text, "cost cap") {
+		t.Fatalf("alerts %+v, want one stuck alert naming the total cost cap", r.alerts.got)
 	}
 }
 

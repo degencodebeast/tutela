@@ -83,8 +83,8 @@ func main() {
 	if env.WaitBlocks > 0 {
 		set.WaitBlocks = env.WaitBlocks
 	}
-	if env.MaxFee != nil {
-		chain.SetMaxFeePerGas(env.MaxFee)
+	if env.MaxCost != nil {
+		chain.SetMaxCostWei(env.MaxCost)
 	}
 	if env.LowGasWei != nil {
 		set.LowGasWei = env.LowGasWei

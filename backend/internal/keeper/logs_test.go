@@ -31,7 +31,7 @@ func TestLogs_neverHoldAnyConfiguredURL_onErrorPaths(t *testing.T) {
 	}
 	set := DefaultSettings()
 	set.DownAfter = 1
-	down := New(&RealChain{clients: clients, cfg: stubConfig(t), maxFee: DefaultMaxFeePerGas}, set, NewWebhookAlerter(urls["alert"], time.Second), NewHTTPHeartbeat(urls["heartbeat"], time.Second), logf)
+	down := New(&RealChain{clients: clients, cfg: stubConfig(t), maxCost: DefaultMaxCostWei}, set, NewWebhookAlerter(urls["alert"], time.Second), NewHTTPHeartbeat(urls["heartbeat"], time.Second), logf)
 	_ = down.Tick(context.Background())
 
 	// Healthy chain, low balance and a dead heartbeat: the low-gas alert and the heartbeat both fail.

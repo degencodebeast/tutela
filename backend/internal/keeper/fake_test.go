@@ -43,7 +43,7 @@ type fakeChain struct {
 	replaced     []simCall
 	fees         []Sent
 	cancels      []Sent
-	feeCapHit    bool
+	maxCost      *big.Int // total cost cap: 1,000,000 gas x the next fee cap; nil is no cap
 	receiptReads int
 }
 
@@ -133,8 +133,8 @@ func (f *fakeChain) Send(_ context.Context, b common.Address, zero bool, max *bi
 	return s, nil
 }
 func (f *fakeChain) Replace(_ context.Context, prev Sent, b common.Address, zero bool, max *big.Int) (Sent, error) {
-	if f.feeCapHit {
-		return Sent{}, ErrFeeCap
+	if f.overCap(prev) {
+		return Sent{}, ErrCostCap
 	}
 	f.replaced = append(f.replaced, simCall{b, zero, new(big.Int).Set(max)})
 	s := f.newSent(prev.Nonce, &prev)
@@ -142,8 +142,8 @@ func (f *fakeChain) Replace(_ context.Context, prev Sent, b common.Address, zero
 	return s, nil
 }
 func (f *fakeChain) Cancel(_ context.Context, prev Sent) (Sent, error) {
-	if f.feeCapHit {
-		return Sent{}, ErrFeeCap
+	if f.overCap(prev) {
+		return Sent{}, ErrCostCap
 	}
 	s := f.newSent(prev.Nonce, &prev)
 	f.cancels = append(f.cancels, s)
@@ -222,3 +222,8 @@ var errDown = errors.New("rpc transport error")
 func sprintf(format string, args ...any) string { return fmt.Sprintf(format, args...) }
 
 var _ = time.Second
+
+// overCap says whether the next bump of prev would cost more than the cap (a fake gas of 1,000,000).
+func (f *fakeChain) overCap(prev Sent) bool {
+	return f.maxCost != nil && new(big.Int).Mul(bump(prev.FeeCap), big.NewInt(1_000_000)).Cmp(f.maxCost) > 0
+}

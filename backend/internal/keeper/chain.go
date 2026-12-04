@@ -76,8 +76,8 @@ type Sent struct {
 	FeeCap *big.Int
 }
 
-// ErrFeeCap means a replacement would carry a fee above the keeper's cap.
-var ErrFeeCap = errors.New("the replacement fee is above the fee cap")
+// ErrCostCap means a transaction would cost more than the keeper's cap (gas x fee cap, in wei).
+var ErrCostCap = errors.New("the total cost of the transaction would pass the cost cap")
 
 // Chain is everything the keeper reads and writes. The real one (NewChain) talks to one or two RPC nodes and signs
 // with the key file; a test can script another.
@@ -96,7 +96,7 @@ type Chain interface {
 	Simulate(ctx context.Context, borrower common.Address, zeroTip bool, maxRepay *big.Int) (loan.SimResult, error)
 	// Send signs and sends protect with the account's next nonce.
 	Send(ctx context.Context, borrower common.Address, zeroTip bool, maxRepay *big.Int) (Sent, error)
-	// Replace sends protect again at the SAME nonce as prev, with both fees raised (at least 12.5%). ErrFeeCap if above the cap.
+	// Replace sends protect again at the SAME nonce as prev, with both fees raised (at least 12.5%). ErrCostCap if the total cost would pass the cap.
 	Replace(ctx context.Context, prev Sent, borrower common.Address, zeroTip bool, maxRepay *big.Int) (Sent, error)
 	// Cancel replaces prev at the same nonce with a zero-value transfer to the keeper's own account, fees raised.
 	Cancel(ctx context.Context, prev Sent) (Sent, error)
