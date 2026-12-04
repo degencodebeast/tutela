@@ -77,7 +77,7 @@ func TestSeam2_priceFallsAcrossTheTrigger_sendsWithinNBlocks_nothingBefore(t *te
 // R19: nothing in cooldown (a real InCooldown revert is a wait and never counts), and nothing after the rule is off.
 func TestSeam2_inCooldown_isAWait_andAfterRevoke_nothingIsSent(t *testing.T) {
 	e := setup(t)
-	b := e.staged(t, big.NewInt(1.12e18)) // under the trigger from the start
+	b := e.staged(t, big.NewInt(1.12e18))                  // under the trigger from the start
 	for i := 0; i < 6 && len(e.receipts(t, b)) == 0; i++ { // a send is mined by the next block
 		e.tick(t)
 		e.market.Warp(e.ctx, 1)
