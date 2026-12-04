@@ -580,3 +580,59 @@ func TestRuleScan_aLowStart_isClamped_loggedOnce_alertedOnce_noQueryBelowTheFloo
 		}
 	}
 }
+
+// The guard refuses a plan that would leave the loan under 1 with HealthStaysUnderOne(limit, hf). The keeper decodes it from the
+// shared ABI as a guard error by name: it cancels a pending protect (a decoded guard refusal), counts toward N, and the stuck
+// alert carries the reason.
+func healthStaysUnderOne(t *testing.T) loan.SimResult {
+	t.Helper()
+	cfg := stubConfig(t)
+	e, ok := cfg.GuardABI.Errors["HealthStaysUnderOne"]
+	if !ok {
+		t.Fatal("the shared guard ABI has no HealthStaysUnderOne error")
+	}
+	args, err := e.Inputs.Pack(uint8(1), big.NewInt(0.93e18))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason := loan.DecodeRevert(cfg.GuardABI, append(append([]byte{}, e.ID[:4]...), args...))
+	return loan.SimResult{Name: loan.RevertName(reason), Reason: reason}
+}
+
+func TestHealthStaysUnderOne_isDecodedAsAGuardError(t *testing.T) {
+	res := healthStaysUnderOne(t)
+	if res.Name != "HealthStaysUnderOne" || !guardError(res.Name) || !strings.Contains(res.Reason, "healthFactor=0.93") {
+		t.Fatalf("result %+v", res)
+	}
+}
+
+func TestHealthStaysUnderOne_atTheWaitLimit_cancelsThePendingProtect(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.hold = true
+	r.tick(2)
+	res := healthStaysUnderOne(t)
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult { return res }
+	r.ticks(10, 2)
+	if len(r.f.cancels) != 1 || len(r.f.replaced) != 0 {
+		t.Errorf("cancels %d replaced %d: a decoded guard refusal must cancel the pending protect", len(r.f.cancels), len(r.f.replaced))
+	}
+}
+
+func TestHealthStaysUnderOne_countsTowardN_andTheStuckAlertCarriesTheReason(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	res := healthStaysUnderOne(t)
+	r.f.simulate = func(common.Address, bool, *big.Int) loan.SimResult { return res }
+	r.ticks(3, 2)
+	if len(r.f.sent) != 0 {
+		t.Fatal("sent a protect the guard refuses")
+	}
+	if len(r.alerts.got) != 1 || r.alerts.got[0].Kind != AlertProtectStuck || !strings.Contains(r.alerts.got[0].Text, "HealthStaysUnderOne") {
+		t.Fatalf("alerts %+v, want one stuck alert with the reason", r.alerts.got)
+	}
+	if s := r.k.Status(b); s.Kind != KindStuck || s.Failures != 3 {
+		t.Errorf("status %+v", s)
+	}
+}
