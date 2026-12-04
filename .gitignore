@@ -19,3 +19,5 @@ crytic-export/
 /backend/stage
 /backend/gaphistory
 /backend/perpstub
+# sed -i backup files
+*-E

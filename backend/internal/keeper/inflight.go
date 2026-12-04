@@ -37,7 +37,9 @@ type recovering struct {
 	alerted   bool
 }
 
-func (k *Keeper) busy() bool { return k.inflight != nil || len(k.recovery) > 0 }
+// busy says whether the keeper must send no protect: one is in flight, a restart cancel is clearing a nonce, or restart recovery
+// has not succeeded yet (a pending nonce may exist and nothing is known about it).
+func (k *Keeper) busy() bool { return k.inflight != nil || len(k.recovery) > 0 || !k.recovered }
 
 // sendFirst sends the plan of the loan with the lowest health factor and tracks it. Other loans wait behind it: one
 // protect is in flight per keeper account.
@@ -210,20 +212,28 @@ func (k *Keeper) stuckInflight(ctx context.Context, in *inflight, reason string)
 func (k *Keeper) recover(ctx context.Context) {
 	latest, pending, err := k.chain.Nonces(ctx)
 	if err != nil {
-		k.logf("cannot read the keeper nonces: %v", err)
-		return
+		k.logf("cannot read the keeper nonces, so no protect is sent until recovery works: %v", err)
+		return // recovered stays false: the keeper is busy and tries again next cycle
 	}
-	k.recovered = true
+	have := map[uint64]bool{}
+	for _, r := range k.recovery {
+		have[r.sent.Nonce] = true
+	}
+	ok := true
 	for n := latest; n < pending; n++ {
+		if have[n] {
+			continue
+		}
 		sent, err := k.chain.CancelNonce(ctx, n, 0)
 		if err != nil {
-			k.logf("cannot cancel the pending transaction at nonce %d: %v", n, err)
-			k.recovered = false
+			k.logf("cannot cancel the pending transaction at nonce %d, so no protect is sent until it is cleared: %v", n, err)
+			ok = false
 			continue
 		}
 		k.logf("restart: a transaction is pending at nonce %d; sent a cancel to clear it", n)
 		k.recovery = append(k.recovery, &recovering{sent: sent, hashes: []common.Hash{sent.Hash}})
 	}
+	k.recovered = ok
 }
 
 func (k *Keeper) advanceRecovery(ctx context.Context, head Head) {

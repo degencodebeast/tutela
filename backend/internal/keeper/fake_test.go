@@ -46,6 +46,8 @@ type fakeChain struct {
 	maxCost      *big.Int // total cost cap: 1,000,000 gas x the next fee cap; nil is no cap
 	receiptReads int
 	onLoans      func() // runs when Loans is read (a transaction can mine between two reads)
+	noncesErr    error  // the nonce read fails
+	cancelErr    error  // every restart cancel fails
 	autoAdvance  bool   // each Head read is a new block, as a running chain gives
 	nilReads     int    // the next this many receipt reads find nothing
 	dropped      bool   // the node no longer knows any transaction
@@ -170,6 +172,9 @@ func (f *fakeChain) Cancel(_ context.Context, prev Sent) (Sent, error) {
 	return s, nil
 }
 func (f *fakeChain) CancelNonce(_ context.Context, nonce uint64, attempt int) (Sent, error) {
+	if f.cancelErr != nil {
+		return Sent{}, f.cancelErr
+	}
 	s := f.newSent(nonce, nil)
 	f.cancels = append(f.cancels, s)
 	return s, nil
@@ -198,8 +203,13 @@ func (f *fakeChain) Receipt(_ context.Context, h common.Hash) (*Receipt, error) 
 	r := f.receipt
 	return &r, nil
 }
-func (f *fakeChain) Nonces(context.Context) (uint64, uint64, error) { return f.latest, f.pending, nil }
-func (f *fakeChain) Balance(context.Context) (*big.Int, error)      { return f.balance, nil }
+func (f *fakeChain) Nonces(context.Context) (uint64, uint64, error) {
+	if f.noncesErr != nil {
+		return 0, 0, f.noncesErr
+	}
+	return f.latest, f.pending, nil
+}
+func (f *fakeChain) Balance(context.Context) (*big.Int, error) { return f.balance, nil }
 
 type recAlerts struct{ got []Alert }
 

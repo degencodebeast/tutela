@@ -709,3 +709,41 @@ func TestInFlight_minedBetweenTheReceiptReadAndTheRecheck_isNotCancelled(t *test
 		t.Errorf("busy %v status %+v, want the mined protect recorded", r.k.busy(), r.k.Status(b))
 	}
 }
+
+// L2: if recovery at a restart fails (the nonce read, or every restart cancel), nothing is known about a pending nonce, so the
+// keeper sends no protect that cycle (amendment: never send above it blindly). It tries recovery again next cycle.
+func TestRestart_theNonceReadFails_noProtectIsSent_recoveryIsRetriedNextCycle(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.noncesErr = errors.New("rpc transport error")
+	r.ticks(3, 2)
+	if len(r.f.sent) != 0 {
+		t.Fatalf("%d protects sent while the pending nonce is unknown", len(r.f.sent))
+	}
+	r.f.noncesErr = nil // the read works again: nothing pending
+	r.tick(2)
+	if len(r.f.sent) != 1 {
+		t.Errorf("sent %d after recovery worked, want the protect", len(r.f.sent))
+	}
+}
+
+func TestRestart_everyCancelFails_noProtectIsSent_thenTheCancelIsRetriedAndTheProtectFollows(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.latest, r.f.pending = 5, 6
+	r.f.cancelErr = errors.New("rpc node error: code -32003")
+	r.ticks(3, 2)
+	if len(r.f.sent) != 0 || len(r.f.cancels) != 0 {
+		t.Fatalf("sent %d cancels %d while no cancel could be sent", len(r.f.sent), len(r.f.cancels))
+	}
+	r.f.cancelErr = nil
+	r.tick(2) // the cancel goes out; the cycle after it mines
+	if len(r.f.cancels) != 1 || len(r.f.sent) != 0 {
+		t.Fatalf("cancels %d sent %d", len(r.f.cancels), len(r.f.sent))
+	}
+	r.f.latest = 6 // the cancel mined
+	r.ticks(2, 2)
+	if len(r.f.sent) != 1 {
+		t.Errorf("sent %d after the gap cleared, want the protect", len(r.f.sent))
+	}
+}
