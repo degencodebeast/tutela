@@ -58,6 +58,8 @@ type Market struct {
 	// who sends the scripted transactions. It is random for each market: a fixed sender would make the same transaction
 	// (same hash) in every test, and the fork can refuse a hash it has seen before a snapshot revert.
 	who common.Address
+	// Exact is set when the fork fixes the interval between blocks (see Warp).
+	Exact bool
 }
 
 // NewMarket etches the stock's feed (keeping its current price, update time now) and the pool mover.
@@ -265,17 +267,24 @@ func (m *Market) PoolAtOracle(ctx context.Context, usdcPrice *big.Int) error {
 	return m.MovePool(ctx, new(big.Int).Div(new(big.Int).Mul(p, big.NewInt(1e18)), usdcPrice))
 }
 
-// Warp mines one block whose timestamp is the latest block's plus seconds. It sets the next block's timestamp itself, so it
-// also works when the fork fixes the interval between blocks (a fixed interval ignores evm_increaseTime).
+// Warp mines one block seconds later than the latest. Under the fork's interval mining it uses evm_increaseTime (a block may
+// be mined between a read and a set, so an absolute timestamp could be in the past). When Exact is set (the fork fixes the
+// interval between blocks, which ignores evm_increaseTime) it sets the next block's timestamp itself.
 func (m *Market) Warp(ctx context.Context, seconds int64) error {
+	if seconds < 1 {
+		seconds = 1
+	}
+	if !m.Exact {
+		if err := m.Client.CallContext(ctx, nil, "evm_increaseTime", seconds); err != nil {
+			return errors.New("evm_increaseTime failed")
+		}
+		return m.Client.CallContext(ctx, nil, "evm_mine")
+	}
 	var head struct {
 		Time hexutil.Uint64 `json:"timestamp"`
 	}
 	if err := m.Client.CallContext(ctx, &head, "eth_getBlockByNumber", "latest", false); err != nil {
 		return errors.New("read head failed")
-	}
-	if seconds < 1 {
-		seconds = 1
 	}
 	if err := m.Client.CallContext(ctx, nil, "evm_setNextBlockTimestamp", uint64(head.Time)+uint64(seconds)); err != nil {
 		return errors.New("evm_setNextBlockTimestamp failed")

@@ -204,6 +204,7 @@ func (e *env) deterministicTime(t *testing.T) {
 			t.Fatalf("%s: %v", c.method, err)
 		}
 	}
+	e.market.Exact = true
 }
 
 // resumeMining puts the block gas limit and the mining mode back (the fork's own: interval mining of 1 second) and keeps the
