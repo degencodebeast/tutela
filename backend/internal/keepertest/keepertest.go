@@ -4,7 +4,6 @@ package keepertest
 
 import (
 	"context"
-	"math/big"
 	"path/filepath"
 	"testing"
 
