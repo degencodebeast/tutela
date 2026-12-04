@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -814,4 +816,65 @@ func TestSeam2_realInCooldownRevert_throughTheKeeper_isAWaitNeverAFailure(t *tes
 	if err != nil || res.Name != "InCooldown" {
 		t.Errorf("simulation %+v err %v, want the guard's InCooldown revert", res, err)
 	}
+}
+
+// Cycle time on a warm fork: 20 cycles with one watched loan, 20 with two (both above their trigger: one batched read each),
+// and 20 of the heavy per-loan path (a loan whose guard is off, re-read on every cycle: about 25 requests). The median and the
+// maximum go in the report. It never fails on time (fork timing depends on the machine and on a cold or warm fork); the 5 s
+// rule for folding the reads into one call is a decision on the reported numbers. It runs only with TUTELA_MEASURE_CYCLE=1.
+func TestSeam2_cycleTime_warmFork_normalAndPerLoan(t *testing.T) {
+	if os.Getenv("TUTELA_MEASURE_CYCLE") != "1" {
+		t.Skip("a measurement, not a check: set TUTELA_MEASURE_CYCLE=1 to run it")
+	}
+	e := setup(t)
+	a, b := e.staged(t, hfAbove), e.staged(t, hfAbove)
+	set := settingsNoBeat()
+	set.Recheck = 0 // re-read a needs-you loan on every cycle
+	rig, err := keepertest.Build(e.ctx, e.client, e.cfg, t.TempDir(), set, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	measure := func(label string, k *keeper.Keeper) (median, max time.Duration) {
+		t.Helper()
+		var d []time.Duration
+		for range 21 { // the first cycle warms the fork and is not counted
+			if err := e.market.Warp(e.ctx, 1); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			if err := k.Tick(e.ctx); err != nil {
+				t.Fatal(err)
+			}
+			d = append(d, time.Since(start))
+		}
+		d = d[1:]
+		sort.Slice(d, func(i, j int) bool { return d[i] < d[j] })
+		t.Logf("CYCLE %s: median %s, max %s over 20 cycles", label, d[len(d)/2], d[len(d)-1])
+		return d[len(d)/2], d[len(d)-1]
+	}
+	// Two loans watched by the first keeper; take one out of its view to measure one loan.
+	if err := fork.SetRuleActive(e.ctx, e.client, e.cfg, b, false); err != nil {
+		t.Fatal(err)
+	}
+	oneMedian, _ := measure("one loan above its trigger", rig.Keeper)
+	if err := fork.SetRuleActive(e.ctx, e.client, e.cfg, b, true); err != nil {
+		t.Fatal(err)
+	}
+	two, err := keepertest.Build(e.ctx, e.client, e.cfg, t.TempDir(), set, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twoMedian, _ := measure("two loans above their trigger", two.Keeper)
+	// The heavy path: a loan under its trigger whose Taker allowance is 0 (the guard is off): the keeper re-reads it fully.
+	c := e.staged(t, big.NewInt(1.12e18))
+	if err := fork.SendAs(e.ctx, e.client, c, takerOf(t, e), "approveWithdraw", e.cfg.Spoke, big.NewInt(nvdacReserve), e.cfg.Guard, new(big.Int)); err != nil {
+		t.Fatal(err)
+	}
+	heavy, err := keepertest.Build(e.ctx, e.client, e.cfg, t.TempDir(), set, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	measure("per-loan reads (a loan under its trigger, guard off, re-read each cycle)", heavy.Keeper)
+	_ = a
+	_, _ = oneMedian, twoMedian
 }
