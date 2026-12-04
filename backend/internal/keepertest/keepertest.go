@@ -80,6 +80,7 @@ func NewWith(t *testing.T, client *rpc.Client, cfg config.Config) *Rig {
 	t.Helper()
 	set := keeper.DefaultSettings()
 	set.HeartbeatEvery = 0
+	set.Debug = true
 	r, err := Build(context.Background(), client, cfg, t.TempDir(), set, nil, nil)
 	if err != nil {
 		t.Fatalf("keeper rig: %v", err)
@@ -102,6 +103,7 @@ func Reuse(ctx context.Context, client *rpc.Client, cfg config.Config, prev *Rig
 	}
 	set := keeper.DefaultSettings()
 	set.HeartbeatEvery = 0
+	set.Debug = true
 	logs := &Log{}
 	return &Rig{Chain: chain, Keeper: keeper.New(chain, set, nil, nil, logs.Printf), Address: prev.Address, KeyFile: prev.KeyFile, Logs: logs}, nil
 }

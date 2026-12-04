@@ -34,6 +34,8 @@ type Settings struct {
 	HeartbeatEvery time.Duration
 	// ScanRange bounds each log query of the rule scan.
 	ScanRange uint64
+	// Debug logs a line for each cycle that is skipped because its block was already handled.
+	Debug bool
 	// CycleTimeout bounds one whole cycle (Run gives each Tick this long); 0 means no bound.
 	CycleTimeout time.Duration
 	// WaitBlocks is how many blocks a sent protect may stay without a receipt before the keeper looks again and replaces
@@ -149,6 +151,9 @@ func (k *Keeper) Tick(ctx context.Context) error {
 		return k.readFailed(ctx, "head", err)
 	}
 	if k.started && head.Number == k.lastHead {
+		if k.set.Debug {
+			k.logf("cycle skipped: block %d was already handled", head.Number)
+		}
 		return nil
 	}
 	if !k.recovered {

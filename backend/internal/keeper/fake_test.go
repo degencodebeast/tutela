@@ -99,7 +99,7 @@ func (f *fakeChain) RuleEvents(_ context.Context, from, to uint64) ([]RuleEvent,
 }
 func (f *fakeChain) Loans(_ context.Context, bs []common.Address) ([]LoanRead, error) {
 	f.loansCalls++
-	if f.loansErr != nil && f.loansCalls > 2 {
+	if f.loansErr != nil && f.loansCalls >= 2 {
 		return nil, f.loansErr
 	}
 	out := make([]LoanRead, 0, len(bs))
