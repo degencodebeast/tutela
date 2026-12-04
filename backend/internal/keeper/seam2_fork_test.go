@@ -125,7 +125,12 @@ func TestSeam2_twoLoansCrossInOneBlock_bothAreProtected_oneAtATime_withTwoNonces
 	if done != 1 || e.nonce(t) != nonce0+1 {
 		t.Fatalf("after the first cycle: %d loans protected, nonce %d -> %d; want exactly one at one nonce; keeper txs %s; log:\n%s", done, nonce0, e.nonce(t), e.keeperTxs(), e.rig.Logs.Text())
 	}
-	e.tick(t)
+	for i := 0; i < 6 && len(e.receipts(t, a))+len(e.receipts(t, b)) < 2; i++ {
+		// A send is mined by the next block, so the cycle after it first reads the receipt and the one after that sends the
+		// next protect.
+		e.market.Warp(e.ctx, 1)
+		e.tick(t)
+	}
 	if len(e.receipts(t, a)) != 1 || len(e.receipts(t, b)) != 1 {
 		t.Fatalf("receipts a=%d b=%d after the second cycle; log:\n%s", len(e.receipts(t, a)), len(e.receipts(t, b)), e.rig.Logs.Text())
 	}
@@ -548,6 +553,10 @@ func (e *env) mineHeld(t *testing.T, limit uint64) {
 	restore()
 }
 
+// heldBlockGasLimit is under the keeper's transaction (its gas limit is the estimate, about 1.39 million, plus 20%) and above
+// what a simulation or an estimate of the same call needs, so the keeper can still read and simulate while the block is mined.
+const heldBlockGasLimit = 1_500_000
+
 // holdByGasLimit lowers the block gas limit and returns a function that puts it back to the limit the fork had when the test
 // began (e.gasLimit, read once in setup). It must not read the latest block's limit: a block mined under the low limit
 // carries the low limit, and "restoring" that would leave the fork stuck with it.
@@ -605,7 +614,7 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 		t.Fatalf("pool %+v, want one keeper transaction at nonce %d; raw: %s; keeper log:\n%s", first, nonce0, e.poolDump(), e.rig.Logs.Text())
 	}
 	for range 11 {
-		e.mineHeld(t, 1_000_000) // under the transaction's gas: the block is mined without it
+		e.mineHeld(t, heldBlockGasLimit) // under the transaction's gas: the block is mined without it
 		e.tick(t)
 		if p := e.pending(t); len(p) != 1 || uint64(p[0].Nonce) != nonce0 {
 			t.Fatalf("pool %+v during the hold: want one live transaction at nonce %d; raw: %s; nonce now %d; keeper log:\n%s", p, nonce0, e.poolDump(), e.nonce(t), e.rig.Logs.Text())

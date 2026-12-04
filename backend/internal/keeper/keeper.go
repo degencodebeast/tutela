@@ -161,8 +161,9 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	}
 	if k.busy() {
 		// One protect is in flight (or a restart cancel): read its receipt once, never wait, and send nothing above it.
+		why := k.busyWhy() // before advance: it may clear the in-flight protect
 		k.advance(ctx, head)
-		k.logBusy(head)
+		k.logBusy(head, why)
 		k.lastHead, k.started = head.Number, true
 		k.healthy(ctx)
 		return nil
@@ -248,7 +249,7 @@ func (k *Keeper) alert(ctx context.Context, a Alert) {
 // so a restart finds every active rule.
 func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 	from := k.scanned + 1
-	if !k.started && k.scanned == 0 {
+	if k.scanned == 0 { // nothing scanned yet: start at the guard's deploy block, whatever happened in earlier cycles
 		from = k.chain.DeployBlock()
 	}
 	for from <= head.Number {
@@ -590,12 +591,16 @@ func (k *Keeper) logDecisions(head Head, loans []LoanRead) {
 	}
 }
 
-// logBusy gives each watched loan its line while a transaction is in flight.
-func (k *Keeper) logBusy(head Head) {
-	why := "a restart cancel is clearing a pending nonce"
+// busyWhy says what the keeper is waiting for now.
+func (k *Keeper) busyWhy() string {
 	if k.inflight != nil {
-		why = fmt.Sprintf("the protect of loan %s is in flight (nonce %d)", k.inflight.plan.borrower.Hex(), k.inflight.sent.Nonce)
+		return fmt.Sprintf("the protect of loan %s is in flight (nonce %d)", k.inflight.plan.borrower.Hex(), k.inflight.sent.Nonce)
 	}
+	return "a restart cancel is clearing a pending nonce"
+}
+
+// logBusy gives each watched loan its line while a transaction is in flight.
+func (k *Keeper) logBusy(head Head, why string) {
 	for _, b := range k.Watched() {
 		k.logf("cycle block %d: loan %s waits: %s", head.Number, b.Hex(), why)
 	}

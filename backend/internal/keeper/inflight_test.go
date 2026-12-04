@@ -526,3 +526,21 @@ func TestLogs_whileAProtectIsInFlight_everyWatchedLoanStillHasALine(t *testing.T
 		}
 	}
 }
+
+// After a restart that had to clear a pending nonce, the first scan for rules still starts at the guard's deploy block,
+// never at block 1 (which would be thousands of log queries).
+func TestRestart_afterClearingAPendingNonce_theFirstRuleScanStartsAtTheDeployBlock(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.latest, r.f.pending = 3, 4
+	r.f.hold = true
+	r.tick(2) // the cancel is sent; this cycle is busy and does not scan
+	r.f.hold = false
+	r.ticks(3, 2) // the cancel mines; the keeper resumes and scans
+	if len(r.f.scans) == 0 {
+		t.Fatal("the keeper never scanned for rules")
+	}
+	if got := r.f.scans[0][0]; got != r.f.deploy {
+		t.Errorf("the first scan starts at block %d, want the deploy block %d", got, r.f.deploy)
+	}
+}
