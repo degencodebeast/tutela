@@ -46,7 +46,23 @@ func scriptedNode(t *testing.T) *stubNode {
 	// The pending count includes what was sent, as a real node's does.
 	n.on("eth_getTransactionCount", func([]json.RawMessage) any { return hexutil.EncodeUint64(stubGuardNonce + uint64(len(n.raw))) })
 	n.on("eth_sendRawTransaction", func([]json.RawMessage) any { return "0x" + strings.Repeat("ab", 32) })
+	n.value("eth_estimateGas", "0x1e8480") // 2,000,000 gas simulated
+	n.on("eth_call", oracleAnd(big.NewInt(1e9), func([]json.RawMessage) any { return "0x" }))
 	return n
+}
+
+// oracleAnd answers the gas price oracle's getL1Fee with l1 and every other eth_call with other.
+func oracleAnd(l1 *big.Int, other func([]json.RawMessage) any) func([]json.RawMessage) any {
+	return func(p []json.RawMessage) any {
+		var m struct {
+			To string `json:"to"`
+		}
+		_ = json.Unmarshal(p[0], &m)
+		if common.HexToAddress(m.To) == gasPriceOracle {
+			return "0x" + common.Bytes2Hex(common.LeftPadBytes(l1.Bytes(), 32))
+		}
+		return other(p)
+	}
 }
 
 func decodeRaw(t *testing.T, raw string) *types.Transaction {
@@ -64,7 +80,7 @@ func TestSend_everyTransactionCarriesTheSuffixOfTheConfig_andUsesConsecutiveNonc
 	n := scriptedNode(t)
 	client, _ := rpc.Dial(n.srv.URL)
 	key, _ := crypto.GenerateKey()
-	chain, err := NewChain(context.Background(), []*rpc.Client{client}, cfg, key, 0)
+	chain, err := NewChain(context.Background(), []*rpc.Client{client}, cfg, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +121,7 @@ func TestSend_everyTransactionCarriesTheSuffixOfTheConfig_andUsesConsecutiveNonc
 	// The suffix follows the config value: another code gives another suffix.
 	cfg2 := cfg
 	cfg2.BuilderCode.Value = "bc_other"
-	chain2, err := NewChain(ctx, []*rpc.Client{client}, cfg2, key, 0)
+	chain2, err := NewChain(ctx, []*rpc.Client{client}, cfg2, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +150,7 @@ func TestBackupRPC_takesOverWhenTheMainNodeFails(t *testing.T) {
 	cm, _ := rpc.Dial(main.srv.URL)
 	cb, _ := rpc.Dial(backup.srv.URL)
 	key, _ := crypto.GenerateKey()
-	chain, err := NewChain(context.Background(), []*rpc.Client{cm, cb}, cfg, key, 0)
+	chain, err := NewChain(context.Background(), []*rpc.Client{cm, cb}, cfg, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +180,7 @@ func TestNewChain_refusesAnotherChain(t *testing.T) {
 	n.value("eth_chainId", "0x1")
 	client, _ := rpc.Dial(n.srv.URL)
 	key, _ := crypto.GenerateKey()
-	if _, err := NewChain(context.Background(), []*rpc.Client{client}, cfg, key, 0); err == nil {
+	if _, err := NewChain(context.Background(), []*rpc.Client{client}, cfg, key); err == nil {
 		t.Error("a node on chain 1 was accepted")
 	}
 }
@@ -174,21 +190,18 @@ func TestSimulate_andSend_useTheSameCallData(t *testing.T) {
 	cfg := stubConfig(t)
 	n := scriptedNode(t)
 	var simulated string
-	n.on("eth_call", func(p []json.RawMessage) any {
+	n.on("eth_call", oracleAnd(big.NewInt(1e9), func(p []json.RawMessage) any {
 		var m struct {
 			Data  string `json:"data"`
 			Input string `json:"input"`
-			To    string `json:"to"`
 		}
 		_ = json.Unmarshal(p[0], &m)
-		if common.HexToAddress(m.To) == cfg.Guard { // not the gas price oracle's L1 fee read
-			simulated = m.Data + m.Input
-		}
+		simulated = m.Data + m.Input
 		return "0x"
-	})
+	}))
 	client, _ := rpc.Dial(n.srv.URL)
 	key, _ := crypto.GenerateKey()
-	chain, _ := NewChain(context.Background(), []*rpc.Client{client}, cfg, key, 0)
+	chain, _ := NewChain(context.Background(), []*rpc.Client{client}, cfg, key)
 	ctx := context.Background()
 	_, _ = chain.Head(ctx)
 	borrower, max := addr(9), big.NewInt(424242)
@@ -208,7 +221,7 @@ func stubChain(t *testing.T) (*RealChain, *stubNode) {
 	n := scriptedNode(t)
 	client, _ := rpc.Dial(n.srv.URL)
 	key, _ := crypto.GenerateKey()
-	chain, err := NewChain(context.Background(), []*rpc.Client{client}, stubConfig(t), key, 0)
+	chain, err := NewChain(context.Background(), []*rpc.Client{client}, stubConfig(t), key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +281,7 @@ func TestReplace_overTheCostCap_isRefused_nothingSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The cap is exactly what the first transaction costs (gas x fee cap): there is no room for a bump.
-	chain.SetMaxCostWei(new(big.Int).Mul(first.FeeCap, new(big.Int).SetUint64(DefaultGasLimit)))
+	chain.SetMaxCostWei(new(big.Int).Mul(first.FeeCap, new(big.Int).SetUint64(2_400_000)))
 	if _, err := chain.Replace(ctx, first, addr(1), false, big.NewInt(1)); !errors.Is(err, ErrCostCap) {
 		t.Fatalf("err %v, want ErrCostCap", err)
 	}
@@ -317,6 +330,115 @@ func TestReceipt_isNilWhenNotMined_andNoncesReadLatestAndPending(t *testing.T) {
 	}
 }
 
+// Anvil suggests a 1 gwei priority fee. With the default cost cap the first send is not refused: maxFeePerGas is held to
+// (cap - L1 fee) / gas, and the priority fee to maxFeePerGas minus the base fee. The gas is the simulated gas plus 20%.
+func TestSend_aHighSuggestedTip_isClamped_notRefused_atTheDefaultCap_bothFieldsAndTheGas(t *testing.T) {
+	chain, n := stubChain(t)
+	l1 := big.NewInt(1e13)
+	n.value("eth_maxPriorityFeePerGas", "0x3b9aca00") // 1 gwei, as Anvil suggests
+	n.value("eth_estimateGas", "0x1e8480")            // 2,000,000 simulated
+	n.on("eth_call", oracleAnd(l1, func([]json.RawMessage) any { return "0x" }))
+	sent, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	if err != nil {
+		t.Fatalf("the send was refused: %v", err)
+	}
+	tx := decodeRaw(t, n.raw[0])
+	const gas, baseFee = 2_400_000, 5_000_000 // 2,000,000 + 20%; the stub's base fee
+	wantCap := new(big.Int).Div(new(big.Int).Sub(DefaultMaxCostWei, l1), big.NewInt(gas))
+	wantTip := new(big.Int).Sub(wantCap, big.NewInt(baseFee))
+	if tx.Gas() != gas || tx.GasFeeCap().Cmp(wantCap) != 0 || tx.GasTipCap().Cmp(wantTip) != 0 {
+		t.Errorf("gas %d maxFeePerGas %s maxPriorityFeePerGas %s, want gas %d, %s and %s", tx.Gas(), tx.GasFeeCap(), tx.GasTipCap(), gas, wantCap, wantTip)
+	}
+	if sent.Gas != gas || sent.L1Fee.Cmp(l1) != 0 || sent.FeeCap.Cmp(wantCap) != 0 || sent.TipCap.Cmp(wantTip) != 0 {
+		t.Errorf("the Sent record %+v does not carry the gas, the L1 fee and both fields for the log", sent)
+	}
+	if total := new(big.Int).Add(new(big.Int).Mul(tx.GasFeeCap(), big.NewInt(int64(tx.Gas()))), l1); total.Cmp(DefaultMaxCostWei) > 0 {
+		t.Errorf("total cost %s over the cap", total)
+	}
+}
+
+// A normal Base tip (0.001 gwei) is not touched by the clamp.
+func TestSend_aNormalTip_staysAsSuggested(t *testing.T) {
+	chain, n := stubChain(t)
+	if _, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1)); err != nil {
+		t.Fatal(err)
+	}
+	tx := decodeRaw(t, n.raw[0])
+	if tx.GasTipCap().Cmp(big.NewInt(1_000_000)) != 0 || tx.GasFeeCap().Cmp(big.NewInt(2*5_000_000+1_000_000)) != 0 {
+		t.Errorf("tip %s fee cap %s", tx.GasTipCap(), tx.GasFeeCap())
+	}
+}
+
+// The base fee alone already passes the cap: the send is refused with ErrBaseFeeAboveCap and nothing is sent.
+func TestSend_baseFeeAboveTheCap_isRefused_withTheReason_nothingSent(t *testing.T) {
+	chain, n := stubChain(t)
+	n.mu.Lock()
+	blk := n.answers["eth_getBlockByNumber"](nil).(map[string]any)
+	n.mu.Unlock()
+	blk["baseFeePerGas"] = "0xbebc200" // 200,000,000 wei x 2,400,000 gas = 4.8e14, over the 3e14 cap
+	n.value("eth_getBlockByNumber", blk)
+	_, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	if !errors.Is(err, ErrBaseFeeAboveCap) || !errors.Is(err, ErrCostCap) || !strings.Contains(err.Error(), "the cost cap is below the base fee") {
+		t.Fatalf("err %v", err)
+	}
+	if len(n.raw) != 0 {
+		t.Error("a transaction was sent")
+	}
+}
+
+// Base's L1 fee cannot be read: the cost is unknown, so the send is refused with the reason. Nothing is guessed.
+func TestSend_l1FeeUnreadable_isRefused_nothingSent(t *testing.T) {
+	chain, n := stubChain(t)
+	n.mu.Lock()
+	delete(n.answers, "eth_call") // the oracle does not answer
+	n.mu.Unlock()
+	_, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	if !errors.Is(err, ErrL1FeeUnreadable) {
+		t.Fatalf("err %v", err)
+	}
+	if len(n.raw) != 0 {
+		t.Error("a transaction was sent")
+	}
+	// A bump and a cancel are refused the same way.
+	if _, err := chain.Replace(context.Background(), Sent{Nonce: 1, TipCap: big.NewInt(1), FeeCap: big.NewInt(2)}, addr(1), false, big.NewInt(1)); !errors.Is(err, ErrL1FeeUnreadable) {
+		t.Errorf("replace err %v", err)
+	}
+}
+
+// The gas limit is the simulated gas plus a fixed 20%, not a large default; a failed simulation sends nothing.
+func TestSend_gasIsTheSimulatedGasPlusTwentyPercent(t *testing.T) {
+	chain, n := stubChain(t)
+	n.value("eth_estimateGas", "0x186a0") // 100,000
+	if _, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1)); err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeRaw(t, n.raw[0]).Gas(); got != 120_000 {
+		t.Errorf("gas %d, want 120000", got)
+	}
+	n.mu.Lock()
+	delete(n.answers, "eth_estimateGas")
+	n.mu.Unlock()
+	if _, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1)); err == nil || len(n.raw) != 1 {
+		t.Errorf("err %v, %d sent: a call that cannot be simulated must not be sent", err, len(n.raw))
+	}
+}
+
+// A bump stays inside the cap: when +12.5% on both fields would pass it, it is ErrCostCap and nothing is sent.
+func TestReplace_bumpPassingTheCap_isRefused(t *testing.T) {
+	chain, n := stubChain(t)
+	first, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain.SetMaxCostWei(new(big.Int).Add(new(big.Int).Mul(first.FeeCap, new(big.Int).SetUint64(first.Gas)), first.L1Fee)) // exactly the first one's cost
+	if _, err := chain.Replace(context.Background(), first, addr(1), false, big.NewInt(1)); !errors.Is(err, ErrCostCap) || errors.Is(err, ErrBaseFeeAboveCap) {
+		t.Fatalf("err %v, want ErrCostCap for the bump", err)
+	}
+	if len(n.raw) != 1 {
+		t.Errorf("%d sent", len(n.raw))
+	}
+}
+
 // The default cap is about $0.50: 3e14 wei at 1,689.45 USD per ETH (Chainlink ETH/USD at the pinned fork block).
 func TestDefaultMaxCostWei_isAboutFiftyCents(t *testing.T) {
 	usd := new(big.Float).Quo(new(big.Float).SetInt(DefaultMaxCostWei), big.NewFloat(1e18))
@@ -328,11 +450,6 @@ func TestDefaultMaxCostWei_isAboutFiftyCents(t *testing.T) {
 	chain, _ := stubChain(t)
 	if chain.maxCost.Cmp(DefaultMaxCostWei) != 0 {
 		t.Error("a new chain does not start with the default cap")
-	}
-	// A normal protect (5,000,000 gas at 2 x 0.005 gwei + tip) is far under the cap.
-	normal := new(big.Int).Mul(big.NewInt(30_000_000), big.NewInt(DefaultGasLimit))
-	if normal.Cmp(DefaultMaxCostWei) > 0 {
-		t.Error("a normal fee would already pass the cap")
 	}
 }
 
@@ -369,7 +486,7 @@ func TestTick_aHungLogQuery_endsWithinTheDeadline_andTheNextCycleRuns(t *testing
 	key, _ := crypto.GenerateKey()
 	cfg := stubConfig(t)
 	cfg.DeployBlock = 90 // under the stub's head 100, so the rule scan asks for logs
-	chain, err := NewChain(context.Background(), []*rpc.Client{client}, cfg, key, 0)
+	chain, err := NewChain(context.Background(), []*rpc.Client{client}, cfg, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,47 +514,5 @@ func TestTick_aHungLogQuery_endsWithinTheDeadline_andTheNextCycleRuns(t *testing
 	}
 	if beats.n != 1 {
 		t.Errorf("heartbeats %d after the next, healthy cycle", beats.n)
-	}
-}
-
-// Anvil suggests a 1 gwei priority fee. With the default cost cap the first send is not refused: the fee cap is held down to
-// what the cap allows, (cap - L1 fee) / gas limit, and the tip under it.
-func TestSend_aHighSuggestedTip_isClamped_notRefused_atTheDefaultCap(t *testing.T) {
-	chain, n := stubChain(t)
-	n.value("eth_maxPriorityFeePerGas", "0x3b9aca00") // 1 gwei, as Anvil suggests
-	// A scripted L1 data fee of 1e13 wei from the gas price oracle.
-	n.on("eth_call", func([]json.RawMessage) any {
-		return "0x" + common.Bytes2Hex(common.LeftPadBytes(big.NewInt(1e13).Bytes(), 32))
-	})
-	if _, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1)); err != nil {
-		t.Fatalf("the send was refused: %v", err)
-	}
-	tx := decodeRaw(t, n.raw[0])
-	want := new(big.Int).Div(new(big.Int).Sub(DefaultMaxCostWei, big.NewInt(1e13)), big.NewInt(DefaultGasLimit))
-	if tx.GasFeeCap().Cmp(want) != 0 || tx.Gas() != DefaultGasLimit {
-		t.Errorf("fee cap %s gas %d, want the cap %s (the default cap less the L1 fee, over the gas limit)", tx.GasFeeCap(), tx.Gas(), want)
-	}
-	if tx.GasTipCap().Cmp(tx.GasFeeCap()) > 0 {
-		t.Errorf("tip %s above the fee cap %s", tx.GasTipCap(), tx.GasFeeCap())
-	}
-	if total := new(big.Int).Add(new(big.Int).Mul(tx.GasFeeCap(), big.NewInt(int64(tx.Gas()))), big.NewInt(1e13)); total.Cmp(DefaultMaxCostWei) > 0 {
-		t.Errorf("total cost %s over the cap", total)
-	}
-}
-
-// The base fee alone already passes the cap: the send is refused with ErrBaseFeeAboveCap and nothing is sent.
-func TestSend_baseFeeAboveTheCap_isRefused_withTheReason_nothingSent(t *testing.T) {
-	chain, n := stubChain(t)
-	n.mu.Lock()
-	blk := n.answers["eth_getBlockByNumber"](nil).(map[string]any)
-	n.mu.Unlock()
-	blk["baseFeePerGas"] = "0x4c4b400" // 80,000,000 wei: x 5,000,000 gas = 4e14, over the 3e14 cap
-	n.value("eth_getBlockByNumber", blk)
-	_, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
-	if !errors.Is(err, ErrBaseFeeAboveCap) || !errors.Is(err, ErrCostCap) || !strings.Contains(err.Error(), "the cost cap is below the base fee") {
-		t.Fatalf("err %v", err)
-	}
-	if len(n.raw) != 0 {
-		t.Error("a transaction was sent")
 	}
 }

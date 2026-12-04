@@ -52,7 +52,7 @@ func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
 	sent, err := k.chain.Send(ctx, first.borrower, first.zeroTip, first.maxRepay)
 	if err != nil {
 		k.logf("loan %s: send refused, trying again next block: %v", first.borrower.Hex(), err)
-		if errors.Is(err, ErrCostCap) && !k.capAlerted {
+		if (errors.Is(err, ErrCostCap) || errors.Is(err, ErrL1FeeUnreadable)) && !k.capAlerted {
 			// One alert for the whole episode, not one per block; it clears when a send goes through.
 			k.capAlerted = true
 			k.alert(ctx, Alert{Kind: AlertProtectStuck, Borrower: first.borrower, Text: fmt.Sprintf("Protect cannot be sent for %s: %v. The keeper tries again each block.", first.borrower.Hex(), err)})
@@ -63,7 +63,7 @@ func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
 	k.inflight = &inflight{plan: first, sent: sent, hashes: []sentHash{{hash: sent.Hash}}, sentBlock: head.Number}
 	s := k.st(first.borrower)
 	s.status = Status{Kind: KindWaiting, Detail: "protect sent, waiting for the receipt", Failures: s.status.Failures}
-	k.logf("loan %s: protect sent (nonce %d)", first.borrower.Hex(), sent.Nonce)
+	k.logf("loan %s: protect sent (nonce %d, %s)", first.borrower.Hex(), sent.Nonce, describe(sent))
 	k.advance(ctx, head) // the receipt may already be there
 }
 
@@ -128,6 +128,8 @@ func (k *Keeper) act(ctx context.Context, head Head, in *inflight) {
 		in.cancel = true
 	}
 	switch {
+	case errors.Is(err, ErrL1FeeUnreadable):
+		k.stuckInflight(ctx, in, err.Error())
 	case errors.Is(err, ErrBaseFeeAboveCap):
 		k.stuckInflight(ctx, in, "the cost cap is below the base fee")
 	case errors.Is(err, ErrCostCap):
@@ -139,7 +141,7 @@ func (k *Keeper) act(ctx context.Context, head Head, in *inflight) {
 		if in.cancel {
 			what = "cancelled with a zero-value transfer"
 		}
-		k.logf("loan %s: no receipt after %d blocks; nonce %d %s", b.Hex(), k.set.WaitBlocks, in.sent.Nonce, what)
+		k.logf("loan %s: no receipt after %d blocks; nonce %d %s (%s)", b.Hex(), k.set.WaitBlocks, in.sent.Nonce, what, describe(next))
 		in.sent, in.sentBlock = next, head.Number
 		in.hashes = append(in.hashes, sentHash{next.Hash, in.cancel})
 		in.bumps++
@@ -227,4 +229,12 @@ func (k *Keeper) advanceRecovery(ctx context.Context, head Head) {
 		k.logf("restart: every pending transaction is clear; the keeper resumes")
 	}
 	k.recovery = left
+}
+
+// describe is the fee line of a sent transaction for the log: gas, both fee fields, the base fee and Base's L1 data fee.
+func describe(s Sent) string {
+	if s.FeeCap == nil {
+		return "no fee data"
+	}
+	return fmt.Sprintf("gas %d, maxFeePerGas %s, maxPriorityFeePerGas %s, base fee %s, L1 fee %s wei", s.Gas, s.FeeCap, s.TipCap, s.BaseFee, s.L1Fee)
 }

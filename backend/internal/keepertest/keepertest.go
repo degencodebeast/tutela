@@ -46,7 +46,7 @@ func Build(ctx context.Context, client *rpc.Client, cfg config.Config, dir strin
 	if err != nil {
 		return nil, err
 	}
-	chain, err := keeper.NewChain(ctx, []*rpc.Client{client}, cfg, key, keeper.DefaultGasLimit)
+	chain, err := keeper.NewChain(ctx, []*rpc.Client{client}, cfg, key)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func Reuse(ctx context.Context, client *rpc.Client, cfg config.Config, prev *Rig
 	if err != nil {
 		return nil, err
 	}
-	chain, err := keeper.NewChain(ctx, []*rpc.Client{client}, cfg, key, keeper.DefaultGasLimit)
+	chain, err := keeper.NewChain(ctx, []*rpc.Client{client}, cfg, key)
 	if err != nil {
 		return nil, err
 	}

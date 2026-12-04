@@ -74,6 +74,10 @@ type Sent struct {
 	Nonce  uint64
 	TipCap *big.Int
 	FeeCap *big.Int
+	// For the log: the gas limit, Base's L1 data fee and the base fee at the time of signing.
+	Gas     uint64
+	L1Fee   *big.Int
+	BaseFee *big.Int
 }
 
 // ErrCostCap means a transaction would cost more than the keeper's cap (gas x fee cap, in wei).

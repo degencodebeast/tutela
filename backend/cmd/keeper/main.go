@@ -73,7 +73,7 @@ func main() {
 	if err := loan.RequireGuard(ctx, ethclient.NewClient(clients[0]), cfg); err != nil {
 		log.Fatal(err)
 	}
-	chain, err := keeper.NewChain(ctx, clients, cfg, key, keeper.DefaultGasLimit)
+	chain, err := keeper.NewChain(ctx, clients, cfg, key)
 	if err != nil {
 		log.Fatalf("keeper: %v", err)
 	}

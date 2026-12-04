@@ -349,3 +349,14 @@ func TestSend_refusedByTheCostCap_logsEachRefusal_oneAlertPerEpisode(t *testing.
 		t.Errorf("alerts %d, want a second one for the new episode", len(r.alerts.got))
 	}
 }
+
+// The L1 fee cannot be read: the send is refused and logged with the reason, one alert for the episode, no send.
+func TestSend_l1FeeUnreadable_oneAlertWithTheReason_noSend(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.sendErr = ErrL1FeeUnreadable
+	r.ticks(4, 2)
+	if len(r.f.sent) != 0 || len(r.alerts.got) != 1 || !strings.Contains(r.alerts.got[0].Text, "L1 data fee could not be read") {
+		t.Fatalf("sent %d alerts %+v", len(r.f.sent), r.alerts.got)
+	}
+}
