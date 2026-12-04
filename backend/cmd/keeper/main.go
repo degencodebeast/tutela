@@ -83,6 +83,9 @@ func main() {
 	if env.WaitBlocks > 0 {
 		set.WaitBlocks = env.WaitBlocks
 	}
+	if env.CallTimeout > 0 {
+		chain.SetCallTimeout(env.CallTimeout)
+	}
 	if env.MaxCost != nil {
 		chain.SetMaxCostWei(env.MaxCost)
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/ethclient"
@@ -37,7 +38,9 @@ type env struct {
 func setup(t *testing.T) *env {
 	t.Helper()
 	client, cfg := forktest.Setup(t)
-	ctx := context.Background()
+	// Each scenario has its own deadline, so a stuck fork call fails that scenario in minutes and names the call.
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	t.Cleanup(cancel)
 	e := &env{ctx: ctx, client: client, eth: ethclient.NewClient(client), cfg: cfg}
 	m, err := keepertest.NewMarket(ctx, client, cfg, forktest.RepoRoot(), nvdacReserve)
 	if err != nil {

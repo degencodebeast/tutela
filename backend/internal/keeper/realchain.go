@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -56,14 +57,15 @@ const DefaultGasLimit = 5_000_000
 
 // RealChain reads and writes the real guard through one or two RPC nodes and signs with the keeper's key.
 type RealChain struct {
-	clients  []*rpc.Client
-	cfg      config.Config
-	key      *ecdsa.PrivateKey
-	from     common.Address
-	suffix   []byte
-	chainID  *big.Int
-	gasLimit uint64
-	maxCost  *big.Int
+	clients     []*rpc.Client
+	cfg         config.Config
+	key         *ecdsa.PrivateKey
+	from        common.Address
+	suffix      []byte
+	chainID     *big.Int
+	gasLimit    uint64
+	maxCost     *big.Int
+	callTimeout time.Duration
 
 	mu     sync.Mutex
 	active int
@@ -85,9 +87,12 @@ func NewChain(ctx context.Context, clients []*rpc.Client, cfg config.Config, key
 	if gasLimit == 0 {
 		gasLimit = DefaultGasLimit
 	}
-	c := &RealChain{clients: clients, cfg: cfg, key: key, from: crypto.PubkeyToAddress(key.PublicKey), suffix: suffix, gasLimit: gasLimit, maxCost: DefaultMaxCostWei}
+	c := &RealChain{clients: clients, cfg: cfg, key: key, from: crypto.PubkeyToAddress(key.PublicKey), suffix: suffix, gasLimit: gasLimit, maxCost: DefaultMaxCostWei, callTimeout: DefaultCallTimeout}
 	var id *big.Int
-	if err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) { id, err = e.ChainID(ctx); return }); err != nil {
+	if err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
+		id, err = e.ChainID(ctx)
+		return
+	}); err != nil {
 		return nil, fmt.Errorf("chain id: %w", err)
 	}
 	if id.Uint64() != cfg.ChainID {
@@ -102,7 +107,7 @@ func (c *RealChain) Address() common.Address { return c.from }
 
 // do runs fn on the active node; if it fails, on the other node. A node that answers becomes the active one.
 // Every error that reaches here is a failure to read the chain: refusals come back as results, not errors.
-func (c *RealChain) do(ctx context.Context, fn func(*ethclient.Client, *rpc.Client) error) error {
+func (c *RealChain) do(ctx context.Context, fn func(context.Context, *ethclient.Client, *rpc.Client) error) error {
 	c.mu.Lock()
 	first := c.active
 	c.mu.Unlock()
@@ -110,7 +115,10 @@ func (c *RealChain) do(ctx context.Context, fn func(*ethclient.Client, *rpc.Clie
 	for i := range c.clients {
 		idx := (first + i) % len(c.clients)
 		cl := c.clients[idx]
-		if err = fn(ethclient.NewClient(cl), cl); err == nil {
+		cctx, cancel := context.WithTimeout(ctx, c.callTimeout)
+		err = fn(cctx, ethclient.NewClient(cl), cl)
+		cancel()
+		if err == nil {
 			c.mu.Lock()
 			c.active = idx
 			c.mu.Unlock()
@@ -125,7 +133,10 @@ func (c *RealChain) do(ctx context.Context, fn func(*ethclient.Client, *rpc.Clie
 
 func (c *RealChain) Head(ctx context.Context) (Head, error) {
 	var h *types.Header
-	err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) { h, err = e.HeaderByNumber(ctx, nil); return })
+	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
+		h, err = e.HeaderByNumber(ctx, nil)
+		return
+	})
 	if err != nil {
 		return Head{}, err
 	}
@@ -137,7 +148,7 @@ func (c *RealChain) DeployBlock() uint64 { return c.cfg.DeployBlock }
 func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEvent, error) {
 	set, revoked := c.cfg.GuardABI.Events["RuleSet"], c.cfg.GuardABI.Events["Revoked"]
 	var logs []types.Log
-	err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) {
+	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
 		logs, err = e.FilterLogs(ctx, ethereum.FilterQuery{
 			FromBlock: new(big.Int).SetUint64(from), ToBlock: new(big.Int).SetUint64(to),
 			Addresses: []common.Address{c.cfg.Guard}, Topics: [][]common.Hash{{set.ID, revoked.ID}},
@@ -179,7 +190,7 @@ func (c *RealChain) Loans(ctx context.Context, borrowers []common.Address) ([]Lo
 			return nil, err
 		}
 		var raw []byte
-		err = c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) {
+		err = c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
 			raw, err = e.CallContract(ctx, ethereum.CallMsg{To: &Multicall3, Data: input}, nil)
 			return
 		})
@@ -238,7 +249,7 @@ func (c *RealChain) guardUint(ctx context.Context, name string, args ...any) (*b
 		return nil, err
 	}
 	var raw []byte
-	if err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) {
+	if err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
 		raw, err = e.CallContract(ctx, ethereum.CallMsg{To: &c.cfg.Guard, Data: input}, nil)
 		return
 	}); err != nil {
@@ -281,7 +292,7 @@ func (c *RealChain) Params(ctx context.Context) (Params, error) {
 
 func (c *RealChain) Borrower(ctx context.Context, b common.Address) (BorrowerRead, error) {
 	var g loan.GuardView
-	err := c.do(ctx, func(_ *ethclient.Client, cl *rpc.Client) (err error) {
+	err := c.do(ctx, func(ctx context.Context, _ *ethclient.Client, cl *rpc.Client) (err error) {
 		g, err = loan.NewReader(cl, c.cfg).ReadGuard(ctx, b)
 		return
 	})
@@ -293,7 +304,7 @@ func (c *RealChain) Borrower(ctx context.Context, b common.Address) (BorrowerRea
 		return BorrowerRead{}, err
 	}
 	var raw []byte
-	if err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) {
+	if err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
 		raw, err = e.CallContract(ctx, ethereum.CallMsg{To: &c.cfg.Guard, Data: input}, nil)
 		return
 	}); err != nil {
@@ -335,7 +346,7 @@ func (c *RealChain) Preview(ctx context.Context, b common.Address, zeroTip bool,
 		return Plan{}, loan.SimResult{}, err
 	}
 	var res loan.SimResult
-	if err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) {
+	if err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
 		res, err = loan.SimulateCall(ctx, e, &c.cfg.GuardABI, c.from, c.cfg.Guard, input)
 		return
 	}); err != nil || !res.OK {
@@ -381,12 +392,19 @@ func (c *RealChain) Simulate(ctx context.Context, b common.Address, zeroTip bool
 		return loan.SimResult{}, err
 	}
 	var res loan.SimResult
-	err = c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) {
+	err = c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
 		res, err = loan.SimulateCall(ctx, e, &c.cfg.GuardABI, c.from, c.cfg.Guard, data)
 		return
 	})
 	return res, err
 }
+
+// DefaultCallTimeout is the deadline of every chain call. A node that does not answer gives an error after it, which the
+// keeper logs and counts toward the down alert; it never blocks a cycle for good.
+const DefaultCallTimeout = 20 * time.Second
+
+// SetCallTimeout sets the deadline of each chain call.
+func (c *RealChain) SetCallTimeout(d time.Duration) { c.callTimeout = d }
 
 // DefaultMaxCostWei is the most one transaction may cost the keeper in gas at its fee cap: gas limit x maxFeePerGas.
 // 3e14 wei = 0.0003 ETH, about $0.51 at 1,689.45 USD per ETH (the Chainlink ETH/USD feed at the pinned fork block).
@@ -449,10 +467,10 @@ func (c *RealChain) sign(ctx context.Context, e *ethclient.Client, nonce uint64,
 }
 
 // withFees runs one send on a node, translating the cap refusal so it is not retried on the backup.
-func (c *RealChain) withFees(ctx context.Context, prev *Sent, scale int64, gas uint64, f func(e *ethclient.Client, tip, feeCap *big.Int) (Sent, error)) (Sent, error) {
+func (c *RealChain) withFees(ctx context.Context, prev *Sent, scale int64, gas uint64, f func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error)) (Sent, error) {
 	var out Sent
 	var capped bool
-	err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) error {
+	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) error {
 		tip, feeCap, err := c.fees(ctx, e, prev, scale, gas)
 		if errors.Is(err, ErrCostCap) {
 			capped = true
@@ -461,7 +479,7 @@ func (c *RealChain) withFees(ctx context.Context, prev *Sent, scale int64, gas u
 		if err != nil {
 			return err
 		}
-		out, err = f(e, tip, feeCap)
+		out, err = f(ctx, e, tip, feeCap)
 		return err
 	})
 	if err != nil {
@@ -480,7 +498,7 @@ func (c *RealChain) Send(ctx context.Context, b common.Address, zeroTip bool, ma
 	if err != nil {
 		return Sent{}, err
 	}
-	return c.withFees(ctx, nil, 1, c.gasLimit, func(e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+	return c.withFees(ctx, nil, 1, c.gasLimit, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		nonce, err := e.PendingNonceAt(ctx, c.from)
@@ -496,7 +514,7 @@ func (c *RealChain) Replace(ctx context.Context, prev Sent, b common.Address, ze
 	if err != nil {
 		return Sent{}, err
 	}
-	return c.withFees(ctx, &prev, 1, c.gasLimit, func(e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+	return c.withFees(ctx, &prev, 1, c.gasLimit, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
 		return c.sign(ctx, e, prev.Nonce, c.cfg.Guard, data, c.gasLimit, tip, feeCap)
 	})
 }
@@ -505,20 +523,20 @@ func (c *RealChain) Replace(ctx context.Context, prev Sent, b common.Address, ze
 const cancelGas = 21_000
 
 func (c *RealChain) Cancel(ctx context.Context, prev Sent) (Sent, error) {
-	return c.withFees(ctx, &prev, 1, cancelGas, func(e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+	return c.withFees(ctx, &prev, 1, cancelGas, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
 		return c.sign(ctx, e, prev.Nonce, c.from, nil, cancelGas, tip, feeCap)
 	})
 }
 
 func (c *RealChain) CancelNonce(ctx context.Context, nonce uint64, attempt int) (Sent, error) {
-	return c.withFees(ctx, nil, int64(2)<<attempt, cancelGas, func(e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+	return c.withFees(ctx, nil, int64(2)<<attempt, cancelGas, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
 		return c.sign(ctx, e, nonce, c.from, nil, cancelGas, tip, feeCap)
 	})
 }
 
 func (c *RealChain) Receipt(ctx context.Context, hash common.Hash) (*Receipt, error) {
 	var r *types.Receipt
-	err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) {
+	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
 		r, err = e.TransactionReceipt(ctx, hash)
 		if errors.Is(err, ethereum.NotFound) {
 			r, err = nil, nil
@@ -532,7 +550,7 @@ func (c *RealChain) Receipt(ctx context.Context, hash common.Hash) (*Receipt, er
 }
 
 func (c *RealChain) Nonces(ctx context.Context) (latest, pending uint64, err error) {
-	err = c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) error {
+	err = c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) error {
 		var err error
 		if latest, err = e.NonceAt(ctx, c.from, nil); err != nil {
 			return err
@@ -545,7 +563,10 @@ func (c *RealChain) Nonces(ctx context.Context) (latest, pending uint64, err err
 
 func (c *RealChain) Balance(ctx context.Context) (*big.Int, error) {
 	var bal *big.Int
-	err := c.do(ctx, func(e *ethclient.Client, _ *rpc.Client) (err error) { bal, err = e.BalanceAt(ctx, c.from, nil); return })
+	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
+		bal, err = e.BalanceAt(ctx, c.from, nil)
+		return
+	})
 	return bal, err
 }
 

@@ -198,7 +198,7 @@ Each limit is stated on the page too.
 - The country check does not stop a VPN.
 - The keeper has one protect in flight at a time, for all borrowers together (one keeper account, one nonce at a time). With several loans under their trigger it protects the one with the lowest health factor first; the others wait for the next block. A protect with no receipt after about 10 blocks is replaced at the same nonce with a higher fee, or cancelled if the loan recovered; it is never sent a second time beside the first.
 
-Keeper settings are environment values (names only here): `TUTELA_KEEPER_RPC_URL` (required), `KEEPER_KEY_FILE` (required, a file with mode 0400), `TUTELA_KEEPER_BACKUP_RPC_URL`, `TUTELA_KEEPER_HEARTBEAT_URL`, `TUTELA_KEEPER_ALERT_URL`, `TUTELA_KEEPER_LOW_GAS_WEI`, `TUTELA_KEEPER_WAIT_BLOCKS` (blocks without a receipt before a replace or cancel, default 10), `TUTELA_KEEPER_MAX_COST_WEI` (cost cap of one transaction, gas x fee cap, default 3e14 wei). See `docs/keeper-deploy-note.md`.
+Keeper settings are environment values (names only here): `TUTELA_KEEPER_RPC_URL` (required), `KEEPER_KEY_FILE` (required, a file with mode 0400), `TUTELA_KEEPER_BACKUP_RPC_URL`, `TUTELA_KEEPER_HEARTBEAT_URL`, `TUTELA_KEEPER_ALERT_URL`, `TUTELA_KEEPER_LOW_GAS_WEI`, `TUTELA_KEEPER_WAIT_BLOCKS` (blocks without a receipt before a replace or cancel, default 10), `TUTELA_KEEPER_MAX_COST_WEI` (cost cap of one transaction, gas x fee cap, default 3e14 wei), `TUTELA_KEEPER_CALL_TIMEOUT_SECONDS` (deadline of each chain call, default 20). See `docs/keeper-deploy-note.md`.
 
 ## Who can use the site
 

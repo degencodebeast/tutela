@@ -5,9 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"math/big"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -328,5 +331,69 @@ func TestDefaultMaxCostWei_isAboutFiftyCents(t *testing.T) {
 	normal := new(big.Int).Mul(big.NewInt(30_000_000), big.NewInt(DefaultGasLimit))
 	if normal.Cmp(DefaultMaxCostWei) > 0 {
 		t.Error("a normal fee would already pass the cap")
+	}
+}
+
+// A node that never answers eth_getLogs: the cycle ends with an error inside the call deadline, the error is logged, and
+// the next cycle runs and works once the node answers. One hung call never blocks the keeper for good.
+func TestTick_aHungLogQuery_endsWithinTheDeadline_andTheNextCycleRuns(t *testing.T) {
+	n := scriptedNode(t)
+	release := make(chan struct{})
+	n.mu.Lock()
+	n.on("eth_getLogs", func([]json.RawMessage) any { return []any{} })
+	n.mu.Unlock()
+	hang := make(chan struct{}, 1)
+	hang <- struct{}{} // the first getLogs hangs
+	inner := n.srv.Config.Handler
+	n.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		if bytes.Contains(body, []byte("eth_getLogs")) {
+			select {
+			case <-hang:
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+				return
+			default:
+			}
+		}
+		inner.ServeHTTP(w, r)
+	})
+	t.Cleanup(func() { close(release) })
+	n.value("eth_getBalance", "0x4563918244f40000")
+	client, _ := rpc.Dial(n.srv.URL)
+	key, _ := crypto.GenerateKey()
+	cfg := stubConfig(t)
+	cfg.DeployBlock = 90 // under the stub's head 100, so the rule scan asks for logs
+	chain, err := NewChain(context.Background(), []*rpc.Client{client}, cfg, key, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain.SetCallTimeout(300 * time.Millisecond)
+	var logs []string
+	set := DefaultSettings()
+	set.HeartbeatEvery = 0
+	beats := &recBeats{}
+	k := New(chain, set, nil, beats, func(f string, a ...any) { logs = append(logs, sprintf(f, a...)) })
+	start := time.Now()
+	if err := k.Tick(context.Background()); err == nil {
+		t.Fatal("the hung query was not an error")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("the cycle took %s with a 300 ms call deadline", took)
+	}
+	if !strings.Contains(strings.Join(logs, "\n"), "cannot read the chain") {
+		t.Errorf("the failure was not logged: %v", logs)
+	}
+	if beats.n != 0 {
+		t.Error("a heartbeat went out for a failed cycle")
+	}
+	if err := k.Tick(context.Background()); err != nil {
+		t.Fatalf("the next cycle failed: %v", err)
+	}
+	if beats.n != 1 {
+		t.Errorf("heartbeats %d after the next, healthy cycle", beats.n)
 	}
 }

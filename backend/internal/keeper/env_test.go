@@ -22,12 +22,12 @@ func TestReadEnv_keyFileRequired_lowGasParsed(t *testing.T) {
 }
 
 func TestReadEnv_waitBlocksAndFeeCap_areSettings(t *testing.T) {
-	vars := map[string]string{KeyFileVar: "/k", WaitBlocksVar: "6", MaxCostVar: "25000000000"}
+	vars := map[string]string{KeyFileVar: "/k", WaitBlocksVar: "6", MaxCostVar: "25000000000", CallTimeoutVar: "7"}
 	e, err := ReadEnv(func(k string) string { return vars[k] })
-	if err != nil || e.WaitBlocks != 6 || e.MaxCost.String() != "25000000000" {
+	if err != nil || e.WaitBlocks != 6 || e.MaxCost.String() != "25000000000" || e.CallTimeout.Seconds() != 7 {
 		t.Fatalf("%+v %v", e, err)
 	}
-	for _, bad := range []struct{ k, v string }{{WaitBlocksVar, "0"}, {WaitBlocksVar, "ten"}, {MaxCostVar, "-1"}, {MaxCostVar, "1 gwei"}} {
+	for _, bad := range []struct{ k, v string }{{WaitBlocksVar, "0"}, {WaitBlocksVar, "ten"}, {MaxCostVar, "-1"}, {MaxCostVar, "1 gwei"}, {CallTimeoutVar, "0"}, {CallTimeoutVar, "99999"}} {
 		v2 := map[string]string{KeyFileVar: "/k", bad.k: bad.v}
 		if _, err := ReadEnv(func(k string) string { return v2[k] }); err == nil {
 			t.Errorf("%s=%q accepted", bad.k, bad.v)
