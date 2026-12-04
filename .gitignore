@@ -13,3 +13,9 @@ web/AGENTS.md
 logs/
 fizz_data/
 crytic-export/
+# Go build output made by "go build ./cmd/<name>" inside backend/ (the scripts build into backend/bin/, which is ignored above)
+/backend/keeper
+/backend/server
+/backend/stage
+/backend/gaphistory
+/backend/perpstub
