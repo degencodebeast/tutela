@@ -119,6 +119,10 @@ func (c *RealChain) do(ctx context.Context, fn func(context.Context, *ethclient.
 			c.mu.Unlock()
 			return nil
 		}
+		var unconfirmed *UnconfirmedSend
+		if errors.As(err, &unconfirmed) {
+			break // the node may hold the signed transaction: a send on the other node would sign a second one at the next nonce
+		}
 		if ctx.Err() != nil {
 			break
 		}

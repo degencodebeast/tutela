@@ -17,12 +17,13 @@ type rpcFail struct {
 }
 
 type stubNode struct {
-	mu      sync.Mutex
-	answers map[string]func(params []json.RawMessage) any
-	calls   map[string]int
-	raw     []string // raw transactions sent
-	fail    bool     // answer every request with HTTP 500
-	srv     *httptest.Server
+	mu             sync.Mutex
+	answers        map[string]func(params []json.RawMessage) any
+	calls          map[string]int
+	raw            []string // raw transactions sent
+	fail           bool     // answer every request with HTTP 500
+	loseSendAnswer bool     // eth_sendRawTransaction is recorded (the node keeps it) and the answer is an HTTP 502
+	srv            *httptest.Server
 }
 
 func newStubNode(t *testing.T) *stubNode {
@@ -45,6 +46,10 @@ func newStubNode(t *testing.T) *stubNode {
 			var raw string
 			_ = json.Unmarshal(req.Params[0], &raw)
 			n.raw = append(n.raw, raw)
+			if n.loseSendAnswer {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
 		}
 		f, ok := n.answers[req.Method]
 		if !ok {

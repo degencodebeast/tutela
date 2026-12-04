@@ -663,3 +663,66 @@ func TestSend_aJSONRPCRefusal_isNotAmbiguous_nothingIsTracked(t *testing.T) {
 		t.Errorf("sent %+v err %v: a refusal the node answered must not be tracked as in flight", sent, err)
 	}
 }
+
+// Two nodes that share one pool (the nonce each reports counts the transactions sent to either).
+func sharedPoolNodes(t *testing.T) (first, backup *stubNode, chain *RealChain) {
+	t.Helper()
+	first, backup = scriptedNode(t), scriptedNode(t)
+	count := func([]json.RawMessage) any {
+		return hexutil.EncodeUint64(stubGuardNonce + uint64(len(first.raw)+len(backup.raw)))
+	}
+	first.on("eth_getTransactionCount", count)
+	backup.on("eth_getTransactionCount", count)
+	c1, _ := rpc.Dial(first.srv.URL)
+	c2, _ := rpc.Dial(backup.srv.URL)
+	key, _ := crypto.GenerateKey()
+	chain, err := NewChain(context.Background(), []*rpc.Client{c1, c2}, stubConfig(t), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return first, backup, chain
+}
+
+// M1: with a backup node, a send whose answer is lost on the first node must NOT be run again on the backup: the backup would
+// read the pending nonce (which counts the first node's transaction) and sign a second protect at the next nonce.
+func TestBackup_aLostSendAnswerOnTheFirstNode_isNotSentAgainOnTheBackup(t *testing.T) {
+	first, backup, chain := sharedPoolNodes(t)
+	first.loseSendAnswer = true // the first node keeps the transaction and its answer is lost
+	sent, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	var u *UnconfirmedSend
+	if !errors.As(err, &u) {
+		t.Fatalf("err %v nonce %d, want an UnconfirmedSend", err, sent.Nonce)
+	}
+	if len(first.raw) != 1 || len(backup.raw) != 0 {
+		t.Fatalf("signed nonces: first node %d transactions, backup %d: want only the first node's, at nonce %d", len(first.raw), len(backup.raw), stubGuardNonce)
+	}
+	if sent.Nonce != stubGuardNonce || sent.Hash != decodeRaw(t, first.raw[0]).Hash() {
+		t.Errorf("returned nonce %d hash %s: want the first node's transaction", sent.Nonce, sent.Hash)
+	}
+}
+
+// M1, the other shape: the backup would refuse (a JSON-RPC error). The refusal must not replace the UnconfirmedSend, or
+// nothing would be tracked.
+func TestBackup_theBackupRefusing_doesNotHideTheUnconfirmedSend(t *testing.T) {
+	first, backup, chain := sharedPoolNodes(t)
+	first.loseSendAnswer = true
+	backup.on("eth_sendRawTransaction", func([]json.RawMessage) any { return rpcFail{-32003, "nonce too low"} })
+	_, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	var u *UnconfirmedSend
+	if !errors.As(err, &u) {
+		t.Fatalf("err %v, want the UnconfirmedSend, not the backup's refusal", err)
+	}
+}
+
+// Failover still works: a send the first node clearly refuses (a JSON-RPC answer) goes to the backup, once.
+func TestBackup_aClearRefusalOnTheFirstNode_stillFailsOverToTheBackup(t *testing.T) {
+	first, backup, chain := sharedPoolNodes(t)
+	first.on("eth_sendRawTransaction", func([]json.RawMessage) any { return rpcFail{-32003, "insufficient funds"} })
+	sent, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	if err != nil {
+		t.Fatalf("the backup did not take the send: %v", err)
+	}
+	if len(backup.raw) != 1 || sent.Hash != decodeRaw(t, backup.raw[0]).Hash() {
+		t.Errorf("backup holds %d transactions", len(backup.raw))
+	}
+}
