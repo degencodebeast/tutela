@@ -57,6 +57,22 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.gasLimit = uint64(head.GasLimit)
+	// A scenario starts from the fork's normal mining and block gas limit; if an earlier test left them changed, say so at once.
+	var automine bool
+	if err := client.CallContext(ctx, &automine, "anvil_getAutomine"); err == nil && !automine {
+		t.Fatal("the fork starts this test with automine off: an earlier test left it so")
+	}
+	if e.gasLimit < 10_000_000 {
+		t.Fatalf("the fork starts this test with a block gas limit of %d: an earlier test left it low", e.gasLimit)
+	}
+	// Put the mining mode and the gas limit back when the test ends, also when it fails or times out. Registered here, right
+	// after they are read, so it runs before the snapshot is reverted.
+	t.Cleanup(func() {
+		bg := context.Background()
+		_ = client.CallContext(bg, nil, "evm_setBlockGasLimit", e.gasLimit)
+		_ = client.CallContext(bg, nil, "evm_setAutomine", true)
+		_ = client.CallContext(bg, nil, "evm_setIntervalMining", 1)
+	})
 	usdcOut, err := m.OraclePriceOf(ctx, loan.USDCReserve)
 	if err != nil {
 		t.Fatal(err)
