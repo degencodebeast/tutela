@@ -140,34 +140,36 @@ contract GuardHandler is Test {
 
 /// Seam 1 invariants on the local copy of Base (scripts/start-fork.sh), at the pinned block in config/tutela.json,
 /// with the real guard and its real NVDAc pool (stock stand-in). A 1,000 NVDAc loan under its trigger with a
-/// 2,000 USDC slice cap and a 15 NVDAc allowance cap: a bit over one full-cap protect's stock (about 13.7 NVDAc), so
-/// a second protect meets the guard's allowance limit, and two protects in one window can still pass the slice cap
-/// if the budget check fails. The handler moves the price and time and calls protect.
-/// Fixed run count: 16 runs of depth 12 (R14, R11, R2).
-contract TutelaGuardInvariantForkTest is GuardFork {
+/// 2,000 USDC slice cap; the handler moves the price and time and calls protect. Each contract below sets the
+/// allowance cap its invariants need. Fixed run count: 16 runs of depth 12 (R14, R11, R2).
+abstract contract GuardInvariantSetup is GuardFork {
     uint256 constant CAP = 2_000e6;
-    uint256 constant ALLOWANCE_CAP = 15e8;
 
     GuardHandler handler;
     TutelaGuard.Rule ruleAtStart;
+
+    function _allowanceCap() internal pure virtual returns (uint256);
 
     function setUp() public override {
         super.setUp();
         guard = _deployGuard(_caps(CAP));
         _openLoan(NVDAC, 1_000e8, 1.5e18);
-        _setup(NVDAC, ALLOWANCE_CAP);
+        _setup(NVDAC, _allowanceCap());
         _priceFallsTo(NVDAC, 1.08e18);
         ruleAtStart = guard.ruleOf(borrower);
         handler = new GuardHandler(guard, borrower, deployer);
         targetContract(address(handler));
     }
+}
 
-    /// forge-config: default.invariant.runs = 16
-    /// forge-config: default.invariant.depth = 12
-    /// forge-config: default.invariant.fail-on-revert = false
-    function invariant_guardHoldsNoTokens() public view {
-        assertEq(IERC20(USDC).balanceOf(address(guard)), 0, "no USDC");
-        assertEq(IERC20(LOAN.getReserve(NVDAC).underlying).balanceOf(address(guard)), 0, "no stock");
+/// The allowance and the preview. An 11 NVDAc allowance cap, under one full-cap protect's stock (about 13.7 NVDAc;
+/// the guard's own first plan stops at about 10.8), so the guard's allowance limit binds on the first protect with
+/// an amount above about 1,610 USDC.
+contract TutelaGuardAllowanceInvariantForkTest is GuardInvariantSetup {
+    uint256 constant ALLOWANCE_CAP = 11e8;
+
+    function _allowanceCap() internal pure override returns (uint256) {
+        return ALLOWANCE_CAP;
     }
 
     /// forge-config: default.invariant.runs = 16
@@ -183,6 +185,22 @@ contract TutelaGuardInvariantForkTest is GuardFork {
     /// forge-config: default.invariant.fail-on-revert = false
     function invariant_aProtectGoesThroughWhenItsPreviewDoes() public view {
         assertFalse(handler.previewPassedProtectReverted(), "no protect reverted after its preview passed");
+    }
+}
+
+/// Tokens, the window budget and cooldown, and the settings. A 500 NVDAc allowance cap, far over the run's protects,
+/// so the allowance never stops two protects in one window from passing the slice cap if the budget check fails.
+contract TutelaGuardInvariantForkTest is GuardInvariantSetup {
+    function _allowanceCap() internal pure override returns (uint256) {
+        return 500e8;
+    }
+
+    /// forge-config: default.invariant.runs = 16
+    /// forge-config: default.invariant.depth = 12
+    /// forge-config: default.invariant.fail-on-revert = false
+    function invariant_guardHoldsNoTokens() public view {
+        assertEq(IERC20(USDC).balanceOf(address(guard)), 0, "no USDC");
+        assertEq(IERC20(LOAN.getReserve(NVDAC).underlying).balanceOf(address(guard)), 0, "no stock");
     }
 
     /// forge-config: default.invariant.runs = 16
