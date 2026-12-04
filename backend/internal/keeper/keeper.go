@@ -261,6 +261,7 @@ func (k *Keeper) handle(ctx context.Context, head Head, lr LoanRead, par **Param
 		return nil, errors.New("the batched read failed for this loan")
 	}
 	if !lr.Active {
+		k.logf("loan %s: its rule is off now; the keeper stops watching it", b.Hex())
 		delete(k.watched, b)
 		delete(k.state, b)
 		return nil, nil
@@ -435,6 +436,7 @@ func (k *Keeper) refused(s *loanState, head Head, b common.Address, br BorrowerR
 		k.logf("loan %s: the guard says the health factor is at or above the trigger now; nothing to protect", b.Hex())
 		*s = loanState{status: Status{Kind: KindWatching}}
 	case res.Name == "RuleOff":
+		k.logf("loan %s: the guard says there is no rule on; the keeper stops watching it", b.Hex())
 		delete(k.watched, b)
 		delete(k.state, b)
 	case res.Name == "RepayBelowMinimum" && left.Cmp(p.MinRepay) < 0:

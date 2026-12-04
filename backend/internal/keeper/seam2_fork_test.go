@@ -548,7 +548,7 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 	e.tick(t) // sends, and the transaction waits in the pool
 	first := e.pending(t)
 	if len(first) != 1 || uint64(first[0].Nonce) != nonce0 {
-		t.Fatalf("pool %+v, want one keeper transaction at nonce %d; raw: %s", first, nonce0, e.poolDump())
+		t.Fatalf("pool %+v, want one keeper transaction at nonce %d; raw: %s; keeper log:\n%s", first, nonce0, e.poolDump(), e.rig.Logs.Text())
 	}
 	// A base fee far above the transaction's fee cap: blocks are mined, the transaction is not included.
 	if err := e.client.CallContext(e.ctx, nil, "anvil_setNextBlockBaseFeePerGas", hexutil.EncodeBig(big.NewInt(5e9))); err != nil {
@@ -558,7 +558,7 @@ func TestSeam2_heldSend_isReplacedAtTheSameNonce_neverSentAgain(t *testing.T) {
 		e.mine(t)
 		e.tick(t)
 		if p := e.pending(t); len(p) != 1 || uint64(p[0].Nonce) != nonce0 {
-			t.Fatalf("pool %+v during the hold: want one live transaction at nonce %d; raw: %s; nonce now %d", p, nonce0, e.poolDump(), e.nonce(t))
+			t.Fatalf("pool %+v during the hold: want one live transaction at nonce %d; raw: %s; nonce now %d; keeper log:\n%s", p, nonce0, e.poolDump(), e.nonce(t), e.rig.Logs.Text())
 		}
 	}
 	if len(e.receipts(t, b)) != 0 {
