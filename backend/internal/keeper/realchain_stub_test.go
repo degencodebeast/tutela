@@ -618,3 +618,48 @@ func TestReplace_estimatesAtTheHeadBlock_notThePendingState(t *testing.T) {
 		t.Errorf("%d transactions sent, want the first and its replacement", len(n.raw))
 	}
 }
+
+// RealChain level: the node keeps the transaction but the answer fails with a transport error. Send returns the signed hash and
+// the nonce with an UnconfirmedSend error, so the keeper can track it. A refusal the node answers (a JSON-RPC error) is not
+// ambiguous: nothing was taken.
+func TestSend_aTransportErrorAfterTheNodeKeptIt_returnsTheSignedHashAndNonce(t *testing.T) {
+	chain, n := stubChain(t)
+	n.mu.Lock()
+	delete(n.answers, "eth_sendRawTransaction")
+	n.answers["eth_sendRawTransaction"] = func([]json.RawMessage) any { return nil }
+	n.mu.Unlock()
+	// The stub records the raw transaction before it answers; an HTTP 500 answer is a transport error to the client.
+	srv := n.srv.Config.Handler
+	n.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		if bytes.Contains(body, []byte("eth_sendRawTransaction")) {
+			srv.ServeHTTP(httptest.NewRecorder(), r) // the node takes it...
+			w.WriteHeader(http.StatusBadGateway)     // ...and the answer is lost
+			return
+		}
+		srv.ServeHTTP(w, r)
+	})
+	sent, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	var u *UnconfirmedSend
+	if !errors.As(err, &u) {
+		t.Fatalf("err %v, want an UnconfirmedSend", err)
+	}
+	if len(n.raw) != 1 {
+		t.Fatalf("%d transactions reached the node", len(n.raw))
+	}
+	tx := decodeRaw(t, n.raw[0])
+	if sent.Hash != tx.Hash() || sent.Nonce != tx.Nonce() || u.Sent.Hash != sent.Hash {
+		t.Errorf("returned hash %s nonce %d, the node holds %s nonce %d", sent.Hash, sent.Nonce, tx.Hash(), tx.Nonce())
+	}
+}
+
+func TestSend_aJSONRPCRefusal_isNotAmbiguous_nothingIsTracked(t *testing.T) {
+	chain, n := stubChain(t)
+	n.on("eth_sendRawTransaction", func([]json.RawMessage) any { return rpcFail{-32003, "nonce too low"} })
+	sent, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	var u *UnconfirmedSend
+	if err == nil || errors.As(err, &u) || sent.Hash != (common.Hash{}) {
+		t.Errorf("sent %+v err %v: a refusal the node answered must not be tracked as in flight", sent, err)
+	}
+}

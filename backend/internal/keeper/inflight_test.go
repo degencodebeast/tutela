@@ -747,3 +747,41 @@ func TestRestart_everyCancelFails_noProtectIsSent_thenTheCancelIsRetriedAndThePr
 		t.Errorf("sent %d after the gap cleared, want the protect", len(r.f.sent))
 	}
 }
+
+// L1: a send whose answer is lost (a timeout, a reset). The node may hold the transaction. The keeper tracks the signed
+// transaction at its nonce and sends nothing at the next nonce while that one is unresolved: one live protect, at nonce 0.
+func TestSend_theAnswerIsLost_oneLiveProtect_noSecondSendAtTheNextNonce(t *testing.T) {
+	r := newRig(t)
+	b := addr(1)
+	r.f.under(b)
+	r.f.sendLost = true
+	r.f.hold = true // the node holds it and has not mined it
+	r.ticks(8, 2)
+	if len(r.f.sent) != 1 {
+		t.Fatalf("%d protect sends accepted by the node (nonces 0 to %d): one live protect only", len(r.f.sent), len(r.f.sent)-1)
+	}
+	if !r.k.busy() {
+		t.Error("the keeper does not track the unconfirmed transaction as in flight")
+	}
+	// It mines: recorded as the protect, and the account is free.
+	r.f.hold = false
+	r.f.sendLost = false
+	r.tick(2)
+	if r.k.busy() || r.k.Status(b).Kind != KindProtected {
+		t.Errorf("busy %v status %+v", r.k.busy(), r.k.Status(b))
+	}
+}
+
+// The node does not have the transaction (the send never arrived): after two blocks the keeper sends it again at the SAME
+// nonce (a replacement), never at nonce + 1.
+func TestSend_theAnswerIsLost_andTheNodeHasNothing_isResentAtTheSameNonce(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.sendLost = true
+	r.f.hold = true
+	r.f.dropped = true // the node never got it
+	r.ticks(3, 2)
+	if len(r.f.sent) != 1 || len(r.f.replaced) != 1 || r.f.fees[0].Nonce != 0 {
+		t.Errorf("sends %d replacements %d: want one send at nonce 0 and one resend at nonce 0", len(r.f.sent), len(r.f.replaced))
+	}
+}

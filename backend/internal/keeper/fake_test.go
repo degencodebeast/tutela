@@ -46,6 +46,7 @@ type fakeChain struct {
 	maxCost      *big.Int // total cost cap: 1,000,000 gas x the next fee cap; nil is no cap
 	receiptReads int
 	onLoans      func() // runs when Loans is read (a transaction can mine between two reads)
+	sendLost     bool   // Send signs and the node keeps the transaction, but the answer is lost
 	noncesErr    error  // the nonce read fails
 	cancelErr    error  // every restart cancel fails
 	autoAdvance  bool   // each Head read is a new block, as a running chain gives
@@ -152,6 +153,9 @@ func (f *fakeChain) Send(_ context.Context, b common.Address, zero bool, max *bi
 	s := f.newSent(f.pending, nil)
 	f.pending++
 	f.nonceOf[s.Hash] = s.Nonce
+	if f.sendLost {
+		return s, &UnconfirmedSend{Sent: s, Err: errors.New("read: connection reset")}
+	}
 	return s, nil
 }
 func (f *fakeChain) Replace(_ context.Context, prev Sent, b common.Address, zero bool, max *big.Int) (Sent, error) {

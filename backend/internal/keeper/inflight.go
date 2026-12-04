@@ -54,6 +54,13 @@ func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
 		k.decisions[p.borrower] = fmt.Sprintf("protect ready, waits behind loan %s (one protect in flight per keeper account)", first.borrower.Hex())
 	}
 	sent, err := k.chain.Send(ctx, first.borrower, first.zeroTip, first.maxRepay)
+	var unconfirmed *UnconfirmedSend
+	if errors.As(err, &unconfirmed) && sent.Hash != (common.Hash{}) {
+		// The answer did not come back; the node may hold the transaction. Track it at its nonce: no new protect goes out above
+		// it. The normal path then decides: the node knows it (wait, replace, cancel) or it does not (resend at the SAME nonce).
+		k.logf("loan %s: the send of nonce %d was not confirmed (%v); tracking it and sending nothing above it", first.borrower.Hex(), sent.Nonce, unconfirmed.Err)
+		err = nil
+	}
 	if err != nil {
 		k.logf("loan %s: send refused, trying again next block: %v", first.borrower.Hex(), err)
 		if (errors.Is(err, ErrCostCap) || errors.Is(err, ErrL1FeeUnreadable)) && !k.capAlerted {
@@ -158,6 +165,11 @@ func (k *Keeper) sendReplacement(ctx context.Context, head Head, in *inflight, p
 	case errors.Is(err, ErrCostCap):
 		k.stuckInflight(ctx, in, "the next bump would push the total cost of the transaction over the cost cap")
 	case err != nil:
+		var u *UnconfirmedSend
+		if errors.As(err, &u) && next.Hash != (common.Hash{}) { // the node may hold it: its receipt can still come
+			in.hashes = append(in.hashes, sentHash{next.Hash, in.cancel})
+			in.sent = next
+		}
 		k.logf("loan %s: cannot replace the transaction at nonce %d: %v", b.Hex(), in.sent.Nonce, err)
 	default:
 		what := "replaced with a higher fee"

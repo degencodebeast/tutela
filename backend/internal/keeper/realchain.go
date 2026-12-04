@@ -123,6 +123,10 @@ func (c *RealChain) do(ctx context.Context, fn func(context.Context, *ethclient.
 			break
 		}
 	}
+	var u *UnconfirmedSend
+	if errors.As(err, &u) { // keep the signed transaction's hash and nonce; the error text stays free of the address
+		return &UnconfirmedSend{Sent: u.Sent, Err: rpcerr.Safe(u.Err)}
+	}
 	return rpcerr.Safe(err)
 }
 
@@ -598,11 +602,29 @@ func (c *RealChain) sendPlan(ctx context.Context, e *ethclient.Client, p txPlan)
 	if err != nil {
 		return Sent{}, err
 	}
+	sent := Sent{Hash: tx.Hash(), Nonce: p.nonce, TipCap: p.tip, FeeCap: p.feeCap, Gas: p.gas, L1Fee: p.l1, BaseFee: p.baseFee, Bumps: p.bumps}
 	if err := e.SendTransaction(ctx, tx); err != nil {
-		return Sent{}, err
+		var answer rpc.Error
+		var httpErr rpc.HTTPError
+		if errors.As(err, &answer) && !errors.As(err, &httpErr) { // an HTTP failure is not an answer from the node's pool
+			return Sent{}, err // the node answered with a refusal: the transaction was not taken
+		}
+		// A timeout, a reset or a bad answer: the node may have kept the transaction. The hash is known (it is signed here), so
+		// the caller tracks it at this nonce and never sends at the next one while it is unresolved.
+		return sent, &UnconfirmedSend{Sent: sent, Err: err}
 	}
-	return Sent{Hash: tx.Hash(), Nonce: p.nonce, TipCap: p.tip, FeeCap: p.feeCap, Gas: p.gas, L1Fee: p.l1, BaseFee: p.baseFee, Bumps: p.bumps}, nil
+	return sent, nil
 }
+
+// UnconfirmedSend is a send whose answer did not come back (a timeout, a reset): the node may or may not hold the signed
+// transaction. Sent carries its hash and nonce.
+type UnconfirmedSend struct {
+	Sent Sent
+	Err  error
+}
+
+func (u *UnconfirmedSend) Error() string { return "the send was not confirmed: " + u.Err.Error() }
+func (u *UnconfirmedSend) Unwrap() error { return u.Err }
 
 // withPlan plans on a node and runs f; a cap or L1 refusal is not retried on the backup node.
 func (c *RealChain) withPlan(ctx context.Context, prev *Sent, scale int64, to common.Address, data []byte, transfer bool, f func(ctx context.Context, e *ethclient.Client, p txPlan) (Sent, error)) (Sent, error) {
@@ -621,6 +643,10 @@ func (c *RealChain) withPlan(ctx context.Context, prev *Sent, scale int64, to co
 		return err
 	})
 	if err != nil {
+		var u *UnconfirmedSend
+		if errors.As(err, &u) {
+			return u.Sent, err
+		}
 		return Sent{}, err
 	}
 	if refused != nil {
