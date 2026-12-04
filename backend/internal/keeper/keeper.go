@@ -77,6 +77,7 @@ type Keeper struct {
 	lowGas      bool
 	lastBeat    time.Time
 	inflight    *inflight
+	capAlerted  bool
 	recovery    []*recovering
 	recovered   bool
 }

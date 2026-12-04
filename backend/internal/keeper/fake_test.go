@@ -45,6 +45,7 @@ type fakeChain struct {
 	cancels      []Sent
 	maxCost      *big.Int // total cost cap: 1,000,000 gas x the next fee cap; nil is no cap
 	receiptReads int
+	sendErr      error
 }
 
 type simCall struct {
@@ -126,6 +127,9 @@ func (f *fakeChain) newSent(nonce uint64, prev *Sent) Sent {
 
 // Send takes the next nonce of the account, as a node's pending count does.
 func (f *fakeChain) Send(_ context.Context, b common.Address, zero bool, max *big.Int) (Sent, error) {
+	if f.sendErr != nil {
+		return Sent{}, f.sendErr
+	}
 	f.sent = append(f.sent, simCall{b, zero, new(big.Int).Set(max)})
 	s := f.newSent(f.pending, nil)
 	f.pending++

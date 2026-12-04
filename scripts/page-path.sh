@@ -71,8 +71,7 @@ KEEPER_KEY_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tutela-keeper-key-XXXXXX")"
 KEEPER_KEY_FILE="$KEEPER_KEY_DIR/keeper.key"
 export KEEPER_KEY_FILE
 backend/bin/stage -keeper-key-file "$KEEPER_KEY_FILE" > /dev/null
-# Anvil suggests a priority fee of 1 gwei (Base: about 0.001), so the fork run raises the keeper's cost cap of one transaction.
-KEEPER_OUT="$(TUTELA_KEEPER_MAX_COST_WEI=20000000000000000 backend/bin/keeper -once)"
+KEEPER_OUT="$(backend/bin/keeper -once)"
 backend/bin/stage -remove-keeper-key "$KEEPER_KEY_FILE"   # the key file is deleted by Go code
 KEEPER_KEY_FILE=
 echo "$KEEPER_OUT"

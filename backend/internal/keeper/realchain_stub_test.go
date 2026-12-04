@@ -181,7 +181,9 @@ func TestSimulate_andSend_useTheSameCallData(t *testing.T) {
 			To    string `json:"to"`
 		}
 		_ = json.Unmarshal(p[0], &m)
-		simulated = m.Data + m.Input
+		if common.HexToAddress(m.To) == cfg.Guard { // not the gas price oracle's L1 fee read
+			simulated = m.Data + m.Input
+		}
 		return "0x"
 	})
 	client, _ := rpc.Dial(n.srv.URL)
@@ -395,5 +397,47 @@ func TestTick_aHungLogQuery_endsWithinTheDeadline_andTheNextCycleRuns(t *testing
 	}
 	if beats.n != 1 {
 		t.Errorf("heartbeats %d after the next, healthy cycle", beats.n)
+	}
+}
+
+// Anvil suggests a 1 gwei priority fee. With the default cost cap the first send is not refused: the fee cap is held down to
+// what the cap allows, (cap - L1 fee) / gas limit, and the tip under it.
+func TestSend_aHighSuggestedTip_isClamped_notRefused_atTheDefaultCap(t *testing.T) {
+	chain, n := stubChain(t)
+	n.value("eth_maxPriorityFeePerGas", "0x3b9aca00") // 1 gwei, as Anvil suggests
+	// A scripted L1 data fee of 1e13 wei from the gas price oracle.
+	n.on("eth_call", func([]json.RawMessage) any {
+		return "0x" + common.Bytes2Hex(common.LeftPadBytes(big.NewInt(1e13).Bytes(), 32))
+	})
+	if _, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1)); err != nil {
+		t.Fatalf("the send was refused: %v", err)
+	}
+	tx := decodeRaw(t, n.raw[0])
+	want := new(big.Int).Div(new(big.Int).Sub(DefaultMaxCostWei, big.NewInt(1e13)), big.NewInt(DefaultGasLimit))
+	if tx.GasFeeCap().Cmp(want) != 0 || tx.Gas() != DefaultGasLimit {
+		t.Errorf("fee cap %s gas %d, want the cap %s (the default cap less the L1 fee, over the gas limit)", tx.GasFeeCap(), tx.Gas(), want)
+	}
+	if tx.GasTipCap().Cmp(tx.GasFeeCap()) > 0 {
+		t.Errorf("tip %s above the fee cap %s", tx.GasTipCap(), tx.GasFeeCap())
+	}
+	if total := new(big.Int).Add(new(big.Int).Mul(tx.GasFeeCap(), big.NewInt(int64(tx.Gas()))), big.NewInt(1e13)); total.Cmp(DefaultMaxCostWei) > 0 {
+		t.Errorf("total cost %s over the cap", total)
+	}
+}
+
+// The base fee alone already passes the cap: the send is refused with ErrBaseFeeAboveCap and nothing is sent.
+func TestSend_baseFeeAboveTheCap_isRefused_withTheReason_nothingSent(t *testing.T) {
+	chain, n := stubChain(t)
+	n.mu.Lock()
+	blk := n.answers["eth_getBlockByNumber"](nil).(map[string]any)
+	n.mu.Unlock()
+	blk["baseFeePerGas"] = "0x4c4b400" // 80,000,000 wei: x 5,000,000 gas = 4e14, over the 3e14 cap
+	n.value("eth_getBlockByNumber", blk)
+	_, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+	if !errors.Is(err, ErrBaseFeeAboveCap) || !errors.Is(err, ErrCostCap) || !strings.Contains(err.Error(), "the cost cap is below the base fee") {
+		t.Fatalf("err %v", err)
+	}
+	if len(n.raw) != 0 {
+		t.Error("a transaction was sent")
 	}
 }

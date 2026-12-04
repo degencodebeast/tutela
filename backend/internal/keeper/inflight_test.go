@@ -311,3 +311,41 @@ func TestInFlight_receiptReadFails_isLoggedNotCounted(t *testing.T) {
 		t.Errorf("status %+v", s)
 	}
 }
+
+// The cost cap is below the base fee: every send is refused and logged with its reason, and the keeper tries again each
+// block, but raises ONE alert for the whole episode. After a send goes through, a new episode alerts again.
+func TestSend_refusedByTheCostCap_logsEachRefusal_oneAlertPerEpisode(t *testing.T) {
+	r := newRig(t)
+	r.f.under(addr(1))
+	r.f.sendErr = ErrBaseFeeAboveCap
+	r.ticks(5, 2)
+	if len(r.f.sent) != 0 {
+		t.Fatal("sent while refused")
+	}
+	if len(r.alerts.got) != 1 || r.alerts.got[0].Kind != AlertProtectStuck || !strings.Contains(r.alerts.got[0].Text, "the cost cap is below the base fee") {
+		t.Fatalf("alerts %+v, want one alert with the reason", r.alerts.got)
+	}
+	refusals := 0
+	for _, l := range r.logs {
+		if strings.Contains(l, "send refused") && strings.Contains(l, "cost cap is below the base fee") {
+			refusals++
+		}
+	}
+	if refusals != 5 {
+		t.Errorf("%d refusals logged in 5 blocks, want one per block", refusals)
+	}
+	// The cap clears, the send goes through; a later refusal is a new episode.
+	r.f.sendErr = nil
+	r.tick(2)
+	if len(r.f.sent) != 1 {
+		t.Fatalf("sent %d", len(r.f.sent))
+	}
+	r.f.sendErr = ErrBaseFeeAboveCap
+	lr := r.f.loans[addr(1)]
+	lr.HealthFactor = big.NewInt(1.05e18)
+	r.f.loans[addr(1)] = lr
+	r.ticks(3, 2)
+	if len(r.alerts.got) != 2 {
+		t.Errorf("alerts %d, want a second one for the new episode", len(r.alerts.got))
+	}
+}

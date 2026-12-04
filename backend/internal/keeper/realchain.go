@@ -406,12 +406,12 @@ const DefaultCallTimeout = 20 * time.Second
 // SetCallTimeout sets the deadline of each chain call.
 func (c *RealChain) SetCallTimeout(d time.Duration) { c.callTimeout = d }
 
-// DefaultMaxCostWei is the most one transaction may cost the keeper in gas at its fee cap: gas limit x maxFeePerGas.
+// DefaultMaxCostWei is the most one transaction may cost the keeper: gas limit x maxFeePerGas plus the L1 data fee.
 // 3e14 wei = 0.0003 ETH, about $0.51 at 1,689.45 USD per ETH (the Chainlink ETH/USD feed at the pinned fork block).
-// Base's separate L1 data fee is not in it (about 5e8 wei on a protect, under 0.2% of the cap).
+// The L1 data fee (about 5e8 wei on a protect, under 0.2% of the cap) is taken off the cap before the fee cap is set.
 var DefaultMaxCostWei = big.NewInt(3e14)
 
-// SetMaxCostWei sets the cap on the total cost of one transaction (gas x maxFeePerGas, in wei).
+// SetMaxCostWei sets the cap on the total cost of one transaction: gas x maxFeePerGas plus Base's L1 data fee, in wei.
 func (c *RealChain) SetMaxCostWei(v *big.Int) { c.maxCost = new(big.Int).Set(v) }
 
 // bump raises a fee by 12.5% and one unit, so a replacement clears the node's minimum (10% on op-geth).
@@ -421,9 +421,38 @@ func bump(v *big.Int) *big.Int {
 	return out.Add(out, big.NewInt(1))
 }
 
-// fees picks the tip and the fee cap for a transaction: the node's suggestion, or, for a replacement of prev, at least
-// prev's both fees raised by 12.5%. scale multiplies both (restart cancels). A total cost (gas x fee cap) above the limit is ErrCostCap.
-func (c *RealChain) fees(ctx context.Context, e *ethclient.Client, prev *Sent, scale int64, gas uint64) (tip, feeCap *big.Int, err error) {
+// ErrBaseFeeAboveCap is an ErrCostCap: the current base fee alone, times the gas plus the L1 data fee, already passes the cap.
+var ErrBaseFeeAboveCap = fmt.Errorf("%w: the cost cap is below the base fee", ErrCostCap)
+
+var gasPriceOracle = common.HexToAddress("0x420000000000000000000000000000000000000F")
+
+var oracleABI = func() abi.ABI {
+	a, err := abi.JSON(strings.NewReader(`[{"type":"function","name":"getL1Fee","stateMutability":"view","inputs":[{"name":"_data","type":"bytes"}],"outputs":[{"name":"","type":"uint256"}]}]`))
+	if err != nil {
+		panic(err)
+	}
+	return a
+}()
+
+// l1Fee is Base's L1 data fee for this call data, from the gas price oracle. A node without the oracle gives 0.
+func l1Fee(ctx context.Context, e *ethclient.Client, data []byte) *big.Int {
+	in, err := oracleABI.Pack("getL1Fee", data)
+	if err != nil {
+		return new(big.Int)
+	}
+	out, err := e.CallContract(ctx, ethereum.CallMsg{To: &gasPriceOracle, Data: in}, nil)
+	if err != nil || len(out) != 32 {
+		return new(big.Int)
+	}
+	return new(big.Int).SetBytes(out)
+}
+
+// fees picks the tip and the fee cap for a transaction of gas units and this call data. The fee cap is the node's
+// suggestion (2 x base fee + tip) held down to what the cost cap allows: (cap - L1 fee) / gas. The tip is held under the
+// fee cap. So a high suggested tip never refuses a send. It refuses (ErrBaseFeeAboveCap) only when the base fee alone
+// already passes the cap. For a replacement of prev both fees are at least 12.5% higher; if that passes the cap it is
+// ErrCostCap. scale multiplies the suggestion (restart cancels).
+func (c *RealChain) fees(ctx context.Context, e *ethclient.Client, prev *Sent, scale int64, gas uint64, data []byte) (tip, feeCap *big.Int, err error) {
 	head, err := e.HeaderByNumber(ctx, nil)
 	if err != nil {
 		return nil, nil, err
@@ -435,19 +464,31 @@ func (c *RealChain) fees(ctx context.Context, e *ethclient.Client, prev *Sent, s
 	if scale > 1 {
 		tip, feeCap = new(big.Int).Mul(tip, big.NewInt(scale)), new(big.Int).Mul(feeCap, big.NewInt(scale))
 	}
+	budget := new(big.Int).Sub(c.maxCost, l1Fee(ctx, e, data))
+	allowed := new(big.Int).Div(budget, new(big.Int).SetUint64(gas)) // the highest fee cap the cost cap allows
+	if budget.Sign() <= 0 || allowed.Cmp(head.BaseFee) < 0 {
+		return nil, nil, ErrBaseFeeAboveCap
+	}
+	if feeCap.Cmp(allowed) > 0 {
+		feeCap = allowed
+	}
+	if tip.Cmp(feeCap) > 0 {
+		tip = new(big.Int).Set(feeCap)
+	}
 	if prev != nil {
-		if b := bump(prev.TipCap); b.Cmp(tip) > 0 {
-			tip = b
+		wantTip, wantCap := bump(prev.TipCap), bump(prev.FeeCap)
+		if wantCap.Cmp(allowed) > 0 {
+			return nil, nil, ErrCostCap
 		}
-		if b := bump(prev.FeeCap); b.Cmp(feeCap) > 0 {
-			feeCap = b
+		if wantTip.Cmp(tip) > 0 {
+			tip = wantTip
 		}
-	}
-	if feeCap.Cmp(tip) < 0 {
-		feeCap = new(big.Int).Set(tip)
-	}
-	if new(big.Int).Mul(feeCap, new(big.Int).SetUint64(gas)).Cmp(c.maxCost) > 0 {
-		return nil, nil, ErrCostCap
+		if wantCap.Cmp(feeCap) > 0 {
+			feeCap = wantCap
+		}
+		if tip.Cmp(feeCap) > 0 {
+			tip = new(big.Int).Set(feeCap)
+		}
 	}
 	return tip, feeCap, nil
 }
@@ -467,13 +508,13 @@ func (c *RealChain) sign(ctx context.Context, e *ethclient.Client, nonce uint64,
 }
 
 // withFees runs one send on a node, translating the cap refusal so it is not retried on the backup.
-func (c *RealChain) withFees(ctx context.Context, prev *Sent, scale int64, gas uint64, f func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error)) (Sent, error) {
+func (c *RealChain) withFees(ctx context.Context, prev *Sent, scale int64, gas uint64, data []byte, f func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error)) (Sent, error) {
 	var out Sent
-	var capped bool
+	var capped error
 	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) error {
-		tip, feeCap, err := c.fees(ctx, e, prev, scale, gas)
+		tip, feeCap, err := c.fees(ctx, e, prev, scale, gas, data)
 		if errors.Is(err, ErrCostCap) {
-			capped = true
+			capped = err
 			return nil
 		}
 		if err != nil {
@@ -485,8 +526,8 @@ func (c *RealChain) withFees(ctx context.Context, prev *Sent, scale int64, gas u
 	if err != nil {
 		return Sent{}, err
 	}
-	if capped {
-		return Sent{}, ErrCostCap
+	if capped != nil {
+		return Sent{}, capped
 	}
 	return out, nil
 }
@@ -498,7 +539,7 @@ func (c *RealChain) Send(ctx context.Context, b common.Address, zeroTip bool, ma
 	if err != nil {
 		return Sent{}, err
 	}
-	return c.withFees(ctx, nil, 1, c.gasLimit, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+	return c.withFees(ctx, nil, 1, c.gasLimit, data, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		nonce, err := e.PendingNonceAt(ctx, c.from)
@@ -514,7 +555,7 @@ func (c *RealChain) Replace(ctx context.Context, prev Sent, b common.Address, ze
 	if err != nil {
 		return Sent{}, err
 	}
-	return c.withFees(ctx, &prev, 1, c.gasLimit, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+	return c.withFees(ctx, &prev, 1, c.gasLimit, data, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
 		return c.sign(ctx, e, prev.Nonce, c.cfg.Guard, data, c.gasLimit, tip, feeCap)
 	})
 }
@@ -523,13 +564,13 @@ func (c *RealChain) Replace(ctx context.Context, prev Sent, b common.Address, ze
 const cancelGas = 21_000
 
 func (c *RealChain) Cancel(ctx context.Context, prev Sent) (Sent, error) {
-	return c.withFees(ctx, &prev, 1, cancelGas, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+	return c.withFees(ctx, &prev, 1, cancelGas, nil, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
 		return c.sign(ctx, e, prev.Nonce, c.from, nil, cancelGas, tip, feeCap)
 	})
 }
 
 func (c *RealChain) CancelNonce(ctx context.Context, nonce uint64, attempt int) (Sent, error) {
-	return c.withFees(ctx, nil, int64(2)<<attempt, cancelGas, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
+	return c.withFees(ctx, nil, int64(2)<<attempt, cancelGas, nil, func(ctx context.Context, e *ethclient.Client, tip, feeCap *big.Int) (Sent, error) {
 		return c.sign(ctx, e, nonce, c.from, nil, cancelGas, tip, feeCap)
 	})
 }

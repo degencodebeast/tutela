@@ -51,9 +51,15 @@ func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
 	}
 	sent, err := k.chain.Send(ctx, first.borrower, first.zeroTip, first.maxRepay)
 	if err != nil {
-		k.logf("loan %s: send failed, trying again next block: %v", first.borrower.Hex(), err)
+		k.logf("loan %s: send refused, trying again next block: %v", first.borrower.Hex(), err)
+		if errors.Is(err, ErrCostCap) && !k.capAlerted {
+			// One alert for the whole episode, not one per block; it clears when a send goes through.
+			k.capAlerted = true
+			k.alert(ctx, Alert{Kind: AlertProtectStuck, Borrower: first.borrower, Text: fmt.Sprintf("Protect cannot be sent for %s: %v. The keeper tries again each block.", first.borrower.Hex(), err)})
+		}
 		return
 	}
+	k.capAlerted = false
 	k.inflight = &inflight{plan: first, sent: sent, hashes: []sentHash{{hash: sent.Hash}}, sentBlock: head.Number}
 	s := k.st(first.borrower)
 	s.status = Status{Kind: KindWaiting, Detail: "protect sent, waiting for the receipt", Failures: s.status.Failures}
@@ -122,6 +128,8 @@ func (k *Keeper) act(ctx context.Context, head Head, in *inflight) {
 		in.cancel = true
 	}
 	switch {
+	case errors.Is(err, ErrBaseFeeAboveCap):
+		k.stuckInflight(ctx, in, "the cost cap is below the base fee")
 	case errors.Is(err, ErrCostCap):
 		k.stuckInflight(ctx, in, "the next bump would push the total cost of the transaction over the cost cap")
 	case err != nil:
