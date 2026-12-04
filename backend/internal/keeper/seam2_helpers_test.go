@@ -69,12 +69,12 @@ func setup(t *testing.T) *env {
 	if err := client.CallContext(ctx, &startAutomine, "anvil_getAutomine"); err != nil {
 		t.Fatalf("anvil_getAutomine: %v", err)
 	}
-	var startInterval uint64
-	_ = client.CallContext(ctx, &startInterval, "anvil_getIntervalMining")
-	e.startAutomine, e.startInterval = startAutomine, startInterval
+	// The fork is started with --block-time 1 (scripts/start-fork.sh): interval mining of 1 second is what to put back.
+	e.startAutomine, e.startInterval = startAutomine, 1
 	// Registered here, right after they are read, so it runs also when the test fails or times out, and before the snapshot
 	// is reverted.
 	t.Cleanup(e.restoreMining)
+	e.assertMining(t)
 	usdcOut, err := m.OraclePriceOf(ctx, loan.USDCReserve)
 	if err != nil {
 		t.Fatal(err)
@@ -188,12 +188,37 @@ func (e *env) kc(t *testing.T) *rpc.Client {
 	return c
 }
 
-// restoreMining puts the block gas limit and the mining mode back to what the test found.
+// restoreMining puts the block gas limit and the mining mode back (the fork's own: interval mining of 1 second), and drops
+// any transaction a failed test left in the pool.
 func (e *env) restoreMining() {
 	bg := context.Background()
 	_ = e.client.CallContext(bg, nil, "evm_setBlockGasLimit", e.gasLimit)
 	_ = e.client.CallContext(bg, nil, "evm_setAutomine", e.startAutomine)
-	if e.startInterval > 0 {
-		_ = e.client.CallContext(bg, nil, "evm_setIntervalMining", e.startInterval)
+	_ = e.client.CallContext(bg, nil, "evm_setIntervalMining", e.startInterval)
+	_ = e.client.CallContext(bg, nil, "anvil_dropAllTransactions")
+}
+
+// assertMining sends a transaction that does nothing and fails the scenario at once if the fork does not mine it within 3 s: an
+// earlier test left mining off.
+func (e *env) assertMining(t *testing.T) {
+	t.Helper()
+	who := forktest.FreshAddress(t)
+	if err := e.client.CallContext(e.ctx, nil, "anvil_setBalance", who, "0xde0b6b3a7640000"); err != nil {
+		t.Fatal(err)
 	}
+	if err := e.client.CallContext(e.ctx, nil, "anvil_impersonateAccount", who); err != nil {
+		t.Fatal(err)
+	}
+	var hash common.Hash
+	if err := e.client.CallContext(e.ctx, &hash, "eth_sendTransaction", map[string]any{"from": who, "to": who, "value": "0x0", "gas": "0x5208"}); err != nil {
+		t.Fatalf("probe transaction: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if r, err := e.eth.TransactionReceipt(e.ctx, hash); err == nil && r != nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("the fork did not mine a plain transaction within 3 s: an earlier test left mining off or the pool stuck")
 }

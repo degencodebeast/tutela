@@ -520,6 +520,10 @@ func (c *RealChain) plan(ctx context.Context, e *ethclient.Client, prev *Sent, s
 	} else {
 		est, err := e.EstimateGas(ctx, ethereum.CallMsg{From: c.from, To: &to, Data: data})
 		if err != nil {
+			// Say why: the guard's own decoded refusal, if the call reverts.
+			if res, serr := loan.SimulateCall(ctx, e, &c.cfg.GuardABI, c.from, to, data); serr == nil && !res.OK {
+				return p, fmt.Errorf("the gas of the call cannot be estimated, it reverts: %s", res.Reason)
+			}
 			return p, err
 		}
 		p.gas = est + est*GasMarginPercent/100
