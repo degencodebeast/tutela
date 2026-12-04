@@ -187,13 +187,14 @@ func TestSeam2_oneBatchedCallPerBlock_forManyLoans(t *testing.T) {
 }
 
 // Jump wait: a sudden fall leaves the floor above the pool price. The keeper shows "Waiting for prices to settle", counts
-// nothing for 120 s, and sends once the TWAP has caught up. A 5% jump keeps the pool's fee under the band ceiling, so the
-// refusal is the floor and not the fee.
+// nothing for 120 s, and sends once the TWAP has caught up. A 3.5% jump is under what lifts the pool's fee to the band ceiling (a 5%
+// jump already does: FeeAtCeiling(feePpm=29705) is refused first, by _effectiveBand in the guard's floor read, before the sale
+// is tried), so the refusal is the floor and not the fee.
 func TestSeam2_priceJump_waitsForPricesToSettle_thenSends(t *testing.T) {
 	e := setup(t)
 	e.deterministicTime(t) // a time-exact price move: chain time must not follow the wall clock
-	b := e.staged(t, big.NewInt(1.20e18))
-	e.fall(t, 500) // one 5% step: HF about 1.14
+	b := e.staged(t, hfAbove)
+	e.fall(t, 350) // one 3.5% step: HF about 1.129; the pool's fee stays under the 2.5% ceiling, so the refusal is the floor
 	var waited bool
 	start, _ := headTime(t, e)
 	for i := 0; i < 30 && len(e.receipts(t, b)) == 0; i++ {
