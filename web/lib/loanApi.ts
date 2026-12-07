@@ -39,6 +39,8 @@ export type ProtectCheck = { kind: "wouldSucceed" } | { kind: "wouldRevert"; rea
 
 export type LoanView =
   | { kind: "noLoan"; address: string; protectCheck: ProtectCheck }
+  /** No debt, stock still supplied: a loan repaid in full, before the withdraw. */
+  | { kind: "noDebt"; address: string; mode: string; receipts: Receipt[]; protectCheck: ProtectCheck }
   | { kind: "loan"; address: string; mode: string; healthFactor: string; receipts: Receipt[]; protectCheck: ProtectCheck };
 
 export type LoanResult = { kind: "ok"; view: LoanView } | { kind: "error"; message: string };
@@ -98,6 +100,9 @@ export function parseLoanView(raw: unknown): LoanView {
     throw new Error("bad server response");
   }
   const protectCheck = parseProtectCheck(raw.protectCheck);
+  if (!raw.hasLoan && raw.hasCollateral === true && Array.isArray(raw.receipts)) {
+    return { kind: "noDebt", address: raw.address, mode: typeof raw.mode === "string" ? raw.mode : "", receipts: raw.receipts.map(parseReceipt), protectCheck };
+  }
   if (!raw.hasLoan) return { kind: "noLoan", address: raw.address, protectCheck };
   if (typeof raw.healthFactor !== "string" || !Array.isArray(raw.receipts)) throw new Error("bad server response");
   return {

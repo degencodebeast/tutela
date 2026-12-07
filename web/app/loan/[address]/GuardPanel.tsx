@@ -362,7 +362,7 @@ export function GuardPanel({
             </div>
             <div className="t-hf-row">
               <span className="t-hf" data-testid="health-factor">
-                {view.healthFactor}
+                {view.healthFactor ?? "No debt"}
               </span>
               <span className={`t-status ${plate.tone}`} data-testid="guard-plate">
                 <i aria-hidden="true" />

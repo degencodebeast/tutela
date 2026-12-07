@@ -47,10 +47,13 @@ type AccountData struct {
 
 // View is what the server shows for one address.
 type View struct {
-	HasLoan      bool
-	HealthFactor *big.Int // WAD; nil when the address has no loan
-	Receipts     []Receipt
-	ProtectCheck ProtectCheck
+	HasLoan bool
+	// HasCollateral is true for an address with no debt that still has stock supplied (a loan repaid in full, before the
+	// withdraw). HasLoan stays false for it, so every reader of HasLoan keeps its meaning.
+	HasCollateral bool
+	HealthFactor  *big.Int // WAD; nil when the address has no loan
+	Receipts      []Receipt
+	ProtectCheck  ProtectCheck
 }
 
 // Receipt is one Receipt event of the guard, every field of spec 4.4. HealthFactor is the health factor after the
@@ -125,7 +128,8 @@ func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error
 	if err != nil {
 		return View{}, fmt.Errorf("spoke read: %w", rpcerr.Safe(err))
 	}
-	v := View{HasLoan: data.BorrowCount.Sign() > 0}
+	v := View{}
+	v.HasLoan, v.HasCollateral = AccountFlags(data)
 	if v.HasLoan {
 		v.HealthFactor = data.HealthFactor
 	}
@@ -156,6 +160,13 @@ func (r *Reader) fillStockDecimals(ctx context.Context, receipts []Receipt) erro
 		receipts[i].StockDecimals = decimals[id]
 	}
 	return nil
+}
+
+// AccountFlags says whether the account has debt (hasLoan), or has no debt but still has stock supplied (hasCollateral).
+// The two are never both true.
+func AccountFlags(d AccountData) (hasLoan, hasCollateral bool) {
+	hasLoan = d.BorrowCount.Sign() > 0
+	return hasLoan, !hasLoan && d.ActiveCollateralCount.Sign() > 0
 }
 
 // ReadAccountData calls the spoke's getUserAccountData for one user.

@@ -23,14 +23,15 @@ type LoanReader interface {
 }
 
 type loanResponse struct {
-	Address      string        `json:"address"`
-	Mode         config.Mode   `json:"mode"`
-	Label        string        `json:"label,omitempty"`
-	Guard        string        `json:"guard"`
-	HasLoan      bool          `json:"hasLoan"`
-	HealthFactor *string       `json:"healthFactor"`
-	Receipts     []receiptJSON `json:"receipts"`
-	ProtectCheck checkJSON     `json:"protectCheck"`
+	Address       string        `json:"address"`
+	Mode          config.Mode   `json:"mode"`
+	Label         string        `json:"label,omitempty"`
+	Guard         string        `json:"guard"`
+	HasLoan       bool          `json:"hasLoan"`
+	HasCollateral bool          `json:"hasCollateral"`
+	HealthFactor  *string       `json:"healthFactor"`
+	Receipts      []receiptJSON `json:"receipts"`
+	ProtectCheck  checkJSON     `json:"protectCheck"`
 }
 
 type receiptJSON struct {
@@ -121,12 +122,13 @@ func New(cfg config.Config, reader LoanReader, opts ...Option) http.Handler {
 
 func toResponse(cfg config.Config, borrower common.Address, v loan.View) loanResponse {
 	resp := loanResponse{
-		Address:      borrower.Hex(),
-		Mode:         cfg.Mode,
-		Guard:        cfg.Guard.Hex(),
-		HasLoan:      v.HasLoan,
-		Receipts:     []receiptJSON{},
-		ProtectCheck: checkJSON{WouldSucceed: v.ProtectCheck.WouldSucceed, RevertReason: v.ProtectCheck.RevertReason},
+		Address:       borrower.Hex(),
+		Mode:          cfg.Mode,
+		Guard:         cfg.Guard.Hex(),
+		HasLoan:       v.HasLoan,
+		HasCollateral: v.HasCollateral,
+		Receipts:      []receiptJSON{},
+		ProtectCheck:  checkJSON{WouldSucceed: v.ProtectCheck.WouldSucceed, RevertReason: v.ProtectCheck.RevertReason},
 	}
 	if cfg.Mode == config.ModeFork {
 		resp.Label = cfg.ForkLabel

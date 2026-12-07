@@ -73,6 +73,11 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
           warning={warning}
         />
       )}
+      {result.view.kind === "noDebt" ? (
+        <p data-testid="no-debt" role="status">
+          No debt. Your stock is still supplied: you can withdraw it below.
+        </p>
+      ) : null}
       <ProtectCheckLine check={result.view.protectCheck} />
       <Receipts receipts={result.view.receipts} mode={result.view.mode} />
     </>
