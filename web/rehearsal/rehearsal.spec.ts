@@ -262,8 +262,11 @@ test("5 revoke from the loan page; a further fall gives no protect", async ({ pa
 
   const nonceBefore = await rpc<string>("eth_getTransactionCount", [keeperAddress, "latest"]);
   const fall = chain<Snap>("fall", "-bps", "1000", "-borrower", l1);
-  chain("warp", "-seconds", "150", "-borrower", l1);
+  // Past the 15 minute cooldown that the protect to the target started (900 s), so the cooldown cannot be the reason nothing is sent:
+  // the only thing left to stop the keeper is the revoke.
+  chain("warp", "-seconds", "1000", "-borrower", l1);
   expect(Number(BigInt(fall.healthFactor!) / 10n ** 12n) / 1e6, "the loan is under its trigger again").toBeLessThan(1.15);
+  expect(chain<{ revertReason: string }>("simulate", "-borrower", l1).revertReason, "the guard refuses a protect for the revoked loan").toContain("RuleOff");
   const k = keeperOnce("after-revoke");
   expect(k.status).toBe(0);
   expect(minedHash(k.text, l1), "no protect for the revoked loan").toBeNull();

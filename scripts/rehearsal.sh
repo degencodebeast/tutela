@@ -98,7 +98,6 @@ export TUTELA_KEEPER_RPC_URL="$TUTELA_RPC_URL"
 TUTELA_API_TOKEN="$(openssl rand -hex 16)"   # a local throwaway; the real value is set on the hosts
 export TUTELA_API_TOKEN
 export TUTELA_DEV_COUNTRY="DE"
-export TUTELA_ACCESS_LOG=1
 export TUTELA_SERVER_ADDR="127.0.0.1:${TUTELA_API_PORT}"
 export TUTELA_API_URL="http://127.0.0.1:${TUTELA_API_PORT}"
 

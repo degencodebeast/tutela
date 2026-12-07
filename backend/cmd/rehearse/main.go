@@ -91,6 +91,8 @@ func main() {
 		err = e.stranger(args)
 	case "receipts":
 		err = e.receipts(args)
+	case "simulate":
+		err = e.simulate(args)
 	case "rule-off":
 		err = e.ruleOff(args)
 	case "check-drill":
@@ -380,6 +382,21 @@ func (e *env) ruleOff(args []string) error {
 		return err
 	}
 	return e.out.Encode(map[string]string{"ruleOff": common.HexToAddress(*borrower).Hex()})
+}
+
+// simulate runs protect on the loan as a call from a stranger (eth_call, nothing is sent) and prints the guard's refusal, or "".
+func (e *env) simulate(args []string) error {
+	fs := flag.NewFlagSet("simulate", flag.ExitOnError)
+	borrower := fs.String("borrower", "", "loan")
+	_ = fs.Parse(args)
+	if !common.IsHexAddress(*borrower) {
+		return errors.New("borrower is not an address")
+	}
+	reason, err := loan.SimulateProtect(e.ctx, e.eth, e.cfg, loan.SimulationCaller(), common.HexToAddress(*borrower))
+	if err != nil {
+		return err
+	}
+	return e.out.Encode(map[string]string{"revertReason": reason})
 }
 
 // ---- receipts ----
