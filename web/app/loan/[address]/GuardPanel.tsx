@@ -39,6 +39,7 @@ import { useWalletConnection, WalletBar } from "../../WalletConnection";
 import { afterSetRuleText, raiseEffectText, stressReachesTrigger, stressStillReachesText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
 import { PauseWarning } from "./PauseWarning";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
+import { setupStart } from "@/lib/setupStart";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
 import { useEstimate } from "./useEstimate";
 import { estimateSentence, type EstimateState } from "@/lib/estimateText";
@@ -48,20 +49,19 @@ type Phase = "check" | "checkFail" | "sig1" | "sig2" | "send" | "confirm" | "for
 type Step = { kind: "idle" } | { kind: "flow"; flow: Flow; phase: Phase; detail?: string };
 
 const IDLE: Step = { kind: "idle" };
-const WAD = 10n ** 18n;
 
 function decimalPercent(decimal: string): number {
   return Math.min(100, Math.max(0, ((Number(decimal) - 1) / 0.6) * 100));
 }
 
-function Rail({ view }: { view: GuardView }) {
+export function Rail({ view }: { view: GuardView }) {
   const { trigger, target } = ruleThresholds(view);
-  const hf = view.healthFactorWad ?? WAD;
+  const hf = view.healthFactorWad;
   return (
     <div
       className="t-rail"
       role="img"
-      aria-label={`Rail from 1.00 to 1.60. Liquidation at 1.00. Trigger at ${trigger}, target at ${target}, health factor now ${view.healthFactor ?? "none"}.`}
+      aria-label={`Rail from 1.00 to 1.60. Liquidation at 1.00. Trigger at ${trigger}, target at ${target}, ${hf === null ? "no debt, so no health factor to show" : `health factor now ${view.healthFactor}`}.`}
     >
       <span className="lbl" style={{ left: `${decimalPercent(target)}%`, top: 0 }}>
         target {target}
@@ -71,7 +71,7 @@ function Rail({ view }: { view: GuardView }) {
         <span className="hatch" style={{ width: `${decimalPercent(trigger)}%` }} />
       </div>
       <span className="trip" style={{ left: `${decimalPercent(trigger)}%` }} aria-hidden="true" />
-      <span className="knob" style={{ left: `${railPercent(hf)}%` }} aria-hidden="true" />
+      {hf === null ? null : <span className="knob" style={{ left: `${railPercent(hf)}%` }} aria-hidden="true" />}
       <span className="end" style={{ left: 0 }}>
         1.00
       </span>
@@ -476,8 +476,8 @@ export function GuardPanel({
           bounds={view.bounds}
           draft={draft}
           healthFactor={view.healthFactor}
-          canStart={walletReady && view.holdings.length > 0}
-          startLabel={walletReady ? "Turn guard on" : "Connect your wallet to turn the guard on"}
+          canStart={setupStart({ hasLoan: view.hasLoan, holdings: view.holdings.length, walletReady }).canStart}
+          startLabel={setupStart({ hasLoan: view.hasLoan, holdings: view.holdings.length, walletReady }).label}
           limitsText={limitsText}
           estimate={estimate}
           notice={notice ?? (view.holdings.length === 0 ? "This loan has no stock collateral for the guard to sell." : null)}
