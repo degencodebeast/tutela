@@ -17,6 +17,8 @@
 #   FORK_PORT            8622 by default (web 3022, API 8102, perp stub 8722); any port the fork rule allows.
 #   REHEARSAL_UNPINNED=1 fork from the latest block instead of the pinned one (mainnet reads only through the fork); label the run so.
 #   REHEARSAL_RECORD=1   after a green pinned run, save the checked drill as docs/drill/drill.json.
+#   REHEARSAL_DEMO=1     run the demo staging walk (web/rehearsal/demo.spec.ts) instead of the rehearsal walk, and skip the drill checks; set by
+#                        scripts/demo-stage.sh, which is the command to use.
 #   REHEARSAL_OWNER      the name written in REHEARSAL.lock (default rehearsal-<pid>).
 # Needs BASE_RPC_URL in the environment (the fork source; never printed). Takes REHEARSAL.lock, and releases it on every exit path.
 set -uo pipefail
@@ -155,13 +157,15 @@ export REHEARSAL_DRILL_OUT="$ROOT/logs/drill.json"
 export REHEARSAL_UNPINNED="$UNPINNED"
 rm -f logs/drill.json logs/keeper-*.log logs/rehearsal-*.png
 
+WALK_SPEC="rehearsal.spec"
+[ -n "${REHEARSAL_DEMO:-}" ] && WALK_SPEC="demo.spec"
 step "page walk (Playwright, real keeper)"
 wait_for_memory 2>/dev/null   # the production build is a heavy job
 walk_start=$SECONDS
-( cd web && npx playwright test -c playwright.rehearsal.config.ts --reporter=line 2>&1 | ../scripts/fork-log-filter.sh > ../logs/rehearsal-playwright.log; exit "${PIPESTATUS[0]}" )
+( cd web && npx playwright test -c playwright.rehearsal.config.ts "$WALK_SPEC" --reporter=line 2>&1 | ../scripts/fork-log-filter.sh > ../logs/rehearsal-playwright.log; exit "${PIPESTATUS[0]}" )
 walk_rc=$?
 if [ "$walk_rc" = 0 ] && grep -qE '[0-9]+ passed' logs/rehearsal-playwright.log && ! grep -qE '[0-9]+ (failed|skipped)' logs/rehearsal-playwright.log; then
-  green; grep -E "passed|warm-up|drill:" logs/rehearsal-playwright.log | sed 's/^/  /'; echo "  took $((SECONDS - walk_start)) s"
+  green; grep -E "passed|warm-up|drill:|narration:" logs/rehearsal-playwright.log | sed 's/^/  /'; echo "  took $((SECONDS - walk_start)) s"
 else
   red "see logs/rehearsal-playwright.log"; tail -30 logs/rehearsal-playwright.log
 fi
@@ -175,6 +179,9 @@ else
   red "see logs/rehearsal-region.log"; tail -15 logs/rehearsal-region.log
 fi
 
+if [ -n "${REHEARSAL_DEMO:-}" ]; then
+  : # the demo walk records no drill and needs no drill check
+else
 step "recorded drill equals the chain"
 if [ ! -s logs/drill.json ]; then
   red "the walk wrote no drill"
@@ -197,6 +204,7 @@ if [ -s logs/drill.json ]; then
   if [ "$count" = 0 ]; then green; else red "borrow count $count"; fi
 else
   red "no drill"
+fi
 fi
 
 if [ "$FAILED" = 0 ] && [ "${REHEARSAL_RECORD:-}" = 1 ]; then

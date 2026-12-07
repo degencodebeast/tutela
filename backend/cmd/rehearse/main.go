@@ -95,6 +95,12 @@ func main() {
 		err = e.simulate(args)
 	case "rule-off":
 		err = e.ruleOff(args)
+	case "liquidate":
+		err = e.liquidate(args)
+	case "snapshot":
+		err = e.snapshot()
+	case "revert":
+		err = e.revert(args)
 	case "check-drill":
 		err = e.checkDrill(args)
 	default:

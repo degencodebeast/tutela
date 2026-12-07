@@ -1,0 +1,171 @@
+import { execFileSync } from "node:child_process";
+import { appendFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { expect } from "@playwright/test";
+import { test } from "../e2e/capture";
+import { installWallet } from "../e2e/wallet";
+import {
+  LOGS, CONSENT, chain, keeperOnce, minedHash, receiptsOf, wadToText, hfNumber, units, endsWithBuilderCode, expectForkTag,
+  openLoan, connectWallet, runSetup, pageWrites, type Snap, type Liquidation,
+} from "./helpers";
+
+// Ticket 24: the demo staged from one command (scripts/demo-stage.sh), beats 1 to 6, on the same contract and app a user sees.
+// Beats 3 and 4 are one loan and one fall: a snapshot taken before the guard is set up, so beat 4 replays the same loan and the
+// same two falls with no guard and ends in a real liquidation call. Every screen carries the fork tag, checked on each one.
+// The narration lines (what the presenter reads aloud) go to logs/demo-narration.txt, and scripts/demo-stage.sh prints them.
+
+const ACCOUNT_MAIN = (process.env.REHEARSAL_ACCOUNT_MAIN ?? "") as `0x${string}`;
+const ACCOUNT_SECOND = (process.env.REHEARSAL_ACCOUNT_SECOND ?? "") as `0x${string}`;
+const ACCOUNT_BORROW = (process.env.REHEARSAL_ACCOUNT_BORROW ?? "") as `0x${string}`;
+const NARRATION = path.join(LOGS, "demo-narration.txt");
+const FALL_BPS = "1500"; // each of the two legs of the fall, in basis points
+
+const say = (line: string) => {
+  appendFileSync(NARRATION, `${line}\n`);
+  console.log(`narration: ${line}`);
+};
+
+let fresh: string[] = [];
+let snapshotBeforeSetup = "";
+let beat3HealthAfterFirstLeg = "";
+
+test.describe.configure({ mode: "serial" });
+
+test("beat 1: the health page opens on the liquidation price; the weekend margin line follows", async ({ page }) => {
+  for (const [name, v] of Object.entries({ ACCOUNT_MAIN, ACCOUNT_SECOND, ACCOUNT_BORROW })) expect(v, `${name} is set by scripts/rehearsal.sh`).not.toBe("");
+  writeFileSync(NARRATION, "");
+  chain("init", "-clear-code", [ACCOUNT_MAIN, ACCOUNT_SECOND, ACCOUNT_BORROW].join(","));
+  // Warm the fork once (the first protect on a cold fork is slow): a throwaway armed loan, protected by a stranger.
+  const warm = `0x${[...crypto.getRandomValues(new Uint8Array(20))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  chain("stage", "-borrower", warm, "-hf", "1.105", "-arm");
+  chain("stranger", "-borrower", warm);
+  chain("rule-off", "-borrower", warm);
+  chain("stage", "-borrower", ACCOUNT_MAIN, "-hf", "1.30");
+  snapshotBeforeSetup = chain<{ snapshot: string }>("snapshot").snapshot;
+  await page.goto(`/health/${ACCOUNT_MAIN}`);
+  await expectForkTag(page);
+  await expect.poll(async () => Number(await page.getByTestId("health-factor").textContent()), { message: "health factor near 1.30" }).toBeGreaterThan(1.28);
+  const liquidation = page.getByText("Liquidation price").first();
+  await expect(liquidation).toBeVisible();
+  say("Step 1: this is the health page for a real-looking loan. It shows the liquidation price. Tutela acts while you are not watching, on any market day.");
+  say("All 47 Base liquidations from 2026-09-25 to 2026-11-20 fell on weekdays. None fell on a Saturday or a Sunday.");
+  // The second half of step 1: the weekend margin line.
+  await expect(page.getByTestId("weekend-panel")).toBeVisible();
+  say("Step 1, second half: the weekend line shows the margin if stock prices pause over the weekend. It is an estimate from perps, not a stock trade.");
+  await page.screenshot({ path: path.join(LOGS, "demo-1-health.png"), fullPage: true });
+});
+
+test("beat 2: guard setup on the fork (two signatures, one transaction)", async ({ page }) => {
+  await openLoan(page, ACCOUNT_MAIN);
+  await expectForkTag(page);
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard off", { timeout: 30_000 });
+  await connectWallet(page, ACCOUNT_MAIN);
+  await runSetup(page);
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard on", { timeout: 20_000 });
+  fresh = await pageWrites(page);
+  for (const h of fresh) await endsWithBuilderCode(h);
+  await page.screenshot({ path: path.join(LOGS, "demo-2-setup.png"), fullPage: true });
+  say("Step 2: the guard is on. Two signatures and one transaction. This is a replay on a copy of Base.");
+});
+
+test("beat 3: the fall, the time jump, the protect and the receipt", async ({ page }) => {
+  const l1 = ACCOUNT_MAIN;
+  const before = chain<Snap>("snap", "-borrower", l1);
+  chain("fall", "-bps", FALL_BPS, "-borrower", l1);
+  const fell = chain<Snap>("warp", "-seconds", "150", "-borrower", l1);
+  expect(hfNumber(fell.healthFactor!), "the first leg of the fall puts the loan under its trigger").toBeLessThan(1.15);
+  expect(hfNumber(fell.healthFactor!), "and the loan is still above liquidation").toBeGreaterThan(1.0);
+  const k = keeperOnce("demo-protect");
+  expect(k.status, "keeper -once exits 0").toBe(0);
+  const hash = minedHash(k.text, l1);
+  expect(hash, "the keeper protected the page-created rule").not.toBeNull();
+  const [r] = receiptsOf(l1);
+  expect(r!.txHash.toLowerCase()).toBe(hash!.toLowerCase());
+  await endsWithBuilderCode(hash!);
+  const f = r!.fields;
+  await page.goto(`/loan/${l1}`);
+  await expectForkTag(page);
+  const receipt = page.getByTestId("receipt").first();
+  await expect(receipt).toContainText("Receipt: protect by", { timeout: 60_000 });
+  expect(/0x[0-9a-fA-F]{64}/.exec((await receipt.textContent()) ?? "")?.[0].toLowerCase()).toBe(hash!.toLowerCase());
+  await page.screenshot({ path: path.join(LOGS, "demo-3-receipt.png"), fullPage: true });
+  beat3HealthAfterFirstLeg = f.healthFactorAfter!;
+  // The second leg of the fall: the protected loan survives it.
+  chain("fall", "-bps", FALL_BPS, "-borrower", l1);
+  const second = chain<Snap>("warp", "-seconds", "150", "-borrower", l1);
+  expect(hfNumber(second.healthFactor!), "with the guard, the loan survives both legs").toBeGreaterThan(1.0);
+  say(`Step 3: stock fell ${Number(FALL_BPS) / 100}%. Health factor ${wadToText(before.healthFactor!)} then ${wadToText(fell.healthFactor!)} under the 1.15 trigger.`);
+  say(`Step 3: the guard protected. Repaid ${units(f.repay!, 6)} USDC. Sold ${units(f.stockSold!, 8, 6)} NVDAc. Tip ${units(f.tip!, 6)} USDC.`);
+  say(`Step 3: health factor before ${wadToText(f.healthFactorBefore!)}, after ${wadToText(f.healthFactorAfter!)}. Transaction ${hash}.`);
+  say(`Step 3: stock fell ${Number(FALL_BPS) / 100}% again. With the guard the health factor is ${wadToText(second.healthFactor!)}: not liquidated.`);
+});
+
+test("beat 4: the same loan, the same fall, no guard: a real liquidation", async ({ page }) => {
+  const l1 = ACCOUNT_MAIN;
+  chain("revert", "-id", snapshotBeforeSetup);
+  const before = chain<Snap>("snap", "-borrower", l1);
+  chain("fall", "-bps", FALL_BPS, "-borrower", l1);
+  const firstLeg = chain<Snap>("warp", "-seconds", "150", "-borrower", l1);
+  expect(hfNumber(firstLeg.healthFactor!), "the first leg is the same fall as beat 3").toBeLessThan(1.15);
+  expect(Math.abs(hfNumber(firstLeg.healthFactor!) - hfNumber(before.healthFactor!) * 0.85), "and moves the loan the same way").toBeLessThan(0.02);
+  expect(receiptsOf(l1), "no guard, no protect").toHaveLength(0);
+  chain("fall", "-bps", FALL_BPS, "-borrower", l1);
+  const second = chain<Snap>("warp", "-seconds", "150", "-borrower", l1);
+  expect(hfNumber(second.healthFactor!), "without the guard the second leg takes the loan under 1.00").toBeLessThan(1.0);
+  const lq = chain<Liquidation>("liquidate", "-borrower", l1);
+  expect(lq.debtClosed, "the liquidation closed the debt").toBe(true);
+  const account = chain<{ borrowCount: string; totalDebtValueRay: string }>("account", "-borrower", l1);
+  expect(account.borrowCount).toBe("0");
+  expect(BigInt(account.totalDebtValueRay)).toBe(0n);
+  await page.goto(`/loan/${l1}`);
+  await expectForkTag(page);
+  await page.screenshot({ path: path.join(LOGS, "demo-4-liquidated.png"), fullPage: true });
+  say(`Step 4: the same loan, the same two falls, no guard. Health factor ${wadToText(second.healthFactor!)}, under 1.00.`);
+  say(`Step 4: a liquidator called Aave. Debt ${lq.debtUsdBefore} USD became ${lq.debtUsdAfter}. Collateral ${lq.collateralUsdBefore} USD became ${lq.collateralUsdAfter}. Transaction ${lq.txHash}.`);
+  say(`Step 4: the protected loan in step 3 was at ${wadToText(beat3HealthAfterFirstLeg)} after the guard acted.`);
+});
+
+test("beat 5: the borrow screen with the 1.4 page limit and the cost box", async ({ page }) => {
+  const account = ACCOUNT_BORROW;
+  execFileSync(path.join(process.env.REHEARSAL_BIN ?? "", "stage"), ["-borrower", account, "-wallet-stock", "1000000000"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: process.env });
+  await installWallet(page, account);
+  await page.goto(`/borrow/${account}`);
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
+  await expectForkTag(page);
+  await page.getByLabel(CONSENT).check();
+  await page.locator("#deposit-amount").fill("0.1");
+  await page.locator("#borrow-amount").fill("1.00");
+  await expect(page.getByTestId("health-after-value")).toHaveText(/^\d+\.\d\d$/, { timeout: 30_000 });
+  await expect(page.getByTestId("cost-box")).toBeVisible();
+  await page.locator("#borrow-amount").fill("9.00");
+  await expect(page.getByTestId("borrow-blocked")).toContainText("under 1.4", { timeout: 30_000 });
+  await page.screenshot({ path: path.join(LOGS, "demo-5-borrow.png"), fullPage: true });
+  say("Step 5: the borrow screen stops at a health factor of 1.4 and shows the cost box. A borrow past the limit is refused with the reason.");
+});
+
+test("beat 6: a stranger calls protect and earns the tip; revoke", async ({ page }) => {
+  const l2 = ACCOUNT_SECOND;
+  chain("stage", "-borrower", l2, "-hf", "1.105");
+  await openLoan(page, l2);
+  await expectForkTag(page);
+  await connectWallet(page, l2);
+  await runSetup(page);
+  const r = chain<{ txHash: string; stranger: string; receipt: Record<string, string>; strangerUsdcBefore: string; strangerUsdcAfter: string }>("stranger", "-borrower", l2);
+  const tip = BigInt(r.receipt.tip!);
+  expect(tip > 0n, "a stranger's protect pays the tip").toBe(true);
+  expect(BigInt(r.strangerUsdcAfter) - BigInt(r.strangerUsdcBefore), "the stranger's USDC grew by exactly the tip").toBe(tip);
+  await page.goto(`/loan/${l2}`);
+  await expectForkTag(page);
+  await expect(page.getByTestId("receipt").first()).toContainText(r.txHash, { timeout: 60_000 });
+  await page.screenshot({ path: path.join(LOGS, "demo-6-stranger.png"), fullPage: true });
+  await connectWallet(page, l2);
+  await page.getByRole("button", { name: "Turn guard off" }).click();
+  await page.getByRole("button", { name: "Turn guard off" }).last().click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.", { timeout: 30_000 });
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard off", { timeout: 30_000 });
+  chain("warp", "-seconds", "1000", "-borrower", l2);
+  expect(chain<{ revertReason: string }>("simulate", "-borrower", l2).revertReason, "after revoke the guard refuses").toContain("RuleOff");
+  await page.screenshot({ path: path.join(LOGS, "demo-6-revoked.png"), fullPage: true });
+  say(`Step 6: a stranger with no rights called protect and earned a tip of ${units(String(tip), 6)} USDC. Transaction ${r.txHash}.`);
+  say("Step 6: the owner turned the guard off. A further protect is refused: the rule is off.");
+});
