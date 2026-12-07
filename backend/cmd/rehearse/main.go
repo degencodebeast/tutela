@@ -125,7 +125,17 @@ func (e *env) initMarket(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := m.PoolAtOracle(e.ctx, usdc); err != nil {
+	oracle, pool, err := e.prices()
+	if err != nil {
+		return err
+	}
+	if poolUnderOracle(pool, oracle, usdc) {
+		// The pool trades under the oracle (at a recent block the stock has moved and the pool has not followed): the oracle goes
+		// to the pool. Moving the pool up would need USDC the helper does not hold.
+		if err := m.SetOracle(e.ctx, oracleAtPool(pool, usdc), 0); err != nil {
+			return err
+		}
+	} else if err := m.PoolAtOracle(e.ctx, usdc); err != nil {
 		return err
 	}
 	if err := m.Warp(e.ctx, 150); err != nil {
@@ -537,4 +547,15 @@ func wad(s string) (*big.Int, error) {
 	}
 	r.Mul(r, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil)))
 	return new(big.Int).Quo(r.Num(), r.Denom()), nil
+}
+
+// oracleAtPool is the stock's oracle price (8 decimals) for a pool price (USDC per whole stock, 18 decimals) and the USDC price (8 decimals).
+func oracleAtPool(pool, usdc *big.Int) *big.Int {
+	v := new(big.Int).Mul(pool, usdc)
+	return v.Div(v, new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil))
+}
+
+// poolUnderOracle says whether the pool price is lower than the oracle's.
+func poolUnderOracle(pool, oracle, usdc *big.Int) bool {
+	return oracleAtPool(pool, usdc).Cmp(oracle) < 0
 }
