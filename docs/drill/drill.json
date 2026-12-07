@@ -1,0 +1,71 @@
+{
+  "label": "Fork data: recorded on a copy of Base (a local fork), not on mainnet",
+  "pinnedForkBlock": 62300000,
+  "guard": "0x7679D40aA37eB000AAbAED470DB7ba59334Fd594",
+  "borrower": "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+  "stock": "NVDAc",
+  "trigger": "1.15",
+  "target": "1.25",
+  "steps": [
+    {
+      "name": "staged",
+      "block": 62300099,
+      "oraclePrice": "14991560217",
+      "poolPrice": "149931154542923995023",
+      "healthFactor": "1300000082729353704",
+      "note": "loan above its trigger, guard off"
+    },
+    {
+      "name": "rule set on the page",
+      "block": 62300111,
+      "oraclePrice": "14991560217",
+      "poolPrice": "149931154542923995023",
+      "healthFactor": "1300000067614950896"
+    },
+    {
+      "name": "fell",
+      "block": 62300220,
+      "oraclePrice": "12742826184",
+      "poolPrice": "127444266290960818859",
+      "healthFactor": "1104999926625417197"
+    },
+    {
+      "name": "settled",
+      "block": 62300233,
+      "oraclePrice": "12742826184",
+      "poolPrice": "127444266290960818859",
+      "healthFactor": "1104999747932028200",
+      "note": "protect check right after the fall: FeeAtCeiling(reserveId=5, feePpm=44900)"
+    },
+    {
+      "name": "protected",
+      "block": 62300239,
+      "oraclePrice": "12742826184",
+      "poolPrice": "127420352298466644766",
+      "healthFactor": "1256673871958908188",
+      "keeper": "protect mined 0xa60e7c83da0546a91135ce1d4adb861b61d05e50658dd124ccac99e3f8ccd6d8"
+    }
+  ],
+  "protect": {
+    "txHash": "0xa60e7c83da0546a91135ce1d4adb861b61d05e50658dd124ccac99e3f8ccd6d8",
+    "blockNumber": 62300238,
+    "builderCodeInCalldata": true,
+    "receipt": {
+      "borrower": "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      "caller": "0xf9A0d55F96c48C8aCA90f74C6234921Ef07C2a41",
+      "stock": "5",
+      "repay": "220596510",
+      "stockWithdrawn": "177871828",
+      "stockSold": "173482404",
+      "stockResupplied": "4389424",
+      "usdcReceived": "221037702",
+      "oraclePrice": "127444266290960818860",
+      "twapPrice": "127454323938805825561",
+      "floorPrice": "124267965840335679922",
+      "fee": "220596",
+      "tip": "220596",
+      "healthFactorBefore": "1104999743260306387",
+      "healthFactorAfter": "1256673873287115864"
+    }
+  }
+}

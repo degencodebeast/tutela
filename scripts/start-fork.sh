@@ -51,8 +51,11 @@ if [ -n "${FORK_LOG:-}" ]; then
 fi
 # --block-time 1 --mixed-mining: a transaction is still mined at once, and an empty block is also mined every second. Without it an idle
 # fork never makes a new block, and a wait that needs a new block after a slow answer (viem's waitForTransactionReceipt) never ends.
+# FORK_LATEST=1 (the unpinned rehearsal run only): no block number, so the fork starts at the latest block. Reads still go only through the fork.
+fork_block_args=(--fork-block-number "$FORK_BLOCK")
+if [ "${FORK_LATEST:-}" = 1 ]; then fork_block_args=(); fi
 nohup anvil $quiet --host 127.0.0.1 --port "$FORK_PORT" --block-time 1 --mixed-mining \
-  --fork-url fork_source --fork-block-number "$FORK_BLOCK" \
+  --fork-url fork_source ${fork_block_args[@]+"${fork_block_args[@]}"} \
   ${FORK_CUPS:+--compute-units-per-second "$FORK_CUPS"} --retries "$FORK_RETRIES" --timeout "$FORK_TIMEOUT_MS" \
   --fork-retry-backoff "$FORK_RETRY_BACKOFF_MS" > "$fork_out" 2>&1 &
 anvil_pid=$!
@@ -70,7 +73,7 @@ trap 'exit 143' TERM
 for _ in $(seq 1 "${FORK_START_TIMEOUT:-60}"); do
   if head="$(cast block-number --rpc-url "$FORK_RPC" 2>/dev/null)"; then
     trap - EXIT INT TERM
-    echo "Fork ready on $FORK_RPC at block $head (pinned $FORK_BLOCK)."
+    if [ "${FORK_LATEST:-}" = 1 ]; then echo "Fork ready on $FORK_RPC at block $head (latest, NOT pinned)."; else echo "Fork ready on $FORK_RPC at block $head (pinned $FORK_BLOCK)."; fi
     exit 0
   fi
   if ! kill -0 "$anvil_pid" 2>/dev/null; then
