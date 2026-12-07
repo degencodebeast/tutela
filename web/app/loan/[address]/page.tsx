@@ -5,6 +5,7 @@ import { SiteHeader } from "../../SiteHeader";
 import { ReadingChain } from "../../ReadingChain";
 import { NotDeployed } from "../NotDeployed";
 import { GuardPanel } from "./GuardPanel";
+import { LiquidatedPanel } from "./LiquidatedPanel";
 import { Receipts } from "./Receipts";
 import { builderCodeSuffix } from "@/lib/builderCode";
 import { limitsSummary, percent } from "@/lib/guardLimits";
@@ -31,6 +32,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
     return (
       <>
         <ForkLabel />
+        {result.view.liquidation !== null ? <LiquidatedPanel liquidation={result.view.liquidation} mode={result.view.mode} /> : null}
         <section className="t-panel t-msg" role="status">
           <p>This address has no loan on the spoke.</p>
         </section>
@@ -56,6 +58,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
           warning={warning}
         />
       )}
+      {result.view.liquidation !== null ? <LiquidatedPanel liquidation={result.view.liquidation} mode={result.view.mode} /> : null}
       <ProtectLine view={result.view} />
       <Receipts receipts={result.view.receipts} mode={result.view.mode} />
     </>

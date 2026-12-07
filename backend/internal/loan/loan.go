@@ -53,7 +53,9 @@ type View struct {
 	HasCollateral bool
 	HealthFactor  *big.Int // WAD; nil when the address has no loan
 	Receipts      []Receipt
-	ProtectCheck  ProtectCheck
+	// Liquidation is the latest liquidation call against the address, or nil. It is read for every address and changes no other field.
+	Liquidation  *Liquidation
+	ProtectCheck ProtectCheck
 }
 
 // Receipt is one Receipt event of the guard, every field of spec 4.4. HealthFactor is the health factor after the
@@ -139,10 +141,28 @@ func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error
 	if err = r.fillStockDecimals(ctx, v.Receipts); err != nil {
 		return View{}, fmt.Errorf("receipt stock: %w", rpcerr.Safe(err))
 	}
+	if v.Liquidation, err = r.latestLiquidation(ctx, borrower); err != nil {
+		return View{}, fmt.Errorf("liquidations: %w", rpcerr.Safe(err))
+	}
 	if v.ProtectCheck, err = r.simulateProtect(ctx, borrower); err != nil {
 		return View{}, fmt.Errorf("protect check: %w", rpcerr.Safe(err))
 	}
 	return v, nil
+}
+
+// latestLiquidation is the newest liquidation call against the borrower with the stock's decimals filled, or nil.
+func (r *Reader) latestLiquidation(ctx context.Context, borrower common.Address) (*Liquidation, error) {
+	list, err := r.Liquidations(ctx, borrower)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	l := list[len(list)-1]
+	res, err := readReserve(ctx, r.eth, r.cfg.Spoke, l.CollateralReserveID)
+	if err != nil {
+		return nil, err
+	}
+	l.StockDecimals = res.Decimals
+	return &l, nil
 }
 
 // fillStockDecimals reads each distinct stock reserve of the receipts once, for the decimals of the stock amounts.

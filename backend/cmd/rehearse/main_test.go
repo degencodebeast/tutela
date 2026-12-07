@@ -4,6 +4,10 @@ import (
 	"math/big"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+
 	"tutela/backend/internal/loan"
 )
 
@@ -52,5 +56,29 @@ func TestLiquidationFacts_partialIsNotClosed(t *testing.T) {
 	f := liquidationFacts(acct("930000000000000000", "81700000000000000000000000000000000000000000000000000000", "117300000000000000000000000000"), acct("1240000000000000000", "40000000000000000000000000000000000000000000000000000000", "60000000000000000000000000000"))
 	if f.Closed || f.HealthAfter != "1.2400" {
 		t.Fatalf("facts %+v", f)
+	}
+}
+
+func TestLiquidationAmounts_readsTheDebtAndTheStockFromTheSpokesLog(t *testing.T) {
+	spoke := common.HexToAddress("0x5")
+	topic := crypto.Keccak256Hash([]byte("LiquidationCall(uint256,uint256,address,address,bool,uint256,uint256,(int256,int256,uint256),uint256,uint256,uint256)"))
+	data := make([]byte, 32*10)
+	for i := 0; i < 10; i++ {
+		data[32*i+31] = byte(10 + i) // each word has its own value: word 2 is 12, word 7 is 17
+	}
+	other := &types.Log{Address: common.HexToAddress("0x6"), Topics: []common.Hash{topic, {}, {}, {}}, Data: data}
+	right := &types.Log{Address: spoke, Topics: []common.Hash{topic, {}, {}, {}}, Data: data}
+	debt, stock, err := liquidationAmounts([]*types.Log{other, right}, spoke)
+	if err != nil || debt != "12" || stock != "17" {
+		t.Fatalf("debt %s stock %s err %v", debt, stock, err)
+	}
+	if _, _, err := liquidationAmounts([]*types.Log{other}, spoke); err == nil {
+		t.Fatal("a log of another contract was taken")
+	}
+}
+
+func TestWadText_noDebtIsNone(t *testing.T) {
+	if got := wadText(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))); got != "none" {
+		t.Fatalf("got %s", got)
 	}
 }

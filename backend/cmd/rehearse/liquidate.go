@@ -11,6 +11,7 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 
 	"tutela/backend/internal/fork"
@@ -38,6 +39,9 @@ type liquidationFact struct {
 	Closed           bool   `json:"debtClosed"`
 	TxHash           string `json:"txHash,omitempty"`
 	Liquidator       string `json:"liquidator,omitempty"`
+	// DebtRepaid (USDC units) and StockSeized (stock units) are read from the spoke's own LiquidationCall log, not from the page's path.
+	DebtRepaid  string `json:"debtRepaid,omitempty"`
+	StockSeized string `json:"stockSeized,omitempty"`
 }
 
 func usd(v, unit *big.Int) string {
@@ -46,6 +50,9 @@ func usd(v, unit *big.Int) string {
 }
 
 func wadText(v *big.Int) string {
+	if v.Cmp(new(big.Int).Lsh(big.NewInt(1), 255)) >= 0 {
+		return "none" // no debt: the spoke reports the largest number
+	}
 	x := new(big.Int).Div(v, big.NewInt(1e12))
 	return fmt.Sprintf("%d.%04d", new(big.Int).Div(x, big.NewInt(1e6)), new(big.Int).Mod(x, big.NewInt(1e6)).Int64()/100)
 }
@@ -136,6 +143,13 @@ func (e *env) liquidate(args []string) error {
 	}
 	f := liquidationFacts(before, after)
 	f.TxHash, f.Liquidator = hash.Hex(), who.Hex()
+	receipt, err := e.eth.TransactionReceipt(e.ctx, hash)
+	if err != nil {
+		return errors.New("read the liquidation receipt failed")
+	}
+	if f.DebtRepaid, f.StockSeized, err = liquidationAmounts(receipt.Logs, e.cfg.Spoke); err != nil {
+		return err
+	}
 	return e.out.Encode(f)
 }
 
@@ -157,4 +171,17 @@ func (e *env) revert(args []string) error {
 		return errors.New("revert failed")
 	}
 	return e.out.Encode(map[string]bool{"reverted": true})
+}
+
+// liquidationAmounts reads the debt repaid and the stock seized from the spoke's LiquidationCall log: data words 2 and 7.
+func liquidationAmounts(logs []*types.Log, spoke common.Address) (debt, stock string, err error) {
+	topic := crypto.Keccak256Hash([]byte("LiquidationCall(uint256,uint256,address,address,bool,uint256,uint256,(int256,int256,uint256),uint256,uint256,uint256)"))
+	for _, l := range logs {
+		if l.Address != spoke || len(l.Topics) != 4 || l.Topics[0] != topic || len(l.Data) != 32*10 {
+			continue
+		}
+		word := func(i int) string { return new(big.Int).SetBytes(l.Data[32*i : 32*(i+1)]).String() }
+		return word(2), word(7), nil
+	}
+	return "", "", errors.New("the liquidation receipt has no LiquidationCall log")
 }

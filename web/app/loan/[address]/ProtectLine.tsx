@@ -21,9 +21,12 @@ function ProtectCheckLine({ check }: { check: ProtectCheck }) {
 /** The line under the guard panel: what protect would do, or, with no debt, that there is nothing to protect (never the raw revert). */
 export function ProtectLine({ view }: { view: LoanView }) {
   if (view.kind === "noDebt") {
+    // After a liquidation part of the stock was taken: the line says what is left, never that all of it is still there.
     return (
       <p data-testid="no-debt" role="status">
-        No debt. Your stock is still supplied: you can withdraw it below.
+        {view.liquidation === null
+          ? "No debt. Your stock is still supplied: you can withdraw it below."
+          : "No debt. A liquidator closed the loan and took stock. The stock that is left is still supplied: you can withdraw it below."}
       </p>
     );
   }

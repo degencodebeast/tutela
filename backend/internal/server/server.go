@@ -31,7 +31,19 @@ type loanResponse struct {
 	HasCollateral bool          `json:"hasCollateral"`
 	HealthFactor  *string       `json:"healthFactor"`
 	Receipts      []receiptJSON `json:"receipts"`
-	ProtectCheck  checkJSON     `json:"protectCheck"`
+	// Liquidation is the latest liquidation call against the address (debt in USDC units, stock in the stock's own units), or null.
+	Liquidation  *liquidationJSON `json:"liquidation"`
+	ProtectCheck checkJSON        `json:"protectCheck"`
+}
+
+type liquidationJSON struct {
+	TxHash           string `json:"txHash"`
+	BlockNumber      uint64 `json:"blockNumber"`
+	Liquidator       string `json:"liquidator"`
+	StockSymbol      string `json:"stockSymbol"`
+	StockDecimals    int    `json:"stockDecimals"`
+	DebtRepaid       string `json:"debtRepaid"`
+	CollateralSeized string `json:"collateralSeized"`
 }
 
 type receiptJSON struct {
@@ -136,6 +148,12 @@ func toResponse(cfg config.Config, borrower common.Address, v loan.View) loanRes
 	if v.HealthFactor != nil {
 		hf := loan.FormatHealthFactor(v.HealthFactor)
 		resp.HealthFactor = &hf
+	}
+	if l := v.Liquidation; l != nil {
+		resp.Liquidation = &liquidationJSON{
+			TxHash: l.TxHash.Hex(), BlockNumber: l.BlockNumber, Liquidator: l.Liquidator.Hex(), StockSymbol: l.StockSymbol,
+			StockDecimals: int(l.StockDecimals), DebtRepaid: l.DebtRepaid.String(), CollateralSeized: l.CollateralSeized.String(),
+		}
 	}
 	for _, rc := range v.Receipts {
 		resp.Receipts = append(resp.Receipts, receiptJSON{

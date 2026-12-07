@@ -35,13 +35,24 @@ export type Receipt = {
   tip: bigint;
 };
 
+/** One liquidation call against the address: a liquidator repaid `debtRepaid` (USDC units, 6 decimals) and took `collateralSeized` (stock units). */
+export type Liquidation = {
+  txHash: string;
+  blockNumber: number;
+  liquidator: string;
+  stockSymbol: string;
+  stockDecimals: number;
+  debtRepaid: bigint;
+  collateralSeized: bigint;
+};
+
 export type ProtectCheck = { kind: "wouldSucceed" } | { kind: "wouldRevert"; reason: string };
 
 export type LoanView =
-  | { kind: "noLoan"; address: string; protectCheck: ProtectCheck }
+  | { kind: "noLoan"; address: string; mode: string; liquidation: Liquidation | null; protectCheck: ProtectCheck }
   /** No debt, stock still supplied: a loan repaid in full, before the withdraw. */
-  | { kind: "noDebt"; address: string; mode: string; receipts: Receipt[]; protectCheck: ProtectCheck }
-  | { kind: "loan"; address: string; mode: string; healthFactor: string; receipts: Receipt[]; protectCheck: ProtectCheck };
+  | { kind: "noDebt"; address: string; mode: string; receipts: Receipt[]; liquidation: Liquidation | null; protectCheck: ProtectCheck }
+  | { kind: "loan"; address: string; mode: string; healthFactor: string; receipts: Receipt[]; liquidation: Liquidation | null; protectCheck: ProtectCheck };
 
 export type LoanResult = { kind: "ok"; view: LoanView } | { kind: "error"; message: string };
 
@@ -88,6 +99,20 @@ function parseReceipt(v: unknown): Receipt {
   };
 }
 
+function parseLiquidation(v: unknown): Liquidation | null {
+  if (v === null || v === undefined) return null;
+  if (!isRecord(v) || typeof v.blockNumber !== "number" || typeof v.stockDecimals !== "number") throw new Error("bad liquidation in server response");
+  return {
+    txHash: receiptString(v, "txHash"),
+    blockNumber: v.blockNumber,
+    liquidator: receiptString(v, "liquidator"),
+    stockSymbol: receiptString(v, "stockSymbol"),
+    stockDecimals: v.stockDecimals,
+    debtRepaid: receiptUnits(v, "debtRepaid"),
+    collateralSeized: receiptUnits(v, "collateralSeized"),
+  };
+}
+
 function parseProtectCheck(v: unknown): ProtectCheck {
   if (!isRecord(v) || typeof v.wouldSucceed !== "boolean") throw new Error("bad protectCheck in server response");
   if (v.wouldSucceed) return { kind: "wouldSucceed" };
@@ -100,17 +125,20 @@ export function parseLoanView(raw: unknown): LoanView {
     throw new Error("bad server response");
   }
   const protectCheck = parseProtectCheck(raw.protectCheck);
+  const liquidation = parseLiquidation(raw.liquidation);
+  const mode = typeof raw.mode === "string" ? raw.mode : "";
   if (!raw.hasLoan && raw.hasCollateral === true && Array.isArray(raw.receipts)) {
-    return { kind: "noDebt", address: raw.address, mode: typeof raw.mode === "string" ? raw.mode : "", receipts: raw.receipts.map(parseReceipt), protectCheck };
+    return { kind: "noDebt", address: raw.address, mode, receipts: raw.receipts.map(parseReceipt), liquidation, protectCheck };
   }
-  if (!raw.hasLoan) return { kind: "noLoan", address: raw.address, protectCheck };
+  if (!raw.hasLoan) return { kind: "noLoan", address: raw.address, mode, liquidation, protectCheck };
   if (typeof raw.healthFactor !== "string" || !Array.isArray(raw.receipts)) throw new Error("bad server response");
   return {
     kind: "loan",
     address: raw.address,
-    mode: typeof raw.mode === "string" ? raw.mode : "",
+    mode,
     healthFactor: raw.healthFactor,
     receipts: raw.receipts.map(parseReceipt),
+    liquidation,
     protectCheck,
   };
 }

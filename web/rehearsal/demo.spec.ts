@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect } from "@playwright/test";
 import { test } from "../e2e/capture";
 import { installWallet } from "../e2e/wallet";
+import { amountText } from "../lib/receiptView";
 import {
   LOGS, CONSENT, chain, keeperOnce, minedHash, receiptsOf, wadToText, hfNumber, units, endsWithBuilderCode, expectForkTag,
   openLoan, connectWallet, runSetup, pageWrites, type Snap, type Liquidation,
@@ -119,8 +120,17 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   expect(BigInt(account.totalDebtValueRay)).toBe(0n);
   await page.goto(`/loan/${l1}`);
   await expectForkTag(page);
+  // The page says the loan was liquidated, with the values of the spoke's own log (read from the transaction, not from the page's path).
+  const panel = page.getByTestId("liquidated");
+  await expect(panel).toBeVisible({ timeout: 60_000 });
+  await expect(panel.getByTestId("liquidated-tx")).toHaveText(lq.txHash);
+  await expect(panel.getByTestId("liquidated-debt")).toHaveText(`${amountText(BigInt(lq.debtRepaid), 6, 6)} USDC`);
+  await expect(panel.getByTestId("liquidated-stock")).toHaveText(`${amountText(BigInt(lq.stockSeized), 8, 6)} NVDAc`);
+  await expect(panel).toContainText("Replay on a copy of Base");
+  await expect(page.getByTestId("no-debt")).toContainText("A liquidator closed the loan and took stock");
   await page.screenshot({ path: path.join(LOGS, "demo-4-liquidated.png"), fullPage: true });
   say(`Step 4: the same loan, the same two falls, no guard. Health factor ${wadToText(second.healthFactor!)}, under 1.00.`);
+  say(`Step 4: the page says Liquidated: debt repaid ${amountText(BigInt(lq.debtRepaid), 6, 6)} USDC, stock taken ${amountText(BigInt(lq.stockSeized), 8, 6)} NVDAc.`);
   say(`Step 4: a liquidator called Aave. Debt ${lq.debtUsdBefore} USD became ${lq.debtUsdAfter}. Collateral ${lq.collateralUsdBefore} USD became ${lq.collateralUsdAfter}. Transaction ${lq.txHash}.`);
   say(`Step 4: the protected loan in step 3 was at ${wadToText(beat3HealthAfterFirstLeg)} after the guard acted.`);
 });
