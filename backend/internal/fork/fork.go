@@ -124,6 +124,12 @@ func SendWait(ctx context.Context, client *rpc.Client, from, to common.Address, 
 // token) and a USDC debt sized to the target health factor. If the borrower already has a loan, it is kept.
 // The borrower is impersonated on Anvil and given gas money, so any address works.
 func StageLoan(ctx context.Context, client *rpc.Client, root string, cfg config.Config, borrower common.Address, targetHF *big.Int) (common.Address, error) {
+	return StageLoanWith(ctx, client, root, cfg, borrower, targetHF, collateral)
+}
+
+// StageLoanWith is StageLoan with the collateral amount (NVDAc units, 8 decimals) chosen by the caller: a small loan for the
+// zero-tip case, for example. The debt is still sized to the target health factor.
+func StageLoanWith(ctx context.Context, client *rpc.Client, root string, cfg config.Config, borrower common.Address, targetHF, collateral *big.Int) (common.Address, error) {
 	if cfg.Mode != config.ModeFork {
 		return common.Address{}, errors.New("staging runs only in fork mode")
 	}
