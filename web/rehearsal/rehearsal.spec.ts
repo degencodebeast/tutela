@@ -311,10 +311,11 @@ test("6 repay and withdraw to zero debt, from the loan page", async ({ page }) =
 });
 
 test("7 a tiny loan is rescued with zero tip", async () => {
-  // A loan of about $100 with the rule on: the keeper's repay is under the amount where 0.1% reaches the minimum tip ($0.10),
-  // so the keeper asks for none. Staged at the fallen price, like the others.
+  // The guard's tip is min(max(0.1% of the repay, the minimum tip $0.10), the ceiling, 2% of the repay), so a repay of $5 or more always pays
+  // at least the minimum tip. Only a repay under $5 (the repay-to-target exception) has a tip under the minimum, and then the keeper asks for
+  // none. So the loan is small enough that its repay to the target is under $5: 0.2 NVDAc, a debt of about $15. Staged at the fallen price.
   const tiny = randomAddress();
-  chain("stage", "-borrower", tiny, "-hf", "1.105", "-collateral", "100000000", "-arm");
+  chain("stage", "-borrower", tiny, "-hf", "1.105", "-collateral", "20000000", "-arm");
   const k = keeperOnce("tiny");
   expect(k.status).toBe(0);
   const hash = minedHash(k.text, tiny);
@@ -322,7 +323,7 @@ test("7 a tiny loan is rescued with zero tip", async () => {
   const [r] = receiptsOf(tiny);
   expect(r!.txHash.toLowerCase()).toBe(hash!.toLowerCase());
   expect(r!.fields.tip, "zero tip").toBe("0");
-  expect(BigInt(r!.fields.repay!) < 100_000_000n, "a repay under $100").toBe(true);
+  expect(BigInt(r!.fields.repay!) < 5_000_000n, "a repay under $5, where the tip would be under the minimum tip").toBe(true);
   await endsWithBuilderCode(hash!);
   chain("rule-off", "-borrower", tiny);
 });
