@@ -138,7 +138,9 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   // debt repaid equals the debt before (each within two cents).
   const seizedUsd = (Number(BigInt(lq.stockSeized)) / 1e8) * (Number(BigInt(second.oraclePrice)) / 1e8);
   expect(Math.abs(seizedUsd - (Number(lq.collateralUsdBefore) - Number(lq.collateralUsdAfter))), "stock seized x oracle price = collateral drop").toBeLessThan(0.02);
-  expect(Math.abs(Number(BigInt(lq.debtRepaid)) / 1e6 - Number(lq.debtUsdBefore)), "debt repaid = debt before").toBeLessThan(0.02);
+  // The debt value is in dollars at the oracle's USDC price (a hair under 1.00), the repaid debt is in USDC units: they agree within 0.1%.
+  const repaidUsdc = Number(BigInt(lq.debtRepaid)) / 1e6;
+  expect(Math.abs(repaidUsdc - Number(lq.debtUsdBefore)) / repaidUsdc, "debt repaid = debt before").toBeLessThan(0.001);
   await page.screenshot({ path: path.join(LOGS, "demo-4-liquidated.png"), fullPage: true });
   say(`Step 4: the same loan, the same two falls, no guard. Health factor ${wadToText(second.healthFactor!)}, under 1.00.`);
   say(`Step 4: the page says Liquidated: debt repaid ${amountText(BigInt(lq.debtRepaid), 6, 6)} USDC, stock taken ${amountText(BigInt(lq.stockSeized), 8, 6)} NVDAc.`);
