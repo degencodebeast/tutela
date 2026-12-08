@@ -28,11 +28,18 @@ describe("ProtectLine", () => {
     expect(out).toContain("RuleOff()");
     expect(out).not.toContain('data-testid="no-debt"');
   });
+  it("after a partial liquidation and the owner's own repay does not say a liquidator closed the loan", async () => {
+    const partial = { txHash: "0x1", blockNumber: 1, liquidator: "0x2", stockSymbol: "NVDAc", stockDecimals: 8, debtRepaid: 1_500_000_000n, collateralSeized: 900_000_000n };
+    const view: LoanView = { kind: "noDebt", address: "0x1", mode: "fork", receipts: [], liquidation: partial, protectCheck: revert };
+    const out = await html(<ProtectLine view={view} />);
+    expect(out).not.toContain("closed the loan");
+    expect(out).toContain("A liquidation took part of your stock (see Liquidated above).");
+  });
   it("with no debt after a liquidation does not say the stock is all still there", async () => {
     const liquidation = { txHash: "0x1", blockNumber: 1, liquidator: "0x2", stockSymbol: "NVDAc", stockDecimals: 8, debtRepaid: 1n, collateralSeized: 2n };
     const view: LoanView = { kind: "noDebt", address: "0x1", mode: "fork", receipts: [], liquidation, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
-    expect(out).toContain("No debt. A liquidator closed the loan and took stock. The stock that is left is still supplied: you can withdraw it below.");
+    expect(out).toContain("No debt. A liquidation took part of your stock (see Liquidated above). The stock that is left is still supplied: you can withdraw it below.");
     expect(out).not.toContain("Your stock is still supplied");
   });
 });

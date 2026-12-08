@@ -26,7 +26,7 @@ export function ProtectLine({ view }: { view: LoanView }) {
       <p data-testid="no-debt" role="status">
         {view.liquidation === null
           ? "No debt. Your stock is still supplied: you can withdraw it below."
-          : "No debt. A liquidator closed the loan and took stock. The stock that is left is still supplied: you can withdraw it below."}
+          : "No debt. A liquidation took part of your stock (see Liquidated above). The stock that is left is still supplied: you can withdraw it below."}
       </p>
     );
   }

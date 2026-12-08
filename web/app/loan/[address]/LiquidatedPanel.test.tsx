@@ -30,4 +30,9 @@ describe("LiquidatedPanel", () => {
     expect(out).not.toContain("Replay on a copy of Base");
     expect(out).toContain(`https://basescan.org/tx/${liquidation.txHash}`);
   });
+  it("for a loan that has debt again calls it earlier history", async () => {
+    const out = await html(<LiquidatedPanel liquidation={liquidation} mode="fork" earlier />);
+    expect(out).toContain("Liquidated earlier");
+    expect(out).toContain("block 888");
+  });
 });

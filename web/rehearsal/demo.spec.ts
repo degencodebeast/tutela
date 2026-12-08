@@ -133,7 +133,12 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   const card = await page.getByRole("region", { name: "Health and guard" }).boundingBox();
   const box = await panel.boundingBox();
   expect(card && box && box.y >= card.y + card.height && box.y - (card.y + card.height) < 40, "the Liquidated panel sits right under the health card").toBe(true);
-  await expect(page.getByTestId("no-debt")).toContainText("A liquidator closed the loan and took stock");
+  await expect(page.getByTestId("no-debt")).toContainText("A liquidation took part of your stock");
+  // Cross-check against the chain, apart from the log words: the stock seized at the oracle price equals the collateral that left, and the
+  // debt repaid equals the debt before (each within two cents).
+  const seizedUsd = (Number(BigInt(lq.stockSeized)) / 1e8) * (Number(BigInt(second.oraclePrice)) / 1e8);
+  expect(Math.abs(seizedUsd - (Number(lq.collateralUsdBefore) - Number(lq.collateralUsdAfter))), "stock seized x oracle price = collateral drop").toBeLessThan(0.02);
+  expect(Math.abs(Number(BigInt(lq.debtRepaid)) / 1e6 - Number(lq.debtUsdBefore)), "debt repaid = debt before").toBeLessThan(0.02);
   await page.screenshot({ path: path.join(LOGS, "demo-4-liquidated.png"), fullPage: true });
   say(`Step 4: the same loan, the same two falls, no guard. Health factor ${wadToText(second.healthFactor!)}, under 1.00.`);
   say(`Step 4: the page says Liquidated: debt repaid ${amountText(BigInt(lq.debtRepaid), 6, 6)} USDC, stock taken ${amountText(BigInt(lq.stockSeized), 8, 6)} NVDAc.`);
