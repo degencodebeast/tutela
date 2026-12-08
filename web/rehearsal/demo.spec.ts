@@ -130,9 +130,13 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   // The health card says Liquidated in place of the Healthy badge, and the panel is on the first screen, under the health card.
   await expect(page.getByTestId("guard-plate")).toHaveText("Liquidated");
   await expect(page.getByText("Healthy", { exact: true })).toHaveCount(0);
+  // The panel is above the health card and inside the first 800 px of a 1280 x 800 window.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload();
   const card = await page.getByRole("region", { name: "Health and guard" }).boundingBox();
   const box = await panel.boundingBox();
-  expect(card && box && box.y >= card.y + card.height && box.y - (card.y + card.height) < 40, "the Liquidated panel sits right under the health card").toBe(true);
+  expect(card && box && box.y + box.height <= card.y, "the Liquidated panel is above the health card").toBe(true);
+  expect(box && box.y + box.height <= 800, "the Liquidated panel is inside the first 800 px").toBe(true);
   await expect(page.getByTestId("no-debt")).toContainText("A liquidation took part of your stock");
   // Cross-check against the chain, apart from the log words: the stock seized at the oracle price equals the collateral that left, and the
   // debt repaid equals the debt before (each within two cents).

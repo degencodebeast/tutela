@@ -159,3 +159,12 @@ export async function fetchLoan(address: Address): Promise<LoanResult> {
 export function isWaitRefusal(reason: string): boolean {
   return reason.startsWith("InCooldown(") || reason.startsWith("WindowBudgetUsed(");
 }
+
+/**
+ * Where the loan page puts the Liquidated panel. A loan a liquidation left with no debt shows it first, above the health card, so it is on
+ * the first screen; a loan with debt again keeps it as earlier history under the health card; the no-loan view renders its own.
+ */
+export function liquidatedPlacement(view: LoanView): "first" | "afterHealth" | "none" {
+  if (view.liquidation === null || view.kind === "noLoan") return "none";
+  return view.kind === "loan" ? "afterHealth" : "first";
+}

@@ -12,7 +12,7 @@ import { limitsSummary, percent } from "@/lib/guardLimits";
 import { guardLimits } from "@/lib/termsConfig";
 import { fetchGuard } from "@/lib/guardApi";
 import { fetchWeekendWarning } from "@/lib/weekendApi";
-import { fetchLoan, isAddress } from "@/lib/loanApi";
+import { fetchLoan, isAddress, liquidatedPlacement } from "@/lib/loanApi";
 import { ProtectLine } from "./ProtectLine";
 import { readSharedConfig } from "@/lib/sharedConfig";
 
@@ -40,8 +40,12 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
       </>
     );
   }
+  const placement = liquidatedPlacement(result.view);
+  const liquidatedPanel =
+    result.view.liquidation !== null ? <LiquidatedPanel liquidation={result.view.liquidation} mode={result.view.mode} earlier={result.view.kind === "loan"} /> : null;
   return (
     <>
+      {placement === "first" ? liquidatedPanel : null}
       {guard.kind === "error" ? (
         <>
           <ForkLabel />
@@ -57,7 +61,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
           feePercent={percent(guardLimits().feeBps)}
           warning={warning}
           liquidated={result.view.liquidation !== null && result.view.kind !== "loan"}
-          afterHealth={result.view.liquidation !== null ? <LiquidatedPanel liquidation={result.view.liquidation} mode={result.view.mode} earlier={result.view.kind === "loan"} /> : null}
+          afterHealth={placement === "afterHealth" ? liquidatedPanel : null}
         />
       )}
       <ProtectLine view={result.view} />
