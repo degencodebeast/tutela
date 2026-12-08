@@ -116,6 +116,8 @@ export function GuardPanel({
   limitsText,
   feePercent,
   warning = null,
+  liquidated = false,
+  afterHealth = null,
 }: {
   view: GuardView;
   suffix: Hex;
@@ -123,6 +125,10 @@ export function GuardPanel({
   /** The guard's fee cap in percent, from the same limits as the Terms page. */
   feePercent: string;
   warning?: WeekendWarning | null;
+  /** The loan was liquidated: the plate says so instead of "Healthy". */
+  liquidated?: boolean;
+  /** Shown right under the health card (the Liquidated panel), above the forms. */
+  afterHealth?: React.ReactNode;
 }) {
   const router = useRouter();
   // True once the page is interactive; the page tests wait for it before they click.
@@ -326,7 +332,7 @@ export function GuardPanel({
 
   // ---- view ---------------------------------------------------------------------------------------------------
   const on = rule.active;
-  const plate = plateFor(view);
+  const plate = plateFor(view, liquidated);
   const word = guardWord(view);
   const banner = bannerFor(view);
   const stopped = view.status.kind === "stopped";
@@ -403,6 +409,7 @@ export function GuardPanel({
         <Rail view={view} />
         {connectBar}
       </section>
+      {afterHealth}
 
       {banner && !dismissed ? (
         <div className="t-banner" role="status" data-testid="guard-banner">

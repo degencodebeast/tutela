@@ -240,8 +240,12 @@ function wadOf(decimal: string): bigint {
   return BigInt(whole) * WAD + BigInt(frac.padEnd(18, "0").slice(0, 18));
 }
 
-/** The plate beside the health factor: the loan's own state, or the guard problem when one holds. */
-export function plateFor(v: GuardView): Plate {
+/**
+ * The plate beside the health factor: the loan's own state, or the guard problem when one holds. A loan that a liquidation left with no
+ * debt shows "Liquidated": a green "Healthy" beside "No debt" would read as if nothing happened.
+ */
+export function plateFor(v: GuardView, liquidated = false): Plate {
+  if (liquidated && v.healthFactorWad === null) return { tone: "stopped", word: "Liquidated" };
   switch (v.status.kind) {
     case "stopped":
       return { tone: "stopped", word: "Guard stopped" };

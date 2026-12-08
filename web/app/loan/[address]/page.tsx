@@ -56,9 +56,10 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
           limitsText={limitsSummary(guardLimits())}
           feePercent={percent(guardLimits().feeBps)}
           warning={warning}
+          liquidated={result.view.liquidation !== null}
+          afterHealth={result.view.liquidation !== null ? <LiquidatedPanel liquidation={result.view.liquidation} mode={result.view.mode} /> : null}
         />
       )}
-      {result.view.liquidation !== null ? <LiquidatedPanel liquidation={result.view.liquidation} mode={result.view.mode} /> : null}
       <ProtectLine view={result.view} />
       <Receipts receipts={result.view.receipts} mode={result.view.mode} />
     </>

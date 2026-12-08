@@ -127,6 +127,12 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   await expect(panel.getByTestId("liquidated-debt")).toHaveText(`${amountText(BigInt(lq.debtRepaid), 6, 6)} USDC`);
   await expect(panel.getByTestId("liquidated-stock")).toHaveText(`${amountText(BigInt(lq.stockSeized), 8, 6)} NVDAc`);
   await expect(panel).toContainText("Replay on a copy of Base");
+  // The health card says Liquidated in place of the Healthy badge, and the panel is on the first screen, under the health card.
+  await expect(page.getByTestId("guard-plate")).toHaveText("Liquidated");
+  await expect(page.getByText("Healthy", { exact: true })).toHaveCount(0);
+  const card = await page.getByRole("region", { name: "Health and guard" }).boundingBox();
+  const box = await panel.boundingBox();
+  expect(card && box && box.y >= card.y + card.height && box.y - (card.y + card.height) < 40, "the Liquidated panel sits right under the health card").toBe(true);
   await expect(page.getByTestId("no-debt")).toContainText("A liquidator closed the loan and took stock");
   await page.screenshot({ path: path.join(LOGS, "demo-4-liquidated.png"), fullPage: true });
   say(`Step 4: the same loan, the same two falls, no guard. Health factor ${wadToText(second.healthFactor!)}, under 1.00.`);
