@@ -59,15 +59,15 @@
         }
       ],
       "spoken": [
-        "Replay on a copy of Base. The stock falls 15%. The health factor goes from 1.3000 to 1.1050, under the 1.15 trigger.",
+        "Replay on a copy of Base. The stock falls 15%. The health factor goes from 1.30 to 1.10, under the 1.15 trigger.",
         "The guard protects. It repays 220.60 USDC and sells 1.734824 NVDAc. The caller earns a tip of 0.22 USDC.",
-        "The health factor goes from 1.1050 to 1.2567. The receipt shows each number.",
+        "The health factor goes from 1.10 to 1.25. The receipt shows each number.",
         "The stock falls 15% again. With the guard the health factor is 1.0682. The loan is not liquidated."
       ],
       "numbers": [
         {
           "name": "health factor before the fall",
-          "text": "1.3000",
+          "text": "1.30",
           "source": "drill",
           "drill": {
             "path": "steps.0.healthFactor",
@@ -76,7 +76,7 @@
         },
         {
           "name": "health factor after the fall",
-          "text": "1.1050",
+          "text": "1.10",
           "source": "drill",
           "drill": {
             "path": "steps.2.healthFactor",
@@ -118,7 +118,7 @@
         },
         {
           "name": "receipt health factor before",
-          "text": "1.1050",
+          "text": "1.10",
           "source": "drill",
           "drill": {
             "path": "protect.receipt.healthFactorBefore",
@@ -127,7 +127,7 @@
         },
         {
           "name": "receipt health factor after",
-          "text": "1.2567",
+          "text": "1.25",
           "source": "drill",
           "drill": {
             "path": "protect.receipt.healthFactorAfter",

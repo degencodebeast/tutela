@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { amountText } from "./receiptView";
 
 // The demo narration timeline (docs/demo/narration.json) is checked against its sources, never against a copy:
 // the beat order against the demo contract, the labels against the page code and the staging spec, the fork tag against the
@@ -72,7 +73,9 @@ function drillValue(p: string): string {
 function fromDrill(d: NonNullable<Num["drill"]>): string {
   const v = drillValue(d.path);
   if (d.raw) return v;
-  if (d.kind === "wad4") return (Number(BigInt(v) / 10n ** 12n) / 1e6).toFixed(4);
+  // A spoken health factor is what the page shows: the wad floored to two decimals. The page rule is FormatHealthFactor in
+  // backend/internal/loan/loan.go; amountText (the page's TypeScript cut, never rounded up) mirrors it and is imported, not copied.
+  if (d.kind === "wad4") return amountText(BigInt(v), 18, 2);
   return (Number(BigInt(v)) / 10 ** (d.decimals ?? 0)).toFixed(d.places ?? 2);
 }
 
