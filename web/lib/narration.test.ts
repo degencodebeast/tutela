@@ -1,0 +1,147 @@
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+// The demo narration timeline (docs/demo/narration.json) is checked against its sources, never against a copy:
+// the beat order against the demo contract, the labels against the page code and the staging spec, the fork tag against the
+// shared config, and every number against the recorded drill (docs/drill/drill.json) or a named staging run.
+
+const repo = path.join(import.meta.dirname, "..", "..");
+const read = (...parts: string[]) => readFileSync(path.join(repo, ...parts), "utf8");
+
+type Num = {
+  name: string;
+  text: string;
+  source: "drill" | "run";
+  spoken?: boolean;
+  drill?: { path: string; kind: "wad4" | "units"; decimals?: number; places?: number; raw?: boolean };
+};
+type Beat = { n: number; name: string; mode: "fork" | "mainnet"; label: string; startSeconds: number; spoken: string[]; numbers: Num[]; pending?: string };
+type Timeline = {
+  forkTag: string;
+  forkBlock: number;
+  recorded: string;
+  totalSeconds: number;
+  fixedNumbers: string[];
+  beats: Beat[];
+};
+
+const timeline: Timeline = JSON.parse(read("docs", "demo", "narration.json"));
+const drill = JSON.parse(read("docs", "drill", "drill.json"));
+
+// The demo contract order (spec, demo contract row), as the names the beats carry.
+const ORDER = ["health", "setup", "protect", "liquidation", "borrow", "stranger", "mainnet-receipt", "repay-withdraw"];
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) return e.name === "node_modules" || e.name === ".next" ? [] : sourceFiles(full);
+    return /\.(ts|tsx)$/.test(e.name) && !/\.test\./.test(e.name) ? [full] : [];
+  });
+}
+const pageSource = [...sourceFiles(path.join(repo, "web", "app")), ...sourceFiles(path.join(repo, "web", "lib"))].map((f) => readFileSync(f, "utf8")).join("\n");
+const specSource = read("web", "rehearsal", "demo.spec.ts");
+
+function drillValue(p: string): string {
+  const v = p.split(".").reduce<unknown>((acc, k) => (acc as Record<string, unknown>)[k], drill);
+  return String(v);
+}
+function fromDrill(d: NonNullable<Num["drill"]>): string {
+  const v = drillValue(d.path);
+  if (d.raw) return v;
+  if (d.kind === "wad4") return (Number(BigInt(v) / 10n ** 12n) / 1e6).toFixed(4);
+  return (Number(BigInt(v)) / 10 ** (d.decimals ?? 0)).toFixed(d.places ?? 2);
+}
+
+const tokens = (s: string) => s.match(/0x[0-9a-fA-F]+|\d+(?:[.-]\d+)*/g) ?? [];
+
+describe("narration timeline", () => {
+  it("has 8 beats in the demo contract order, numbered 1 to 8", () => {
+    expect(timeline.beats.map((b) => b.name)).toEqual(ORDER);
+    expect(timeline.beats.map((b) => b.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("marks beats 7 and 8 as mainnet and the other six as fork", () => {
+    expect(timeline.beats.map((b) => b.mode)).toEqual(["fork", "fork", "fork", "fork", "fork", "fork", "mainnet", "mainnet"]);
+  });
+
+  it("starts each beat later than the one before, inside the video length, at a speakable pace", () => {
+    const starts = timeline.beats.map((b) => b.startSeconds);
+    expect(starts[0]).toBe(0);
+    starts.forEach((s, i) => i > 0 && expect(s, `beat ${i + 1} starts after beat ${i}`).toBeGreaterThan(starts[i - 1]!));
+    expect(timeline.totalSeconds).toBeGreaterThan(starts[7]!);
+    expect(timeline.totalSeconds).toBeLessThanOrEqual(180);
+    timeline.beats.forEach((b, i) => {
+      const end = starts[i + 1] ?? timeline.totalSeconds;
+      const words = b.spoken.join(" ").split(/\s+/).length;
+      expect(words / (end - b.startSeconds), `beat ${b.n} is about ${words} words in ${end - b.startSeconds} s`).toBeLessThan(3);
+    });
+  });
+
+  it("gives each beat the label the page shows, found in the page code", () => {
+    for (const b of timeline.beats) expect(pageSource, `beat ${b.n} label "${b.label}" is in web/app or web/lib`).toContain(b.label);
+  });
+
+  it("gives each fork beat the label the staging spec checks", () => {
+    for (const b of timeline.beats.filter((x) => x.mode === "fork")) expect(specSource, `beat ${b.n} label "${b.label}" is in demo.spec.ts`).toContain(b.label);
+  });
+
+  it("uses the fork tag the shared config holds, and the page shows that tag", () => {
+    const cfg = JSON.parse(read("config", "tutela.json"));
+    expect(timeline.forkTag).toBe(cfg.fork.label);
+    expect(pageSource).toContain(cfg.fork.label);
+    expect(specSource).toContain(timeline.forkTag);
+    expect(timeline.forkBlock).toBe(cfg.fork.blockNumber);
+    expect(timeline.forkBlock).toBe(drill.pinnedForkBlock);
+  });
+
+  it("says the fork tag in every fork beat and in no mainnet beat", () => {
+    for (const b of timeline.beats) {
+      const said = b.spoken.some((l) => l.includes(timeline.forkTag));
+      expect(said, `beat ${b.n} (${b.mode})`).toBe(b.mode === "fork");
+    }
+  });
+
+  it("checks every drill number against docs/drill/drill.json", () => {
+    const drillNums = timeline.beats.flatMap((b) => b.numbers.filter((n) => n.source === "drill"));
+    expect(drillNums.length).toBeGreaterThanOrEqual(7);
+    for (const n of drillNums) {
+      expect(n.drill, `${n.name} names its drill path`).toBeDefined();
+      expect(n.text, n.name).toBe(fromDrill(n.drill!));
+    }
+  });
+
+  it("names the staging run for every number that is not in the drill", () => {
+    for (const b of timeline.beats) for (const n of b.numbers.filter((x) => x.source === "run")) expect(n.drill, `${n.name} has no drill path`).toBeUndefined();
+  });
+
+  it("says each spoken number in the spoken lines, and no other number", () => {
+    for (const b of timeline.beats) {
+      const said = b.spoken.join(" ");
+      for (const n of b.numbers.filter((x) => x.spoken !== false)) expect(said, `beat ${b.n} says ${n.name}`).toContain(n.text);
+      const allowed = new Set([...timeline.fixedNumbers, ...b.numbers.filter((x) => x.spoken !== false).flatMap((x) => tokens(x.text))]);
+      for (const t of tokens(said)) expect(allowed.has(t), `beat ${b.n} says an unnamed number ${t}`).toBe(true);
+    }
+  });
+
+  it("keeps hashes out of the spoken lines", () => {
+    for (const b of timeline.beats) expect(b.spoken.join(" ")).not.toMatch(/0x[0-9a-fA-F]{8}/);
+  });
+
+  it("keeps a pending note, and no number, on the mainnet beats that wait for the mainnet protect", () => {
+    for (const b of timeline.beats.filter((x) => x.mode === "mainnet")) {
+      expect(b.numbers, `beat ${b.n}`).toHaveLength(0);
+      expect(b.pending, `beat ${b.n}`).toBeTruthy();
+    }
+  });
+
+  it("makes no promise the README risk lines rule out", () => {
+    const all = timeline.beats.flatMap((b) => b.spoken).join(" ").toLowerCase();
+    for (const bad of ["always", "never fail", "any crash", "guaranteed", "cannot lose", "safe from"]) expect(all, bad).not.toContain(bad);
+  });
+
+  it("holds no private path, key, RPC value or question id", () => {
+    const raw = read("docs", "demo", "narration.json");
+    expect(raw).not.toMatch(/\/Users\/|https?:\/\/|BASE_RPC|\bQ\d+\b|privateKey|mnemonic/i);
+  });
+});
