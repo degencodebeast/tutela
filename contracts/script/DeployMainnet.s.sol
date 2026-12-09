@@ -18,7 +18,7 @@ interface ICLFactoryPools {
 ///
 /// Before any deploy the script refuses: a zero address, a known placeholder value (every placeholder is named
 /// PLACEHOLDER_, and none may reach mainnet), a fee recipient that is also the owner, the deployer or the keeper
-/// (KEEPER), a chain other than Base, and a pool the factory does not name. Without
+/// (KEEPER), an owner that is the keeper, a chain other than Base, and a pool the factory does not name. Without
 /// --broadcast (the dry run) it simulates the deploy, prints every constructor value and every value the deployed guard
 /// would hold, and prints one "intended:" JSON line for scripts/check-guard.sh.
 contract DeployMainnet is Script {
@@ -31,6 +31,8 @@ contract DeployMainnet is Script {
     error ZeroCap(uint256 reserveId);
     /// The fee recipient may not hold another role.
     error FeeRecipientIsAlso(string role, address value);
+    /// The owner may not be the keeper's gas wallet: that key lives on a server and signs protects only.
+    error OwnerIsTheKeeper(address value);
 
     uint256 constant BASE_CHAIN_ID = 8453;
     address constant SPOKE = 0x17905Db0e4A3514467539956c084180616AE7B8D;
@@ -112,6 +114,7 @@ contract DeployMainnet is Script {
         if (v.feeRecipient == v.owner) revert FeeRecipientIsAlso("owner", v.feeRecipient);
         if (v.feeRecipient == deployer) revert FeeRecipientIsAlso("deployer", v.feeRecipient);
         if (v.feeRecipient == KEEPER) revert FeeRecipientIsAlso("keeper", v.feeRecipient);
+        if (v.owner == KEEPER) revert OwnerIsTheKeeper(v.owner);
         if (v.sliceCaps[USDC_RESERVE] != 0) revert CapOnTheUsdcReserve(v.sliceCaps[USDC_RESERVE]);
         for (uint256 r; r < 9; r++) {
             if (r == USDC_RESERVE) continue;
