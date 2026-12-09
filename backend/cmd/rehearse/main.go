@@ -49,7 +49,7 @@ type env struct {
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: rehearse <init|stage|fall|warp|snap|account|stranger|receipts|check-drill> [flags]")
+		log.Fatal("usage: rehearse <init|stage|fall|warp|snap|account|stranger|receipts|freeze|check-drill> [flags]")
 	}
 	rpcURL, err := config.RPCURL()
 	if err != nil {
@@ -97,6 +97,8 @@ func main() {
 		err = e.ruleOff(args)
 	case "liquidate":
 		err = e.liquidate(args)
+	case "freeze":
+		err = e.freeze(args)
 	case "snapshot":
 		err = e.snapshot()
 	case "revert":
@@ -388,6 +390,21 @@ func (e *env) ruleOff(args []string) error {
 		return err
 	}
 	return e.out.Encode(map[string]string{"ruleOff": common.HexToAddress(*borrower).Hex()})
+}
+
+// stockReserveID is the guarded stock's reserve in the spoke (NVDAc), as the guard's own fork tests use it.
+const stockReserveID = 5
+
+// freeze sets the guarded stock's reserve to frozen through the spoke's real config setter (fork only). Aave then takes no new
+// supply of the stock, so a protect sends the unsold rest to the borrower's wallet.
+func (e *env) freeze(args []string) error {
+	fs := flag.NewFlagSet("freeze", flag.ExitOnError)
+	reserve := fs.Int64("reserve", stockReserveID, "reserve id to freeze")
+	_ = fs.Parse(args)
+	if err := fork.FreezeReserve(e.ctx, e.client, e.cfg, big.NewInt(*reserve)); err != nil {
+		return err
+	}
+	return e.out.Encode(map[string]any{"frozen": true, "reserve": *reserve})
 }
 
 // simulate runs protect on the loan as a call from a stranger (eth_call, nothing is sent) and prints the guard's refusal, or "".
