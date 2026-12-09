@@ -44,6 +44,15 @@ if [ -z "$deployed" ]; then
   echo "No code at the guard address $guard." >&2
   exit 1
 fi
+# Every reference of one immutable must hold the same bytes: the getter reads only one of them, and the mask hides all.
+split_refs=""
+while read -r id start length; do
+  [ -n "$id" ] || continue
+  bytes="${deployed:$((start * 2)):$((length * 2))}"
+  first="$(printf '%s\n' "$split_refs" | sed -n "s/^$id //p" | head -1)"
+  if [ -z "$first" ]; then split_refs="$split_refs"$'\n'"$id $bytes"
+  elif [ "$first" != "$bytes" ]; then echo "WRONG code: immutable $id holds different bytes at its references"; fail=1; fi
+done < <(jq -r '.deployedBytecode.immutableReferences | to_entries[] | .key as $id | .value[] | "\($id) \(.start) \(.length)"' "$ARTIFACT")
 while read -r start length; do
   [ -n "$start" ] || continue
   zeros="$(printf '%*s' $((length * 2)) '' | tr ' ' 0)"
