@@ -71,6 +71,9 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         uint256 oraclePrice;
         uint256 twapPrice;
         uint256 floorPrice;
+        /// The guarded stock's reserve is frozen, so Aave takes no supply: the unsold rest goes to the borrower's
+        /// wallet, not back into the loan, and the health factor after is healthFactorAfter (ADR 0005).
+        bool restToWallet;
     }
 
     /// The loan as the spoke counts it, with each collateral weighted by its reserve's latest collateral factor.
@@ -429,7 +432,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         IGiver(giver).repayOnBehalfOf(address(spoke), USDC_RESERVE, plan.repay, plan.borrower);
         ITakerWithdraw(address(taker)).withdrawOnBehalfOf(address(spoke), plan.stock, plan.slice, plan.borrower);
         _stockSold = _sell(plan.stock, plan.slice, plan.need);
-        _stockResupplied = _resupply(plan.stock, plan.borrower);
+        _stockResupplied = _resupply(plan.stock, plan.borrower, plan.restToWallet);
         usdc.forceApprove(address(morpho), assets);
     }
 
@@ -455,13 +458,18 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     }
 
     /// Supplies all the guarded stock the guard holds back to the borrower's loan through the Giver, and returns the
-    /// amount supplied. If the supply reverts (ADR 0005), the guard clears the Giver approval, sends the rest to the
-    /// borrower's wallet and returns 0, so the repay still stands. A caller cannot force this path by starving the
-    /// supply of gas: the 1/64 of the gas left after it is far too little for the rest of protect.
-    function _resupply(uint256 stock, address borrower) private returns (uint256) {
+    /// amount supplied. With `toWallet` (a frozen reserve), or if the supply reverts (ADR 0005), the guard sends the
+    /// rest to the borrower's wallet instead, leaves no Giver approval and returns 0, so the repay still stands. A
+    /// caller cannot force this path by starving the supply of gas: the 1/64 of the gas left after it is far too
+    /// little for the rest of protect.
+    function _resupply(uint256 stock, address borrower, bool toWallet) private returns (uint256) {
         IERC20 token = IERC20(_loan().getReserve(stock).underlying);
         uint256 rest = token.balanceOf(address(this));
         if (rest == 0) return 0;
+        if (toWallet) {
+            token.safeTransfer(borrower, rest);
+            return 0;
+        }
         token.forceApprove(giver, rest);
         try IGiver(giver).supplyOnBehalfOf(address(spoke), stock, rest, borrower) {
             return rest;
@@ -498,7 +506,7 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
     function _plan(address borrower, bool zeroTip, uint256 maxRepay) private view returns (Plan memory plan) {
         Rule memory rule = _rules[borrower];
         if (!rule.active) revert RuleOff();
-        CollateralChecks.check(_loan(), borrower, rule.guardedStock);
+        plan.restToWallet = CollateralChecks.check(_loan(), borrower, rule.guardedStock);
         plan.borrower = borrower;
         plan.stock = rule.guardedStock;
         plan.healthFactorBefore = _loan().getUserAccountData(borrower).healthFactor;

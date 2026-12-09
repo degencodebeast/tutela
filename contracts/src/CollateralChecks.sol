@@ -26,8 +26,13 @@ library CollateralChecks {
     error UnknownReserve(uint256 reserveId);
 
     /// Reverts unless every collateral reserve of `borrower`'s loan is unpaused and every collateral stock's
-    /// feed is fresh. Reads the spoke config and the oracle's feed live; nothing is cached.
-    function check(ISpokeLoan spoke, address borrower, uint256 guardedStock) internal view {
+    /// feed is fresh. Reads the spoke config and the oracle's feed live; nothing is cached. Returns whether the
+    /// guarded stock's reserve is frozen: a frozen reserve still allows repay and withdraw, but takes no supply.
+    function check(ISpokeLoan spoke, address borrower, uint256 guardedStock)
+        internal
+        view
+        returns (bool guardedFrozen)
+    {
         IAaveOracleSources oracle = IAaveOracleSources(spoke.ORACLE());
         uint256 count = spoke.getReserveCount();
         if (guardedStock >= count) revert UnknownReserve(guardedStock);
@@ -36,7 +41,9 @@ library CollateralChecks {
                 (bool collateral,) = spoke.getUserReserveStatus(r, borrower);
                 if (!collateral || _empty(spoke, r, borrower)) continue;
             }
-            if (ISpokeReserveConfig(address(spoke)).getReserveConfig(r).paused) revert ReservePaused(r);
+            ISpokeReserveConfig.ReserveConfig memory config = ISpokeReserveConfig(address(spoke)).getReserveConfig(r);
+            if (config.paused) revert ReservePaused(r);
+            if (r == guardedStock) guardedFrozen = config.frozen;
             if (r == USDC_RESERVE) continue;
             (,,, uint256 updatedAt,) = IFeed(oracle.getReserveSource(r)).latestRoundData();
             if (updatedAt + MAX_FEED_AGE < block.timestamp) revert FeedTooOld(r, updatedAt);

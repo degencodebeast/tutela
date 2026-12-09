@@ -57,6 +57,7 @@ interface IAaveSpoke {
     function getReserveConfig(uint256 reserveId) external view returns (ReserveConfig memory);
     function getDynamicReserveConfig(uint256 reserveId, uint32 key) external view returns (DynamicReserveConfig memory);
     function addDynamicReserveConfig(uint256 reserveId, DynamicReserveConfig calldata config) external returns (uint32);
+    function updateReserveConfig(uint256 reserveId, ReserveConfig calldata config) external;
     function getUserPosition(uint256 reserveId, address user) external view returns (UserPosition memory);
     function getUserReserveStatus(uint256 reserveId, address user) external view returns (bool, bool);
     function getUserSuppliedAssets(uint256 reserveId, address user) external view returns (uint256);
