@@ -117,8 +117,20 @@ func TestFeedPrices_refusesAnAnswerOlderThanTheLimit(t *testing.T) {
 	}
 }
 
-func TestMaxFeedAge_isThreeTimesTheLargestRecordedGap(t *testing.T) {
-	if MaxFeedAge != 156_690*time.Second {
-		t.Errorf("MaxFeedAge = %v, FORK_FACTS says 156,690 s", MaxFeedAge)
+// The limit is min(3 x the largest gap, 25 h). Two weeks of rounds with two weekends (2026-11-23 to 2026-12-09, FORK_FACTS
+// Weekend line) gave a largest gap of 86,420 s (GOOGL); 3 x 86,420 s is above 25 h, so 25 h wins.
+func TestMaxFeedAge_isTheSmallerOfThreeTimesTheLargestGapAnd25Hours(t *testing.T) {
+	const largestGap = 86_420 * time.Second
+	if want := min(3*largestGap, 25*time.Hour); MaxFeedAge != want {
+		t.Errorf("MaxFeedAge = %v, want %v (FORK_FACTS, Weekend line)", MaxFeedAge, want)
+	}
+}
+
+// An answer 26 hours old was used under the old 43.5 h limit; under 25 h the stock shows no weekend estimate.
+func TestFeedPrices_refusesAnAnswer26HoursOld(t *testing.T) {
+	chain := goodChain()
+	chain.updated[Feeds["GOOGL"].Address] = feedNow.Add(-26 * time.Hour).Unix()
+	if got := FeedPrices(context.Background(), chain, feedNow)["GOOGL"]; got.Price != nil {
+		t.Errorf("a 26 h old answer was used: %+v", got)
 	}
 }
