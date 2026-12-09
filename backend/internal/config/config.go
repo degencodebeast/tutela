@@ -100,6 +100,9 @@ func Load(root string) (Config, error) {
 	if f.Mode != ModeFork && f.Mode != ModeMainnet {
 		return Config{}, fmt.Errorf("config mode %q is neither fork nor mainnet", f.Mode)
 	}
+	if f.Mode == ModeMainnet && f.BuilderCode.IsTestValue {
+		return Config{}, fmt.Errorf("a mainnet config may not carry the test Builder Code (%s)", rel)
+	}
 	var d deployment
 	var guardABI abi.ABI
 	if f.Deployment == "" && f.Mode == ModeFork {

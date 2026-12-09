@@ -55,6 +55,7 @@ export function parseSharedConfig(raw: unknown, file: string): SharedConfig {
   }
   const { value, isTestValue } = raw.builderCode;
   if (typeof value !== "string" || typeof isTestValue !== "boolean") throw new Error(`${file} has the wrong shape`);
+  if (mode === "mainnet" && isTestValue) throw new Error(`a mainnet config may not carry the test Builder Code (${file})`);
   // A fork config needs the fork label. A mainnet config has no fork block and no label.
   let forkLabel = "";
   if (mode === "fork") {

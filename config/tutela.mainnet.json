@@ -4,9 +4,9 @@
   "countryHeader": "x-vercel-ip-country",
   "waitlistUrl": "https://tally.so/r/2jNlyb",
   "builderCode": {
-    "value": "bc_tutela_test",
-    "isTestValue": true,
-    "note": "TEST VALUE for the fork only. Replace with the registered Builder Code before any mainnet use."
+    "value": "bc_kly0e8ts",
+    "isTestValue": false,
+    "note": "Registered on Base Dashboard, 2026-12-09."
   },
   "aave": {
     "spoke": "0x17905Db0e4A3514467539956c084180616AE7B8D"

@@ -60,7 +60,7 @@ func TestLoad_mainnetConfig_startsWithoutGuardAndWithoutForkLabel(t *testing.T) 
 	}
 }
 
-func TestLoad_mainnetAndForkFilesShareSpokeCountryHeaderAndBuilderCode(t *testing.T) {
+func TestLoad_mainnetAndForkFilesShareTheSpoke_forkKeepsTheTestBuilderCode(t *testing.T) {
 	root := repoRoot(t)
 	t.Setenv("TUTELA_CONFIG", "config/tutela.json")
 	fork, err := config.Load(root)
@@ -72,8 +72,13 @@ func TestLoad_mainnetAndForkFilesShareSpokeCountryHeaderAndBuilderCode(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fork.Spoke != main.Spoke || fork.BuilderCode != main.BuilderCode {
-		t.Fatalf("spoke or builder code differ: %v %v", fork.BuilderCode, main.BuilderCode)
+	if fork.Spoke != main.Spoke {
+		t.Fatalf("spoke differs: %v %v", fork.Spoke, main.Spoke)
+	}
+	// The fork keeps the marked test code; mainnet carries the registered one.
+	if !fork.BuilderCode.IsTestValue || main.BuilderCode.IsTestValue || main.BuilderCode.Value == fork.BuilderCode.Value {
+		t.Fatalf("builder codes: fork %+v, mainnet %+v; want a marked test value on the fork and a registered one on mainnet",
+			fork.BuilderCode, main.BuilderCode)
 	}
 }
 

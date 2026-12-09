@@ -63,13 +63,15 @@ describe("config choice", () => {
     expect(config.countryHeader).toBe("x-vercel-ip-country");
   });
 
-  it("gives the same country header and builder code in both files", async () => {
+  it("gives the same country header in both files; the fork keeps the marked test code, mainnet the registered one", async () => {
     process.env.TUTELA_CONFIG = "config/tutela.json";
     const fork = await readSharedConfig();
     process.env.TUTELA_CONFIG = "config/tutela.mainnet.json";
     const mainnet = await readSharedConfig();
     expect(mainnet.countryHeader).toBe(fork.countryHeader);
-    expect(mainnet.builderCode).toEqual(fork.builderCode);
+    expect(fork.builderCode.isTestValue).toBe(true);
+    expect(mainnet.builderCode.isTestValue).toBe(false);
+    expect(mainnet.builderCode.value).not.toBe(fork.builderCode.value);
   });
 
   it("refuses a value outside the fixed list of paths", async () => {
