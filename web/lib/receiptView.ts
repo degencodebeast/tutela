@@ -30,9 +30,11 @@ export function receiptRows(r: Receipt): ReceiptRow[] {
     { label: "Stock withdrawn", value: stock(r.stockWithdrawn) },
     { label: "Stock sold", value: stock(r.stockSold) },
     { label: "Stock resupplied", value: stock(r.stockResupplied) },
-    // ADR 0005: when the Giver supply fails, the unsold rest goes to the borrower's wallet and nothing is resupplied.
+    // ADR 0005: when the Giver supply fails, the unsold rest goes to the borrower's wallet and nothing is resupplied. The
+    // row shows only the slice's unsold rest (withdrawn - sold, never below 0): stock a stranger sent to the guard goes
+    // with it, and the receipt does not count that.
     ...(r.stockResupplied === 0n && r.stockWithdrawn > r.stockSold
-      ? [{ label: "Stock sent to the borrower's wallet", value: stock(r.stockWithdrawn - r.stockSold) }]
+      ? [{ label: "Unsold stock sent to the borrower's wallet", value: stock(r.stockWithdrawn - r.stockSold) }]
       : []),
     { label: "USDC received", value: usdc(r.usdcReceived) },
     { label: "Oracle price", value: price(r.oraclePrice) },

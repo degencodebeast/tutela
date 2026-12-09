@@ -54,7 +54,13 @@ describe("receiptRows", () => {
     expect(fallback).toHaveLength(16);
     const at = fallback.findIndex((r) => r.label === "Stock resupplied");
     expect(fallback[at]).toEqual({ label: "Stock resupplied", value: "0.00 NVDAc" });
-    expect(fallback[at + 1]).toEqual({ label: "Stock sent to the borrower's wallet", value: "0.1046 NVDAc" });
+    expect(fallback[at + 1]).toEqual({ label: "Unsold stock sent to the borrower's wallet", value: "0.1046 NVDAc" });
+  });
+  it("after a donation (stock a stranger sent to the guard is resupplied too), shows no wallet row and nothing negative", () => {
+    // Resupplied is above withdrawn - sold: the guard supplied its whole balance, the donation included.
+    const donated = receiptRows({ ...receipt, stockResupplied: 12_460_000n });
+    expect(donated).toHaveLength(15);
+    expect(donated.some((r) => r.label.includes("wallet") || r.value.includes("-"))).toBe(false);
   });
   it("shows no wallet row when the whole slice was sold", () => {
     expect(receiptRows({ ...receipt, stockSold: 310_000_000n, stockResupplied: 0n })).toHaveLength(15);

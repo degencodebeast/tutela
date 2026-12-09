@@ -112,6 +112,38 @@ contract TutelaGuardResupplyFallbackForkTest is GuardFork {
         assertEq(r.stockResupplied, 0, "receipt: nothing resupplied");
     }
 
+    /// The Giver refuses the supply and the stock token also refuses the transfer to the borrower (a block list or a
+    /// pause on the token): protect reverts with the token's error, and nothing moves. The loan, the guard's balances
+    /// and its approvals to the Giver and the pool are as before the call.
+    function test_protect_giverRefused_andWalletTransferRefused_revertsWithNothingLeft() public {
+        _openLoan(NVDAC, 100e8, 1.5e18);
+        _setup(NVDAC, 100e8);
+        _priceFallsTo(NVDAC, 1.1e18);
+        IERC20 stock = IERC20(LOAN.getReserve(NVDAC).underlying);
+        address pool = guard.pool(NVDAC);
+        vm.mockCallRevert(GIVER, abi.encodeWithSelector(IGiver.supplyOnBehalfOf.selector), bytes("SUPPLY_REFUSED"));
+        vm.mockCallRevert(
+            address(stock), abi.encodeWithSelector(IERC20.transfer.selector, borrower), bytes("TOKEN_BLOCKED")
+        );
+        uint256 debtBefore = LOAN.getUserTotalDebt(USDC_RESERVE, borrower);
+        uint256 suppliedBefore = LOAN.getUserSuppliedAssets(NVDAC, borrower);
+        uint256 walletBefore = stock.balanceOf(borrower);
+
+        vm.prank(keeper);
+        vm.expectRevert(bytes("TOKEN_BLOCKED"));
+        guard.protect(borrower, false, type(uint256).max);
+
+        assertEq(LOAN.getUserTotalDebt(USDC_RESERVE, borrower), debtBefore, "debt unchanged");
+        assertEq(LOAN.getUserSuppliedAssets(NVDAC, borrower), suppliedBefore, "stock still supplied");
+        assertEq(stock.balanceOf(borrower), walletBefore, "wallet unchanged");
+        assertEq(stock.balanceOf(address(guard)), 0, "guard holds no stock");
+        assertEq(_usdcOf(address(guard)), 0, "guard holds no USDC");
+        assertEq(stock.allowance(address(guard), GIVER), 0, "no stock approval to the Giver");
+        assertEq(stock.allowance(address(guard), pool), 0, "no stock approval to the pool");
+        assertEq(IERC20(USDC).allowance(address(guard), GIVER), 0, "no USDC approval to the Giver");
+        assertEq(IERC20(USDC).allowance(address(guard), MORPHO), 0, "no USDC approval to Morpho");
+    }
+
     /// A paused guarded stock is still refused before anything moves: only the frozen flag lets the preview pass.
     function test_pausedStock_isStillRefused() public {
         _openLoan(NVDAC, 100e8, 1.5e18);
