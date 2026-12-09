@@ -7,28 +7,36 @@
       "block": 62300000,
       "date": "2026-12-07"
     },
-    "stage-2026-12-09-2244": {
+    "stage-2026-12-09-2304": {
       "kind": "run",
       "command": "scripts/demo-stage.sh",
       "block": 62300000,
       "date": "2026-12-09",
       "values": {
+        "beat3ProtectTx": "0xcbb3f4a5396f57b35901c0a3e948bea749976d8d30264b5ba859eb74857d600f",
         "debtUsdBeforeAfter": "807.23 to 0.00",
         "collateralUsdBeforeAfter": "1083.14 to 233.27",
-        "liquidationTx": "0x8eb065c351a1c3c8e59f80f394c9f7f16ca504e79bd9a198c45304e95ec2242c",
-        "strangerProtectTx": "0x1c37e48f94e9b37875bdb17cb4c1b0ae1bbe4f5dde083416553f7cf236db9e3e",
-        "frozenTx": "0xb31fd43824f00943acf1a512bb42c553c319420aa5ec1d2d75446e82264316d9"
+        "liquidationTx": "0xb2c7448496ac895f3c5091f5a56ead1a0aedec8179d9bbcb093941359d554483",
+        "strangerProtectTx": "0xb1546676b8fd6060dcff92bebebf45a3e73d24d9b555ddaf4ec4be72ba84e78f",
+        "frozenTx": "0xe57831704707d615cdaf9b7d4a42394ca6eef78afd292e73d8125115ddd6d20f"
       },
       "raw": {
-        "guardHfAfterSecondFall": "1068172562097909132",
-        "noGuardHfAfterSecondFall": "939249593579832135",
-        "debtRepaidUsdc": "807339594",
-        "stockTakenNvdac": "784626371",
+        "guardHfAfterSecondFall": "1068172561972237218",
+        "beat3HfBeforeFall": "1300000060410789326",
+        "beat3HfAfterFall": "1104999731297118868",
+        "beat3ReceiptHfBefore": "1104999725457466756",
+        "beat3ReceiptHfAfter": "1256673873320995924",
+        "beat3RepayUsdc": "220596541",
+        "beat3StockSoldNvdac": "173482429",
+        "beat3TipUsdc": "220596",
+        "noGuardHfAfterSecondFall": "939249587910840892",
+        "debtRepaidUsdc": "807339600",
+        "stockTakenNvdac": "784626377",
         "strangerTipUsdc": "187525",
-        "frozenHfBefore": "1104999747146810042",
-        "frozenHfAfter": "1250000001553083424",
-        "frozenRepayUsdc": "220596504",
-        "frozenStockSentNvdac": "4389423"
+        "frozenHfBefore": "1104999736219338468",
+        "frozenHfAfter": "1250000000084241189",
+        "frozenRepayUsdc": "220596523",
+        "frozenStockSentNvdac": "4389424"
       }
     }
   }

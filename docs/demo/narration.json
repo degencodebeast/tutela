@@ -54,13 +54,13 @@
         },
         {
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "date": "2026-12-09"
         }
       ],
       "spoken": [
         "Replay on a copy of Base. The stock falls 15%. The health factor goes from 1.30 to 1.10, under the 1.15 trigger.",
-        "The guard protects. It repays 220.59651 USDC and sells 1.734824 NVDAc. The caller earns a tip of 0.220596 USDC.",
+        "The guard protects. It repays 220.596541 USDC and sells 1.734824 NVDAc. The caller earns a tip of 0.220596 USDC.",
         "The health factor goes from 1.10 to 1.25. The receipt shows each number.",
         "The stock falls 15% again. With the guard the health factor is 1.06. The loan is not liquidated."
       ],
@@ -68,76 +68,66 @@
         {
           "name": "health factor before the fall",
           "text": "1.30",
-          "source": "drill",
-          "drill": {
-            "path": "steps.0.healthFactor",
-            "figure": "hf"
-          }
+          "source": "run",
+          "run": "stage-2026-12-09-2304",
+          "key": "beat3HfBeforeFall",
+          "figure": "hf"
         },
         {
           "name": "health factor after the fall",
           "text": "1.10",
-          "source": "drill",
-          "drill": {
-            "path": "steps.2.healthFactor",
-            "figure": "hf"
-          }
+          "source": "run",
+          "run": "stage-2026-12-09-2304",
+          "key": "beat3HfAfterFall",
+          "figure": "hf"
         },
         {
           "name": "repay in USDC",
-          "text": "220.59651",
-          "source": "drill",
-          "drill": {
-            "path": "protect.receipt.repay",
-            "figure": "usdc"
-          }
+          "text": "220.596541",
+          "source": "run",
+          "run": "stage-2026-12-09-2304",
+          "key": "beat3RepayUsdc",
+          "figure": "usdc"
         },
         {
           "name": "stock sold in NVDAc",
           "text": "1.734824",
-          "source": "drill",
-          "drill": {
-            "path": "protect.receipt.stockSold",
-            "figure": "nvdac"
-          }
+          "source": "run",
+          "run": "stage-2026-12-09-2304",
+          "key": "beat3StockSoldNvdac",
+          "figure": "nvdac"
         },
         {
           "name": "tip in USDC",
           "text": "0.220596",
-          "source": "drill",
-          "drill": {
-            "path": "protect.receipt.tip",
-            "figure": "usdc"
-          }
+          "source": "run",
+          "run": "stage-2026-12-09-2304",
+          "key": "beat3TipUsdc",
+          "figure": "usdc"
         },
         {
           "name": "receipt health factor before",
           "text": "1.10",
-          "source": "drill",
-          "drill": {
-            "path": "protect.receipt.healthFactorBefore",
-            "figure": "hf"
-          }
+          "source": "run",
+          "run": "stage-2026-12-09-2304",
+          "key": "beat3ReceiptHfBefore",
+          "figure": "hf"
         },
         {
           "name": "receipt health factor after",
           "text": "1.25",
-          "source": "drill",
-          "drill": {
-            "path": "protect.receipt.healthFactorAfter",
-            "figure": "hf"
-          }
+          "source": "run",
+          "run": "stage-2026-12-09-2304",
+          "key": "beat3ReceiptHfAfter",
+          "figure": "hf"
         },
         {
           "name": "protect transaction on the copy",
-          "text": "0xa60e7c83da0546a91135ce1d4adb861b61d05e50658dd124ccac99e3f8ccd6d8",
-          "source": "drill",
+          "text": "0xcbb3f4a5396f57b35901c0a3e948bea749976d8d30264b5ba859eb74857d600f",
+          "source": "run",
           "spoken": false,
-          "drill": {
-            "path": "protect.txHash",
-            "kind": "units",
-            "raw": true
-          }
+          "run": "stage-2026-12-09-2304",
+          "key": "beat3ProtectTx"
         },
         {
           "name": "pinned fork block",
@@ -154,7 +144,7 @@
           "name": "health factor after the second fall, with the guard",
           "text": "1.06",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "guardHfAfterSecondFall",
           "figure": "hf"
         }
@@ -169,14 +159,14 @@
       "recorded": [
         {
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "date": "2026-12-09"
         }
       ],
       "spoken": [
         "Replay on a copy of Base. This is the same loan and the same two falls, with no guard.",
         "After the two falls the health factor is 0.93, under 1.00. A liquidator calls Aave.",
-        "The page says Liquidated. The debt repaid is 807.339594 USDC. The stock taken is 7.846263 NVDAc.",
+        "The page says Liquidated. The debt repaid is 807.3396 USDC. The stock taken is 7.846263 NVDAc.",
         "With the guard, the same two falls left the loan at 1.06. The guard cannot save every loan: a fast fall can still win, and the risk list says when."
       ],
       "numbers": [
@@ -184,15 +174,15 @@
           "name": "health factor without the guard",
           "text": "0.93",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "noGuardHfAfterSecondFall",
           "figure": "hf"
         },
         {
           "name": "debt repaid in USDC",
-          "text": "807.339594",
+          "text": "807.3396",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "debtRepaidUsdc",
           "figure": "usdc"
         },
@@ -200,7 +190,7 @@
           "name": "stock taken in NVDAc",
           "text": "7.846263",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "stockTakenNvdac",
           "figure": "nvdac"
         },
@@ -209,7 +199,7 @@
           "text": "807.23 to 0.00",
           "source": "run",
           "spoken": false,
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "debtUsdBeforeAfter"
         },
         {
@@ -217,22 +207,22 @@
           "text": "1083.14 to 233.27",
           "source": "run",
           "spoken": false,
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "collateralUsdBeforeAfter"
         },
         {
           "name": "liquidation transaction on the copy",
-          "text": "0x8eb065c351a1c3c8e59f80f394c9f7f16ca504e79bd9a198c45304e95ec2242c",
+          "text": "0xb2c7448496ac895f3c5091f5a56ead1a0aedec8179d9bbcb093941359d554483",
           "source": "run",
           "spoken": false,
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "liquidationTx"
         },
         {
           "name": "health factor of the protected loan after two falls",
           "text": "1.06",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "guardHfAfterSecondFall",
           "figure": "hf"
         }
@@ -270,7 +260,7 @@
       "recorded": [
         {
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "date": "2026-12-09"
         }
       ],
@@ -283,16 +273,16 @@
           "name": "stranger tip in USDC",
           "text": "0.187525",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "strangerTipUsdc",
           "figure": "usdc"
         },
         {
           "name": "stranger protect transaction on the copy",
-          "text": "0x1c37e48f94e9b37875bdb17cb4c1b0ae1bbe4f5dde083416553f7cf236db9e3e",
+          "text": "0xb1546676b8fd6060dcff92bebebf45a3e73d24d9b555ddaf4ec4be72ba84e78f",
           "source": "run",
           "spoken": false,
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "strangerProtectTx"
         }
       ]
@@ -334,13 +324,13 @@
       "recorded": [
         {
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "date": "2026-12-09"
         }
       ],
       "spoken": [
         "Replay on a copy of Base. Aave has frozen the stock market, so it takes no new stock. The stock falls 15%, under the 1.15 trigger.",
-        "The guard still repays 220.596504 USDC. The health factor goes from 1.10 to 1.25.",
+        "The guard still repays 220.596523 USDC. The health factor goes from 1.10 to 1.25.",
         "Aave refused the stock back, so the unsold 0.043894 NVDAc goes to the borrower's wallet."
       ],
       "numbers": [
@@ -348,7 +338,7 @@
           "name": "health factor before the protect, frozen market",
           "text": "1.10",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "frozenHfBefore",
           "figure": "hf"
         },
@@ -356,15 +346,15 @@
           "name": "health factor after the protect, frozen market",
           "text": "1.25",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "frozenHfAfter",
           "figure": "hf"
         },
         {
           "name": "repay in USDC, frozen market",
-          "text": "220.596504",
+          "text": "220.596523",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "frozenRepayUsdc",
           "figure": "usdc"
         },
@@ -372,15 +362,15 @@
           "name": "unsold stock sent to the wallet in NVDAc",
           "text": "0.043894",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "frozenStockSentNvdac",
           "figure": "nvdac"
         },
         {
           "name": "protect transaction on the copy, frozen market",
-          "text": "0xb31fd43824f00943acf1a512bb42c553c319420aa5ec1d2d75446e82264316d9",
+          "text": "0xe57831704707d615cdaf9b7d4a42394ca6eef78afd292e73d8125115ddd6d20f",
           "source": "run",
-          "run": "stage-2026-12-09-2244",
+          "run": "stage-2026-12-09-2304",
           "key": "frozenTx",
           "spoken": false
         }

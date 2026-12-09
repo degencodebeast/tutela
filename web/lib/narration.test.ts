@@ -163,9 +163,14 @@ describe("narration timeline", () => {
     }
   });
 
+  it("speaks no figure from the drill: every spoken figure is shown on a staging page, so it comes from the staging run", () => {
+    const spokenFromDrill = timeline.beats.flatMap((b) => b.numbers.filter((n) => n.source === "drill" && n.spoken !== false).map((n) => `beat ${b.n}: ${n.name}`));
+    expect(spokenFromDrill).toEqual([]);
+  });
+
   it("checks every drill number against docs/drill/drill.json", () => {
     const drillNums = timeline.beats.flatMap((b) => b.numbers.filter((n) => n.source === "drill"));
-    expect(drillNums.length).toBeGreaterThanOrEqual(7);
+    expect(drillNums.length).toBeGreaterThanOrEqual(1);
     for (const n of drillNums) {
       expect(n.drill, `${n.name} names its drill path`).toBeDefined();
       expect(n.text, n.name).toBe(fromDrill(n.drill!));

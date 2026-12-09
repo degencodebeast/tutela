@@ -108,6 +108,14 @@ test("beat 3: the fall, the time jump, the protect and the receipt", async ({ pa
   const second = chain<Snap>("warp", "-seconds", "150", "-borrower", l1);
   expect(hfNumber(second.healthFactor!), "with the guard, the loan survives both legs").toBeGreaterThan(1.0);
   raw.guardHfAfterSecondFall = second.healthFactor!;
+  raw.beat3HfBeforeFall = before.healthFactor!;
+  raw.beat3HfAfterFall = fell.healthFactor!;
+  raw.beat3ReceiptHfBefore = f.healthFactorBefore!;
+  raw.beat3ReceiptHfAfter = f.healthFactorAfter!;
+  raw.beat3RepayUsdc = f.repay!;
+  raw.beat3StockSoldNvdac = f.stockSold!;
+  raw.beat3TipUsdc = f.tip!;
+  values.beat3ProtectTx = hash!;
   say(`Step 3: stock fell ${Number(FALL_BPS) / 100}%. Health factor ${hf(before.healthFactor!)} then ${hf(fell.healthFactor!)} under the 1.15 trigger.`);
   say(`Step 3: the guard protected. Repaid ${usdc(f.repay!)} USDC. Sold ${nvdac(f.stockSold!)} NVDAc. Tip ${usdc(f.tip!)} USDC.`);
   say(`Step 3: health factor before ${hf(f.healthFactorBefore!)}, after ${hf(f.healthFactorAfter!)}. Transaction ${hash}.`);
