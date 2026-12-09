@@ -60,11 +60,21 @@ Pass: `PASS` for each stock and exit 0. On `FAIL`: stop and report. Do not chang
 The same script, without `--broadcast`, against a local copy at the latest block. The fee recipient is fixed in the
 script: the builder's wallet 0xEc65A0d179538B1BB534a977293a02fB990cfE29 (`FEE_RECIPIENT`). It refuses a zero address, a
 placeholder value, a fee recipient that is also the owner, the deployer (`--sender`) or the keeper's gas wallet
-(`KEEPER`, equal to `keeper.address` in config/tutela.mainnet.json), a chain other than Base and a pool the factory does not name; then it simulates the deploy and prints
-every constructor value, every value the guard will hold, and one `intended:` line.
+(`KEEPER`, equal to `keeper.address` in config/tutela.mainnet.json), an owner that is the keeper's gas wallet, a chain
+other than Base and a pool the factory does not name; then it simulates the deploy and prints every constructor value,
+every value the guard will hold, and one `intended:` line.
+
+The simulation needs gas money at `--sender` on the local copy. If the deployer address holds no ETH there, the dry run
+stops with a lack of funds before it prints the values. Give it test ETH on the local copy only (this changes nothing on
+Base):
+
+```bash
+cast rpc --rpc-url http://127.0.0.1:<port> anvil_setBalance <deployer address> 0x8AC7230489E80000   # 10 ETH, local copy only
+```
 
 ```bash
 FORK_PORT=<port> FORK_LATEST=1 ./scripts/start-fork.sh
+cast rpc --rpc-url http://127.0.0.1:<port> anvil_setBalance <deployer address> 0x8AC7230489E80000
 TUTELA_OWNER=<owner address> \
   forge script contracts/script/DeployMainnet.s.sol:DeployMainnet --rpc-url http://127.0.0.1:<port> \
   --sender <deployer address> | tee logs/deploy-mainnet-dry-run.log
@@ -75,7 +85,7 @@ FORK_PORT=<port> ./scripts/stop-fork.sh
 Read every printed value before step 3: `constructor: feeRecipient` and `guard: feeRecipient` must both be
 0xEc65A0d179538B1BB534a977293a02fB990cfE29, so the `intended:` line that step 4 compares against carries it. The fee
 recipient and the owner are the builder's own addresses, never the keeper's; the script refuses the keeper's gas wallet
-as fee recipient.
+as fee recipient and as owner.
 
 ## 3. Deploy (the builder, with their yes)
 
@@ -105,3 +115,23 @@ build hash recorded in FORK_FACTS.md (Deploy and walking path) for the same comm
 - Basescan shows the verified source of the guard address.
 - Only then: the mainnet deployment file and its import in the web app (one change, with its test), the guard address as
   the spender in the region page's guard-off call and in README.
+
+## 6. Keeper low-gas limit (the builder, in the keeper hosting step)
+
+The keeper alerts when its gas wallet holds less than a limit. The limit is the environment value
+`TUTELA_KEEPER_LOW_GAS_WEI` (a whole number of wei) on the keeper's host; no code change. The builder sets it when they
+set up the keeper's hosting.
+
+- Start: 0.0003 ETH, `TUTELA_KEEPER_LOW_GAS_WEI=300000000000000`.
+- Raise it to 0.002 ETH, `TUTELA_KEEPER_LOW_GAS_WEI=2000000000000000`, once the wallet holds $10 or more, and before
+  any public launch.
+
+Cost per protect, measured 2026-12-09: ETH/USD 1,485.00 (the Chainlink feed on Base), base fee 0.005 gwei.
+
+| Protect | Gas per transaction | Cost | Protects per $1 | Cost at a 20x fee spike |
+|---|---|---|---|---|
+| Minimum protect (5 USDC) | 1,333,346 | about $0.0099 | about 101 | $0.198 |
+| MSFTc at its slice cap | about 3,183,648 | about $0.0236 | about 42 | $0.47 |
+
+The L1 data fee in these costs is an estimate, from the measure at the pinned block. Measure again before a change of
+the limit.
