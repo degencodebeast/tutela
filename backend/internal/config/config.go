@@ -69,6 +69,9 @@ type deployment struct {
 // ConfigVar names the environment variable that picks the shared config file.
 const ConfigVar = "TUTELA_CONFIG"
 
+// TestBuilderCode is the fork config's Builder Code. A mainnet config may not carry it, whatever its isTestValue flag.
+const TestBuilderCode = "bc_tutela_test"
+
 // ConfigPaths is the fixed list of repository paths that ConfigVar may name. The first is the default.
 var ConfigPaths = []string{"config/tutela.json", "config/tutela.mainnet.json"}
 
@@ -105,7 +108,7 @@ func Load(root string) (Config, error) {
 	if f.Mode != ModeFork && f.Mode != ModeMainnet {
 		return Config{}, fmt.Errorf("config mode %q is neither fork nor mainnet", f.Mode)
 	}
-	if f.Mode == ModeMainnet && f.BuilderCode.IsTestValue {
+	if f.Mode == ModeMainnet && (f.BuilderCode.IsTestValue || f.BuilderCode.Value == TestBuilderCode) {
 		return Config{}, fmt.Errorf("a mainnet config may not carry the test Builder Code (%s)", rel)
 	}
 	var d deployment

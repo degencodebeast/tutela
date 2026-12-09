@@ -38,6 +38,9 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
 }
 
+/** The fork config's Builder Code. A mainnet config may not carry it, whatever its isTestValue flag. */
+export const TEST_BUILDER_CODE = "bc_tutela_test";
+
 /** Both shared config files, keyed by the repository path that TUTELA_CONFIG names. */
 export const CONFIGS = {
   "config/tutela.json": forkFile,
@@ -55,7 +58,7 @@ export function parseSharedConfig(raw: unknown, file: string): SharedConfig {
   }
   const { value, isTestValue } = raw.builderCode;
   if (typeof value !== "string" || typeof isTestValue !== "boolean") throw new Error(`${file} has the wrong shape`);
-  if (mode === "mainnet" && isTestValue) throw new Error(`a mainnet config may not carry the test Builder Code (${file})`);
+  if (mode === "mainnet" && (isTestValue || value === TEST_BUILDER_CODE)) throw new Error(`a mainnet config may not carry the test Builder Code (${file})`);
   // A fork config needs the fork label. A mainnet config has no fork block and no label.
   let forkLabel = "";
   if (mode === "fork") {

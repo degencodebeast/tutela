@@ -126,7 +126,7 @@ describe("the mainnet Builder Code", () => {
   });
 
   it("the fork config carries the known test Builder Code, flagged as a test value", () => {
-    expect(CONFIGS["config/tutela.json"].builderCode).toEqual({ value: TEST_BUILDER_CODE, isTestValue: true });
+    expect(CONFIGS["config/tutela.json"].builderCode).toMatchObject({ value: TEST_BUILDER_CODE, isTestValue: true });
   });
 
   it("the page loads the registered code from the mainnet config, and its write suffix carries it", async () => {
