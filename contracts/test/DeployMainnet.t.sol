@@ -108,6 +108,12 @@ contract DeployMainnetTest is Test {
         script.check(v, deployer);
     }
 
+    function test_check_refusesAnOwnerThatIsAlsoTheKeeper() public {
+        DeployMainnet.Values memory v = _values(feeRecipient, script.KEEPER());
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.OwnerIsTheKeeper.selector, script.KEEPER()));
+        script.check(v, deployer);
+    }
+
     function test_checkChain_refusesAChainOtherThanBase() public {
         vm.chainId(1);
         vm.expectRevert(abi.encodeWithSelector(DeployMainnet.NotBase.selector, 1));
