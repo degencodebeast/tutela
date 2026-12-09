@@ -7,7 +7,7 @@
       "block": 62300000,
       "date": "2026-12-07"
     },
-    "stage-2026-12-09-a": {
+    "stage-2026-12-09-b": {
       "kind": "run",
       "command": "scripts/demo-stage.sh",
       "block": 62300000,
@@ -15,13 +15,18 @@
       "values": {
         "guardHfAfterSecondFall": "1.0682",
         "noGuardHfAfterSecondFall": "0.9392",
-        "debtRepaidUsdc": "807.339592",
+        "debtRepaidUsdc": "807.339604",
         "stockTakenNvdac": "7.846263",
         "debtUsdBeforeAfter": "807.23 to 0.00",
         "collateralUsdBeforeAfter": "1083.14 to 233.27",
-        "liquidationTx": "0x04868ae3dc8ff75437d9d31ec2d669600a0e488f2555fb9c2cdf359afe901378",
+        "liquidationTx": "0x42b81359d167b782b04bbdbe97130a4d972b3d0c0bb47ad9822294fb17c1fcff",
         "strangerTipUsdc": "0.19",
-        "strangerProtectTx": "0x3856a3ec42d975eb65f996eedbb69cf3e87c3a87169fd37857eb7fea607bb819"
+        "strangerProtectTx": "0xd6d26d53b5c17b551a41c4ffa9011320f11f4a1acb6b9e2c1e6a6da74926bec2",
+        "frozenHfBefore": "1.1050",
+        "frozenHfAfter": "1.2500",
+        "frozenRepayUsdc": "220.60",
+        "frozenStockSentNvdac": "0.043894",
+        "frozenTx": "0xc83992a983b337c805a042d61b8b4eb0096730de58c9ba7fe081baa871a65c22"
       }
     }
   }

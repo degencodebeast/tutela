@@ -20,7 +20,7 @@ type Num = {
   key?: string;
 };
 type Recorded = { source: "drill" | "run"; run?: string; date: string };
-type Beat = { n: number; name: string; mode: "fork" | "mainnet"; label: string; startSeconds: number; recorded: Recorded[]; spoken: string[]; numbers: Num[]; pending?: string; compares?: { text: string; falls: number }[] };
+type Beat = { n: number; name: string; mode: "fork" | "mainnet"; label: string; startSeconds?: number; recorded: Recorded[]; spoken: string[]; numbers: Num[]; pending?: string; extra?: boolean; durationSeconds?: number; caption?: string; compares?: { text: string; falls: number }[] };
 type Source = { kind: "drill" | "run"; command?: string; file?: string; block: number; date: string; values?: Record<string, string> };
 type Timeline = {
   forkTag: string;
@@ -79,26 +79,34 @@ function fromDrill(d: NonNullable<Num["drill"]>): string {
 const tokens = (s: string) => s.match(/0x[0-9a-fA-F]+|\d+(?:[.-]\d+)*/g) ?? [];
 
 describe("narration timeline", () => {
-  it("has 8 beats in the demo contract order, numbered 1 to 8", () => {
-    expect(timeline.beats.map((b) => b.name)).toEqual(ORDER);
-    expect(timeline.beats.map((b) => b.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  it("has 8 beats in the demo contract order, numbered 1 to 8, then the extra scene after them", () => {
+    expect(timeline.beats.slice(0, 8).map((b) => b.name)).toEqual(ORDER);
+    expect(timeline.beats.slice(0, 8).map((b) => b.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(timeline.beats.slice(0, 8).every((b) => !b.extra), "the 8 main beats are not extras").toBe(true);
+    expect(timeline.beats.slice(8).map((b) => [b.n, b.name, b.extra])).toEqual([[9, "frozen-market", true]]);
   });
 
-  it("marks beats 7 and 8 as mainnet and the other six as fork", () => {
-    expect(timeline.beats.map((b) => b.mode)).toEqual(["fork", "fork", "fork", "fork", "fork", "fork", "mainnet", "mainnet"]);
+  it("marks beats 7 and 8 as mainnet and the other six as fork; the extra scene is a fork scene", () => {
+    expect(timeline.beats.map((b) => b.mode)).toEqual(["fork", "fork", "fork", "fork", "fork", "fork", "mainnet", "mainnet", "fork"]);
   });
 
   it("starts each beat later than the one before, inside the video length, at a speakable pace", () => {
-    const starts = timeline.beats.map((b) => b.startSeconds);
+    const mainBeats = timeline.beats.slice(0, 8);
+    const starts = mainBeats.map((b) => b.startSeconds!);
     expect(starts[0]).toBe(0);
     starts.forEach((s, i) => i > 0 && expect(s, `beat ${i + 1} starts after beat ${i}`).toBeGreaterThan(starts[i - 1]!));
     expect(timeline.totalSeconds).toBeGreaterThan(starts[7]!);
     expect(timeline.totalSeconds).toBeLessThanOrEqual(180);
-    timeline.beats.forEach((b, i) => {
+    mainBeats.forEach((b, i) => {
       const end = starts[i + 1] ?? timeline.totalSeconds;
       const words = b.spoken.join(" ").split(/\s+/).length;
-      expect(words / (end - b.startSeconds), `beat ${b.n} is about ${words} words in ${end - b.startSeconds} s`).toBeLessThan(3);
+      expect(words / (end - b.startSeconds!), `beat ${b.n} is about ${words} words in ${end - b.startSeconds!} s`).toBeLessThan(3);
     });
+    for (const b of timeline.beats.filter((x) => x.extra)) {
+      expect(b.startSeconds, "an extra scene has no start inside the 180 s video").toBeUndefined();
+      expect(b.durationSeconds, `beat ${b.n} has its own length`).toBeGreaterThan(0);
+      expect(b.spoken.join(" ").split(/\s+/).length / b.durationSeconds!, `beat ${b.n} pace`).toBeLessThan(3);
+    }
   });
 
   it("finds a label only as one whole rendered text, never in a comment or inside a longer text", () => {
@@ -122,6 +130,13 @@ describe("narration timeline", () => {
 
   it("gives each beat the whole label the page renders", () => {
     for (const b of timeline.beats) expect(hasWholeLabel(pageTexts, b.label), `beat ${b.n} label "${b.label}" is one whole text in web/app or web/lib`).toBe(true);
+  });
+
+  it("shows the extra scene's caption in the staging spec and never in the page text", () => {
+    const extra = timeline.beats.find((b) => b.extra)!;
+    expect(hasWholeLabel(specTexts, extra.caption!), "the caption is one whole text in demo.spec.ts").toBe(true);
+    expect(extra.spoken.join(" "), "the scene says the same plain line, as the caption").toContain("Aave refused the stock back");
+    expect([...pageTexts].filter((t) => /frozen/i.test(t)), "no page text says frozen").toEqual([]);
   });
 
   it("gives each fork beat the whole label the staging spec checks", () => {

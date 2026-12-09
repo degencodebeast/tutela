@@ -28,6 +28,7 @@ const say = (line: string) => {
 
 let fresh: string[] = [];
 let snapshotBeforeSetup = "";
+let snapshotClean = "";
 let beat3HealthAfterFirstLeg = "";
 
 test.describe.configure({ mode: "serial" });
@@ -104,6 +105,8 @@ test("beat 3: the fall, the time jump, the protect and the receipt", async ({ pa
 test("beat 4: the same loan, the same fall, no guard: a real liquidation", async ({ page }) => {
   const l1 = ACCOUNT_MAIN;
   chain("revert", "-id", snapshotBeforeSetup);
+  // The same state again, kept for the extra scene: a revert takes the pool and the oracle back to where they were before any fall.
+  snapshotClean = chain<{ snapshot: string }>("snapshot").snapshot;
   const before = chain<Snap>("snap", "-borrower", l1);
   chain("fall", "-bps", FALL_BPS, "-borrower", l1);
   const firstLeg = chain<Snap>("warp", "-seconds", "150", "-borrower", l1);
@@ -195,4 +198,63 @@ test("beat 6: a stranger calls protect and earns the tip; revoke", async ({ page
   await page.screenshot({ path: path.join(LOGS, "demo-6-revoked.png"), fullPage: true });
   say(`Step 6: a stranger with no rights called protect and earned a tip of ${units(String(tip), 6)} USDC. Transaction ${r.txHash}.`);
   say("Step 6: the owner turned the guard off. A further protect is refused: the rule is off.");
+});
+
+// Beat 9, an extra scene after the eight main beats: the guarded stock's reserve is frozen through the spoke's real config setter
+// (the freeze command), the price falls past the trigger, the keeper protects, the debt is repaid and the unsold stock goes to the
+// borrower's wallet. The caption below is added to the screen by this test only: it is not page text, and the page never says "frozen".
+const FROZEN_CAPTION = "Aave refused the stock back (frozen market). Tutela still repaid the debt and sent the rest to your wallet.";
+async function stagingCaption(page: import("@playwright/test").Page, lines: string[]) {
+  await page.evaluate((texts) => {
+    document.querySelector('[data-testid="staging-caption"]')?.remove();
+    const box = document.createElement("div");
+    box.setAttribute("data-testid", "staging-caption");
+    box.style.cssText = "display:block;padding:12px 16px;background:#0A0B0D;color:#FFFFFF;font:16px/1.4 system-ui,sans-serif;text-align:center";
+    for (const t of texts) {
+      const p = document.createElement("p");
+      p.style.margin = "0";
+      p.textContent = t;
+      box.appendChild(p);
+    }
+    document.body.prepend(box);
+  }, lines);
+}
+
+test("beat 9 (extra): a frozen stock market: the debt is repaid and the rest goes to the borrower's wallet", async ({ page }) => {
+  chain("revert", "-id", snapshotClean);
+  const addr = `0x${[...crypto.getRandomValues(new Uint8Array(20))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  chain("stage", "-borrower", addr, "-hf", "1.30", "-arm");
+  // The freeze command reads the reserve config back after the setter call and fails unless the reserve is frozen and not paused.
+  expect(chain<{ frozen: boolean }>("freeze").frozen, "the reserve config reads back frozen before the price falls").toBe(true);
+  chain("fall", "-bps", FALL_BPS, "-borrower", addr);
+  const fell = chain<Snap>("warp", "-seconds", "150", "-borrower", addr);
+  expect(hfNumber(fell.healthFactor!), "the fall puts the loan under its trigger").toBeLessThan(1.15);
+  expect(hfNumber(fell.healthFactor!), "and above liquidation").toBeGreaterThan(1.0);
+  await page.goto(`/loan/${addr}`);
+  await expectForkTag(page);
+  // Before the protect, the page already says the rest will go to the wallet.
+  const rest = page.getByTestId("rest-to-wallet");
+  await expect(rest).toBeVisible({ timeout: 60_000 });
+  await stagingCaption(page, ["Replay on a copy of Base", FROZEN_CAPTION]);
+  await page.screenshot({ path: path.join(LOGS, "demo-9-frozen-before.png"), fullPage: true });
+  const k = keeperOnce("demo-frozen");
+  expect(k.status, "keeper -once exits 0").toBe(0);
+  const hash = minedHash(k.text, addr);
+  expect(hash, "the keeper protected the loan with the frozen stock").not.toBeNull();
+  const [r] = receiptsOf(addr);
+  expect(r!.txHash.toLowerCase()).toBe(hash!.toLowerCase());
+  const f = r!.fields;
+  expect(BigInt(f.stockResupplied!), "nothing was resupplied: Aave refused it").toBe(0n);
+  const sent = BigInt(f.stockWithdrawn!) - BigInt(f.stockSold!);
+  expect(sent > 0n, "the unsold stock went to the wallet").toBe(true);
+  await page.reload();
+  await expectForkTag(page);
+  const receipt = page.getByTestId("receipt").first();
+  await expect(receipt).toContainText("Receipt: protect by", { timeout: 60_000 });
+  await expect(receipt).toContainText("Unsold stock sent to the borrower's wallet");
+  await stagingCaption(page, ["Replay on a copy of Base", FROZEN_CAPTION]);
+  await expect(page.getByTestId("staging-caption")).toContainText(FROZEN_CAPTION);
+  await page.screenshot({ path: path.join(LOGS, "demo-9-frozen.png"), fullPage: true });
+  say(`Step 9: stock fell ${Number(FALL_BPS) / 100}%. Health factor ${wadToText(fell.healthFactor!)}, under the 1.15 trigger. The stock market on Aave was frozen.`);
+  say(`Step 9: the guard protected. Health factor before ${wadToText(f.healthFactorBefore!)}, after ${wadToText(f.healthFactorAfter!)}. Repaid ${units(f.repay!, 6)} USDC. Sent ${units(String(sent), 8, 6)} NVDAc to the borrower's wallet. Transaction ${hash}.`);
 });

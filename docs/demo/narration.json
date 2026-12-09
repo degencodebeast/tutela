@@ -1,6 +1,6 @@
 {
   "title": "Tutela demo narration timeline",
-  "note": "Eight beats in the demo contract order. Beats 1 to 6 run on a copy of Base (a local fork at the pinned block) and carry the fork tag. Beats 7 and 8 are mainnet and wait for the real mainnet protect. Numbers marked drill come from docs/drill/drill.json. Numbers marked run come from a demo staging run recorded in docs/demo/runs.json with its id, block and date. Each beat names the date of each source it uses. All are fork data, not mainnet data: the stock token on the copy is a stand-in. scripts/demo-stage.sh prints the numbers of each new run; web/lib/narration.test.ts checks this file.",
+  "note": "Eight beats in the demo contract order, then one extra scene (beat 9, a frozen stock market) that sits outside the 180 second video. Beats 1 to 6 run on a copy of Base (a local fork at the pinned block) and carry the fork tag. Beats 7 and 8 are mainnet and wait for the real mainnet protect. Numbers marked drill come from docs/drill/drill.json. Numbers marked run come from a demo staging run recorded in docs/demo/runs.json with its id, block and date. Each beat names the date of each source it uses. All are fork data, not mainnet data: the stock token on the copy is a stand-in. scripts/demo-stage.sh prints the numbers of each new run; web/lib/narration.test.ts checks this file.",
   "forkTag": "Replay on a copy of Base",
   "forkBlock": 62300000,
   "totalSeconds": 180,
@@ -54,7 +54,7 @@
         },
         {
           "source": "run",
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "date": "2026-12-09"
         }
       ],
@@ -160,7 +160,7 @@
           "name": "health factor after the second fall, with the guard",
           "text": "1.0682",
           "source": "run",
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "key": "guardHfAfterSecondFall"
         }
       ]
@@ -174,14 +174,14 @@
       "recorded": [
         {
           "source": "run",
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "date": "2026-12-09"
         }
       ],
       "spoken": [
         "Replay on a copy of Base. This is the same loan and the same two falls, with no guard.",
         "After the two falls the health factor is 0.9392, under 1.00. A liquidator calls Aave.",
-        "The page says Liquidated. The debt repaid is 807.339592 USDC. The stock taken is 7.846263 NVDAc.",
+        "The page says Liquidated. The debt repaid is 807.339604 USDC. The stock taken is 7.846263 NVDAc.",
         "With the guard, the same two falls left the loan at 1.0682. The guard cannot save every loan: a fast fall can still win, and the risk list says when."
       ],
       "numbers": [
@@ -189,21 +189,21 @@
           "name": "health factor without the guard",
           "text": "0.9392",
           "source": "run",
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "key": "noGuardHfAfterSecondFall"
         },
         {
           "name": "debt repaid in USDC",
-          "text": "807.339592",
+          "text": "807.339604",
           "source": "run",
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "key": "debtRepaidUsdc"
         },
         {
           "name": "stock taken in NVDAc",
           "text": "7.846263",
           "source": "run",
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "key": "stockTakenNvdac"
         },
         {
@@ -211,7 +211,7 @@
           "text": "807.23 to 0.00",
           "source": "run",
           "spoken": false,
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "key": "debtUsdBeforeAfter"
         },
         {
@@ -219,22 +219,22 @@
           "text": "1083.14 to 233.27",
           "source": "run",
           "spoken": false,
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "key": "collateralUsdBeforeAfter"
         },
         {
           "name": "liquidation transaction on the copy",
-          "text": "0x04868ae3dc8ff75437d9d31ec2d669600a0e488f2555fb9c2cdf359afe901378",
+          "text": "0x42b81359d167b782b04bbdbe97130a4d972b3d0c0bb47ad9822294fb17c1fcff",
           "source": "run",
           "spoken": false,
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "key": "liquidationTx"
         },
         {
           "name": "health factor of the protected loan after two falls",
           "text": "1.0682",
           "source": "run",
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "key": "guardHfAfterSecondFall"
         }
       ],
@@ -271,7 +271,7 @@
       "recorded": [
         {
           "source": "run",
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "date": "2026-12-09"
         }
       ],
@@ -284,15 +284,15 @@
           "name": "stranger tip in USDC",
           "text": "0.19",
           "source": "run",
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "key": "strangerTipUsdc"
         },
         {
           "name": "stranger protect transaction on the copy",
-          "text": "0x3856a3ec42d975eb65f996eedbb69cf3e87c3a87169fd37857eb7fea607bb819",
+          "text": "0xd6d26d53b5c17b551a41c4ffa9011320f11f4a1acb6b9e2c1e6a6da74926bec2",
           "source": "run",
           "spoken": false,
-          "run": "stage-2026-12-09-a",
+          "run": "stage-2026-12-09-b",
           "key": "strangerProtectTx"
         }
       ]
@@ -322,6 +322,65 @@
         "Last, the builder repays the rest and withdraws the stock on mainnet."
       ],
       "numbers": []
+    },
+    {
+      "n": 9,
+      "name": "frozen-market",
+      "mode": "fork",
+      "extra": true,
+      "label": "Unsold stock sent to the borrower's wallet",
+      "durationSeconds": 20,
+      "caption": "Aave refused the stock back (frozen market). Tutela still repaid the debt and sent the rest to your wallet.",
+      "recorded": [
+        {
+          "source": "run",
+          "run": "stage-2026-12-09-b",
+          "date": "2026-12-09"
+        }
+      ],
+      "spoken": [
+        "Replay on a copy of Base. Aave has frozen the stock market, so it takes no new stock. The stock falls 15%, under the 1.15 trigger.",
+        "The guard still repays 220.60 USDC. The health factor goes from 1.1050 to 1.2500.",
+        "Aave refused the stock back, so the unsold 0.043894 NVDAc goes to the borrower's wallet."
+      ],
+      "numbers": [
+        {
+          "name": "health factor before the protect, frozen market",
+          "text": "1.1050",
+          "source": "run",
+          "run": "stage-2026-12-09-b",
+          "key": "frozenHfBefore"
+        },
+        {
+          "name": "health factor after the protect, frozen market",
+          "text": "1.2500",
+          "source": "run",
+          "run": "stage-2026-12-09-b",
+          "key": "frozenHfAfter"
+        },
+        {
+          "name": "repay in USDC, frozen market",
+          "text": "220.60",
+          "source": "run",
+          "run": "stage-2026-12-09-b",
+          "key": "frozenRepayUsdc"
+        },
+        {
+          "name": "unsold stock sent to the wallet in NVDAc",
+          "text": "0.043894",
+          "source": "run",
+          "run": "stage-2026-12-09-b",
+          "key": "frozenStockSentNvdac"
+        },
+        {
+          "name": "protect transaction on the copy, frozen market",
+          "text": "0xc83992a983b337c805a042d61b8b4eb0096730de58c9ba7fe081baa871a65c22",
+          "source": "run",
+          "run": "stage-2026-12-09-b",
+          "key": "frozenTx",
+          "spoken": false
+        }
+      ]
     }
   ]
 }
