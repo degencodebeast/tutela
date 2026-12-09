@@ -25,10 +25,11 @@ var Feeds = map[string]Feed{
 	"GOOGL": {common.HexToAddress("0xdD9b9EC942477AA672a15adF91AC5089BD86cD85"), "Coinbase GOOGL (24/7)"},
 }
 
-// MaxFeedAge is the oldest Chainlink answer the page uses: 3 times the largest gap between two updates of the three
-// feeds (52,230 s) in the last 120 rounds at the pinned block (FORK_FACTS, Weekend line). A feed older than this gives
-// "no weekend estimate for this stock". One setting, used only by feedFresh.
-const MaxFeedAge = 3 * 52_230 * time.Second
+// MaxFeedAge is the oldest Chainlink answer the page uses: the smaller of 3 times the largest gap between two updates
+// of the three feeds and 25 hours. Two weeks of rounds with two weekends (FORK_FACTS, Weekend line) gave a largest gap
+// of 86,420 s, so 3 times it is above 25 hours and the limit is 25 hours. A feed older than this gives "no weekend
+// estimate for this stock". One setting, used only by feedFresh.
+const MaxFeedAge = min(3*86_420*time.Second, 25*time.Hour)
 
 // maxFutureSkew is how far ahead of the server clock a feed update may be before the answer is refused.
 const maxFutureSkew = 5 * time.Minute
