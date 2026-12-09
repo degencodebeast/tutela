@@ -1,0 +1,103 @@
+# Deploy the guard to Base mainnet
+
+Only the builder runs the steps that send a transaction (step 3), with their own signer. No key, mnemonic or keystore is
+read by any file in this repository, and no node address is written in one. Every value in angle brackets is filled in
+by the builder at run time.
+
+## 1. Caps at the deploy block
+
+Pool liquidity moves, so each stock's slice cap is measured again just before the deploy (FORK_FACTS.md, Before the
+mainnet deploy, Deploy caps):
+
+```bash
+FORK_PORT=<port> FORK_LATEST=1 ./scripts/start-fork.sh        # a local copy of Base at the latest block
+# In a local copy of config/tutela.json only (never committed): set fork.blockNumber to the block it printed.
+FORK_PORT=<port> forge test -j 1 --match-path contracts/test/pools/DeployCaps.t.sol --match-test test_deployCap_ -vv
+```
+
+Each stock logs the largest repay that fills at the oracle price (the measured cap). The deployed cap is 80% of it,
+rounded down to 1,000 USDC. Write the deployed caps into the `CAP_*` constants of `contracts/script/DeployMainnet.s.sol`
+and both columns into the Deploy caps table of FORK_FACTS.md (with the block and date). Then, on the same fork: the
+keeper's size path must land a protect on each stock with the pool pushed 1% under the oracle price, and the fee case
+logs the highest pool fee at which each deployed cap still fills.
+
+```bash
+FORK_PORT=<port> forge test -j 1 --match-path contracts/test/pools/DeployCaps.t.sol --match-test 'test_keeperCutPath_|test_deployedCapFee_' -vv
+FORK_PORT=<port> ./scripts/stop-fork.sh
+scripts/deploy-mainnet.test.sh                                   # the constants equal the table
+scripts/keeper-mirror.test.sh                                    # the cut-path test still matches the keeper
+forge test --match-path contracts/test/DeployMainnet.t.sol
+```
+
+## 1b. The real token through the final build
+
+Run before signing, on the final build. Read only (`eth_simulateV1`; nothing is sent or signed), on the exact commit to deploy:
+
+```bash
+forge build
+GUARD_RPC_URL=<Base node> scripts/check-real-token.sh <borrower 1> <borrower 2>
+```
+
+Two plain wallets (no code) with NVDAc collateral and at least 5 USDC of debt. Pass: `PASS` for each and exit 0. The
+script deploys the build inside the simulation, protects 5 USDC with the real NVDAc, checks the guard is left empty and
+that transfer policy 5 authorizes it, then makes the no-site guard-off call and checks protect is refused.
+
+## 1c. The keeper still finds a slice, at the deploy block
+
+Run before signing, right after 1b. The caps are not measured again here: they are reviewed constants, and the owner
+can only lower a cap, so a cap set at a thin moment would be lost for good. This step checks that the keeper's size
+path still lands a protect on the two stocks whose caps the pool's USDC side sets, with each pool pushed 1% under the
+oracle price, on a local copy of Base at the latest block (a few minutes; nothing is sent to Base):
+
+```bash
+FORK_PORT=<port> scripts/check-cut-path.sh            # MSFTc and TSLAc; name other stocks to check them too
+```
+
+Pass: `PASS` for each stock and exit 0. On `FAIL`: stop and report. Do not change the caps.
+
+## 2. Dry run on a local copy of Base
+
+The same script, without `--broadcast`, against a local copy at the latest block. It refuses a zero address, a
+placeholder value, a chain other than Base and a pool the factory does not name; then it simulates the deploy and prints
+every constructor value, every value the guard will hold, and one `intended:` line.
+
+```bash
+FORK_PORT=<port> FORK_LATEST=1 ./scripts/start-fork.sh
+TUTELA_FEE_RECIPIENT=<fee recipient address> TUTELA_OWNER=<owner address> \
+  forge script contracts/script/DeployMainnet.s.sol:DeployMainnet --rpc-url http://127.0.0.1:<port> \
+  | tee logs/deploy-mainnet-dry-run.log
+sed -n 's/^ *intended: //p' logs/deploy-mainnet-dry-run.log > logs/guard-intended-mainnet.json
+FORK_PORT=<port> ./scripts/stop-fork.sh
+```
+
+Read every printed value before step 3. The fee recipient and the owner are the builder's own addresses, never the
+keeper's.
+
+## 3. Deploy (the builder, with their yes)
+
+```bash
+TUTELA_FEE_RECIPIENT=<fee recipient address> TUTELA_OWNER=<owner address> \
+  forge script contracts/script/DeployMainnet.s.sol:DeployMainnet --rpc-url <Base node> \
+  --broadcast <signer flags, for example --ledger or --account <name>> --sender <deployer address> \
+  --verify <verifier flags>
+```
+
+The script runs the same checks first and prints the same `intended:` line, which must equal the dry run's.
+
+## 4. Check the deployed guard (right after step 3)
+
+```bash
+forge build
+GUARD_RPC_URL=<Base node> scripts/check-guard.sh <guard address> logs/guard-intended-mainnet.json
+```
+
+Pass: `ok    code equals the build`, an `ok` line for each of the 28 values (spoke, giver, taker, morpho, usdc,
+feeRecipient, owner, pendingOwner = 0, the pool and slice cap of each of the 9 reserve ids, feeBps, minTip), and exit 0.
+Any `WRONG` line or a non-zero exit: stop; do not set up any loan on that guard. The code hash it prints must equal the
+build hash recorded in FORK_FACTS.md (Deploy and walking path) for the same commit.
+
+## 5. After the check
+
+- Basescan shows the verified source of the guard address.
+- Only then: the mainnet deployment file and its import in the web app (one change, with its test), the guard address as
+  the spender in the region page's guard-off call and in README.

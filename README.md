@@ -155,6 +155,8 @@ Fork measurements. Label: **measured on a fork at block 62,300,000**, with a pla
 | Number | Value | Source |
 | --- | --- | --- |
 | Slice cap per stock (Stand-in) | 113,726 (METAc) to 243,079 (AAPLc) USDC | [FORK_FACTS.md](FORK_FACTS.md), "baseBand and slice cap per stock"; set in [contracts/script/DeployFork.s.sol](contracts/script/DeployFork.s.sol), lines 66 to 73 |
+| Slice cap per stock at mainnet deploy (Stand-in) | 137,000 (AAPLc) to 422,000 (AMZNc) USDC: 80% of the largest slice that filled with each pool at the oracle price, rounded down to 1,000 USDC, measured on a fork at block 68,199,639 (2026-12-09); measured again at the deploy block | [FORK_FACTS.md](FORK_FACTS.md), "Deploy caps"; set in [contracts/script/DeployMainnet.s.sol](contracts/script/DeployMainnet.s.sol); test `contracts/test/pools/DeployCaps.t.sol` |
+| Protect size in a falling market (Stand-in) | About 6,700 (MSFTc) to 124,000 (NVDAc) USDC per protect, measured on a fork at block 68,216,808 (2026-12-09) with each pool pushed 1% under the oracle price. The deployed cap does not fill then; the keeper's size search (half, a quarter, ... of the cap, then 75%) finds these, at a sale cost of 1.47% to 2.19%. The search is coarse today: it can send less than would fill. The keeper repeats protects, so a large loan needs more of them | [FORK_FACTS.md](FORK_FACTS.md), "Deploy caps"; set in [contracts/script/DeployMainnet.s.sol](contracts/script/DeployMainnet.s.sol); test `contracts/test/pools/DeployCaps.t.sol` |
 | Gas of a minimum-size protect | 1,311,610 execution gas (Stand-in); the 0.10 USDC tip is 8.9 times its cost at the pinned block | [FORK_FACTS.md](FORK_FACTS.md), "Tip X% and the gas of the real protect"; test `TutelaGuardTipGas.t.sol` |
 
 Pool caps come from one block. Pool liquidity moves.
@@ -193,7 +195,7 @@ Each limit is stated on the page too.
 - After an up-move with no oracle update, a sandwich can take up to the price-average lag plus the band.
 - A split or multiplier change on a stock without an Aave pause: the price average holds the floor at the real pool price, but Aave's wrong price may still invite liquidators.
 - Stock put back after a sale still counts against the Taker allowance (Aave counts the full withdrawal, about 2% more than sold per slice). The default allowance is all the guarded stock, and the loan page offers a top-up.
-- A fixed 2-minute window can let almost two caps repay within 1 second across a window edge. Today's pools cannot fill a second slice at the cap ([FORK_FACTS.md](FORK_FACTS.md), "The budget window").
+- A fixed 2-minute window can let almost two caps repay within 1 second across a window edge. At block 62,300,000 (2026-11-25) no pool filled a second slice at the cap; at block 68,199,639 (2026-12-09), at the deploy caps, none did ([FORK_FACTS.md](FORK_FACTS.md), "The budget window" and "Deploy caps").
 - If another collateral stock of the loan is paused by Aave or its price feed is stale, Tutela refuses to act and shows why. A stranger can add a tiny amount to an empty stock of your loan to make this happen during an Aave pause. Turning off an unused stock as collateral prevents this: after a stranger supplies 1 unit, the collateral flag stays off and a pause of that stock does not stop protect. Fork-tested on a stand-in token ([contracts/test/TutelaGuardRefusals.t.sol](contracts/test/TutelaGuardRefusals.t.sol), `test_flagTurnedOff_*`); confirmed on mainnet: filled at mainnet deploy. Valuing a paused stock at 0 in sizing is a post-hackathon fix.
 - Aave permits: a borrower who signs Aave permits for the guard outside the page, on another nonce key, can leave an allowance that a later revoke does not clear. The page uses one key.
 
@@ -209,6 +211,13 @@ Each limit is stated on the page too.
 - Weekend: from the Friday close until the oldest feed passes 25 hours (usually on Saturday), protect can run with the floor as the only guard. Loss can reach the price-average lag plus the band, and more if the pool is held down for a whole window. After that, protect is refused until the reopen. Nothing here claims weekend protection beyond that.
 - Aave Base may move to 24/7 Chainlink feeds. Then the freeze ends.
 - Coinbase's transfer policy can block the guard or the borrower with no notice. Protection then stops: the flash loan reverts and funds are not trapped.
+
+**Tokens**
+
+- The stock tokens are Coinbase B20 tokens. The issuer can, with no timelock: pause transfers; block an address and burn a blocked address's tokens; mint new tokens; change the share multiplier. If they pause or block the guard or the pool, protect reverts and the loan does not change.
+- If your wallet is blocked and the unsold stock cannot go back into the loan, protect reverts.
+- Dividends and splits change the multiplier, not your balance. The price feed and the multiplier must move together; Tutela cannot check this.
+- Circle can pause USDC, block addresses and upgrade USDC. If USDC blocks the fee address, protect stops until the owner sets the fee to zero for good.
 
 **Guard off, and access**
 

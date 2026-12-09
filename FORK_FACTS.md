@@ -429,6 +429,122 @@ Pool USDC sides, block 62,300,000 (2026-11-25) against block 68,185,382 (2026-12
 162,944; AMZNc 355,733 -> 779,414; GOOGLc 411,062 -> 620,506; METAc 240,610 -> 609,379; MSFTc 162,031 -> 144,124; NVDAc
 652,474 -> 544,178; TSLAc 244,770 -> 129,985; SPCXc 381,351 -> 364,887.
 
+### Deploy caps
+
+Test: `contracts/test/pools/DeployCaps.t.sol`, run 2026-12-09 on a `FORK_LATEST=1` fork with the test block set to the
+fork head 68,199,564 (15:31 UTC) in a local copy of `config/tutela.json` only; the measures read at block 68,199,639
+(after the pool move and 150 s). `FORK_PORT=<port> forge test -j 1 --match-path contracts/test/pools/DeployCaps.t.sol -vv`.
+For each stock the pool is moved to the Aave oracle price; a $1.6M loan at health factor 1.02, rule 1.35 / 1.60, guarded
+with no binding cap; a binary search (to 100 USDC) finds the largest repay whose protect goes through within the band at
+the fee of that moment (the measured cap). The deployed cap is 80% of the largest slice that filled at the oracle price,
+rounded down to 1,000 USDC: a refused first slice in a crash would need the owner at the worst time, and a lower cap only
+means more, smaller protects. `contracts/script/DeployMainnet.s.sol` holds the deployed caps (`scripts/deploy-mainnet.test.sh`
+checks they equal the column below). Cost = the oracle value of the stock sold less the USDC received, over that value.
+Second slice = one slice at the measured cap, the oracle follows the pool to its new price, 120 s with no trade, then
+another slice at that cap (as in `TutelaGuardWindow.t.sol`; a fork has no arbitrage). (Stand-in)
+
+| Stock | Pool USDC side | Largest repay that fills (measured cap) | First refused (error) | Cost at the measured cap | Execution gas at the measured cap | Second slice after 120 s | Deployed cap (USDC) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| AAPLc | 183,314 | 172,394 | 172,484 (Oversell) | 2.480% | 3,781,554 | refused (Oversell) | 137,000 |
+| AMZNc | 754,406 | 528,415 | 528,508 (Oversell) | 2.491% | 2,096,004 | refused (Oversell) | 422,000 |
+| GOOGLc | 600,805 | 410,926 | 411,000 (Oversell) | 2.491% | 2,982,987 | refused (Oversell) | 328,000 |
+| METAc | 608,074 | 366,982 | 367,057 (Oversell) | 2.488% | 2,200,510 | refused (Oversell) | 293,000 |
+| MSFTc | 178,442 | 178,093 | 178,180 (Oversell) | 0.780% | 3,763,268 | refused (HealthNotRaised) | 142,000 |
+| NVDAc | 474,746 | 414,418 | 414,476 (Oversell) | 2.485% | 5,722,924 | refused (Oversell) | 331,000 |
+| TSLAc | 178,042 | 177,781 | 177,868 (Oversell) | 1.321% | 3,736,647 | refused (HealthStaysUnderOne) | 142,000 |
+| SPCXc | 458,079 | 273,718 | 273,774 (Oversell) | 2.486% | 2,793,301 | refused (Oversell) | 218,000 |
+
+- Every stock fills a protect at its measured cap with the pool at the oracle price (the test asserts the repay equals
+  the cap, uncut, and the protect goes through), so each seam 1 group A case above has a cap that fills inside the band
+  at the latest block.
+- MSFTc, the stock that refused its first slice at the old cap (pool USDC side 162,031 at 62,300,000): its measured cap is
+  now 178,093, limited by the pool's USDC side (178,442), not by the band; the sale costs 0.78%.
+- Six measured caps are set by the band: the sale at the cap costs about 2.48% to 2.49% against the oracle, just under the
+  2.5% ceiling. MSFTc and TSLAc are set by the pool's USDC side.
+- At the measured caps no stock fills a second slice 120 s after the first. On MSFTc and TSLAc the first slice takes
+  nearly all of the pool's USDC, the oracle follows the pool far down, and the guard refuses the second slice before
+  the sale (`HealthNotRaised`, `HealthStaysUnderOne`).
+- A cap only bounds the repay: the guard repays the smallest of the repay to the target, the live debt, the cap, and
+  what the allowance and the supplied stock allow (`TutelaGuard._plan`), and withdraws only the slice that repay needs at
+  the floor price. A loan whose repay to the target is under the cap never meets it:
+  `test_protect_repaysToTarget_countingTheWithdrawnStock_andLandsAtTheTarget` lands a 100 NVDAc loan at its target with
+  a cap of 10,000,000 USDC.
+- Caps come from one block; pool liquidity moves (compare the pool USDC sides under Seam 1 at the latest block, read
+  about 14,000 blocks earlier). Measure again at the deploy block (docs/deploy-mainnet.md).
+
+#### The deployed caps with the pool pushed 1%
+
+Test: `test_keeperCutPath_*` in `contracts/test/pools/DeployCaps.t.sol` (run as above with
+`--match-test`). Same loan; then a sale just before moves the pool 1% under the oracle price, in the next block (the 60 s
+TWAP still at the oracle; the fee module's 120 s mean tick not moved, so the pool fee carries the push in full). Tutela's
+fee at its deploy value, 10 bps (the owner can only lower it). (Stand-in)
+
+- The deployed cap fills on no stock (run at block 68,212,923, 2026-12-09, with an earlier form of the test that
+  asserted the fill; the test now logs the uncut refusal and goes on to the keeper's path): all 8 refuse `Oversell`. The sale at the
+  measured cap costs about 2.49%, at 80% of it about 2.0%; the push adds 1% and 0.28% to 0.62% of pool fee, over the
+  2.5% band. On MSFTc and TSLAc the push alone takes most of the pool's USDC side (to 23,732 and 30,397).
+- The keeper's size path still lands a protect on every stock, with no owner action (run at block 68,216,808,
+  2026-12-09). `test_keeperCutPath_*` repeats `keeper.size()` step by step: the uncut repay; on `Oversell` or
+  `SaleShort` the largest passing size among half, a quarter, ... of it (not under the 5 USDC minimum repay); then 75%,
+  70%, 80% of that size, the first that passes. Every try is a simulation (`eth_call`), so a refused size costs no gas.
+  `scripts/keeper-mirror.test.sh` fails if the keeper's cut shares, halving rule or minimum repay no longer match the test.
+
+| Stock | Pool fee after the push (ppm) | Size sent (USDC) | Share of the deployed cap | Simulated tries | Sale cost vs oracle | Health factor after (from 1.020) |
+| --- | --- | --- | --- | --- | --- | --- |
+| AAPLc | 6,038 | 25,687 | 18.75% | 4 | 1.91% | 1.025 |
+| AMZNc | 5,768 | 79,125 | 18.75% | 4 | 1.93% | 1.040 |
+| GOOGLc | 4,618 | 123,000 | 37.5% | 3 | 2.19% | 1.048 |
+| METAc | 2,908 | 109,875 | 37.5% | 3 | 2.08% | 1.063 |
+| MSFTc | 5,258 | 6,656 | 4.69% | 6 | 1.98% | 1.021 |
+| NVDAc | 6,188 | 124,125 | 37.5% | 3 | 2.11% | 1.059 |
+| TSLAc | 3,238 | 26,625 | 18.75% | 4 | 1.47% | 1.030 |
+| SPCXc | 2,821 | 81,750 | 37.5% | 3 | 1.94% | 1.068 |
+
+- Caps are upper bounds only. 75 minutes after the measurement (block 68,222,171, 2026-12-09), with each pool at the
+  oracle price and the pool fee of that moment (158 ppm), the MSFTc and TSLAc deployed caps (142,000 each) no longer
+  filled (`Oversell`, in the fee case below): pool liquidity moved, and both caps are set by the pool's USDC side. The
+  keeper cuts the size, as above. The caps are not measured again at the deploy block (the owner can only lower a cap,
+  so a cap set at a thin moment would be lost for good); `scripts/check-cut-path.sh` checks before signing that the
+  keeper still finds a slice for MSFTc and TSLAc (docs/deploy-mainnet.md).
+- The shares are steps of the search (a power of one half, times 75%); the keeper does not search finer, so the size it
+  sends can be well under the largest that would fill.
+- In a falling market these sizes, not the calm caps, are the honest size of one protect. MSFTc is thin under the push:
+  about 6,656 USDC per protect, so a large MSFTc loan needs many protects, each within the window budget and cooldown.
+- A cut call earns only the 0.1% share with no minimum tip (README, Keeper and tip).
+
+#### The deployed caps and the pool fee
+
+Test: `test_deployedCapFee_*` in `contracts/test/pools/DeployCaps.t.sol`, run 2026-12-09 on a `FORK_LATEST=1` fork at
+block 68,235,857 (as above, with `--match-test`). Same loan, pool at the oracle price. The pool fee is set the way
+Aerodrome sets it: the factory's swap fee manager (pranked) calls `setCustomFee(pool, fee)` on the dynamic fee module.
+A mock of the module's fee read is not enough: it changes what the guard reads, not the fee a sale pays (mocked 20,000
+ppm, a 100 USDC sale paid 158). The test checks, at 20,000 ppm and at each stock's highest fill fee, that a 100 USDC sale
+pays the fee set (as `ChargedFee.t.sol` measures it): it did on all 8 (20,000 set, 20,408 ppm of the net input paid, that
+is 20,000 / 0.98). (Stand-in)
+
+- At the module's maximum, 50,000 ppm (5%, every pool's `feeCap`), read and charged: all 8 refuse `FeeAtCeiling`, by design.
+- At 24,999 ppm, the highest fee the guard accepts: all 8 refuse `Oversell` (the fee alone leaves no band).
+- The highest pool fee (to 100 ppm) at which the deployed cap still fills, the first refused fee (`Oversell` on every
+  stock), the sale cost against the oracle at that fee, and the pool's USDC side at this block and at the cap block
+  68,199,639:
+
+| Stock | Deployed cap | Highest fee that fills (ppm) | First refused (ppm) | Cost at that fee | Pool USDC side now | At the cap block |
+| --- | --- | --- | --- | --- | --- | --- |
+| AAPLc | 137,000 | 1,807 | 1,904 | 2.489% | 151,978 | 183,314 |
+| AMZNc | 422,000 | 7,338 | 7,435 | 2.489% | 775,989 | 754,406 |
+| GOOGLc | 328,000 | 10,443 | 10,540 | 2.484% | 605,328 | 600,805 |
+| METAc | 293,000 | 6,076 | 6,173 | 2.483% | 505,104 | 608,074 |
+| MSFTc | 142,000 | 21,894 | 21,991 | 2.489% | 218,033 | 178,442 |
+| NVDAc | 331,000 | 12,773 | 12,870 | 2.496% | 547,478 | 474,746 |
+| SPCXc | 218,000 | 12,093 | 12,190 | 2.490% | 459,177 | 458,079 |
+| TSLAc | 142,000 | none: refused `Oversell` at the fee of now, 158 | 158 | n/a | 127,657 | 178,042 |
+
+- TSLAc: the deployed cap is above the calm fill limit at this block; the keeper cuts the size.
+- The pool fee and the price impact share the 2.5% band: at each stock's highest fill fee the sale costs about 2.49%.
+  AAPLc is lowest (0.18%) because its pool's USDC side fell by about 31,000 since the cap block, so its cap takes most of
+  the band from price impact. In a fall the fee rises; a deployed cap then fails sooner, and the keeper sends a smaller
+  slice (the cut-path sizes above).
+
 ### The real token through the built guard (eth_simulateV1)
 
 Not the final guard: this build comes before the guard change for a failed supply back through the Giver, so the
