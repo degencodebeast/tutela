@@ -288,6 +288,16 @@ type sendPlan struct {
 	zeroTip  bool
 	maxRepay *big.Int
 	hf       *big.Int // the loan's health factor, to pick the lowest first
+	// restToWallet: the guard's preview says the unsold rest goes to the borrower's wallet (a frozen guarded stock).
+	restToWallet bool
+}
+
+// restNote is the text a decision or send line adds for a plan whose unsold rest goes to the borrower's wallet.
+func (p *sendPlan) restNote() string {
+	if !p.restToWallet {
+		return ""
+	}
+	return "; the guarded stock is frozen: the unsold rest goes to the borrower's wallet"
 }
 
 // handle decides what one watched loan needs in this block. It returns a send plan only for a simulated call that passed.
@@ -359,7 +369,7 @@ func (k *Keeper) handle(ctx context.Context, head Head, lr LoanRead, par **Param
 	}
 	if plan != nil {
 		plan.hf = lr.HealthFactor
-		k.decide(b, outPlan, "protect ready (repay up to %s units, zero tip %v)", plan.maxRepay, plan.zeroTip)
+		k.decide(b, outPlan, "protect ready (repay up to %s units, zero tip %v)%s", plan.maxRepay, plan.zeroTip, plan.restNote())
 	}
 	return plan, nil
 }
@@ -426,7 +436,7 @@ func (k *Keeper) size(ctx context.Context, head Head, s *loanState, b common.Add
 	}
 	if sim.OK {
 		s.settleSince = 0
-		return &sendPlan{b, zero, left, nil}, nil
+		return &sendPlan{b, zero, left, nil, plan.RestToWallet}, nil
 	}
 	if !sizeCauses[sim.Name] {
 		return k.refused(s, head, b, br, p, left, windowEnd, sim), nil
@@ -468,7 +478,7 @@ func (k *Keeper) size(ctx context.Context, head Head, s *loanState, b common.Add
 		if r.OK {
 			s.settleSince = 0
 			k.logf("loan %s: the uncut size does not sell; sending %s of repay units", b.Hex(), c)
-			return &sendPlan{b, zero, c, nil}, nil
+			return &sendPlan{b, zero, c, nil, plan.RestToWallet}, nil
 		}
 		last = r
 	}

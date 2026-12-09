@@ -240,12 +240,20 @@ func TestGuardRoute_protectPreviewCarriesTheRepayAndTheSliceWhenProtectWouldRun(
 	_, _, body := guardGet(t, guardReader{guard: g}, "/api/guard/0x000000000000000000000000000000000000dEaD")
 	var out struct {
 		ProtectPreview *struct {
-			Repay string `json:"repay"`
-			Slice string `json:"slice"`
+			Repay        string `json:"repay"`
+			Slice        string `json:"slice"`
+			RestToWallet bool   `json:"restToWallet"`
 		} `json:"protectPreview"`
 	}
-	if err := json.Unmarshal([]byte(body), &out); err != nil || out.ProtectPreview == nil || out.ProtectPreview.Repay != "123000000" || out.ProtectPreview.Slice != "45000000" {
+	if err := json.Unmarshal([]byte(body), &out); err != nil || out.ProtectPreview == nil || out.ProtectPreview.Repay != "123000000" || out.ProtectPreview.Slice != "45000000" || out.ProtectPreview.RestToWallet {
 		t.Errorf("preview %+v, err %v, body %s", out.ProtectPreview, err, body)
+	}
+	// A frozen guarded stock: the guard's plan sends the unsold rest to the borrower's wallet, and the page is told.
+	g.ProtectPreview = &loan.ProtectPreview{Repay: big.NewInt(124_000_000), Slice: big.NewInt(46_000_000), RestToWallet: true}
+	_, _, frozen := guardGet(t, guardReader{guard: g}, "/api/guard/0x000000000000000000000000000000000000dEaD")
+	out.ProtectPreview = nil
+	if err := json.Unmarshal([]byte(frozen), &out); err != nil || out.ProtectPreview == nil || !out.ProtectPreview.RestToWallet || out.ProtectPreview.Repay != "124000000" {
+		t.Errorf("frozen preview %+v, err %v, body %s", out.ProtectPreview, err, frozen)
 	}
 	_, _, bare := guardGet(t, guardReader{guard: activeGuard()}, "/api/guard/0x000000000000000000000000000000000000dEaD")
 	if strings.Contains(bare, "protectPreview") {

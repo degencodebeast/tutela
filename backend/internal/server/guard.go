@@ -70,9 +70,12 @@ type waitJSON struct {
 	MinRepay   string        `json:"minRepay,omitempty"`
 }
 
+// protectPreviewJSON: RestToWallet is true when the guarded stock's reserve is frozen, so the unsold rest of the slice
+// goes to the borrower's wallet, not back into the loan.
 type protectPreviewJSON struct {
-	Repay string `json:"repay"`
-	Slice string `json:"slice"`
+	Repay        string `json:"repay"`
+	Slice        string `json:"slice"`
+	RestToWallet bool   `json:"restToWallet"`
 }
 
 // limitsJSON carries the contract's own bounds, as the contract stores them: health factors with 18 decimals.
@@ -301,7 +304,7 @@ func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardVie
 		}
 	}
 	if v.ProtectPreview != nil {
-		resp.ProtectPreview = &protectPreviewJSON{Repay: v.ProtectPreview.Repay.String(), Slice: v.ProtectPreview.Slice.String()}
+		resp.ProtectPreview = &protectPreviewJSON{Repay: v.ProtectPreview.Repay.String(), Slice: v.ProtectPreview.Slice.String(), RestToWallet: v.ProtectPreview.RestToWallet}
 	}
 	if cfg.Mode == config.ModeFork {
 		resp.Label = cfg.ForkLabel

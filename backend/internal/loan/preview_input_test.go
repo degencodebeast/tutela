@@ -49,7 +49,8 @@ func TestPreviewProtectInput_packsTheCommittedGuardABI_withTheLargestRepayAmount
 	}
 }
 
-// The guard's answer to previewProtect is the plan; the page needs what protect would sell and repay.
+// The guard's answer to previewProtect is the plan; the page needs what protect would sell and repay, and whether the
+// unsold rest goes to the borrower's wallet (a frozen guarded stock).
 func TestDecodeProtectPreview_readsTheRepayAndTheSliceOfThePlan(t *testing.T) {
 	f, err := os.Open("../../../config/abi/TutelaGuard.json")
 	if err != nil {
@@ -74,8 +75,9 @@ func TestDecodeProtectPreview_readsTheRepayAndTheSliceOfThePlan(t *testing.T) {
 		OraclePrice        *big.Int
 		TwapPrice          *big.Int
 		FloorPrice         *big.Int
+		RestToWallet       bool
 	}{common.HexToAddress("0x01"), big.NewInt(5), big.NewInt(111_000_000), big.NewInt(112_000_000), big.NewInt(70_000_000),
-		big.NewInt(1_100), big.NewInt(1_250), big.NewInt(113), big.NewInt(114), big.NewInt(115), big.NewInt(116), big.NewInt(117)}
+		big.NewInt(1_100), big.NewInt(1_250), big.NewInt(113), big.NewInt(114), big.NewInt(115), big.NewInt(116), big.NewInt(117), true}
 	out, err := guardABI.Methods["previewProtect"].Outputs.Pack(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -84,8 +86,15 @@ func TestDecodeProtectPreview_readsTheRepayAndTheSliceOfThePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Repay.Cmp(big.NewInt(111_000_000)) != 0 || got.Slice.Cmp(big.NewInt(70_000_000)) != 0 {
-		t.Errorf("repay %v, slice %v", got.Repay, got.Slice)
+	if got.Repay.Cmp(big.NewInt(111_000_000)) != 0 || got.Slice.Cmp(big.NewInt(70_000_000)) != 0 || !got.RestToWallet {
+		t.Errorf("repay %v, slice %v, rest to wallet %v", got.Repay, got.Slice, got.RestToWallet)
+	}
+	plan.RestToWallet = false
+	if out, err = guardABI.Methods["previewProtect"].Outputs.Pack(plan); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = decodeProtectPreview(guardABI, out); err != nil || got.RestToWallet {
+		t.Errorf("unfrozen plan: rest to wallet %v, err %v", got, err)
 	}
 	if _, err := decodeProtectPreview(guardABI, []byte{1, 2, 3}); err == nil {
 		t.Error("a short answer must fail")

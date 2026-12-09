@@ -72,10 +72,10 @@ func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
 	}
 	k.capAlerted = false
 	k.inflight = &inflight{plan: first, sent: sent, hashes: []sentHash{{hash: sent.Hash}}, sentBlock: head.Number}
-	k.decisions[first.borrower] = fmt.Sprintf("protect sent (nonce %d)", sent.Nonce)
+	k.decisions[first.borrower] = fmt.Sprintf("protect sent (nonce %d)%s", sent.Nonce, first.restNote())
 	s := k.st(first.borrower)
 	s.status = Status{Kind: KindWaiting, Detail: "protect sent, waiting for the receipt", Failures: s.status.Failures}
-	k.logf("loan %s: protect sent (nonce %d, %s)", first.borrower.Hex(), sent.Nonce, describe(sent))
+	k.logf("loan %s: protect sent (nonce %d, %s)%s", first.borrower.Hex(), sent.Nonce, describe(sent), first.restNote())
 	k.advance(ctx, head) // the receipt may already be there
 }
 

@@ -62,6 +62,8 @@ type BorrowerRead struct {
 type Plan struct {
 	Repay *big.Int
 	Tip   *big.Int
+	// RestToWallet: the guarded stock's reserve is frozen, so the unsold rest goes to the borrower's wallet.
+	RestToWallet bool
 }
 
 // Receipt is the outcome of a mined transaction.

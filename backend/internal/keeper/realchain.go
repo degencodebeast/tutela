@@ -378,6 +378,7 @@ func (c *RealChain) Preview(ctx context.Context, b common.Address, zeroTip bool,
 		OraclePrice        *big.Int
 		TwapPrice          *big.Int
 		FloorPrice         *big.Int
+		RestToWallet       bool
 	})).(*struct {
 		Borrower           common.Address
 		Stock              *big.Int
@@ -391,8 +392,9 @@ func (c *RealChain) Preview(ctx context.Context, b common.Address, zeroTip bool,
 		OraclePrice        *big.Int
 		TwapPrice          *big.Int
 		FloorPrice         *big.Int
+		RestToWallet       bool
 	})
-	return Plan{Repay: plan.Repay, Tip: plan.Tip}, res, nil
+	return Plan{Repay: plan.Repay, Tip: plan.Tip, RestToWallet: plan.RestToWallet}, res, nil
 }
 
 func (c *RealChain) Simulate(ctx context.Context, b common.Address, zeroTip bool, maxRepay *big.Int) (loan.SimResult, error) {

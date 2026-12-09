@@ -114,9 +114,12 @@ type GuardView struct {
 	ProtectPreview *ProtectPreview
 }
 
-// ProtectPreview is the guard's plan for one protect: the USDC repay and the stock slice (token units).
+// ProtectPreview is the guard's plan for one protect: the USDC repay and the stock slice (token units). RestToWallet
+// is set when the guarded stock's reserve is frozen: the unsold rest of the slice then goes to the borrower's wallet,
+// not back into the loan.
 type ProtectPreview struct {
 	Repay, Slice *big.Int
+	RestToWallet bool
 }
 
 // ReadGuard reads the rule, the Giver and Taker approvals, the allowance left, the stock supplied and the
@@ -350,7 +353,7 @@ func stuckReason(reason string) string {
 	return reason
 }
 
-// decodeProtectPreview reads the repay and the slice from previewProtect's answer (the guard's Plan).
+// decodeProtectPreview reads the repay, the slice and the rest-to-wallet flag from previewProtect's answer (the guard's Plan).
 func decodeProtectPreview(guardABI abi.ABI, out []byte) (*ProtectPreview, error) {
 	values, err := guardABI.Unpack("previewProtect", out)
 	if err != nil || len(values) != 1 {
@@ -369,6 +372,7 @@ func decodeProtectPreview(guardABI abi.ABI, out []byte) (*ProtectPreview, error)
 		OraclePrice        *big.Int
 		TwapPrice          *big.Int
 		FloorPrice         *big.Int
+		RestToWallet       bool
 	})).(*struct {
 		Borrower           common.Address
 		Stock              *big.Int
@@ -382,8 +386,9 @@ func decodeProtectPreview(guardABI abi.ABI, out []byte) (*ProtectPreview, error)
 		OraclePrice        *big.Int
 		TwapPrice          *big.Int
 		FloorPrice         *big.Int
+		RestToWallet       bool
 	})
-	return &ProtectPreview{Repay: plan.Repay, Slice: plan.Slice}, nil
+	return &ProtectPreview{Repay: plan.Repay, Slice: plan.Slice, RestToWallet: plan.RestToWallet}, nil
 }
 
 // LargestRepay is the caller repay amount that leaves the size to the guard: it repays the smaller of the

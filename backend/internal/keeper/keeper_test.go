@@ -511,3 +511,28 @@ func TestLowGas_oneAlertBelowTheLevel(t *testing.T) {
 		t.Errorf("low-gas alerts %d, want 1", n)
 	}
 }
+
+// A frozen guarded stock: the guard's preview flags that the unsold rest goes to the borrower's wallet. The keeper
+// still sends, and its decision line says where the rest goes; an unflagged plan says nothing about it.
+func TestFrozenStock_previewFlag_isInTheDecisionLine_andTheKeeperStillSends(t *testing.T) {
+	const line = "the guarded stock is frozen: the unsold rest goes to the borrower's wallet"
+	for _, frozen := range []bool{true, false} {
+		r := newRig(t)
+		b := addr(41)
+		r.f.under(b)
+		r.f.preview = func(common.Address, bool, *big.Int) (Plan, loan.SimResult) {
+			return Plan{Repay: usdc(800), Tip: big.NewInt(800_000), RestToWallet: frozen}, loan.SimResult{OK: true}
+		}
+		r.tick(2)
+		if len(r.f.sent) != 1 || r.f.sent[0].b != b {
+			t.Fatalf("frozen %v: sent %+v, want one protect for the loan", frozen, r.f.sent)
+		}
+		said := false
+		for _, l := range r.logs {
+			said = said || (strings.Contains(l, line) && strings.Contains(l, b.Hex()))
+		}
+		if said != frozen {
+			t.Errorf("frozen %v: flag line logged %v; logs %q", frozen, said, r.logs)
+		}
+	}
+}
