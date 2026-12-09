@@ -21,7 +21,7 @@ describe("judge page data", () => {
     const view = judgeView({});
     expect(view.market.length).toBe(tableAfter(readme, "## Measured numbers").rows.length);
     expect(view.market.map((r) => r.number)).toContain("Worst reopen fall after a weekend, all 8 stocks");
-    expect(view.fork.length).toBe(2);
+    expect(view.fork.length).toBe(4);
     expect(view.receipts.length).toBe(tableAfter(readme, "### Mainnet transactions").rows.length);
   });
   it("carries the three labels the ticket words", () => {

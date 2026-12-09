@@ -509,6 +509,82 @@
       [
         {
           "t": "text",
+          "v": "Slice cap per stock at mainnet deploy (Stand-in)"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "137,000 (AAPLc) to 422,000 (AMZNc) USDC: 80% of the largest slice that filled with each pool at the oracle price, rounded down to 1,000 USDC, measured on a fork at block 68,199,639 (2026-12-09); measured again at the deploy block"
+        }
+      ],
+      [
+        {
+          "t": "file",
+          "label": "FORK_FACTS.md",
+          "path": "FORK_FACTS.md"
+        },
+        {
+          "t": "text",
+          "v": ", \"Deploy caps\"; set in "
+        },
+        {
+          "t": "file",
+          "label": "contracts/script/DeployMainnet.s.sol",
+          "path": "contracts/script/DeployMainnet.s.sol"
+        },
+        {
+          "t": "text",
+          "v": "; test "
+        },
+        {
+          "t": "code",
+          "v": "contracts/test/pools/DeployCaps.t.sol"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Protect size in a falling market (Stand-in)"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "About 6,700 (MSFTc) to 124,000 (NVDAc) USDC per protect, measured on a fork at block 68,216,808 (2026-12-09) with each pool pushed 1% under the oracle price. The deployed cap does not fill then; the keeper's size search (half, a quarter, ... of the cap, then 75%) finds these, at a sale cost of 1.47% to 2.19%. The search is coarse today: it can send less than would fill. The keeper repeats protects, so a large loan needs more of them"
+        }
+      ],
+      [
+        {
+          "t": "file",
+          "label": "FORK_FACTS.md",
+          "path": "FORK_FACTS.md"
+        },
+        {
+          "t": "text",
+          "v": ", \"Deploy caps\"; set in "
+        },
+        {
+          "t": "file",
+          "label": "contracts/script/DeployMainnet.s.sol",
+          "path": "contracts/script/DeployMainnet.s.sol"
+        },
+        {
+          "t": "text",
+          "v": "; test "
+        },
+        {
+          "t": "code",
+          "v": "contracts/test/pools/DeployCaps.t.sol"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
           "v": "Gas of a minimum-size protect"
         }
       ],
