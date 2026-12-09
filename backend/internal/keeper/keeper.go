@@ -24,8 +24,6 @@ type Settings struct {
 	SettleWindow uint64
 	// Recheck is how often a "needs you" loan's borrower-state reads run again, in seconds of block time.
 	Recheck uint64
-	// CutPercents are the shares of the largest passing size that a cut call tries, in order (70 to 80%).
-	CutPercents []int64
 	// DownAfter is the number of failed ticks in a row before the "RPC down" alert.
 	DownAfter int
 	// LowGasWei: an alert when the keeper's balance falls below it. Nil turns the check off.
@@ -49,7 +47,7 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{
 		StuckAfter: 3, Backoff: 30, BackoffMax: 600, SettleWindow: 120, Recheck: 30,
-		CutPercents: []int64{75, 70, 80}, DownAfter: 3,
+		DownAfter: 3,
 		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: 10_000, WaitBlocks: 10, MaxBumps: 3, CycleTimeout: DefaultCycleTimeout,
 	}
 }
@@ -409,10 +407,15 @@ func (k *Keeper) wait(s *loanState, b common.Address, until uint64, why string) 
 	s.status = Status{Kind: KindWaiting, Detail: why, WakeAt: until, Failures: s.status.Failures}
 }
 
+// MaxSizeTries is the most simulations the cut search runs after the uncut one. Each is one eth_call; the fork measure of
+// the time per call, and why this many fit inside the TWAP window, is in FORK_FACTS.md.
+const MaxSizeTries = 20
+
 var sizeCauses = map[string]bool{"Oversell": true, "SaleShort": true}
 
 // size finds the call to send. First the uncut size (the guard's own repay, held to the budget left), which keeps the
-// minimum tip. Only if that fails for size does it cut to 70 to 80% of the largest passing size.
+// minimum tip. Only if that fails for size does it search for the largest passing size by simulation (eth_call) alone;
+// Send and Replace come after size returns.
 func (k *Keeper) size(ctx context.Context, head Head, s *loanState, b common.Address, br BorrowerRead, p *Params, left *big.Int, windowEnd uint64) (*sendPlan, error) {
 	plan, res, err := k.chain.Preview(ctx, b, false, left)
 	if err != nil {
@@ -441,48 +444,37 @@ func (k *Keeper) size(ctx context.Context, head Head, s *loanState, b common.Add
 	if !sizeCauses[sim.Name] {
 		return k.refused(s, head, b, br, p, left, windowEnd, sim), nil
 	}
-	// Largest passing size among half, a quarter, ... of the uncut repay.
-	var largest *big.Int
-	for size := new(big.Int).Rsh(plan.Repay, 1); size.Cmp(p.MinRepay) >= 0; size = new(big.Int).Rsh(size, 1) {
-		r, err := k.chain.Simulate(ctx, b, zero, size)
+	// Binary search between the last refused size (the uncut repay) and the last passing size (none yet: 0), by simulation
+	// only. No size under MIN_REPAY is tried, and a try that the guard refuses for another cause ends the search.
+	refusedAt, passAt := new(big.Int).Set(plan.Repay), new(big.Int)
+	last := sim
+	for tries := 0; tries < MaxSizeTries && refusedAt.Cmp(p.MinRepay) > 0; tries++ {
+		if new(big.Int).Sub(refusedAt, passAt).Cmp(p.MinRepay) <= 0 {
+			break // closer than one minimum repay: finer than the guard's own smallest step
+		}
+		mid := new(big.Int).Rsh(new(big.Int).Add(refusedAt, passAt), 1)
+		if mid.Cmp(p.MinRepay) < 0 {
+			mid.Set(p.MinRepay)
+		}
+		r, err := k.chain.Simulate(ctx, b, zero, mid)
 		if err != nil {
 			return nil, err
 		}
 		if r.OK {
-			largest = size
-			break
+			passAt = mid
+			continue
 		}
 		if !sizeCauses[r.Name] {
 			return k.refused(s, head, b, br, p, left, windowEnd, r), nil
 		}
+		refusedAt, last = mid, r
 	}
-	if largest == nil {
-		return k.settling(ctx, s, head, b, sim.Reason), nil
+	if passAt.Sign() == 0 {
+		return k.settling(ctx, s, head, b, last.Reason), nil
 	}
-	cands := make([]*big.Int, 0, len(k.set.CutPercents)+1)
-	for _, pc := range k.set.CutPercents {
-		c := new(big.Int).Div(new(big.Int).Mul(largest, big.NewInt(pc)), big.NewInt(100))
-		if c.Cmp(p.MinRepay) >= 0 {
-			cands = append(cands, c)
-		}
-	}
-	if len(cands) == 0 {
-		cands = append(cands, largest)
-	}
-	var last loan.SimResult
-	for _, c := range cands {
-		r, err := k.chain.Simulate(ctx, b, zero, c)
-		if err != nil {
-			return nil, err
-		}
-		if r.OK {
-			s.settleSince = 0
-			k.logf("loan %s: the uncut size does not sell; sending %s of repay units", b.Hex(), c)
-			return &sendPlan{b, zero, c, nil, plan.RestToWallet}, nil
-		}
-		last = r
-	}
-	return k.refused(s, head, b, br, p, left, windowEnd, last), nil
+	s.settleSince = 0
+	k.logf("loan %s: the uncut size does not sell; sending %s of repay units", b.Hex(), passAt)
+	return &sendPlan{b, zero, passAt, nil, plan.RestToWallet}, nil
 }
 
 // refused sorts a refusal by cause: a wait, an empty-data read failure, a recovered loan, or a counted failure.

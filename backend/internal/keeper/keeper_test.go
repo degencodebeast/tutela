@@ -31,40 +31,126 @@ func TestUncutFirst_simulatesTheBudgetLeft_andSendsThatCall(t *testing.T) {
 	}
 }
 
-// The cut path: the uncut size oversells; half sells; the call is 75% of the largest passing size (800 repay: 400 passes, 300 sent).
-func TestCutPath_whenUncutOversells_sendsSeventyFivePercentOfTheLargestPassingSize(t *testing.T) {
+// The cut path: the uncut size oversells; the search brackets the largest passing size (800 repay: 400 passes, 800 does not)
+// and bisects it. The largest passing size here is 700 USDC; the coarse search sent 75% of 400 = 300.
+func TestCutPath_whenUncutOversells_bisectsToTheLargestPassingSize(t *testing.T) {
 	r := newRig(t)
 	b := addr(2)
 	r.f.under(b)
+	boundary := usdc(700)
 	r.f.simulate = func(_ common.Address, _ bool, max *big.Int) loan.SimResult {
-		if max.Cmp(usdc(400)) > 0 {
+		if max.Cmp(boundary) > 0 {
 			return refuse("Oversell", "Oversell(stockIn=1, maxStockIn=0)")
 		}
 		return loan.SimResult{OK: true}
 	}
 	r.tick(2)
-	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(usdc(300)) != 0 {
-		t.Fatalf("sent %+v, want 300 USDC (75%% of 400)", r.f.sent)
+	if len(r.f.sent) != 1 {
+		t.Fatalf("sent %+v, want one call", r.f.sent)
 	}
-	if got := r.f.sims[0].max; got.Cmp(usdc(1000)) != 0 {
-		t.Errorf("first simulation at %s, want the uncut budget left 1000 USDC", got)
+	got := r.f.sent[0].max
+	// It must pass (at most the boundary) and sit within one MIN_REPAY (5 USDC) of it.
+	if got.Cmp(boundary) > 0 || new(big.Int).Sub(boundary, got).Cmp(usdc(5)) > 0 {
+		t.Fatalf("sent %s, want within 5 USDC under 700 USDC", got)
+	}
+	if first := r.f.sims[0].max; first.Cmp(usdc(1000)) != 0 {
+		t.Errorf("first simulation at %s, want the uncut budget left 1000 USDC", first)
 	}
 }
 
-// Overnight basis: a pool below the oracle makes big sizes oversell; the keeper finds a size that sells.
+// Overnight basis: a pool below the oracle makes big sizes oversell; the keeper finds a size that sells, close to the edge.
 func TestOvernightBasis_keeperFindsASizeThatSells(t *testing.T) {
 	r := newRig(t)
 	b := addr(3)
 	r.f.under(b)
+	boundary := usdc(130)
 	r.f.simulate = func(_ common.Address, _ bool, max *big.Int) loan.SimResult {
-		if max.Cmp(usdc(100)) > 0 {
+		if max.Cmp(boundary) > 0 {
 			return refuse("Oversell", "Oversell(stockIn=2, maxStockIn=1)")
 		}
 		return loan.SimResult{OK: true}
 	}
 	r.tick(2)
-	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(usdc(75)) != 0 {
-		t.Fatalf("sent %+v, want 75 USDC (75%% of 100)", r.f.sent)
+	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(boundary) > 0 || new(big.Int).Sub(boundary, r.f.sent[0].max).Cmp(usdc(5)) > 0 {
+		t.Fatalf("sent %+v, want within 5 USDC under 130 USDC", r.f.sent)
+	}
+}
+
+// The search is eth_call only: while size() looks for a size, no transaction has been sent.
+func TestCutPath_searchNeverSends_beforeTheSearchEnds(t *testing.T) {
+	r := newRig(t)
+	b := addr(30)
+	r.f.under(b)
+	boundary := usdc(333)
+	r.f.simulate = func(_ common.Address, _ bool, max *big.Int) loan.SimResult {
+		if len(r.f.sent) != 0 || len(r.f.replaced) != 0 {
+			t.Errorf("a transaction was sent before the search ended (sent %d)", len(r.f.sent))
+		}
+		if max.Cmp(boundary) > 0 {
+			return refuse("SaleShort", "SaleShort(got=1, want=2)")
+		}
+		return loan.SimResult{OK: true}
+	}
+	r.tick(2)
+	if len(r.f.sims) < 3 || len(r.f.sent) != 1 {
+		t.Fatalf("sims %d sent %d", len(r.f.sims), len(r.f.sent))
+	}
+}
+
+// The try bound: a huge repay with nothing near passing still ends in at most MaxSizeTries simulations after the uncut one,
+// and no simulation is under MIN_REPAY.
+func TestCutPath_triesAreBounded_andNeverUnderMinRepay(t *testing.T) {
+	r := newRig(t)
+	b := addr(31)
+	r.f.under(b)
+	br := r.f.borrower[b]
+	br.BudgetLeft = usdc(50_000_000)
+	r.f.borrower[b] = br
+	r.f.preview = func(common.Address, bool, *big.Int) (Plan, loan.SimResult) {
+		return Plan{Repay: usdc(50_000_000), Tip: big.NewInt(800_000)}, loan.SimResult{OK: true}
+	}
+	boundary := usdc(6) // passes only just over MIN_REPAY
+	r.f.simulate = func(_ common.Address, _ bool, max *big.Int) loan.SimResult {
+		if max.Cmp(boundary) > 0 {
+			return refuse("Oversell", "Oversell(stockIn=1, maxStockIn=0)")
+		}
+		return loan.SimResult{OK: true}
+	}
+	r.tick(2)
+	if n := len(r.f.sims); n > 1+MaxSizeTries {
+		t.Fatalf("%d simulations, want at most %d", n, 1+MaxSizeTries)
+	}
+	for _, c := range r.f.sims[1:] {
+		if c.max.Cmp(usdc(5)) < 0 {
+			t.Fatalf("simulated %s, under MIN_REPAY", c.max)
+		}
+	}
+}
+
+// A search that the bound stops early still sends the best passing size it found, and that size passes.
+func TestCutPath_tryBoundStopsTheBisection_sendsTheBestPassingSize(t *testing.T) {
+	r := newRig(t)
+	b := addr(32)
+	r.f.under(b)
+	br := r.f.borrower[b]
+	br.BudgetLeft = usdc(50_000_000)
+	r.f.borrower[b] = br
+	r.f.preview = func(common.Address, bool, *big.Int) (Plan, loan.SimResult) {
+		return Plan{Repay: usdc(50_000_000), Tip: big.NewInt(800_000)}, loan.SimResult{OK: true}
+	}
+	boundary := usdc(30_000_000)
+	r.f.simulate = func(_ common.Address, _ bool, max *big.Int) loan.SimResult {
+		if max.Cmp(boundary) > 0 {
+			return refuse("Oversell", "Oversell(stockIn=1, maxStockIn=0)")
+		}
+		return loan.SimResult{OK: true}
+	}
+	r.tick(2)
+	if n := len(r.f.sims); n != 1+MaxSizeTries {
+		t.Fatalf("%d simulations, want the bound %d to stop the search", n, 1+MaxSizeTries)
+	}
+	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(boundary) > 0 || r.f.sent[0].max.Cmp(usdc(29_000_000)) < 0 {
+		t.Fatalf("sent %+v, want a passing size just under 30,000,000 USDC", r.f.sent)
 	}
 }
 
