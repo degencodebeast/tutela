@@ -1,0 +1,620 @@
+{
+  "verify": [
+    [
+      [
+        {
+          "t": "text",
+          "v": "Guard address and verified source"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Deployed commit"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Bytecode hash of the build"
+        }
+      ],
+      [
+        {
+          "t": "code",
+          "v": "forge build && forge inspect TutelaGuard deployedBytecode | cast keccak"
+        },
+        {
+          "t": "text",
+          "v": " (no fork needed; this is the hash of the build with empty immutable slots)"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "build hash on the final commit: filled at mainnet deploy"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Check of the deployed code against the build"
+        }
+      ],
+      [
+        {
+          "t": "code",
+          "v": "FORK_PORT=<port> ./scripts/check-deployed-code.sh"
+        },
+        {
+          "t": "text",
+          "v": " after "
+        },
+        {
+          "t": "code",
+          "v": "./scripts/deploy-fork.sh"
+        },
+        {
+          "t": "text",
+          "v": " (fork). A plain hash of the deployed code never matches the build, because the guard has 6 immutable values (49 byte ranges) that the constructor writes into the code. The script sets those ranges to zero in the deployed code, then compares; on the fork both hash to "
+        },
+        {
+          "t": "code",
+          "v": "0xb5ff541464cae48322c6a34ec8407491470d19dba179c026de49e75a915b3863"
+        },
+        {
+          "t": "text",
+          "v": " ("
+        },
+        {
+          "t": "file",
+          "label": "FORK_FACTS.md",
+          "path": "FORK_FACTS.md"
+        },
+        {
+          "t": "text",
+          "v": ", \"Deploy and walking path\"). It does not check the constructor values themselves: those are read through the guard's getters ("
+        },
+        {
+          "t": "code",
+          "v": "spoke"
+        },
+        {
+          "t": "text",
+          "v": ", "
+        },
+        {
+          "t": "code",
+          "v": "giver"
+        },
+        {
+          "t": "text",
+          "v": ", "
+        },
+        {
+          "t": "code",
+          "v": "taker"
+        },
+        {
+          "t": "text",
+          "v": ", "
+        },
+        {
+          "t": "code",
+          "v": "morpho"
+        },
+        {
+          "t": "text",
+          "v": ", "
+        },
+        {
+          "t": "code",
+          "v": "usdc"
+        },
+        {
+          "t": "text",
+          "v": ", "
+        },
+        {
+          "t": "code",
+          "v": "feeRecipient"
+        },
+        {
+          "t": "text",
+          "v": ") at the mainnet deploy."
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "mainnet check: filled at mainnet deploy. The script makes no mainnet RPC call: it runs on a local fork of Base taken at a block after the deploy"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Seam 1: contracts, on the fork"
+        }
+      ],
+      [
+        {
+          "t": "code",
+          "v": "forge test -j 1"
+        },
+        {
+          "t": "text",
+          "v": " (fork: needs "
+        },
+        {
+          "t": "code",
+          "v": "./scripts/start-fork.sh"
+        },
+        {
+          "t": "text",
+          "v": " and "
+        },
+        {
+          "t": "code",
+          "v": "./scripts/deploy-fork.sh"
+        },
+        {
+          "t": "text",
+          "v": " first; "
+        },
+        {
+          "t": "code",
+          "v": "./scripts/test.sh"
+        },
+        {
+          "t": "text",
+          "v": " runs seams 1 and 2)"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "run it: "
+        },
+        {
+          "t": "code",
+          "v": "./scripts/test.sh"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Seam 2: server and keeper, on the fork"
+        }
+      ],
+      [
+        {
+          "t": "code",
+          "v": "forge build && cd backend && go vet ./... && go test -count=1 -p 1 -timeout 35m ./..."
+        },
+        {
+          "t": "text",
+          "v": " (a fork test of the server and keeper; same start as seam 1; "
+        },
+        {
+          "t": "code",
+          "v": "forge build"
+        },
+        {
+          "t": "text",
+          "v": " first, because the keeper scenarios etch the test contracts EtchedFeed and PoolMover that "
+        },
+        {
+          "t": "code",
+          "v": "deploy-fork.sh"
+        },
+        {
+          "t": "text",
+          "v": " does not build; the keeper package takes about 17 minutes)"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "run it: "
+        },
+        {
+          "t": "code",
+          "v": "./scripts/test.sh"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Seam 3: the page, on the fork"
+        }
+      ],
+      [
+        {
+          "t": "code",
+          "v": "scripts/page-path.sh"
+        },
+        {
+          "t": "text",
+          "v": " (fork: start and deploy first)"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "run it: "
+        },
+        {
+          "t": "code",
+          "v": "./scripts/page-path.sh"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Every measured fact and its test"
+        }
+      ],
+      [
+        {
+          "t": "file",
+          "label": "FORK_FACTS.md",
+          "path": "FORK_FACTS.md"
+        },
+        {
+          "t": "text",
+          "v": ", one command per row"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "see the file"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Owner powers"
+        }
+      ],
+      [
+        {
+          "t": "anchor",
+          "label": "Owner powers",
+          "id": "owner-powers"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "read from "
+        },
+        {
+          "t": "file",
+          "label": "contracts/src/TutelaGuard.sol",
+          "path": "contracts/src/TutelaGuard.sol"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Mainnet receipts"
+        }
+      ],
+      [
+        {
+          "t": "anchor",
+          "label": "Mainnet transactions",
+          "id": "mainnet-transactions"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ]
+    ]
+  ],
+  "marketLabel": "market replay, Sep 1 to Nov 30, 12 weekends; weekend news risk not measured",
+  "market": [
+    [
+      [
+        {
+          "t": "text",
+          "v": "Worst reopen fall after a weekend, all 8 stocks"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "-2.62% (NVDA, 2026-11-09)"
+        }
+      ],
+      [
+        {
+          "t": "file",
+          "label": "backend/internal/gap/embedded_test.go",
+          "path": "backend/internal/gap/embedded_test.go"
+        },
+        {
+          "t": "text",
+          "v": ", line 27; data in "
+        },
+        {
+          "t": "file",
+          "label": "backend/internal/gap/gap-history.json",
+          "path": "backend/internal/gap/gap-history.json"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Worst 5-minute fall of an Aave stock feed, Sep 1 to Dec 1"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "-8.09% (GOOGLc, 2026-10-28)"
+        }
+      ],
+      [
+        {
+          "t": "file",
+          "label": "FORK_FACTS.md",
+          "path": "FORK_FACTS.md"
+        },
+        {
+          "t": "text",
+          "v": ", TWAP window replay, line 106"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Highest pool fee on a replay path"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "4.00% (AMZNc); 1.89% (GOOGLc)"
+        }
+      ],
+      [
+        {
+          "t": "file",
+          "label": "FORK_FACTS.md",
+          "path": "FORK_FACTS.md"
+        },
+        {
+          "t": "text",
+          "v": ", lines 106 and 107"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Pool wait after a jump at a 60 s window"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "109 s (AMZNc), 52 s (GOOGLc), 4 s (AAPLc, NVDAc), 0 s (MSFTc, METAc)"
+        }
+      ],
+      [
+        {
+          "t": "file",
+          "label": "FORK_FACTS.md",
+          "path": "FORK_FACTS.md"
+        },
+        {
+          "t": "text",
+          "v": ", lines 123 to 125; test "
+        },
+        {
+          "t": "code",
+          "v": "TwapReplay.t.sol"
+        }
+      ]
+    ]
+  ],
+  "fork": [
+    [
+      [
+        {
+          "t": "text",
+          "v": "Slice cap per stock (Stand-in)"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "113,726 (METAc) to 243,079 (AAPLc) USDC"
+        }
+      ],
+      [
+        {
+          "t": "file",
+          "label": "FORK_FACTS.md",
+          "path": "FORK_FACTS.md"
+        },
+        {
+          "t": "text",
+          "v": ", \"baseBand and slice cap per stock\"; set in "
+        },
+        {
+          "t": "file",
+          "label": "contracts/script/DeployFork.s.sol",
+          "path": "contracts/script/DeployFork.s.sol"
+        },
+        {
+          "t": "text",
+          "v": ", lines 66 to 73"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Gas of a minimum-size protect"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "1,311,610 execution gas (Stand-in); the 0.10 USDC tip is 8.9 times its cost at the pinned block"
+        }
+      ],
+      [
+        {
+          "t": "file",
+          "label": "FORK_FACTS.md",
+          "path": "FORK_FACTS.md"
+        },
+        {
+          "t": "text",
+          "v": ", \"Tip X% and the gas of the real protect\"; test "
+        },
+        {
+          "t": "code",
+          "v": "TutelaGuardTipGas.t.sol"
+        }
+      ]
+    ]
+  ],
+  "receipts": [
+    [
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "guard deploy"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "setup of a loan (builder test)"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "first protect, with its receipt (builder test)"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "revoke"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ]
+    ]
+  ]
+}

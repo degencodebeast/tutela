@@ -1,0 +1,142 @@
+import type { ReactNode } from "react";
+import { FORK_BLOCK, FORK_NUMBERS_LABEL, MARKET_LABEL, RECEIPT_LABEL, type JudgeView } from "@/lib/judgeView";
+import type { Segment } from "@/lib/readmeTable";
+
+function Cell({ segments, repoUrl }: { segments: Segment[]; repoUrl: string | undefined }): ReactNode {
+  return (
+    <>
+      {segments.map((s, i) => {
+        switch (s.t) {
+          case "text":
+            return <span key={i}>{s.v}</span>;
+          case "code":
+            return (
+              <code key={i} className="mono">
+                {s.v}
+              </code>
+            );
+          case "external":
+            return (
+              <a key={i} href={s.href}>
+                {s.label}
+              </a>
+            );
+          case "file":
+            // A repository file links only once the public repository address exists. Until then the path is plain text.
+            return repoUrl === undefined ? (
+              <code key={i} className="mono">
+                {s.path}
+              </code>
+            ) : (
+              <a key={i} href={`${repoUrl}/blob/main/${s.path}`}>
+                {s.label}
+              </a>
+            );
+          case "anchor":
+            return <span key={i}>{s.label}</span>;
+        }
+      })}
+    </>
+  );
+}
+
+function Numbers({ rows, repoUrl }: { rows: JudgeView["market"]; repoUrl: string | undefined }) {
+  return (
+    <table className="t-judge-table">
+      <thead>
+        <tr>
+          <th scope="col">Number</th>
+          <th scope="col">Value</th>
+          <th scope="col">Source</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.number}>
+            <th scope="row">{r.number}</th>
+            <td>{r.value}</td>
+            <td>
+              <Cell segments={r.source} repoUrl={repoUrl} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** The judge page body: the README's verify-it-yourself table and the measured numbers, each group under its label. */
+export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: string | undefined }) {
+  return (
+    <>
+      <h1>Verify it yourself</h1>
+      <p className="t-note">
+        Every row is a command you can run or a link. Rows for mainnet say &quot;filled at mainnet deploy&quot; until the deploy.
+      </p>
+      <section aria-labelledby="demo-order" className="t-judge-sec">
+        <h2 id="demo-order">Why the guard runs on any market day</h2>
+        <p>{view.weekdayFact}</p>
+      </section>
+      <section aria-labelledby="verify" className="t-judge-sec">
+        <h2 id="verify">The table</h2>
+        <table className="t-judge-table">
+          <thead>
+            <tr>
+              <th scope="col">What</th>
+              <th scope="col">Where or command</th>
+              <th scope="col">Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {view.verify.map((r) => (
+              <tr key={r.what} data-verify-row>
+                <th scope="row">{r.what}</th>
+                <td>
+                  <Cell segments={r.where} repoUrl={repoUrl} />
+                </td>
+                <td>
+                  <Cell segments={r.result} repoUrl={repoUrl} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <section aria-labelledby="measured" className="t-judge-sec">
+        <h2 id="measured">Measured numbers</h2>
+        <h3>{MARKET_LABEL}</h3>
+        <Numbers rows={view.market} repoUrl={repoUrl} />
+        <h3>
+          {FORK_NUMBERS_LABEL}: block {FORK_BLOCK.toLocaleString("en-US")}, with a plain stand-in token at the stock address
+        </h3>
+        <Numbers rows={view.fork} repoUrl={repoUrl} />
+        <p className="t-note">Pool caps come from one block. Pool liquidity moves.</p>
+      </section>
+      <section aria-labelledby="receipts" className="t-judge-sec">
+        <h2 id="receipts">Mainnet transactions</h2>
+        <h3>{RECEIPT_LABEL}</h3>
+        <p className="t-note">Every protect made by the builder or the Tutela team is labelled &quot;builder test&quot; and never counted as user traction.</p>
+        <table className="t-judge-table">
+          <thead>
+            <tr>
+              <th scope="col">Transaction hash</th>
+              <th scope="col">What it shows</th>
+              <th scope="col">Builder Code suffix present</th>
+            </tr>
+          </thead>
+          <tbody>
+            {view.receipts.map((r) => (
+              <tr key={r.what}>
+                <td>
+                  <Cell segments={r.hash} repoUrl={repoUrl} />
+                </td>
+                <td>{r.what}</td>
+                <td>{r.suffix}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </>
+  );
+}

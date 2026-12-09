@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 /** The page header from the design. Only pages that exist are in the nav. */
-export function SiteHeader({ current = "health" }: { current?: "health" | null }) {
+export function SiteHeader({ current = "health" }: { current?: "health" | "judge" | null }) {
   return (
     <header className="t-header">
       <span className="t-logo">Tutela</span>
@@ -13,6 +13,9 @@ export function SiteHeader({ current = "health" }: { current?: "health" | null }
       <nav className="t-nav" aria-label="Pages">
         <Link href="/health" aria-current={current === "health" ? "page" : undefined}>
           Health
+        </Link>
+        <Link href="/judge" aria-current={current === "judge" ? "page" : undefined}>
+          Verify
         </Link>
       </nav>
     </header>

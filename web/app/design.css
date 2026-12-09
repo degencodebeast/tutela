@@ -217,3 +217,12 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-receipt-fields div { min-width: 0; }
 .t-receipt-fields dt { font-size: 13px; color: var(--ink2); }
 .t-receipt-fields dd { margin: 0; overflow-wrap: anywhere; }
+
+/* The judge page (desktop table layout). */
+.t-judge { max-width: 1328px; }
+.t-judge-sec { margin-top: 32px; }
+.t-judge-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 15px; }
+.t-judge-table th, .t-judge-table td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line2); overflow-wrap: anywhere; }
+.t-judge-table thead th { border-bottom: 2px solid var(--edge); font-size: 14px; }
+.t-judge-table tbody th { font-weight: 700; }
+.t-judge-table code { font-size: 13px; }
