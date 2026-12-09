@@ -454,13 +454,22 @@ contract TutelaGuard is Ownable2Step, ReentrancyGuardTransient {
         IERC20(ICLPool(msg.sender).token1()).safeTransfer(msg.sender, uint256(stockDelta));
     }
 
-    /// Supplies all the guarded stock the guard holds back to the borrower's loan through the Giver.
-    function _resupply(uint256 stock, address borrower) private returns (uint256 rest) {
+    /// Supplies all the guarded stock the guard holds back to the borrower's loan through the Giver, and returns the
+    /// amount supplied. If the supply reverts (ADR 0005), the guard clears the Giver approval, sends the rest to the
+    /// borrower's wallet and returns 0, so the repay still stands. A caller cannot force this path by starving the
+    /// supply of gas: the 1/64 of the gas left after it is far too little for the rest of protect.
+    function _resupply(uint256 stock, address borrower) private returns (uint256) {
         IERC20 token = IERC20(_loan().getReserve(stock).underlying);
-        rest = token.balanceOf(address(this));
+        uint256 rest = token.balanceOf(address(this));
         if (rest == 0) return 0;
         token.forceApprove(giver, rest);
-        IGiver(giver).supplyOnBehalfOf(address(spoke), stock, rest, borrower);
+        try IGiver(giver).supplyOnBehalfOf(address(spoke), stock, rest, borrower) {
+            return rest;
+        } catch {
+            token.forceApprove(giver, 0);
+            token.safeTransfer(borrower, rest);
+            return 0;
+        }
     }
 
     function _emitReceipt(Plan memory plan, uint256 healthFactorAfter) private {

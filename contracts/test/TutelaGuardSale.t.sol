@@ -75,8 +75,8 @@ contract TutelaGuardSaleForkTest is GuardFork {
 
     // ---------------------------------------------------------------- sale and leftover (R4, R49)
 
-    /// Also the fork check of spec 4.4: supply on behalf through the Giver works inside the protect call, so no
-    /// wallet fallback is needed (with the stand-in token).
+    /// Also the fork check of spec 4.4: supply on behalf through the Giver works inside the protect call (with the
+    /// stand-in token). When it fails, the rest goes to the borrower's wallet (TutelaGuardResupplyFallback.t.sol).
     function test_protect_sellsExactlyTheNeedOnThePool_andPutsTheRestBackInTheLoan() public {
         _openLoan(NVDAC, 100e8, 1.5e18);
         _setup(NVDAC, 100e8);
