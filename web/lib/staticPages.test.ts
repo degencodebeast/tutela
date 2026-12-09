@@ -36,6 +36,56 @@ describe("the region page", () => {
   });
 });
 
+describe("the region page: turn the guard off without this site", () => {
+  const TAKER = "0x8481204E528735aF2F3391AD98f36E757A56D695";
+  const SPOKE = "0x17905Db0e4A3514467539956c084180616AE7B8D";
+  const GUARD = "0x00000000000000000000000000000000000000Ab";
+
+  function cells(html: string): string[][] {
+    return [...html.matchAll(/<tr><td>(.*?)<\/td><td>(.*?)<\/td><\/tr>/g)].map((m) => [m[1] ?? "", m[2] ?? ""]);
+  }
+
+  it("gives the one wallet call: approveWithdraw on the Taker, the spoke, the stock's reserve id, the guard, amount 0", () => {
+    const html = regionPageHtml("closed");
+    expect(html).toContain("Turn the guard off without this site");
+    expect(html).toContain(TAKER);
+    expect(html).toContain("approveWithdraw(address spoke, uint256 reserveId, address spender, uint256 amount)");
+    expect(html).toContain(SPOKE);
+    expect(html).toMatch(/<code>amount<\/code>: <code>0<\/code>/);
+  });
+  it("lists the reserve id of each stock exactly", () => {
+    expect(cells(regionPageHtml("closed"))).toEqual([
+      ["AAPLc", "0"], ["AMZNc", "1"], ["GOOGLc", "2"], ["METAc", "3"],
+      ["MSFTc", "4"], ["NVDAc", "5"], ["TSLAc", "6"], ["SPCXc", "8"],
+    ]);
+  });
+  it("says not to remove the Taker as position manager, which breaks other apps", () => {
+    const html = regionPageHtml("closed");
+    expect(html).toContain("Do not use <code>setUserPositionManager</code>");
+  });
+  it("marks the spender as not deployed yet while there is no mainnet guard, with no address", () => {
+    const html = regionPageHtml("closed");
+    expect(html).toContain("Not deployed yet");
+    expect(html).not.toContain("The exact steps are not written yet");
+    const addresses = html.match(/0x[0-9a-fA-F]{40}/g) ?? [];
+    expect(new Set(addresses)).toEqual(new Set([TAKER, SPOKE]));
+  });
+  it("shows the mainnet guard as the spender once there is one, with no placeholder", () => {
+    const html = regionPageHtml("closed", GUARD);
+    expect(html).toContain(`<code>spender</code>: <code>${GUARD}</code>`);
+    expect(html).not.toContain("Not deployed yet");
+  });
+  it("refuses a guard value that is not an address", () => {
+    expect(() => regionPageHtml("closed", "0x1234")).toThrow();
+    expect(() => regionPageHtml("closed", "<b>0x00000000000000000000000000000000000000Ab</b>")).toThrow();
+  });
+  it("gives the same steps for every block reason", () => {
+    const section = (html: string) => html.slice(html.indexOf("<h2>Turn the guard off"));
+    expect(section(regionPageHtml("unconfirmed"))).toEqual(section(regionPageHtml("closed")));
+    expect(section(regionPageHtml("region-unconfirmed"))).toEqual(section(regionPageHtml("closed")));
+  });
+});
+
 function items(html: string): string[] {
   return [...html.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1] ?? "");
 }
