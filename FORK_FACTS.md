@@ -397,7 +397,9 @@ signed. Simulation runs give each block's calls with `validation: false` and a z
 ### The real token through the built guard (eth_simulateV1)
 
 Not the final guard: this build comes before the guard change for a failed supply back through the Giver, so the
-check runs again on the final build before the deploy. Read 2026-12-09, latest Base block 68,185,227 (borrower 1) and 68,185,313 (borrower 2). The guard is the Foundry build of
+check runs again on the final build before the deploy, in one command: `forge build`, then
+`GUARD_RPC_URL=<Base node> scripts/check-real-token.sh <borrower>...` (two plain-wallet NVDAc borrowers; PASS per borrower;
+the debt may fall by up to 2 units less than 5 USDC, Aave's repay rounding). Read 2026-12-09, latest Base block 68,185,227 (borrower 1) and 68,185,313 (borrower 2). The guard is the Foundry build of
 this repository (runtime code keccak 0xdc905e06...cbe6, as under Deploy and walking path), deployed inside the
 simulation with the real pools, a test fee recipient and owner, and caps of 1,000,000 USDC. Two real plain-wallet
 borrowers with NVDAc collateral and USDC debt. Block 1: deploy; the borrower approves the Giver and the Taker
