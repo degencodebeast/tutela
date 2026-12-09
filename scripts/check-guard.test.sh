@@ -64,6 +64,15 @@ answer_intended; echo 0xaabbccdd11223344eeff1123 > "$tmp/code"; run "$GUARD" int
 # No code fails.
 answer_intended; echo 0x > "$tmp/code"; run "$GUARD" intended.json
 [ "$rc" = 1 ] && ok "no code fails" || bad "no code passed (rc $rc)"
+# One immutable with two references: the getter reads one; the other must hold the same bytes.
+cp "$tmp/out/TutelaGuard.sol/TutelaGuard.json" "$tmp/one-ref.json"
+printf '{"deployedBytecode":{"object":"0xaabbccdd00000000eeff112200000000","immutableReferences":{"7":[{"start":4,"length":4},{"start":12,"length":4}]}}}\n' \
+  > "$tmp/out/TutelaGuard.sol/TutelaGuard.json"
+answer_intended; echo 0xaabbccdd11223344eeff112211223344 > "$tmp/code"; run "$GUARD" intended.json
+[ "$rc" = 0 ] && ok "two equal references of one immutable pass" || bad "two equal references refused (rc $rc): $out"
+answer_intended; echo 0xaabbccdd11223344eeff112255667788 > "$tmp/code"; run "$GUARD" intended.json
+[ "$rc" = 1 ] && echo "$out" | grep -q '^WRONG code' && ok "a second reference with other bytes fails" || bad "a second reference with other bytes passed (rc $rc)"
+cp "$tmp/one-ref.json" "$tmp/out/TutelaGuard.sol/TutelaGuard.json"
 # Bad input is refused before any chain read.
 answer_intended; : > "$FAKE_LOG"
 run 0x1234 intended.json; r1=$rc
