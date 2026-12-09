@@ -141,12 +141,28 @@ contract DeployCapsForkTest is FloorFork {
         console.log("  pool fee after the push, ppm", _pool(stock).fee());
         console.log("  band left, ppm (2.5% less the pool fee)", guard.effectiveBand(stock));
 
+        uint256 send = _keeperSize(cap);
+
+        uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
+        (uint256 costPpm,) = _protectAtTheCap(stock, send);
+        console.log("  sale cost vs oracle, ppm (under the 25,000 band)", costPpm);
+        vm.prank(keeper);
+        guard.protect(borrower, false, send);
+        uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
+        console.log("  health factor before / after", hfBefore, hfAfter);
+        assertGt(hfAfter, hfBefore, "the protect raised the health factor");
+    }
+
+    /// The keeper's size path (keeper.go, size), step by step with the same calls, on copies of the state: the uncut
+    /// repay; on Oversell or SaleShort the largest passing size among half, a quarter, ... of it (not under the minimum
+    /// repay); then 75%, 70%, 80% of that size, the first that passes. Fails if no size fills, or if a refusal on the
+    /// way is not a size cause.
+    function _keeperSize(uint256 cap) internal returns (uint256 send) {
         uint256 uncut = guard.previewProtect(borrower, false, cap).repay;
         (bool ok, bytes4 refusal) = _tryProtect(uncut);
         console.log("  uncut repay", uncut);
         console.logBytes4(refusal);
         uint256 tries = 1; // simulated calls (eth_call in the keeper): a refused size costs no gas
-        uint256 send;
         if (ok) {
             send = uncut;
         } else {
@@ -176,15 +192,6 @@ contract DeployCapsForkTest is FloorFork {
         console.log("  size the keeper sends", send);
         console.log("  share of the deployed cap, ppm", send * 1e6 / cap);
         console.log("  simulated tries", tries);
-
-        uint256 hfBefore = LOAN.getUserAccountData(borrower).healthFactor;
-        (uint256 costPpm,) = _protectAtTheCap(stock, send);
-        console.log("  sale cost vs oracle, ppm (under the 25,000 band)", costPpm);
-        vm.prank(keeper);
-        guard.protect(borrower, false, send);
-        uint256 hfAfter = LOAN.getUserAccountData(borrower).healthFactor;
-        console.log("  health factor before / after", hfBefore, hfAfter);
-        assertGt(hfAfter, hfBefore, "the protect raised the health factor");
     }
 
     function _isSizeCause(bytes4 refusal) internal pure returns (bool) {
@@ -268,9 +275,15 @@ contract DeployCapsForkTest is FloorFork {
         uint256 lo = dynamicFee;
         (bool fillsAtDynamic, bytes4 atNow) = _tryProtectAtFee(stock, cap, dynamicFee);
         if (!fillsAtDynamic) {
-            // Caps are upper bounds only: pool liquidity moves, and the keeper cuts the size (test_keeperCutPath_*).
-            console.log("  the deployed cap does not fill at the pool fee of now: above the calm fill limit; the keeper cuts");
+            // Caps are upper bounds only: pool liquidity moves. The one soft case: the deployed cap is refused Oversell at
+            // the pool fee of now, and the keeper's size path then finds a slice that fills at that fee. Any other
+            // refusal, or no slice, fails.
+            console.log("  the deployed cap does not fill at the pool fee of now: above the calm fill limit");
             console.logBytes4(atNow);
+            assertEq(atNow, TutelaGuard.Oversell.selector, "the only soft case is Oversell at the pool fee of now");
+            _setPoolFee(stock, dynamicFee);
+            uint256 send = _keeperSize(cap);
+            assertGt(send, 0, "the keeper finds a slice that fills");
             return;
         }
         uint256 hi = 25_000;
