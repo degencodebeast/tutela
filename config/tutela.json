@@ -2,7 +2,7 @@
   "mode": "fork",
   "chainId": 8453,
   "fork": {
-    "blockNumber": 68183468,
+    "blockNumber": 62300000,
     "label": "Replay on a copy of Base"
   },
   "countryHeader": "x-vercel-ip-country",
