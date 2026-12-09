@@ -410,7 +410,7 @@ no-site guard-off call, then protect again. The real NVDAc token runs on the nod
 | USDC debt | 600.142872 to 595.142872 | 100.020080 to 95.020080 |
 | NVDAc supplied | 2.82869163 to 2.79096591 | 0.53841520 to 0.50065868 |
 | Health factor (preview before, Aave after) | 2.4708 to 2.4856 | 2.3660 to 2.4528 |
-| NVDAc transfer logs in the protect | 5: Taker to the guard 0.03862320, guard to the pool 0.03772572, guard to the Giver 0.00089748 and the Giver to the hub (the unsold rest back), and the Taker withdraw from the hub | 5 |
+| NVDAc transfer logs in the protect | 5: hub to the Taker and Taker to the guard, 0.03862320 each (the withdraw); guard to the pool 0.03772572 (the sale); guard to the Giver and Giver to the hub, 0.00089748 each (the unsold rest supplied back) | 5 |
 | Fee and tip (a cut call of 5 USDC: the share, no minimum tip) | 0.005000 and 0.005000 USDC | same shape |
 | Guard balance after (USDC, NVDAc) | 0, 0 | 0, 0 |
 | PolicyRegistry `isAuthorized(5, guard)` | true | true |
