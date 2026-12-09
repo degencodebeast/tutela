@@ -345,7 +345,7 @@ Owner: the wiring. Block 62,300,000. Run: `FORK_PORT=<port> ./scripts/deploy-for
 | Fact | Evidence |
 | --- | --- |
 | `deploy-fork.sh` deploys only the real guard. It writes `config/deployments/fork.json` (guard address, deploy block) and `config/abi/TutelaGuard.json` (the Foundry build's ABI, equal to `forge inspect TutelaGuard abi`). One address and one ABI are the whole shared guard config. | `scripts/deploy-fork.sh`; `TestLoad_forkConfig_namesOneRealGuardAbi` |
-| The code on the fork equals the Foundry build once the immutable byte ranges (`immutableReferences`, 51 at this build) are zeroed in the deployed code: both hash to 0xdc905e0672c5f31f3b4af2f6e649707eb5915b273a5aea945f7a5bb134cfcbe6 (solc 0.8.30, optimizer 200 runs, evm osaka; 2026-12-09, contracts/src as at integration/v1 755f251, before the guard change for a failed supply back through the Giver, so not the deploy build; creation code keccak 0x4c8315803e8a57b3abf6e0fb74531366a72f9531fdf6f84eb974609f5f26fe58). Unmasked, the two differ (the deployed code holds the constructor's values). | `scripts/check-deployed-code.sh`, `scripts/check-deployed-code.test.sh` |
+| The code on the fork equals the Foundry build once the immutable byte ranges (`immutableReferences`, 52 at this build) are zeroed in the deployed code: both hash to 0x73d47541a2d0d73d50b4407b071cbe7e5da073a299ccb4bef67f3ff08e262077 (solc 0.8.30, optimizer 200 runs, evm osaka; 2026-12-09, contracts/src as at integration/v1 6bda77f, after the guard change for a failed supply back through the Giver: the deploy build; creation code keccak 0x9eb333dad203f9fa9ca2374be77a8df1ee481f7071d58cac7869886f72697837). The build before that change hashed to 0xdc905e06...cbe6 with 51 ranges. Unmasked, the two differ (the deployed code holds the constructor's values). | `scripts/check-deployed-code.sh`, `scripts/check-deployed-code.test.sh` |
 | The mask also hides a wrong constructor value: with the fee recipient's two immutable ranges rewritten by `anvil_setCode` (`feeRecipient()` then reads 0x...dEaD), the masked hashes stay equal. So the check then reads every constructor value through its getter (spoke, giver, taker, morpho, usdc, feeRecipient, owner, pendingOwner = 0, the pool and slice cap of each of the 9 reserve ids, feeBps, minTip) and compares it with the intended values: the real deploy passes all 29 checks, the rewritten one fails on `feeRecipient`. Fork at the latest block (68,183,251, 2026-12-09), not pinned. | `scripts/check-guard.sh`, `scripts/check-guard.test.sh`, `scripts/fixtures/guard-intended-fork.json` |
 | The guard pays the tip to its caller, and USDC refuses a transfer to the zero address (`ERC20: transfer to the zero address`). A protect check called from the zero address fails for a loan that can be protected; the page's check calls from a fixed non-zero address. | `TestLoanRoute_stagedLoanUnderTrigger_showsHealthFactorAndProtectWouldSucceed` |
 | A loan staged for the guard is armed without a signature, because an Anvil dev account carries delegation code on Base and the setup signature fails (see Page and wallet). `fork.ArmGuard` writes the rule into the guard's storage (the rules mapping sits at slot 21) and sends the Giver and Taker approvals and the Taker withdraw allowance as direct calls from the impersonated borrower. The rule reads back through `ruleOf`, field by field. | `TestArmGuard_onFork_ruleReadsBackFieldByField_andProtectPreviewRuns` |
@@ -547,11 +547,17 @@ is 20,000 / 0.98). (Stand-in)
 
 ### The real token through the built guard (eth_simulateV1)
 
-Not the final guard: this build comes before the guard change for a failed supply back through the Giver, so the
-check runs again on the final build before the deploy, in one command: `forge build`, then
-`GUARD_RPC_URL=<Base node> scripts/check-real-token.sh <borrower>...` (two plain-wallet NVDAc borrowers; PASS per borrower;
-the debt may fall by up to 2 units less than 5 USDC, Aave's repay rounding). Read 2026-12-09, latest Base block 68,185,227 (borrower 1) and 68,185,313 (borrower 2). The guard is the Foundry build of
-this repository (runtime code keccak 0xdc905e06...cbe6, as under Deploy and walking path), deployed inside the
+On the deploy build (runtime code keccak 0x73d47541...2077, after the guard change for a failed supply back through the
+Giver), 2026-12-09, latest Base block 68,246,209: `forge build`, then
+`GUARD_RPC_URL=<Base node> scripts/check-real-token.sh <borrower 1> <borrower 2>` gives PASS for both and exit 0: USDC debt
+600.150742 to 595.150742 and 100.021390 to 95.021390, 5 NVDAc transfer logs each, the guard left with 0 USDC and 0 NVDAc,
+transfer policy 5 authorizes the guard, and after the no-site guard-off call the allowance is 0 and protect is refused
+`RepayBelowMinimum`. Run it again before signing (docs/deploy-mainnet.md, step 1b). PASS per borrower allows the debt to
+fall by up to 2 units less than 5 USDC (Aave's repay rounding).
+
+The table below is the first run, on the build before that change (runtime code keccak 0xdc905e06...cbe6), read
+2026-12-09 at latest Base block 68,185,227 (borrower 1) and 68,185,313 (borrower 2). The guard is the Foundry build of
+this repository, deployed inside the
 simulation with the real pools, a test fee recipient and owner, and caps of 1,000,000 USDC. Two real plain-wallet
 borrowers with NVDAc collateral and USDC debt. Block 1: deploy; the borrower approves the Giver and the Taker
 (`spoke.setUserPositionManager`) and gives the guard a Taker allowance of 1 NVDAc (`approveWithdraw`). Block 2: a rule
