@@ -10,6 +10,7 @@ import {ExactOutputSeller, ICLPool as ISellerPool} from "./PoolFork.sol";
 import {IPoolPrice} from "../PoolMover.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {DeployMainnet} from "../../script/DeployMainnet.s.sol";
+import {KeeperSizeMirror} from "./KeeperSizeMirror.sol";
 
 /// The slice cap to deploy, per stock, measured on a fork of the deploy block (run at the block in config/tutela.json;
 /// for a deploy, set it to the latest block in a local copy of that file only, see FORK_FACTS.md, Deploy caps).
@@ -41,7 +42,7 @@ interface ISwapFeeManagerOf {
     function swapFeeManager() external view returns (address);
 }
 
-contract DeployCapsForkTest is FloorFork {
+contract DeployCapsForkTest is FloorFork, KeeperSizeMirror {
     /// The search stops when the gap between a size that fills and one that is refused is at most this.
     uint256 constant STEP = 100e6;
     uint256 constant ROUND = 1_000e6;
@@ -91,9 +92,6 @@ contract DeployCapsForkTest is FloorFork {
     }
 
     // ------------------------------------------------------------------ the keeper's cut path under the push
-
-    /// The keeper's cut shares, in the order it tries them (backend/internal/keeper/keeper.go, CutPercents).
-    uint256[3] internal KEEPER_CUT_PERCENTS = [uint256(75), 70, 80];
 
     /// When the deployed cap does not fill (the pool 1% under the oracle, as in the margin case), the keeper's size path
     /// (keeper.go, size) still lands a protect: the uncut repay first; on Oversell or SaleShort the largest passing size
@@ -153,58 +151,21 @@ contract DeployCapsForkTest is FloorFork {
         assertGt(hfAfter, hfBefore, "the protect raised the health factor");
     }
 
-    /// The keeper's size path (keeper.go, size), step by step with the same calls, on copies of the state: the uncut
-    /// repay; on Oversell or SaleShort the largest passing size among half, a quarter, ... of it (not under the minimum
-    /// repay); then 75%, 70%, 80% of that size (those not under the minimum repay; the largest size itself when none is),
-    /// the first that passes. Fails if no size fills, or if a refusal on the way is not a size cause.
-    /// scripts/keeper-mirror.test.sh fails when this and keeper.go differ: a change of one needs the same change in both.
+    /// The keeper's size path on copies of the fork state: KeeperSizeMirror (the same search as keeper.go size(),
+    /// checked on a shared table by scripts/keeper-mirror.test.sh) with a protect as the simulated call. Fails if no
+    /// size fills; a refusal on the way that is not a size cause ends the search with none, as in the keeper.
     function _keeperSize(uint256 cap) internal returns (uint256 send) {
         uint256 uncut = guard.previewProtect(borrower, false, cap).repay;
-        (bool ok, bytes4 refusal) = _tryProtect(uncut);
         console.log("  uncut repay", uncut);
-        console.logBytes4(refusal);
-        uint256 tries = 1; // simulated calls (eth_call in the keeper): a refused size costs no gas
-        if (ok) {
-            send = uncut;
-        } else {
-            assertTrue(_isSizeCause(refusal), "the uncut refusal is a size cause");
-            uint256 largest;
-            for (uint256 size = uncut / 2; size >= guard.MIN_REPAY(); size /= 2) {
-                (bool passes, bytes4 why) = _tryProtect(size);
-                ++tries;
-                if (passes) {
-                    largest = size;
-                    break;
-                }
-                assertTrue(_isSizeCause(why), "each smaller refusal is a size cause");
-            }
-            assertGt(largest, 0, "a passing size exists above the minimum repay");
-            console.log("  largest passing size among the halvings", largest);
-            bool anyCandidate;
-            for (uint256 i; i < KEEPER_CUT_PERCENTS.length && send == 0; ++i) {
-                uint256 c = largest * KEEPER_CUT_PERCENTS[i] / 100;
-                if (c < guard.MIN_REPAY()) continue;
-                anyCandidate = true;
-                (bool passes,) = _tryProtect(c);
-                ++tries;
-                if (passes) send = c;
-            }
-            // No cut share reaches the minimum repay: the keeper tries the largest passing size itself.
-            if (!anyCandidate) {
-                (bool passes,) = _tryProtect(largest);
-                ++tries;
-                if (passes) send = largest;
-            }
-        }
+        uint256 largest;
+        uint256 tries; // simulated calls (eth_call in the keeper): a refused size costs no gas
+        (send, largest, tries) = _keeperSizeWith(uncut, guard.MIN_REPAY(), _tryProtect);
         assertGt(send, 0, "the keeper finds a size that fills");
-        console.log("  uncut fills", ok);
+        console.log("  uncut fills", send == uncut);
+        console.log("  largest passing size among the halvings (0: the uncut filled)", largest);
         console.log("  size the keeper sends", send);
         console.log("  share of the deployed cap, ppm", send * 1e6 / cap);
         console.log("  simulated tries", tries);
-    }
-
-    function _isSizeCause(bytes4 refusal) internal pure returns (bool) {
-        return refusal == TutelaGuard.Oversell.selector || refusal == TutelaGuard.SaleShort.selector;
     }
 
     /// A sale just before takes USDC out of the pool: its price 1% under the oracle, in the next block (the 60 s TWAP
