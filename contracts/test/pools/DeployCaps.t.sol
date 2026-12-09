@@ -155,8 +155,9 @@ contract DeployCapsForkTest is FloorFork {
 
     /// The keeper's size path (keeper.go, size), step by step with the same calls, on copies of the state: the uncut
     /// repay; on Oversell or SaleShort the largest passing size among half, a quarter, ... of it (not under the minimum
-    /// repay); then 75%, 70%, 80% of that size, the first that passes. Fails if no size fills, or if a refusal on the
-    /// way is not a size cause.
+    /// repay); then 75%, 70%, 80% of that size (those not under the minimum repay; the largest size itself when none is),
+    /// the first that passes. Fails if no size fills, or if a refusal on the way is not a size cause.
+    /// scripts/keeper-mirror.test.sh fails when this and keeper.go differ: a change of one needs the same change in both.
     function _keeperSize(uint256 cap) internal returns (uint256 send) {
         uint256 uncut = guard.previewProtect(borrower, false, cap).repay;
         (bool ok, bytes4 refusal) = _tryProtect(uncut);
@@ -179,12 +180,20 @@ contract DeployCapsForkTest is FloorFork {
             }
             assertGt(largest, 0, "a passing size exists above the minimum repay");
             console.log("  largest passing size among the halvings", largest);
+            bool anyCandidate;
             for (uint256 i; i < KEEPER_CUT_PERCENTS.length && send == 0; ++i) {
                 uint256 c = largest * KEEPER_CUT_PERCENTS[i] / 100;
                 if (c < guard.MIN_REPAY()) continue;
+                anyCandidate = true;
                 (bool passes,) = _tryProtect(c);
                 ++tries;
                 if (passes) send = c;
+            }
+            // No cut share reaches the minimum repay: the keeper tries the largest passing size itself.
+            if (!anyCandidate) {
+                (bool passes,) = _tryProtect(largest);
+                ++tries;
+                if (passes) send = largest;
             }
         }
         assertGt(send, 0, "the keeper finds a size that fills");

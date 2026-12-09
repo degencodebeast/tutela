@@ -42,6 +42,39 @@ check() {
   else
     no "size() no longer searches by simulation only"
   fi
+
+  # The rest compares the code with all white space removed: the Go size() body and the forge _keeperSize body.
+  local go_n sol_n
+  go_n="$(tr -d ' \t\n' <<<"$size_body")"
+  sol_n="$(awk '/function _keeperSize\(/{on=1} on && /^    function / && !/_keeperSize\(/{on=0} on' "$mirror" | tr -d ' \t\n')"
+
+  # Size causes: the refusals that send the keeper to a smaller size, the same set on both sides.
+  local go_causes sol_causes
+  go_causes="$(grep -E '^var sizeCauses = ' "$keeper" | grep -oE '"[A-Za-z]+": *true' | grep -oE '[A-Za-z]+' | grep -v '^true$' | sort | tr '\n' ' ')"
+  sol_causes="$(awk '/function _isSizeCause\(/{on=1} on; on && /^    }/{exit}' "$mirror" | grep -oE 'TutelaGuard\.[A-Za-z]+\.selector' | sed -E 's/TutelaGuard\.([A-Za-z]+)\.selector/\1/' | sort | tr '\n' ' ')"
+  if [[ -n "$go_causes" && "$go_causes" == "$sol_causes" ]]; then ok "size causes agree ($go_causes)"; else no "size causes: keeper.go '$go_causes', mirror '$sol_causes'"; fi
+
+  # The first passing size ends the halving.
+  if grep -qF 'ifr.OK{largest=sizebreak}' <<<"$go_n" && grep -qF 'if(passes){largest=size;break;}' <<<"$sol_n"; then ok "the first passing size ends the halving"; else no "the halving no longer stops at the first passing size on both sides"; fi
+
+  # The cut: share x base / divisor, the same base and divisor on both sides.
+  local go_cut sol_cut
+  go_cut="$(grep -oE 'c:=new\(big\.Int\)\.Div\(new\(big\.Int\)\.Mul\([A-Za-z.]+,big\.NewInt\(pc\)\),big\.NewInt\([0-9]+\)\)' <<<"$go_n" | sed -E 's/.*Mul\(([A-Za-z.]+),.*NewInt\(([0-9]+)\)\)$/\1 \/ \2/')"
+  sol_cut="$(grep -oE 'uint256c=[A-Za-z.]+\*KEEPER_CUT_PERCENTS\[i\]/[0-9]+;' <<<"$sol_n" | sed -E 's/uint256c=([A-Za-z.]+)\*KEEPER_CUT_PERCENTS\[i\]\/([0-9]+);/\1 \/ \2/')"
+  if [[ -n "$go_cut" && "$go_cut" == "$sol_cut" ]]; then ok "cut base and divisor agree ($go_cut)"; else no "cut: keeper.go '$go_cut', mirror '$sol_cut'"; fi
+
+  # A cut size under the minimum repay is skipped; one equal to it is tried.
+  local go_min="" sol_min=""
+  grep -qF 'ifc.Cmp(p.MinRepay)>=0{' <<<"$go_n" && go_min="at or above the minimum"
+  grep -qF 'if(c<guard.MIN_REPAY())continue;' <<<"$sol_n" && sol_min="at or above the minimum"
+  if [[ -n "$go_min" && "$go_min" == "$sol_min" ]]; then ok "cut sizes tried: $go_min"; else no "cut minimum: keeper.go '$go_min', mirror '$sol_min'"; fi
+
+  # No cut size reaches the minimum: the largest passing size itself is tried.
+  if grep -qF 'iflen(cands)==0{cands=append(cands,largest)}' <<<"$go_n" && grep -qF 'if(!anyCandidate){(boolpasses,)=_tryProtect(largest);' <<<"$sol_n"; then
+    ok "fallback to the largest passing size"
+  else
+    no "the fallback to the largest passing size is missing on one side"
+  fi
   return "$bad"
 }
 
