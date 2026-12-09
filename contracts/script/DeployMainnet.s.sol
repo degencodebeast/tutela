@@ -12,11 +12,13 @@ interface ICLFactoryPools {
 /// Deploys the guard to Base mainnet. Only the builder runs it with --broadcast, signing with their own forge flags at
 /// run time: this file reads no key, mnemonic or keystore, and names no node address. See docs/deploy-mainnet.md.
 ///
-/// Inputs from the environment, addresses only: TUTELA_FEE_RECIPIENT (receives the fee; fixed for the guard's life) and
-/// TUTELA_OWNER (may only lower the fee, the slice caps and set the minimum tip in its bounds).
+/// The fee recipient is the builder's wallet, FEE_RECIPIENT below (the guard's immutable feeRecipient, fixed for its
+/// life). One input from the environment, an address only: TUTELA_OWNER (may only lower the fee, the slice caps and set
+/// the minimum tip in its bounds).
 ///
 /// Before any deploy the script refuses: a zero address, a known placeholder value (every placeholder is named
-/// PLACEHOLDER_, and none may reach mainnet), a chain other than Base, and a pool the factory does not name. Without
+/// PLACEHOLDER_, and none may reach mainnet), a fee recipient that is also the owner or the deployer (the script does
+/// not know the keeper's address), a chain other than Base, and a pool the factory does not name. Without
 /// --broadcast (the dry run) it simulates the deploy, prints every constructor value and every value the deployed guard
 /// would hold, and prints one "intended:" JSON line for scripts/check-guard.sh.
 contract DeployMainnet is Script {
@@ -27,6 +29,8 @@ contract DeployMainnet is Script {
     error CapOnTheUsdcReserve(uint256 cap);
     /// A cap of 0 turns a stock off; that must be a deliberate change of this file, never a missing measurement.
     error ZeroCap(uint256 reserveId);
+    /// The fee recipient may not hold another role.
+    error FeeRecipientIsAlso(string role, address value);
 
     uint256 constant BASE_CHAIN_ID = 8453;
     address constant SPOKE = 0x17905Db0e4A3514467539956c084180616AE7B8D;
@@ -44,6 +48,9 @@ contract DeployMainnet is Script {
     /// The fork deploy's fee recipient and owner (contracts/script/DeployFork.s.sol PLACEHOLDER_FEE_RECIPIENT, Anvil's
     /// first dev account). No mainnet value may equal it.
     address constant FORK_PLACEHOLDER_FEE_RECIPIENT = 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266;
+
+    /// The builder's fee recipient: a plain wallet on Base (no code, nonce 0, read 2026-12-09).
+    address public constant FEE_RECIPIENT = 0xEc65A0d179538B1BB534a977293a02fB990cfE29;
 
     /// Slice cap per reserve id, in USDC of repay (6 decimals): 80% of the largest slice that filled at the oracle price,
     /// rounded down to 1,000 USDC (room for a pool pushed against the sale; a lower cap only means more, smaller
@@ -70,8 +77,8 @@ contract DeployMainnet is Script {
     }
 
     function run() external returns (TutelaGuard guard) {
-        Values memory v = values(vm.envAddress("TUTELA_FEE_RECIPIENT"), vm.envAddress("TUTELA_OWNER"));
-        check(v);
+        Values memory v = values(FEE_RECIPIENT, vm.envAddress("TUTELA_OWNER"));
+        check(v, msg.sender);
         checkChain();
         vm.startBroadcast();
         guard = new TutelaGuard(v.spoke, v.giver, v.taker, v.morpho, v.pools, v.sliceCaps, v.feeRecipient, v.owner);
@@ -79,7 +86,7 @@ contract DeployMainnet is Script {
         _print(v, guard);
     }
 
-    /// The constructor values: fixed constants, and the two addresses from the environment.
+    /// The constructor values: fixed constants, the fee recipient (FEE_RECIPIENT in run) and the owner from the environment.
     function values(address feeRecipient, address owner) public pure returns (Values memory v) {
         v.spoke = SPOKE;
         v.giver = GIVER;
@@ -91,14 +98,17 @@ contract DeployMainnet is Script {
         v.owner = owner;
     }
 
-    /// Refuses a zero address, a placeholder value, a cap on the USDC reserve, a stock without its pool or with a 0 cap.
-    function check(Values memory v) public pure {
+    /// Refuses a zero address, a placeholder value, a fee recipient that is also the owner or the deployer, a cap on the
+    /// USDC reserve, a stock without its pool or with a 0 cap. The deployer is the account that sends the deploy.
+    function check(Values memory v, address deployer) public pure {
         _address("spoke", v.spoke);
         _address("giver", v.giver);
         _address("taker", v.taker);
         _address("morpho", v.morpho);
         _address("feeRecipient", v.feeRecipient);
         _address("owner", v.owner);
+        if (v.feeRecipient == v.owner) revert FeeRecipientIsAlso("owner", v.feeRecipient);
+        if (v.feeRecipient == deployer) revert FeeRecipientIsAlso("deployer", v.feeRecipient);
         if (v.sliceCaps[USDC_RESERVE] != 0) revert CapOnTheUsdcReserve(v.sliceCaps[USDC_RESERVE]);
         for (uint256 r; r < 9; r++) {
             if (r == USDC_RESERVE) continue;

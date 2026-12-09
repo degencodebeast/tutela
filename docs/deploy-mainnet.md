@@ -57,26 +57,31 @@ Pass: `PASS` for each stock and exit 0. On `FAIL`: stop and report. Do not chang
 
 ## 2. Dry run on a local copy of Base
 
-The same script, without `--broadcast`, against a local copy at the latest block. It refuses a zero address, a
-placeholder value, a chain other than Base and a pool the factory does not name; then it simulates the deploy and prints
+The same script, without `--broadcast`, against a local copy at the latest block. The fee recipient is fixed in the
+script: the builder's wallet 0xEc65A0d179538B1BB534a977293a02fB990cfE29 (`FEE_RECIPIENT`). It refuses a zero address, a
+placeholder value, a fee recipient that is also the owner or the deployer (`--sender`; the script does not know the
+keeper's address), a chain other than Base and a pool the factory does not name; then it simulates the deploy and prints
 every constructor value, every value the guard will hold, and one `intended:` line.
 
 ```bash
 FORK_PORT=<port> FORK_LATEST=1 ./scripts/start-fork.sh
-TUTELA_FEE_RECIPIENT=<fee recipient address> TUTELA_OWNER=<owner address> \
+TUTELA_OWNER=<owner address> \
   forge script contracts/script/DeployMainnet.s.sol:DeployMainnet --rpc-url http://127.0.0.1:<port> \
-  | tee logs/deploy-mainnet-dry-run.log
+  --sender <deployer address> | tee logs/deploy-mainnet-dry-run.log
 sed -n 's/^ *intended: //p' logs/deploy-mainnet-dry-run.log > logs/guard-intended-mainnet.json
 FORK_PORT=<port> ./scripts/stop-fork.sh
 ```
 
-Read every printed value before step 3. The fee recipient and the owner are the builder's own addresses, never the
-keeper's.
+Read every printed value before step 3: `constructor: feeRecipient` and `guard: feeRecipient` must both be
+0xEc65A0d179538B1BB534a977293a02fB990cfE29, so the `intended:` line that step 4 compares against carries it. The fee
+recipient and the owner are the builder's own addresses, never the keeper's. The script refuses a fee recipient that is
+also the owner or the deployer, but it does not know the keeper's address: check by hand before signing that the fee
+recipient is not the keeper address.
 
 ## 3. Deploy (the builder, with their yes)
 
 ```bash
-TUTELA_FEE_RECIPIENT=<fee recipient address> TUTELA_OWNER=<owner address> \
+TUTELA_OWNER=<owner address> \
   forge script contracts/script/DeployMainnet.s.sol:DeployMainnet --rpc-url <Base node> \
   --broadcast <signer flags, for example --ledger or --account <name>> --sender <deployer address> \
   --verify <verifier flags>
