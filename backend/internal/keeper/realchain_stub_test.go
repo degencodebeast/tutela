@@ -726,3 +726,45 @@ func TestBackup_aClearRefusalOnTheFirstNode_stillFailsOverToTheBackup(t *testing
 		t.Errorf("backup holds %d transactions", len(backup.raw))
 	}
 }
+
+// On mainnet the keeper signs only with the configured keeper account: the gas wallet the low-gas alert and the
+// heartbeat watch. A key for another account is refused before any call to the node.
+func TestNewChain_mainnet_refusesAKeyThatIsNotTheConfiguredKeeper(t *testing.T) {
+	cfg := stubConfig(t)
+	cfg.Mode = config.ModeMainnet
+	cfg.Keeper = common.HexToAddress("0xCd7c69936C854757A70649E824CE47cCcD95B9f9")
+	n := scriptedNode(t)
+	client, _ := rpc.Dial(n.srv.URL)
+	key, _ := crypto.GenerateKey()
+	_, err := NewChain(context.Background(), []*rpc.Client{client}, cfg, key)
+	if err == nil || !strings.Contains(err.Error(), "not the configured keeper") {
+		t.Fatalf("NewChain = %v, want a refusal of a key that is not the configured keeper", err)
+	}
+	n.mu.Lock()
+	got := n.calls["eth_chainId"]
+	n.mu.Unlock()
+	if got != 0 {
+		t.Errorf("the node was called %d times before the refusal", got)
+	}
+	cfg.Keeper = common.Address{}
+	if _, err := NewChain(context.Background(), []*rpc.Client{client}, cfg, key); err == nil ||
+		!strings.Contains(err.Error(), "names no keeper account") {
+		t.Errorf("NewChain with no keeper account in a mainnet config = %v, want a refusal", err)
+	}
+}
+
+func TestNewChain_mainnet_acceptsTheConfiguredKeeper_forkAcceptsAFreshKey(t *testing.T) {
+	key, _ := crypto.GenerateKey()
+	n := scriptedNode(t)
+	client, _ := rpc.Dial(n.srv.URL)
+	mainnet := stubConfig(t)
+	mainnet.Mode = config.ModeMainnet
+	mainnet.Keeper = crypto.PubkeyToAddress(key.PublicKey)
+	if _, err := NewChain(context.Background(), []*rpc.Client{client}, mainnet, key); err != nil {
+		t.Errorf("mainnet with the configured keeper's key: %v", err)
+	}
+	fresh, _ := crypto.GenerateKey()
+	if _, err := NewChain(context.Background(), []*rpc.Client{client}, stubConfig(t), fresh); err != nil {
+		t.Errorf("fork with a fresh key per run: %v", err)
+	}
+}

@@ -98,6 +98,16 @@ contract DeployMainnetTest is Test {
         script.check(v, feeRecipient);
     }
 
+    function test_keeper_isTheBuildersGasWallet() public view {
+        assertEq(script.KEEPER(), 0xCd7c69936C854757A70649E824CE47cCcD95B9f9, "the keeper's gas wallet");
+    }
+
+    function test_check_refusesAFeeRecipientThatIsAlsoTheKeeper() public {
+        DeployMainnet.Values memory v = _values(script.KEEPER(), owner);
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.FeeRecipientIsAlso.selector, "keeper", script.KEEPER()));
+        script.check(v, deployer);
+    }
+
     function test_checkChain_refusesAChainOtherThanBase() public {
         vm.chainId(1);
         vm.expectRevert(abi.encodeWithSelector(DeployMainnet.NotBase.selector, 1));

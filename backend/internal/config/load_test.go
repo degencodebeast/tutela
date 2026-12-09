@@ -222,3 +222,24 @@ func TestLoad_committedMainnetConfig_carriesTheRegisteredBuilderCode(t *testing.
 		t.Fatalf("mainnet Builder Code %+v, want bc_kly0e8ts, not a test value", cfg.BuilderCode)
 	}
 }
+
+// The committed mainnet config names the keeper's gas wallet (an address only; the key stays with the builder). The
+// fork config names none: the fork keeper uses a fresh key per run.
+func TestLoad_committedMainnetConfig_namesTheKeeperAccount_forkNamesNone(t *testing.T) {
+	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
+	mainnet, err := config.Load(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mainnet.Keeper != common.HexToAddress("0xCd7c69936C854757A70649E824CE47cCcD95B9f9") {
+		t.Errorf("mainnet keeper %s", mainnet.Keeper)
+	}
+	unsetConfigVar(t)
+	fork, err := config.Load(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fork.Keeper != (common.Address{}) {
+		t.Errorf("fork keeper %s, want none", fork.Keeper)
+	}
+}
