@@ -69,6 +69,21 @@ type RealChain struct {
 	active int
 }
 
+// checkAccount: on mainnet the keeper signs only as the account the config names (the gas wallet that the low-gas alert
+// reads and the builder funds). The fork keeper uses a fresh key per run and has no configured account.
+func checkAccount(cfg config.Config, from common.Address) error {
+	if cfg.Mode != config.ModeMainnet {
+		return nil
+	}
+	if cfg.Keeper == (common.Address{}) {
+		return errors.New("the mainnet config names no keeper account (keeper.address)")
+	}
+	if from != cfg.Keeper {
+		return fmt.Errorf("the key's account %s is not the configured keeper %s", from.Hex(), cfg.Keeper.Hex())
+	}
+	return nil
+}
+
 // NewChain makes the real chain. clients[0] is the main node; a second one is the backup. The Builder Code suffix
 // comes from the shared config.
 func NewChain(ctx context.Context, clients []*rpc.Client, cfg config.Config, key *ecdsa.PrivateKey) (*RealChain, error) {
@@ -80,6 +95,9 @@ func NewChain(ctx context.Context, clients []*rpc.Client, cfg config.Config, key
 	}
 	suffix, err := BuilderCodeSuffix(cfg.BuilderCode.Value)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkAccount(cfg, crypto.PubkeyToAddress(key.PublicKey)); err != nil {
 		return nil, err
 	}
 	c := &RealChain{clients: clients, cfg: cfg, key: key, from: crypto.PubkeyToAddress(key.PublicKey), suffix: suffix, maxCost: DefaultMaxCostWei, bumpRoom: DefaultBumpRoom, opTimeout: DefaultCycleTimeout}

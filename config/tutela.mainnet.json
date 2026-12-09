@@ -10,5 +10,9 @@
   },
   "aave": {
     "spoke": "0x17905Db0e4A3514467539956c084180616AE7B8D"
+  },
+  "keeper": {
+    "address": "0xCd7c69936C854757A70649E824CE47cCcD95B9f9",
+    "note": "The keeper's gas wallet, an address only. The key stays with the builder, outside this repository."
   }
 }

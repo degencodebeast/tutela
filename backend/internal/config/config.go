@@ -33,6 +33,8 @@ type Config struct {
 	Guard       common.Address
 	DeployBlock uint64
 	GuardABI    abi.ABI
+	// Keeper is the mainnet keeper's account (its gas wallet). Zero on the fork, where each run uses a fresh key.
+	Keeper common.Address
 }
 
 // BuilderCode is the Base Builder Code. On the fork it is a marked test value.
@@ -54,6 +56,9 @@ type file struct {
 	} `json:"aave"`
 	Deployment string `json:"deployment"`
 	GuardABI   string `json:"guardAbi"`
+	Keeper     struct {
+		Address common.Address `json:"address"`
+	} `json:"keeper"`
 }
 
 type deployment struct {
@@ -129,6 +134,7 @@ func Load(root string) (Config, error) {
 		Guard:       d.Guard,
 		DeployBlock: d.DeployBlock,
 		GuardABI:    guardABI,
+		Keeper:      f.Keeper.Address,
 	}, nil
 }
 

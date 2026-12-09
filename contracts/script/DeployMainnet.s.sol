@@ -17,8 +17,8 @@ interface ICLFactoryPools {
 /// the minimum tip in its bounds).
 ///
 /// Before any deploy the script refuses: a zero address, a known placeholder value (every placeholder is named
-/// PLACEHOLDER_, and none may reach mainnet), a fee recipient that is also the owner or the deployer (the script does
-/// not know the keeper's address), a chain other than Base, and a pool the factory does not name. Without
+/// PLACEHOLDER_, and none may reach mainnet), a fee recipient that is also the owner, the deployer or the keeper
+/// (KEEPER), a chain other than Base, and a pool the factory does not name. Without
 /// --broadcast (the dry run) it simulates the deploy, prints every constructor value and every value the deployed guard
 /// would hold, and prints one "intended:" JSON line for scripts/check-guard.sh.
 contract DeployMainnet is Script {
@@ -51,6 +51,8 @@ contract DeployMainnet is Script {
 
     /// The builder's fee recipient: a plain wallet on Base (no code, nonce 0, read 2026-12-09).
     address public constant FEE_RECIPIENT = 0xEc65A0d179538B1BB534a977293a02fB990cfE29;
+    /// The keeper's gas wallet (config/tutela.mainnet.json keeper.address; scripts/deploy-mainnet.test.sh checks they agree).
+    address public constant KEEPER = 0xCd7c69936C854757A70649E824CE47cCcD95B9f9;
 
     /// Slice cap per reserve id, in USDC of repay (6 decimals): 80% of the largest slice that filled at the oracle price,
     /// rounded down to 1,000 USDC (room for a pool pushed against the sale; a lower cap only means more, smaller
@@ -98,7 +100,7 @@ contract DeployMainnet is Script {
         v.owner = owner;
     }
 
-    /// Refuses a zero address, a placeholder value, a fee recipient that is also the owner or the deployer, a cap on the
+    /// Refuses a zero address, a placeholder value, a fee recipient that is also the owner, the deployer or the keeper, a cap on the
     /// USDC reserve, a stock without its pool or with a 0 cap. The deployer is the account that sends the deploy.
     function check(Values memory v, address deployer) public pure {
         _address("spoke", v.spoke);
@@ -109,6 +111,7 @@ contract DeployMainnet is Script {
         _address("owner", v.owner);
         if (v.feeRecipient == v.owner) revert FeeRecipientIsAlso("owner", v.feeRecipient);
         if (v.feeRecipient == deployer) revert FeeRecipientIsAlso("deployer", v.feeRecipient);
+        if (v.feeRecipient == KEEPER) revert FeeRecipientIsAlso("keeper", v.feeRecipient);
         if (v.sliceCaps[USDC_RESERVE] != 0) revert CapOnTheUsdcReserve(v.sliceCaps[USDC_RESERVE]);
         for (uint256 r; r < 9; r++) {
             if (r == USDC_RESERVE) continue;
