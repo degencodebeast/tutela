@@ -903,3 +903,45 @@ func TestSeam2_cycleTime_warmFork_normalAndPerLoan(t *testing.T) {
 	_ = a
 	_, _ = oneMedian, twoMedian
 }
+
+// The cut search's cost on a fork: the time of one Preview and one Simulate (eth_call), and the tries and the slice of the
+// keeper's own search when the pool sits 1% under the oracle. Run with a fork on your own port; the numbers go to FORK_FACTS.md.
+func TestSeam2_cutSearch_timeOfOneEthCall_andTriesUnderAOnePercentPush(t *testing.T) {
+	e := setup(t)
+	b := e.staged(t, big.NewInt(1.12e18))
+	oracle, _ := e.market.OraclePrice(e.ctx)
+	pool := new(big.Int).Div(new(big.Int).Mul(oracle, big.NewInt(1e18)), e.usdc)
+	pool.Mul(pool, big.NewInt(9900)).Div(pool, big.NewInt(10_000))
+	if err := e.market.MovePool(e.ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	e.market.Warp(e.ctx, 150)
+	br, err := e.rig.Chain.Borrower(e.ctx, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var worst time.Duration
+	var total time.Duration
+	const n = 10
+	for range n {
+		t0 := time.Now()
+		if _, _, err := e.rig.Chain.Preview(e.ctx, b, false, br.BudgetLeft); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.rig.Chain.Simulate(e.ctx, b, false, br.BudgetLeft); err != nil {
+			t.Fatal(err)
+		}
+		d := time.Since(t0)
+		total += d
+		if d > worst {
+			worst = d
+		}
+	}
+	t.Logf("preview + simulate: mean %v, worst %v over %d pairs; bound %d tries", total/n, worst, n, keeper.MaxSizeTries)
+	e.tick(t)
+	for _, line := range strings.Split(e.rig.Logs.Text(), "\n") {
+		if strings.Contains(line, "largest passing size") {
+			t.Log(line)
+		}
+	}
+}

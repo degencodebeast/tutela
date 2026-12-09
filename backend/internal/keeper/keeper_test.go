@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 
@@ -651,5 +652,34 @@ func TestCutPath_sentSizeIsACutPercentsShareOfTheBisectedLargest(t *testing.T) {
 	want := new(big.Int).Div(new(big.Int).Mul(largest, big.NewInt(75)), big.NewInt(100))
 	if r.f.sent[0].max.Cmp(want) != 0 {
 		t.Fatalf("sent %s, want 75%% of the bisected largest %s = %s", r.f.sent[0].max, largest, want)
+	}
+}
+
+// A slow node: when the search has run past its time budget it stops and sends the best passing share found so far.
+func TestCutPath_timeBudgetStopsTheSearch_sendsTheBestPassingShare(t *testing.T) {
+	r := newRig(t)
+	r.k.set.SearchBudget = 40 * time.Millisecond
+	b := addr(35)
+	r.f.under(b)
+	br := r.f.borrower[b]
+	br.BudgetLeft = usdc(50_000_000)
+	r.f.borrower[b] = br
+	r.f.preview = func(common.Address, bool, *big.Int) (Plan, loan.SimResult) {
+		return Plan{Repay: usdc(50_000_000), Tip: big.NewInt(800_000)}, loan.SimResult{OK: true}
+	}
+	boundary := usdc(30_000_000)
+	r.f.simulate = func(_ common.Address, _ bool, max *big.Int) loan.SimResult {
+		time.Sleep(15 * time.Millisecond)
+		if max.Cmp(boundary) > 0 {
+			return refuse("Oversell", "Oversell(stockIn=1, maxStockIn=0)")
+		}
+		return loan.SimResult{OK: true}
+	}
+	r.tick(2)
+	if n := len(r.f.sims); n >= 1+MaxSizeTries {
+		t.Fatalf("%d simulations: the time budget did not stop the search", n)
+	}
+	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(boundary) > 0 || r.f.sent[0].max.Sign() <= 0 {
+		t.Fatalf("sent %+v, want a passing share", r.f.sent)
 	}
 }

@@ -26,6 +26,9 @@ type Settings struct {
 	Recheck uint64
 	// CutPercents are the shares of the largest passing size that a cut call tries, in order (70 to 80%).
 	CutPercents []int64
+	// SearchBudget is the wall time the cut search may run before it stops and sends the best passing share found (0: no
+	// limit). One eth_call took 0.46 s on average and 3.5 s at worst on the fork; a third of the 60 s TWAP window is 20 s.
+	SearchBudget time.Duration
 	// DownAfter is the number of failed ticks in a row before the "RPC down" alert.
 	DownAfter int
 	// LowGasWei: an alert when the keeper's balance falls below it. Nil turns the check off.
@@ -49,7 +52,7 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{
 		StuckAfter: 3, Backoff: 30, BackoffMax: 600, SettleWindow: 120, Recheck: 30,
-		CutPercents: []int64{75, 70, 80}, DownAfter: 3,
+		CutPercents: []int64{75, 70, 80}, SearchBudget: 20 * time.Second, DownAfter: 3,
 		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: 10_000, WaitBlocks: 10, MaxBumps: 3, CycleTimeout: DefaultCycleTimeout,
 	}
 }
@@ -451,7 +454,11 @@ func (k *Keeper) size(ctx context.Context, head Head, s *loanState, b common.Add
 	// only. No size under MIN_REPAY is tried, and a try that the guard refuses for another cause ends the search.
 	refusedAt, passAt := new(big.Int).Set(plan.Repay), new(big.Int)
 	last := sim
-	for tries := 0; tries < MaxSizeTries && refusedAt.Cmp(p.MinRepay) > 0; tries++ {
+	tries, started := 0, time.Now()
+	for ; tries < MaxSizeTries && refusedAt.Cmp(p.MinRepay) > 0; tries++ {
+		if k.set.SearchBudget > 0 && passAt.Sign() > 0 && time.Since(started) > k.set.SearchBudget {
+			break // a slow node: send the best passing size found, not a finer one that the market may leave
+		}
 		if new(big.Int).Sub(refusedAt, passAt).Cmp(p.MinRepay) <= 0 {
 			break // closer than one minimum repay: finer than the guard's own smallest step
 		}
@@ -495,7 +502,7 @@ func (k *Keeper) size(ctx context.Context, head Head, s *loanState, b common.Add
 		}
 		if r.OK {
 			s.settleSince = 0
-			k.logf("loan %s: the uncut size does not sell; sending %s of repay units", b.Hex(), c)
+			k.logf("loan %s: the uncut size does not sell; the largest passing size is %s of repay units after %d tries; sending %s", b.Hex(), largest, tries, c)
 			return &sendPlan{b, zero, c, nil, plan.RestToWallet}, nil
 		}
 		last = r
