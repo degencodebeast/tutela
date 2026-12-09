@@ -394,6 +394,41 @@ Owner: the weekend line. Tests: `backend/internal/weekend/` and `backend/interna
 Owner: the early mainnet checks. Reads of Base mainnet only (`cast call`, `cast logs`, `eth_simulateV1`); nothing sent or
 signed. Simulation runs give each block's calls with `validation: false` and a zero base fee.
 
+### Seam 1 at the latest block
+
+Run 2026-12-09: `FORK_LATEST=1` fork, the test block (`fork.blockNumber`, set in a local copy of `config/tutela.json` only
+and restored after) = 68,183,468, `forge test -j 1`: 26 suites, 285 passed, 25 failed of 310. Pass rule at the latest
+block: no guard-behavior failure; each failure of a fact measured at the pinned block (62,300,000) is listed with its
+group. No failure here is guard behavior: each checks a value measured at the pinned block, or a setup that needs that
+block's pools or prices. The test values stay as they are (a latest-block mode for these tests is a later change).
+
+- A, slice caps measured at the pinned block, against today's pools (rerun at the new deploy caps: Deploy caps below):
+  `test_capSaleGas_aaplc`, `test_capSaleGas_msftc`, `test_capSaleGas_tslac` (AboveMaxInput);
+  `test_protectShapedCall_aaplcAtSliceCap_gas`, `test_protectShapedCall_msftcAtSliceCap_gas` (underflow: the cap is
+  above the pool's USDC side); `test_sliceCap_clearsItsPoolWithinTheBand_onAllEightStocks` (Oversell, AAPLc);
+  `test_sliceCap_allEightPools_largestSaleWithinBudgetLeftUnderCeiling` (AAPLc 99,311 against 243,079);
+  `test_msftcCapProtect_tipCoversItsGas` (Oversell); `test_nvdacCapProtect_tipCoversItsGas` (own repay 204,230 against
+  217,916); `test_window_aaplc_firstSliceTakesThePoolsUsdc_secondNeverFills`,
+  `test_window_tslac_firstSliceTakesThePoolsUsdc_secondNeverFills` (Oversell on the first slice);
+  `test_window_googlc_firstSliceTakesThePoolsUsdc_secondNeverFills`, `test_window_metac_firstSliceTakesThePoolsUsdc_secondNeverFills`,
+  `test_window_amznc_firstSliceTakesThePoolsUsdc_secondNeverFills` (the pool now holds more USDC than one old cap);
+  `test_window_nvdac_secondSliceNeedsAboutAThirdOfAPercentOverTheFloor` (the second slice now fills: the pool is
+  deeper); `test_worstSteadyFall_nvdac_capAmountOversells_smallerAmountSellsAboveTheFloor` (the fixed smaller slice
+  now oversells). 15 tests.
+- B, pool fees and bands read at the pinned block: `test_largeSale_feeChargedIsTheFeeTheGuardRead` (AAPLc pinned fee 334
+  against 216), `test_largeSale_allEightPools_raisesTheFeeFromTheNextBlockOnly`,
+  `test_effectiveBand_isTheCeilingLessTheLiveFee_onAllEightStocks`, `test_feeRise_movesOnlyTheEffectiveBand_notTheFloor`,
+  `test_previewProtect_readsTheFeeUnderStaticcall_atThePinnedBlock`. 5 tests.
+- C, prices at the pinned block: `test_gasPrices_atThePinnedBlock` (ETH 1,488.34 against 1,689.45),
+  `test_everyCaseAtEveryMove_matchesTheSpokesHealthFactor` (the fixture's NVDAc price is the pinned spoke price),
+  `test_receipt_carriesEveryFieldOfTheProtect`, `test_receipt_realisedPriceFromItsOwnFields_isAtOrAboveTheFloor` (the
+  setup needs the TWAP under the fallen oracle; today the pool sits above it). 4 tests. A real protect with its receipt
+  read back at the latest block: the unpinned rehearsal below.
+
+Pool USDC sides, block 62,300,000 (2026-11-25) against block 68,185,382 (2026-12-09), whole USDC: AAPLc 311,142 ->
+162,944; AMZNc 355,733 -> 779,414; GOOGLc 411,062 -> 620,506; METAc 240,610 -> 609,379; MSFTc 162,031 -> 144,124; NVDAc
+652,474 -> 544,178; TSLAc 244,770 -> 129,985; SPCXc 381,351 -> 364,887.
+
 ### The real token through the built guard (eth_simulateV1)
 
 Not the final guard: this build comes before the guard change for a failed supply back through the Giver, so the
