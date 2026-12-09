@@ -1,0 +1,214 @@
+{
+ "about": "Shared input table for the keeper's size search. backend/internal/keeper/sizetable_test.go runs keeper.go size() on each row and contracts/test/KeeperSizeTable.t.sol runs the forge mirror (contracts/test/pools/KeeperSizeMirror.sol); both must send `send` (0: nothing). scripts/keeper-mirror.test.sh runs both and compares. A size's simulated result: its entry in `at`, else `over` above passMax, else a pass. The uncut size is `repay` (the budget left and the plan's repay are equal here). A change of the size search changes this table and both sides together.",
+ "rows": [
+  {
+   "name": "uncut-passes",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 1000000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 1000000000
+  },
+  {
+   "name": "oversell-halving-then-75pc",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 187500000
+  },
+  {
+   "name": "saleshort-is-a-size-cause",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "SaleShort",
+   "at": [],
+   "send": 187500000
+  },
+  {
+   "name": "feeatceiling-is-not-a-size-cause",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "FeeAtCeiling",
+   "at": [],
+   "send": 0
+  },
+  {
+   "name": "healthnotraised-is-not-a-size-cause",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "HealthNotRaised",
+   "at": [],
+   "send": 0
+  },
+  {
+   "name": "windowbudgetused-is-not-a-size-cause",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "WindowBudgetUsed",
+   "at": [],
+   "send": 0
+  },
+  {
+   "name": "feeatceiling-at-the-uncut-size-only-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "FeeAtCeiling"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "feeatceiling-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "FeeAtCeiling"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "healthnotraised-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "HealthNotRaised"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "saleshort-inside-the-halving-goes-on",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "SaleShort"
+    }
+   ],
+   "send": 93750000
+  },
+  {
+   "name": "75pc-refused-70pc-sent-not-80pc",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "Oversell"
+    }
+   ],
+   "send": 175000000
+  },
+  {
+   "name": "only-80pc-passes",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "Oversell"
+    },
+    {
+     "size": 175000000,
+     "result": "Oversell"
+    }
+   ],
+   "send": 200000000
+  },
+  {
+   "name": "every-cut-refused-nothing-sent",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "Oversell"
+    },
+    {
+     "size": 175000000,
+     "result": "Oversell"
+    },
+    {
+     "size": 200000000,
+     "result": "Oversell"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "no-halving-passes",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 1000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 0
+  },
+  {
+   "name": "every-cut-under-the-minimum-sends-the-largest",
+   "repay": 12000000,
+   "minRepay": 5000000,
+   "passMax": 6000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 6000000
+  },
+  {
+   "name": "halving-tries-a-size-equal-to-the-minimum",
+   "repay": 10000000,
+   "minRepay": 5000000,
+   "passMax": 5000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 5000000
+  },
+  {
+   "name": "a-cut-equal-to-the-minimum-is-tried",
+   "repay": 12500000,
+   "minRepay": 5000000,
+   "passMax": 6250000,
+   "over": "Oversell",
+   "at": [],
+   "send": 5000000
+  },
+  {
+   "name": "halving-never-tries-under-the-minimum",
+   "repay": 9000000,
+   "minRepay": 5000000,
+   "passMax": 4500000,
+   "over": "Oversell",
+   "at": [],
+   "send": 0
+  }
+ ]
+}

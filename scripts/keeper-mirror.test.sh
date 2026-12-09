@@ -1,107 +1,122 @@
 #!/usr/bin/env bash
-# Drift guard for the keeper's size path copied into contracts/test/pools/DeployCaps.t.sol (_keeperSize and
-# _isSizeCause, used by test_keeperCutPath_* and the fee case). That forge code repeats keeper.size() step by step; this
-# test reads both sources (no chain, no build) and fails when they no longer agree. A change of size() must change both
-# sides together.
-# Then it proves itself: each known drift (an edited copy of one side, in a temporary folder) must fail the check.
-# KEEPER_GO and MIRROR_SOL may point at other files.
+# Behavior check of the keeper's size search against its forge mirror. One shared input table,
+# backend/internal/keeper/testdata/size-table.json, runs on both sides: keeper.go size() through the Go test
+# TestSizeTable_keeperSendsWhatTheSharedTableSays (a fake chain answers each simulation from the row), and the forge
+# mirror (contracts/test/pools/KeeperSizeMirror.sol, used by DeployCaps.t.sol on the fork) through
+# contracts/test/KeeperSizeTable.t.sol. Each side prints one "size-table <row> <size|none>" line per row and checks the
+# row's expected size. This check fails when either side fails or when the two sides' lines differ.
+# Then it proves itself: each known drift (an edit of one side, in a copy outside the repository) must fail the check.
+# No chain and no network. KEEPER_GO and MIRROR_SOL may name another file to check in place of that side.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/.." && pwd)"
-realchain="$repo/backend/internal/keeper/realchain.go"
+keeper_rel="internal/keeper/keeper.go"
+mirror_rel="contracts/test/pools/KeeperSizeMirror.sol"
+table="$repo/backend/internal/keeper/testdata/size-table.json"
+rows="$(jq '.rows | length' "$table")"
 fail=0
-
-# check <keeper.go> <mirror.sol>: prints one line per fact; returns 1 when any fact differs.
-check() {
-  local keeper="$1" mirror="$2" bad=0
-  ok() { echo "  ok: $1"; }
-  no() { echo "  FAIL: $1"; bad=1; }
-
-  local keeper_cuts mirror_cuts
-  keeper_cuts="$(sed -nE 's/.*CutPercents: \[\]int64\{([0-9, ]+)\}.*/\1/p' "$keeper" | tr -d ' ')"
-  mirror_cuts="$(sed -nE 's/.*KEEPER_CUT_PERCENTS = \[uint256\(([0-9]+)\),([0-9, ]+)\];.*/\1,\2/p' "$mirror" | tr -d ' ')"
-  if [[ -n "$keeper_cuts" && "$keeper_cuts" == "$mirror_cuts" ]]; then ok "cut shares agree ($keeper_cuts)"; else no "cut shares: keeper.go '$keeper_cuts', mirror '$mirror_cuts'"; fi
-
-  local size_body
-  size_body="$(awk '/^func \(k \*Keeper\) size\(/{on=1} on && /^func / && !/\) size\(/{on=0} on' "$keeper")"
-  if grep -qF 'for size := new(big.Int).Rsh(plan.Repay, 1); size.Cmp(p.MinRepay) >= 0; size = new(big.Int).Rsh(size, 1) {' <<<"$size_body" \
-    && grep -qF 'for (uint256 size = uncut / 2; size >= guard.MIN_REPAY(); size /= 2) {' "$mirror"; then
-    ok "halving rule"
-  else
-    no "halving rule"
-  fi
-
-  if grep -qF 'c.guardUint(ctx, "MIN_REPAY")' "$realchain" && grep -qF 'guard.MIN_REPAY()' "$mirror"; then
-    ok "both read the minimum repay from the guard"
-  else
-    no "the minimum repay is no longer read from the guard on both sides"
-  fi
-
-  if [[ -n "$size_body" ]] && ! grep -qE 'k\.chain\.(Send|Replace|Cancel)\(' <<<"$size_body" && grep -qF 'k.chain.Simulate(' <<<"$size_body"; then
-    ok "size() searches by Preview and Simulate only, never a sent transaction"
-  else
-    no "size() no longer searches by simulation only"
-  fi
-
-  # The rest compares the code with all white space removed: the Go size() body and the forge _keeperSize body.
-  local go_n sol_n
-  go_n="$(tr -d ' \t\n' <<<"$size_body")"
-  sol_n="$(awk '/function _keeperSize\(/{on=1} on && /^    function / && !/_keeperSize\(/{on=0} on' "$mirror" | tr -d ' \t\n')"
-
-  # Size causes: the refusals that send the keeper to a smaller size, the same set on both sides.
-  local go_causes sol_causes
-  go_causes="$(grep -E '^var sizeCauses = ' "$keeper" | grep -oE '"[A-Za-z]+": *true' | grep -oE '[A-Za-z]+' | grep -v '^true$' | sort | tr '\n' ' ')"
-  sol_causes="$(awk '/function _isSizeCause\(/{on=1} on; on && /^    }/{exit}' "$mirror" | grep -oE 'TutelaGuard\.[A-Za-z]+\.selector' | sed -E 's/TutelaGuard\.([A-Za-z]+)\.selector/\1/' | sort | tr '\n' ' ')"
-  if [[ -n "$go_causes" && "$go_causes" == "$sol_causes" ]]; then ok "size causes agree ($go_causes)"; else no "size causes: keeper.go '$go_causes', mirror '$sol_causes'"; fi
-
-  # The first passing size ends the halving.
-  if grep -qF 'ifr.OK{largest=sizebreak}' <<<"$go_n" && grep -qF 'if(passes){largest=size;break;}' <<<"$sol_n"; then ok "the first passing size ends the halving"; else no "the halving no longer stops at the first passing size on both sides"; fi
-
-  # The cut: share x base / divisor, the same base and divisor on both sides.
-  local go_cut sol_cut
-  go_cut="$(grep -oE 'c:=new\(big\.Int\)\.Div\(new\(big\.Int\)\.Mul\([A-Za-z.]+,big\.NewInt\(pc\)\),big\.NewInt\([0-9]+\)\)' <<<"$go_n" | sed -E 's/.*Mul\(([A-Za-z.]+),.*NewInt\(([0-9]+)\)\)$/\1 \/ \2/')"
-  sol_cut="$(grep -oE 'uint256c=[A-Za-z.]+\*KEEPER_CUT_PERCENTS\[i\]/[0-9]+;' <<<"$sol_n" | sed -E 's/uint256c=([A-Za-z.]+)\*KEEPER_CUT_PERCENTS\[i\]\/([0-9]+);/\1 \/ \2/')"
-  if [[ -n "$go_cut" && "$go_cut" == "$sol_cut" ]]; then ok "cut base and divisor agree ($go_cut)"; else no "cut: keeper.go '$go_cut', mirror '$sol_cut'"; fi
-
-  # A cut size under the minimum repay is skipped; one equal to it is tried.
-  local go_min="" sol_min=""
-  grep -qF 'ifc.Cmp(p.MinRepay)>=0{' <<<"$go_n" && go_min="at or above the minimum"
-  grep -qF 'if(c<guard.MIN_REPAY())continue;' <<<"$sol_n" && sol_min="at or above the minimum"
-  if [[ -n "$go_min" && "$go_min" == "$sol_min" ]]; then ok "cut sizes tried: $go_min"; else no "cut minimum: keeper.go '$go_min', mirror '$sol_min'"; fi
-
-  # No cut size reaches the minimum: the largest passing size itself is tried.
-  if grep -qF 'iflen(cands)==0{cands=append(cands,largest)}' <<<"$go_n" && grep -qF 'if(!anyCandidate){(boolpasses,)=_tryProtect(largest);' <<<"$sol_n"; then
-    ok "fallback to the largest passing size"
-  else
-    no "the fallback to the largest passing size is missing on one side"
-  fi
-  return "$bad"
-}
-
-keeper_go="${KEEPER_GO:-$repo/backend/internal/keeper/keeper.go}"
-mirror_sol="${MIRROR_SOL:-$repo/contracts/test/pools/DeployCaps.t.sol}"
-echo "the two sources:"
-if check "$keeper_go" "$mirror_sol"; then echo "ok: the mirror matches keeper.go"; else echo "FAIL: the mirror does not match keeper.go"; fail=1; fi
-
-# Known drifts, one edit each. Each must fail the check.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-real_go="$repo/backend/internal/keeper/keeper.go"
-real_sol="$repo/contracts/test/pools/DeployCaps.t.sol"
-mutant() { # name side sed-program
-  local name="$1" side="$2" prog="$3" go="$real_go" sol="$real_sol"
-  if [ "$side" = go ]; then go="$tmp/$name.go"; sed -E "$prog" "$real_go" > "$go"; else sol="$tmp/$name.sol"; sed -E "$prog" "$real_sol" > "$sol"; fi
-  if cmp -s "$go" "$real_go" && cmp -s "$sol" "$real_sol"; then echo "FAIL: drift $name: the edit changed nothing"; fail=1; return; fi
-  if check "$go" "$sol" > "$tmp/$name.out"; then echo "FAIL: drift $name is not caught"; fail=1; else echo "ok: drift $name is caught"; fi
+
+# Copies outside the repository, so an edit never touches a tracked file. The forge copy keeps the build cache.
+mkdir -p "$tmp/go" "$tmp/sol/backend/internal/keeper"
+cp -R "$repo/backend" "$tmp/go/backend"
+cp "$repo/foundry.toml" "$tmp/sol/"
+cp -R "$repo/contracts" "$tmp/sol/contracts"
+cp -R "$repo/backend/internal/keeper/testdata" "$tmp/sol/backend/internal/keeper/testdata"
+ln -s "$repo/lib" "$tmp/sol/lib"
+[ -d "$repo/out" ] && cp -R "$repo/out" "$tmp/sol/out"
+[ -d "$repo/cache" ] && cp -R "$repo/cache" "$tmp/sol/cache"
+cp "$tmp/go/backend/$keeper_rel" "$tmp/keeper.go.orig"
+cp "$tmp/sol/$mirror_rel" "$tmp/mirror.sol.orig"
+
+# go_side <out>: runs the Go table test in the copy; writes its size-table lines to <out>; returns its rc.
+go_side() {
+  go -C "$tmp/go/backend" test -count=1 -v -run '^TestSizeTable_' ./internal/keeper/ > "$1.log" 2>&1
+  local rc=$?
+  sed -n 's/.*size-table //p' "$1.log" > "$1"
+  return "$rc"
 }
-mutant size-causes-widened   go  's/var sizeCauses = map\[string\]bool\{"Oversell": true, "SaleShort": true\}/var sizeCauses = map[string]bool{"Oversell": true, "SaleShort": true, "FeeAtCeiling": true, "HealthNotRaised": true}/'
-mutant cut-divisor-101       go  's/Mul\(largest, big\.NewInt\(pc\)\), big\.NewInt\(100\)\)/Mul(largest, big.NewInt(pc)), big.NewInt(101))/'
-mutant cut-minimum-strict    go  's/if c\.Cmp\(p\.MinRepay\) >= 0 \{/if c.Cmp(p.MinRepay) > 0 {/'
-mutant no-fallback           go  's/if len\(cands\) == 0 \{/if false {/'
-mutant size-causes-narrowed  go  's/var sizeCauses = map\[string\]bool\{"Oversell": true, "SaleShort": true\}/var sizeCauses = map[string]bool{"Oversell": true}/'
-mutant cut-base-uncut        go  's/Mul\(largest, big\.NewInt\(pc\)\)/Mul(plan.Repay, big.NewInt(pc))/'
-mutant no-first-pass-break   go  '/^[[:space:]]+largest = size$/{n;/^[[:space:]]+break$/d;}'
-mutant mirror-causes-widened sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == TutelaGuard.FeeAtCeiling.selector;/'
-mutant mirror-no-cut         sol 's/uint256 c = largest \* KEEPER_CUT_PERCENTS\[i\] \/ 100;/uint256 c = largest;/'
+# sol_side <out>: the same for the forge table test.
+sol_side() {
+  forge test --root "$tmp/sol" --match-path contracts/test/KeeperSizeTable.t.sol -vv > "$1.log" 2>&1
+  local rc=$?
+  sed -n 's/^ *size-table //p' "$1.log" > "$1"
+  return "$rc"
+}
+# compare <go out> <go rc> <sol out> <sol rc>: 0 only when both sides pass, give every row, and agree.
+compare() {
+  [ "$2" = 0 ] && [ "$4" = 0 ] && [ "$(wc -l < "$1" | tr -d ' ')" = "$rows" ] && cmp -s "$1" "$3"
+}
+
+# 1. The two sources.
+[ -n "${KEEPER_GO:-}" ] && cp "$KEEPER_GO" "$tmp/go/backend/$keeper_rel"
+[ -n "${MIRROR_SOL:-}" ] && cp "$MIRROR_SOL" "$tmp/sol/$mirror_rel"
+go_side "$tmp/go.out"; go_rc=$?
+sol_side "$tmp/sol.out"; sol_rc=$?
+if compare "$tmp/go.out" "$go_rc" "$tmp/sol.out" "$sol_rc"; then
+  echo "ok: keeper.go and the mirror send the same size on all $rows rows of the shared table"
+else
+  echo "FAIL: keeper.go (rc $go_rc) and the mirror (rc $sol_rc) differ on the shared table:"
+  diff "$tmp/go.out" "$tmp/sol.out" | sed 's/^/  /'
+  fail=1
+fi
+cp "$tmp/keeper.go.orig" "$tmp/go/backend/$keeper_rel"
+cp "$tmp/mirror.sol.orig" "$tmp/sol/$mirror_rel"
+[ -n "${KEEPER_GO:-}${MIRROR_SOL:-}" ] && exit "$fail"
+cp "$tmp/go.out" "$tmp/go.real"
+cp "$tmp/sol.out" "$tmp/sol.real"
+
+# 2. Known drifts, one edit each (perl, whole file). Each must build and must fail the check.
+drift() { # name side perl-program
+  local name="$1" side="$2" prog="$3" file orig rc
+  if [ "$side" = go ]; then file="$tmp/go/backend/$keeper_rel" orig="$tmp/keeper.go.orig"; else file="$tmp/sol/$mirror_rel" orig="$tmp/mirror.sol.orig"; fi
+  perl -0pe "$prog" "$orig" > "$file"
+  if cmp -s "$file" "$orig"; then echo "FAIL: drift $name: the edit changed nothing"; fail=1; return; fi
+  if [ "$side" = go ]; then
+    if ! go -C "$tmp/go/backend" build ./internal/keeper/ > "$tmp/$name.build" 2>&1; then echo "FAIL: drift $name does not build"; fail=1; cp "$orig" "$file"; return; fi
+    go_side "$tmp/$name.out"; rc=$?
+    compare "$tmp/$name.out" "$rc" "$tmp/sol.real" 0
+  else
+    if ! forge build --root "$tmp/sol" > "$tmp/$name.build" 2>&1; then echo "FAIL: drift $name does not build"; fail=1; cp "$orig" "$file"; return; fi
+    sol_side "$tmp/$name.out"; rc=$?
+    compare "$tmp/go.real" 0 "$tmp/$name.out" "$rc"
+  fi
+  if [ $? = 0 ]; then echo "FAIL: drift $name is not caught"; fail=1; else echo "ok: drift $name is caught"; fi
+  cp "$orig" "$file"
+}
+
+# keeper.go
+drift go-causes-widened         go  's/\{"Oversell": true, "SaleShort": true\}/{"Oversell": true, "SaleShort": true, "FeeAtCeiling": true, "HealthNotRaised": true}/'
+drift go-causes-narrowed        go  's/\{"Oversell": true, "SaleShort": true\}/{"Oversell": true}/'
+drift go-cause-added-by-init    go  's/\z/\nfunc init() { sizeCauses["FeeAtCeiling"] = true }\n/'
+drift go-uncut-cause-ignored    go  's/\tif !sizeCauses\[sim\.Name\] \{\n\t\treturn k\.refused\(s, head, b, br, p, left, windowEnd, sim\), nil\n\t\}\n//'
+drift go-cause-added-in-loop    go  's/(\t\tif )!sizeCauses\[r\.Name\] \{/$1!sizeCauses[r.Name] && r.Name != "FeeAtCeiling" {/'
+drift go-halving-minimum-strict go  's/size\.Cmp\(p\.MinRepay\) >= 0/size.Cmp(p.MinRepay) > 0/'
+drift go-no-first-pass-break    go  's/(largest = size\n)\t\t\tbreak\n/$1/'
+drift go-no-refusal-stop        go  's/\t\tif !sizeCauses\[r\.Name\] \{\n\t\t\treturn k\.refused\(s, head, b, br, p, left, windowEnd, r\), nil\n\t\t\}\n//'
+drift go-largest-nil-ignored    go  's/if largest == nil \{/if largest == nil && false {/'
+drift go-cut-divisor-101        go  's/big\.NewInt\(pc\)\), big\.NewInt\(100\)\)/big.NewInt(pc)), big.NewInt(101))/'
+drift go-cut-base-uncut         go  's/Mul\(largest, big\.NewInt\(pc\)\)/Mul(plan.Repay, big.NewInt(pc))/'
+drift go-cut-minimum-strict     go  's/if c\.Cmp\(p\.MinRepay\) >= 0 \{/if c.Cmp(p.MinRepay) > 0 {/'
+drift go-cut-share-76           go  's/CutPercents: \[\]int64\{75, 70, 80\}/CutPercents: []int64{76, 70, 80}/'
+drift go-no-fallback            go  's/if len\(cands\) == 0 \{/if false {/'
+drift go-only-first-cut         go  's/for _, c := range cands \{/for _, c := range cands[:1] {/'
+drift go-cuts-reversed          go  's/for _, c := range cands \{/for i := range cands {\n\t\tc := cands[len(cands)-1-i]/'
+drift go-cut-sends-largest      go  's/return &sendPlan\{b, zero, c, nil, plan\.RestToWallet\}, nil/return &sendPlan{b, zero, largest, nil, plan.RestToWallet}, nil/'
+# the forge mirror
+drift sol-causes-widened        sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == TutelaGuard.FeeAtCeiling.selector;/'
+drift sol-cause-by-bytes        sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == bytes4(keccak256("FeeAtCeiling(uint256,uint256)"));/'
+drift sol-uncut-cause-ignored   sol 's/\s*if \(!_isSizeCause\(refusal\)\) return \(0, 0, tries\);//'
+drift sol-no-refusal-stop       sol 's/\s*if \(!_isSizeCause\(why\)\) return \(0, 0, tries\);//'
+drift sol-halving-minimum-strict sol 's/size >= minRepay;/size > minRepay;/'
+drift sol-no-first-pass-break   sol 's/(largest = size;)\s*break;/$1/'
+drift sol-no-cut                sol 's/uint256 c = largest \* KEEPER_CUT_PERCENTS\[i\] \/ 100;/uint256 c = largest;/'
+drift sol-first-cut-is-largest  sol 's/(uint256 c = largest \* KEEPER_CUT_PERCENTS\[i\] \/ 100;)/$1\n            if (i == 0) c = largest;/'
+drift sol-cut-minimum-strict    sol 's/if \(c >= minRepay\)/if (c > minRepay)/'
+drift sol-cut-share-76          sol 's/\[uint256\(75\), 70, 80\]/[uint256(76), 70, 80]/'
+drift sol-no-fallback           sol 's/\s*if \(n == 0\) cands\[n\+\+\] = largest;//'
+drift sol-sends-last-passing-cut sol 's/if \(passes\) return \(cands\[i\], largest, tries\);/if (passes) send = cands[i];/; s/return \(0, largest, tries\);/return (send, largest, tries);/'
+drift sol-tries-largest-after-cuts sol 's/return \(0, largest, tries\);/(bool p2,) = tryAt(largest);\n        if (p2) return (largest, largest, tries);\n        return (0, largest, tries);/'
 
 exit "$fail"
