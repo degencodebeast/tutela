@@ -211,6 +211,35 @@ func TestLoad_mainnetConfigWithTestBuilderCode_isRefused(t *testing.T) {
 	}
 }
 
+// The known test Builder Code is refused on mainnet even when its flag says it is not a test value.
+func TestLoad_mainnetConfigWithTheTestCodeUnflagged_isRefused(t *testing.T) {
+	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"mode":"mainnet","chainId":8453,"aave":{"spoke":"0x17905Db0e4A3514467539956c084180616AE7B8D"},` +
+		`"builderCode":{"value":"` + config.TestBuilderCode + `","isTestValue":false}}`
+	if err := os.WriteFile(filepath.Join(root, "config/tutela.mainnet.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := config.Load(root)
+	if err == nil || !strings.Contains(err.Error(), "test Builder Code") {
+		t.Fatalf("Load = %v, want a refusal naming the test Builder Code", err)
+	}
+}
+
+// The fork config carries the known test Builder Code, so the mainnet refusal and the fork value name the same string.
+func TestLoad_forkConfig_carriesTheKnownTestBuilderCode(t *testing.T) {
+	cfg, err := config.Load(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BuilderCode.Value != config.TestBuilderCode || !cfg.BuilderCode.IsTestValue {
+		t.Fatalf("fork Builder Code %+v, want %q flagged as a test value", cfg.BuilderCode, config.TestBuilderCode)
+	}
+}
+
 // The committed mainnet config carries the registered Builder Code, not the test value.
 func TestLoad_committedMainnetConfig_carriesTheRegisteredBuilderCode(t *testing.T) {
 	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
