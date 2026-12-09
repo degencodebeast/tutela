@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 // The demo narration timeline (docs/demo/narration.json) is checked against its sources, never against a copy:
@@ -15,12 +16,15 @@ type Num = {
   source: "drill" | "run";
   spoken?: boolean;
   drill?: { path: string; kind: "wad4" | "units"; decimals?: number; places?: number; raw?: boolean };
+  run?: string;
+  key?: string;
 };
-type Beat = { n: number; name: string; mode: "fork" | "mainnet"; label: string; startSeconds: number; spoken: string[]; numbers: Num[]; pending?: string; compares?: { text: string; falls: number }[] };
+type Recorded = { source: "drill" | "run"; run?: string; date: string };
+type Beat = { n: number; name: string; mode: "fork" | "mainnet"; label: string; startSeconds: number; recorded: Recorded[]; spoken: string[]; numbers: Num[]; pending?: string; compares?: { text: string; falls: number }[] };
+type Source = { kind: "drill" | "run"; command?: string; file?: string; block: number; date: string; values?: Record<string, string> };
 type Timeline = {
   forkTag: string;
   forkBlock: number;
-  recorded: string;
   totalSeconds: number;
   fixedNumbers: string[];
   beats: Beat[];
@@ -28,6 +32,7 @@ type Timeline = {
 
 const timeline: Timeline = JSON.parse(read("docs", "demo", "narration.json"));
 const drill = JSON.parse(read("docs", "drill", "drill.json"));
+const recorded: { sources: Record<string, Source> } = JSON.parse(read("docs", "demo", "runs.json"));
 
 // The demo contract order (spec, demo contract row), as the names the beats carry.
 const ORDER = ["health", "setup", "protect", "liquidation", "borrow", "stranger", "mainnet-receipt", "repay-withdraw"];
@@ -39,6 +44,24 @@ function sourceFiles(dir: string): string[] {
     return /\.(ts|tsx)$/.test(e.name) && !/\.test\./.test(e.name) ? [full] : [];
   });
 }
+
+// The texts a file renders or compares: string literals, template text with no holes, and JSX text (split where a { } hole sits).
+// Comments are not in the syntax tree, so a label in a comment is never found. A label counts only when it equals one whole text.
+function renderedTexts(source: string, file = "x.tsx"): string[] {
+  const out: string[] = [];
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const visit = (n: ts.Node) => {
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) out.push(n.text);
+    else if (ts.isJsxText(n)) out.push(n.text.replace(/\s+/g, " ").trim());
+    ts.forEachChild(n, visit);
+  };
+  visit(tree);
+  return out.filter((t) => t !== "");
+}
+const textsOf = (files: string[]) => new Set(files.flatMap((f) => renderedTexts(readFileSync(f, "utf8"), f)));
+const hasWholeLabel = (texts: Set<string>, label: string) => texts.has(label);
+const pageTexts = textsOf([...sourceFiles(path.join(repo, "web", "app")), ...sourceFiles(path.join(repo, "web", "lib"))]);
+const specTexts = textsOf([path.join(repo, "web", "rehearsal", "demo.spec.ts")]);
 const pageSource = [...sourceFiles(path.join(repo, "web", "app")), ...sourceFiles(path.join(repo, "web", "lib"))].map((f) => readFileSync(f, "utf8")).join("\n");
 const specSource = read("web", "rehearsal", "demo.spec.ts");
 
@@ -78,12 +101,31 @@ describe("narration timeline", () => {
     });
   });
 
-  it("gives each beat the label the page shows, found in the page code", () => {
-    for (const b of timeline.beats) expect(pageSource, `beat ${b.n} label "${b.label}" is in web/app or web/lib`).toContain(b.label);
+  it("finds a label only as one whole rendered text, never in a comment or inside a longer text", () => {
+    const sample = `// Liquidated, Guard on
+      export const A = "Guard on and more";
+      export const B = "Guard on";
+      export const C = () => (<h2>Receipt: protect by {x}, block {y}</h2>);
+      export const D = () => (<small>Liquidation price</small>);`;
+    const texts = new Set(renderedTexts(sample));
+    expect(hasWholeLabel(texts, "Guard on")).toBe(true);
+    expect(hasWholeLabel(texts, "Receipt: protect by")).toBe(true);
+    expect(hasWholeLabel(texts, "Liquidation price")).toBe(true);
+    expect(hasWholeLabel(texts, "Liquidated"), "a label in a comment is not found").toBe(false);
+    expect(hasWholeLabel(texts, "Guard"), "a part of a longer text is not found").toBe(false);
+    expect(hasWholeLabel(texts, "Liquidat")).toBe(false);
   });
 
-  it("gives each fork beat the label the staging spec checks", () => {
-    for (const b of timeline.beats.filter((x) => x.mode === "fork")) expect(specSource, `beat ${b.n} label "${b.label}" is in demo.spec.ts`).toContain(b.label);
+  it("does not find a part of a label in the page code: Liquidat and Guard fail", () => {
+    for (const part of ["Liquidat", "Guard", "protect by", "Liquidation"]) expect(hasWholeLabel(pageTexts, part), part).toBe(false);
+  });
+
+  it("gives each beat the whole label the page renders", () => {
+    for (const b of timeline.beats) expect(hasWholeLabel(pageTexts, b.label), `beat ${b.n} label "${b.label}" is one whole text in web/app or web/lib`).toBe(true);
+  });
+
+  it("gives each fork beat the whole label the staging spec checks", () => {
+    for (const b of timeline.beats.filter((x) => x.mode === "fork")) expect(hasWholeLabel(specTexts, b.label), `beat ${b.n} label "${b.label}" is one whole text in demo.spec.ts`).toBe(true);
   });
 
   it("uses the fork tag the shared config holds, and the page shows that tag", () => {
@@ -111,8 +153,40 @@ describe("narration timeline", () => {
     }
   });
 
-  it("names the staging run for every number that is not in the drill", () => {
-    for (const b of timeline.beats) for (const n of b.numbers.filter((x) => x.source === "run")) expect(n.drill, `${n.name} has no drill path`).toBeUndefined();
+  it("records every run in docs/demo/runs.json with its id, the fork block and a date", () => {
+    for (const [id, src] of Object.entries(recorded.sources)) {
+      expect(id, "an id").toMatch(/^[a-z0-9][a-z0-9-]*$/);
+      expect(src.block, `${id} names the pinned fork block`).toBe(timeline.forkBlock);
+      expect(src.date, `${id} has a date`).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      if (src.kind === "run") expect(Object.keys(src.values ?? {}).length, `${id} holds its values`).toBeGreaterThan(0);
+    }
+    expect(recorded.sources.drill?.kind).toBe("drill");
+    expect(recorded.sources.drill?.block).toBe(drill.pinnedForkBlock);
+  });
+
+  it("checks every run number against the committed run it names", () => {
+    const runNums = timeline.beats.flatMap((b) => b.numbers.filter((n) => n.source === "run"));
+    expect(runNums.length).toBeGreaterThanOrEqual(8);
+    for (const n of runNums) {
+      expect(n.drill, `${n.name} has no drill path`).toBeUndefined();
+      const src = recorded.sources[n.run ?? ""];
+      expect(src?.kind, `${n.name} names a recorded run`).toBe("run");
+      expect(n.key, `${n.name} names its key in that run`).toBeTruthy();
+      expect(n.text, `${n.name} equals ${n.run}.${n.key}`).toBe(src!.values![n.key!]);
+    }
+  });
+
+  it("gives each beat the date of each source its numbers come from", () => {
+    for (const b of timeline.beats) {
+      const used = new Set(b.numbers.map((n) => (n.source === "run" ? `run:${n.run}` : "drill")));
+      const named = new Set(b.recorded.map((r) => (r.source === "run" ? `run:${r.run}` : "drill")));
+      expect(named, `beat ${b.n} names exactly the sources of its numbers`).toEqual(used);
+      for (const r of b.recorded) {
+        const src = recorded.sources[r.source === "run" ? r.run ?? "" : "drill"];
+        expect(src?.kind, `beat ${b.n} ${r.source}`).toBe(r.source);
+        expect(r.date, `beat ${b.n} date for ${r.source}`).toBe(src!.date);
+      }
+    }
   });
 
   it("says each spoken number in the spoken lines, and no other number", () => {

@@ -165,7 +165,7 @@ test("beat 5: the borrow screen with the 1.4 page limit and the cost box", async
   await expect(page.getByTestId("health-after-value")).toHaveText(/^\d+\.\d\d$/, { timeout: 30_000 });
   await expect(page.getByTestId("cost-box")).toBeVisible();
   await page.locator("#borrow-amount").fill("9.00");
-  await expect(page.getByTestId("borrow-blocked")).toContainText("under 1.4", { timeout: 30_000 });
+  await expect(page.getByTestId("borrow-blocked")).toContainText("This would take your health factor under 1.4. Borrow less or add stock.", { timeout: 30_000 });
   await page.screenshot({ path: path.join(LOGS, "demo-5-borrow.png"), fullPage: true });
   say("Step 5: the borrow screen stops at a health factor of 1.4 and shows the cost box. A borrow past the limit is refused with the reason.");
 });

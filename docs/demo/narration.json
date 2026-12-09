@@ -1,11 +1,18 @@
 {
   "title": "Tutela demo narration timeline",
-  "note": "Eight beats in the demo contract order. Beats 1 to 6 run on a copy of Base (a local fork at the pinned block) and carry the fork tag. Beats 7 and 8 are mainnet and wait for the real mainnet protect. Numbers marked drill come from docs/drill/drill.json; numbers marked run come from the first full demo staging run. All are fork data, not mainnet data: the stock token on the copy is a stand-in. scripts/demo-stage.sh prints the numbers of each new run; web/lib/narration.test.ts checks this file.",
+  "note": "Eight beats in the demo contract order. Beats 1 to 6 run on a copy of Base (a local fork at the pinned block) and carry the fork tag. Beats 7 and 8 are mainnet and wait for the real mainnet protect. Numbers marked drill come from docs/drill/drill.json. Numbers marked run come from a demo staging run recorded in docs/demo/runs.json with its id, block and date. Each beat names the date of each source it uses. All are fork data, not mainnet data: the stock token on the copy is a stand-in. scripts/demo-stage.sh prints the numbers of each new run; web/lib/narration.test.ts checks this file.",
   "forkTag": "Replay on a copy of Base",
   "forkBlock": 62300000,
-  "recorded": "2026-12-07",
   "totalSeconds": 180,
-  "fixedNumbers": ["47", "2026-09-25", "2026-11-20", "15", "1.15", "1.4", "1.00"],
+  "fixedNumbers": [
+    "47",
+    "2026-09-25",
+    "2026-11-20",
+    "15",
+    "1.15",
+    "1.4",
+    "1.00"
+  ],
   "beats": [
     {
       "n": 1,
@@ -13,6 +20,7 @@
       "mode": "fork",
       "label": "Liquidation price",
       "startSeconds": 0,
+      "recorded": [],
       "spoken": [
         "Replay on a copy of Base. This is the health page for a loan. It shows the liquidation price first.",
         "Tutela acts while you are not watching, on any market day.",
@@ -27,6 +35,7 @@
       "mode": "fork",
       "label": "Guard on",
       "startSeconds": 30,
+      "recorded": [],
       "spoken": [
         "Replay on a copy of Base. The owner turns the guard on with two signatures and one transaction."
       ],
@@ -38,6 +47,17 @@
       "mode": "fork",
       "label": "Receipt: protect by",
       "startSeconds": 50,
+      "recorded": [
+        {
+          "source": "drill",
+          "date": "2026-12-07"
+        },
+        {
+          "source": "run",
+          "run": "stage-2026-12-09-a",
+          "date": "2026-12-09"
+        }
+      ],
       "spoken": [
         "Replay on a copy of Base. The stock falls 15%. The health factor goes from 1.3000 to 1.1050, under the 1.15 trigger.",
         "The guard protects. It repays 220.60 USDC and sells 1.734824 NVDAc. The caller earns a tip of 0.22 USDC.",
@@ -45,16 +65,104 @@
         "The stock falls 15% again. With the guard the health factor is 1.0682. The loan is not liquidated."
       ],
       "numbers": [
-        { "name": "health factor before the fall", "text": "1.3000", "source": "drill", "drill": { "path": "steps.0.healthFactor", "kind": "wad4" } },
-        { "name": "health factor after the fall", "text": "1.1050", "source": "drill", "drill": { "path": "steps.2.healthFactor", "kind": "wad4" } },
-        { "name": "repay in USDC", "text": "220.60", "source": "drill", "drill": { "path": "protect.receipt.repay", "kind": "units", "decimals": 6, "places": 2 } },
-        { "name": "stock sold in NVDAc", "text": "1.734824", "source": "drill", "drill": { "path": "protect.receipt.stockSold", "kind": "units", "decimals": 8, "places": 6 } },
-        { "name": "tip in USDC", "text": "0.22", "source": "drill", "drill": { "path": "protect.receipt.tip", "kind": "units", "decimals": 6, "places": 2 } },
-        { "name": "receipt health factor before", "text": "1.1050", "source": "drill", "drill": { "path": "protect.receipt.healthFactorBefore", "kind": "wad4" } },
-        { "name": "receipt health factor after", "text": "1.2567", "source": "drill", "drill": { "path": "protect.receipt.healthFactorAfter", "kind": "wad4" } },
-        { "name": "protect transaction on the copy", "text": "0xa60e7c83da0546a91135ce1d4adb861b61d05e50658dd124ccac99e3f8ccd6d8", "source": "drill", "spoken": false, "drill": { "path": "protect.txHash", "kind": "units", "raw": true } },
-        { "name": "pinned fork block", "text": "62300000", "source": "drill", "spoken": false, "drill": { "path": "pinnedForkBlock", "kind": "units", "raw": true } },
-        { "name": "health factor after the second fall, with the guard", "text": "1.0682", "source": "run" }
+        {
+          "name": "health factor before the fall",
+          "text": "1.3000",
+          "source": "drill",
+          "drill": {
+            "path": "steps.0.healthFactor",
+            "kind": "wad4"
+          }
+        },
+        {
+          "name": "health factor after the fall",
+          "text": "1.1050",
+          "source": "drill",
+          "drill": {
+            "path": "steps.2.healthFactor",
+            "kind": "wad4"
+          }
+        },
+        {
+          "name": "repay in USDC",
+          "text": "220.60",
+          "source": "drill",
+          "drill": {
+            "path": "protect.receipt.repay",
+            "kind": "units",
+            "decimals": 6,
+            "places": 2
+          }
+        },
+        {
+          "name": "stock sold in NVDAc",
+          "text": "1.734824",
+          "source": "drill",
+          "drill": {
+            "path": "protect.receipt.stockSold",
+            "kind": "units",
+            "decimals": 8,
+            "places": 6
+          }
+        },
+        {
+          "name": "tip in USDC",
+          "text": "0.22",
+          "source": "drill",
+          "drill": {
+            "path": "protect.receipt.tip",
+            "kind": "units",
+            "decimals": 6,
+            "places": 2
+          }
+        },
+        {
+          "name": "receipt health factor before",
+          "text": "1.1050",
+          "source": "drill",
+          "drill": {
+            "path": "protect.receipt.healthFactorBefore",
+            "kind": "wad4"
+          }
+        },
+        {
+          "name": "receipt health factor after",
+          "text": "1.2567",
+          "source": "drill",
+          "drill": {
+            "path": "protect.receipt.healthFactorAfter",
+            "kind": "wad4"
+          }
+        },
+        {
+          "name": "protect transaction on the copy",
+          "text": "0xa60e7c83da0546a91135ce1d4adb861b61d05e50658dd124ccac99e3f8ccd6d8",
+          "source": "drill",
+          "spoken": false,
+          "drill": {
+            "path": "protect.txHash",
+            "kind": "units",
+            "raw": true
+          }
+        },
+        {
+          "name": "pinned fork block",
+          "text": "62300000",
+          "source": "drill",
+          "spoken": false,
+          "drill": {
+            "path": "pinnedForkBlock",
+            "kind": "units",
+            "raw": true
+          }
+        },
+        {
+          "name": "health factor after the second fall, with the guard",
+          "text": "1.0682",
+          "source": "run",
+          "run": "stage-2026-12-09-a",
+          "key": "guardHfAfterSecondFall"
+        }
       ]
     },
     {
@@ -63,32 +171,91 @@
       "mode": "fork",
       "label": "Liquidated",
       "startSeconds": 85,
+      "recorded": [
+        {
+          "source": "run",
+          "run": "stage-2026-12-09-a",
+          "date": "2026-12-09"
+        }
+      ],
       "spoken": [
         "Replay on a copy of Base. This is the same loan and the same two falls, with no guard.",
         "After the two falls the health factor is 0.9392, under 1.00. A liquidator calls Aave.",
-        "The page says Liquidated. The debt repaid is 807.339604 USDC. The stock taken is 7.846263 NVDAc.",
+        "The page says Liquidated. The debt repaid is 807.339592 USDC. The stock taken is 7.846263 NVDAc.",
         "With the guard, the same two falls left the loan at 1.0682. The guard cannot save every loan: a fast fall can still win, and the risk list says when."
       ],
       "numbers": [
-        { "name": "health factor without the guard", "text": "0.9392", "source": "run" },
-        { "name": "debt repaid in USDC", "text": "807.339604", "source": "run" },
-        { "name": "stock taken in NVDAc", "text": "7.846263", "source": "run" },
-        { "name": "debt in USD before and after", "text": "807.23 to 0.00", "source": "run", "spoken": false },
-        { "name": "collateral in USD before and after", "text": "1083.14 to 233.27", "source": "run", "spoken": false },
-        { "name": "liquidation transaction on the copy", "text": "0x55ddd720371ce765fca54c79abb0a79faeb167111a96dec90f959f10749f929c", "source": "run", "spoken": false },
-        { "name": "health factor of the protected loan after two falls", "text": "1.0682", "source": "run" }
+        {
+          "name": "health factor without the guard",
+          "text": "0.9392",
+          "source": "run",
+          "run": "stage-2026-12-09-a",
+          "key": "noGuardHfAfterSecondFall"
+        },
+        {
+          "name": "debt repaid in USDC",
+          "text": "807.339592",
+          "source": "run",
+          "run": "stage-2026-12-09-a",
+          "key": "debtRepaidUsdc"
+        },
+        {
+          "name": "stock taken in NVDAc",
+          "text": "7.846263",
+          "source": "run",
+          "run": "stage-2026-12-09-a",
+          "key": "stockTakenNvdac"
+        },
+        {
+          "name": "debt in USD before and after",
+          "text": "807.23 to 0.00",
+          "source": "run",
+          "spoken": false,
+          "run": "stage-2026-12-09-a",
+          "key": "debtUsdBeforeAfter"
+        },
+        {
+          "name": "collateral in USD before and after",
+          "text": "1083.14 to 233.27",
+          "source": "run",
+          "spoken": false,
+          "run": "stage-2026-12-09-a",
+          "key": "collateralUsdBeforeAfter"
+        },
+        {
+          "name": "liquidation transaction on the copy",
+          "text": "0x04868ae3dc8ff75437d9d31ec2d669600a0e488f2555fb9c2cdf359afe901378",
+          "source": "run",
+          "spoken": false,
+          "run": "stage-2026-12-09-a",
+          "key": "liquidationTx"
+        },
+        {
+          "name": "health factor of the protected loan after two falls",
+          "text": "1.0682",
+          "source": "run",
+          "run": "stage-2026-12-09-a",
+          "key": "guardHfAfterSecondFall"
+        }
       ],
       "compares": [
-        { "text": "0.9392", "falls": 2 },
-        { "text": "1.0682", "falls": 2 }
+        {
+          "text": "0.9392",
+          "falls": 2
+        },
+        {
+          "text": "1.0682",
+          "falls": 2
+        }
       ]
     },
     {
       "n": 5,
       "name": "borrow",
       "mode": "fork",
-      "label": "under 1.4",
+      "label": "This would take your health factor under 1.4. Borrow less or add stock.",
       "startSeconds": 115,
+      "recorded": [],
       "spoken": [
         "Replay on a copy of Base. The borrow screen stops at a health factor of 1.4 and shows the cost box.",
         "A borrow past the limit is refused, and the page says why."
@@ -101,13 +268,33 @@
       "mode": "fork",
       "label": "The guard is off.",
       "startSeconds": 135,
+      "recorded": [
+        {
+          "source": "run",
+          "run": "stage-2026-12-09-a",
+          "date": "2026-12-09"
+        }
+      ],
       "spoken": [
         "Replay on a copy of Base. A stranger with no rights calls protect and earns a tip of 0.19 USDC.",
         "Then the owner turns the guard off. A further protect is refused, because the rule is off."
       ],
       "numbers": [
-        { "name": "stranger tip in USDC", "text": "0.19", "source": "run" },
-        { "name": "stranger protect transaction on the copy", "text": "0xfd80e39d2dc662c9e0b756e02f265f862412d36cc8c22fd17a9d9b69169320e5", "source": "run", "spoken": false }
+        {
+          "name": "stranger tip in USDC",
+          "text": "0.19",
+          "source": "run",
+          "run": "stage-2026-12-09-a",
+          "key": "strangerTipUsdc"
+        },
+        {
+          "name": "stranger protect transaction on the copy",
+          "text": "0x3856a3ec42d975eb65f996eedbb69cf3e87c3a87169fd37857eb7fea607bb819",
+          "source": "run",
+          "spoken": false,
+          "run": "stage-2026-12-09-a",
+          "key": "strangerProtectTx"
+        }
       ]
     },
     {
@@ -116,6 +303,7 @@
       "mode": "mainnet",
       "label": "Receipt: protect by",
       "startSeconds": 157,
+      "recorded": [],
       "pending": "Fill the spoken line and the transaction after the first real mainnet protect. Until then this beat shows no number.",
       "spoken": [
         "This is the real protect receipt on Basescan. It is a builder test on mainnet."
@@ -128,6 +316,7 @@
       "mode": "mainnet",
       "label": "Repay the rest",
       "startSeconds": 170,
+      "recorded": [],
       "pending": "Fill after the builder repays and withdraws on mainnet. Until then this beat shows no number.",
       "spoken": [
         "Last, the builder repays the rest and withdraws the stock on mainnet."

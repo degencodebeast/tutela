@@ -1,0 +1,28 @@
+{
+  "note": "Where each number in docs/demo/narration.json comes from. Every source names its block and date. All values are fork data, recorded on a copy of Base (a local fork at the pinned block), not on mainnet. web/lib/narration.test.ts checks each narration number against this file.",
+  "sources": {
+    "drill": {
+      "kind": "drill",
+      "file": "docs/drill/drill.json",
+      "block": 62300000,
+      "date": "2026-12-07"
+    },
+    "stage-2026-12-09-a": {
+      "kind": "run",
+      "command": "scripts/demo-stage.sh",
+      "block": 62300000,
+      "date": "2026-12-09",
+      "values": {
+        "guardHfAfterSecondFall": "1.0682",
+        "noGuardHfAfterSecondFall": "0.9392",
+        "debtRepaidUsdc": "807.339592",
+        "stockTakenNvdac": "7.846263",
+        "debtUsdBeforeAfter": "807.23 to 0.00",
+        "collateralUsdBeforeAfter": "1083.14 to 233.27",
+        "liquidationTx": "0x04868ae3dc8ff75437d9d31ec2d669600a0e488f2555fb9c2cdf359afe901378",
+        "strangerTipUsdc": "0.19",
+        "strangerProtectTx": "0x3856a3ec42d975eb65f996eedbb69cf3e87c3a87169fd37857eb7fea607bb819"
+      }
+    }
+  }
+}
