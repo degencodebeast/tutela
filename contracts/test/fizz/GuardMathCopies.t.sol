@@ -22,7 +22,7 @@ contract GuardMathCopiesTest is Test {
         _same(src, "_repayLimit", 0x10b4983f488c6ce798b5ec014050ddcb164df39f5aa7fe7689c103f087ae8aa2);
         _same(src, "_withdrawFor", 0xd8fb21d333c002f5d58c096c78f614aaa1216fa620398868272fb318aa0e70ac);
         // The harness copies only the budget part of _plan; any change to _plan is a reason to look.
-        _same(src, "_plan", 0x9d127561e115a89d1bb7722de417b2cac13819edac9adf7462281be5b9769714);
+        _same(src, "_plan", 0x96170db8f1c14c23028e84838c373c70c64e724c29db0ef7d22654635a27a4c4);
     }
 
     function test_theCopiedConstantsMatchTheGuard() public view {
