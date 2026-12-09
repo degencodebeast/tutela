@@ -16,7 +16,9 @@ a{color:var(--ink);text-decoration:underline}
 a:hover{color:var(--hover)}
 a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .tag{display:inline-block;background:var(--tag-bg);color:var(--tag-ink);font-weight:700;font-size:14px;padding:2px 8px;margin:0 0 16px}
-.note{border:2px solid var(--ink);padding:12px 16px;margin:24px 0}
+code{font-family:ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
+table{border-collapse:collapse;margin:8px 0 16px}
+th,td{border:1px solid var(--line);padding:4px 12px;text-align:left;font-size:16px}
 @media (min-width:720px){main{padding:56px 32px}h1{font-size:34px}}
 `;
 
@@ -29,8 +31,49 @@ function document(title: string, body: string): string {
 
 const REGION_TITLE = "Tutela is not available in your region";
 
+/** Aave's Taker position manager and the stock spoke on Base: the guard-off call goes to the first and names the second. */
+const TAKER = "0x8481204E528735aF2F3391AD98f36E757A56D695";
+const SPOKE = "0x17905Db0e4A3514467539956c084180616AE7B8D";
+const RESERVE_IDS: ReadonlyArray<readonly [string, number]> = [
+  ["AAPLc", 0], ["AMZNc", 1], ["GOOGLc", 2], ["METAc", 3], ["MSFTc", 4], ["NVDAc", 5], ["TSLAc", 6], ["SPCXc", 8],
+];
+
+/**
+ * The no-site guard-off steps: one call from the borrower's wallet that sets the guard's withdraw allowance to 0, after
+ * which every protect is refused (fork test: test_guardOffWithNoSite_takerApproveWithdrawZero_protectIsRefused).
+ * `guard` is the mainnet guard address; null until it is deployed, and the spender then reads "Not deployed yet".
+ */
+function guardOffSteps(guard: string | null): string {
+  if (guard !== null && !/^0x[0-9a-fA-F]{40}$/.test(guard)) throw new Error("the guard must be an address");
+  const spender =
+    guard === null
+      ? "<strong>Not deployed yet.</strong> The guard is not on Base mainnet yet, so there is nothing to turn off. Its address appears here when it is."
+      : `<code>${guard}</code>`;
+  const rows = RESERVE_IDS.map(([stock, id]) => `<tr><td>${stock}</td><td>${id}</td></tr>`).join("\n");
+  return `<h2>Turn the guard off without this site</h2>
+<p>The block covers this site, not the chain. If you have a guard, you can turn it off with one call from the wallet that holds the loan, for example on Basescan. The guard then cannot withdraw your stock, and every protect is refused.</p>
+<ol>
+<li>Contract: Aave's TakerPositionManager on Base, <code>${TAKER}</code>.</li>
+<li>Function: <code>approveWithdraw(address spoke, uint256 reserveId, address spender, uint256 amount)</code>.</li>
+<li>Arguments:
+<ul>
+<li><code>spoke</code>: <code>${SPOKE}</code></li>
+<li><code>reserveId</code>: the reserve id of your guarded stock, from the table below</li>
+<li><code>spender</code>: ${spender}</li>
+<li><code>amount</code>: <code>0</code></li>
+</ul></li>
+</ol>
+<table>
+<thead><tr><th>Stock</th><th>Reserve id</th></tr></thead>
+<tbody>
+${rows}
+</tbody>
+</table>
+<p>The rule stays stored in the guard, but with an allowance of 0 it cannot act. Do not use <code>setUserPositionManager</code> to remove the Taker for this: other apps that use the Taker for your loan stop working too.</p>`;
+}
+
 /** The "unconfirmed" texts never claim the visitor is in a closed place. */
-export function regionPageHtml(reason: BlockReason): string {
+export function regionPageHtml(reason: BlockReason, guard: string | null = null): string {
   const lead = {
     unconfirmed:
       "<h1>We could not confirm your location</h1>\n<p>Tutela is not available in your region unless we can confirm where you are. Reload the page, or turn off a VPN or proxy, and try again.</p>",
@@ -42,9 +85,7 @@ export function regionPageHtml(reason: BlockReason): string {
     REGION_TITLE,
     `${lead}
 <p>Read the <a href="/terms">Terms</a>.</p>
-<h2>Turn the guard off without this site</h2>
-<p>The block covers this site, not the chain. If you have a guard, you can turn it off with a direct wallet call.</p>
-<p class="note"><strong>Placeholder.</strong> The exact steps are not written yet. A later ticket adds them from the fork test. Do not follow any other steps for this.</p>`,
+${guardOffSteps(guard)}`,
   );
 }
 
