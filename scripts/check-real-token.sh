@@ -22,6 +22,9 @@ if [ "$#" -lt 1 ] || [ -z "${GUARD_RPC_URL:-}" ]; then
   echo "usage: GUARD_RPC_URL=<Base node> scripts/check-real-token.sh <borrower>..." >&2
   exit 2
 fi
+for B in "$@"; do
+  if ! [[ "$B" =~ ^0x[0-9a-fA-F]{40}$ ]]; then echo "not an address: $B" >&2; exit 2; fi
+done
 R="$GUARD_RPC_URL"
 SPOKE=0x17905Db0e4A3514467539956c084180616AE7B8D
 GIVER=0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08
@@ -52,7 +55,6 @@ below_min="$(cast calldata 'RepayBelowMinimum(uint256,uint256)' 0 "$REPAY")"
 
 fail=0
 for B in "$@"; do
-  if ! [[ "$B" =~ ^0x[0-9a-fA-F]{40}$ ]]; then echo "not an address: $B" >&2; exit 2; fi
   base="$(cast index address "$B" 21)"
   slot() { cast to-uint256 "$(echo "$(cast to-dec "$base") + $1" | BC_LINE_LENGTH=0 bc)"; }
   rule="$(jq -n --arg s0 "$(slot 0)" --arg s1 "$(slot 1)" --arg s2 "$(slot 2)" --arg s3 "$(slot 3)" \
