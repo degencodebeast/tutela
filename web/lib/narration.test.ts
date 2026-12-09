@@ -16,7 +16,7 @@ type Num = {
   spoken?: boolean;
   drill?: { path: string; kind: "wad4" | "units"; decimals?: number; places?: number; raw?: boolean };
 };
-type Beat = { n: number; name: string; mode: "fork" | "mainnet"; label: string; startSeconds: number; spoken: string[]; numbers: Num[]; pending?: string };
+type Beat = { n: number; name: string; mode: "fork" | "mainnet"; label: string; startSeconds: number; spoken: string[]; numbers: Num[]; pending?: string; compares?: { text: string; falls: number }[] };
 type Timeline = {
   forkTag: string;
   forkBlock: number;
@@ -122,6 +122,22 @@ describe("narration timeline", () => {
       const allowed = new Set([...timeline.fixedNumbers, ...b.numbers.filter((x) => x.spoken !== false).flatMap((x) => tokens(x.text))]);
       for (const t of tokens(said)) expect(allowed.has(t), `beat ${b.n} says an unnamed number ${t}`).toBe(true);
     }
+  });
+
+  it("compares health factors only at the same fall count, and beat 4 makes that comparison", () => {
+    for (const b of timeline.beats.filter((x) => x.compares)) {
+      const said = b.spoken.join(" ");
+      expect(b.compares!.length, `beat ${b.n} compares two or more`).toBeGreaterThanOrEqual(2);
+      expect(new Set(b.compares!.map((c) => c.falls)).size, `beat ${b.n} names one fall count for every compared health factor`).toBe(1);
+      for (const c of b.compares!) {
+        expect(said, `beat ${b.n} says ${c.text}`).toContain(c.text);
+        expect(b.numbers.some((n) => n.text === c.text), `${c.text} is a named number`).toBe(true);
+      }
+    }
+    const beat4 = timeline.beats.find((b) => b.n === 4)!;
+    expect(beat4.compares, "beat 4 compares the loan with and without the guard").toBeDefined();
+    expect(beat4.spoken.join(" "), "beat 4 names the fall count").toContain("two falls");
+    expect(beat4.spoken.join(" "), "beat 4 does not set the one-fall receipt value against the two-fall value").not.toContain("1.2567");
   });
 
   it("keeps hashes out of the spoken lines", () => {

@@ -65,9 +65,9 @@
       "startSeconds": 85,
       "spoken": [
         "Replay on a copy of Base. This is the same loan and the same two falls, with no guard.",
-        "The health factor is 0.9392, under 1.00. A liquidator calls Aave.",
+        "After the two falls the health factor is 0.9392, under 1.00. A liquidator calls Aave.",
         "The page says Liquidated. The debt repaid is 807.339604 USDC. The stock taken is 7.846263 NVDAc.",
-        "The loan with the guard was at 1.2567 after the guard acted. The guard cannot save every loan: a fast fall can still win, and the risk list says when."
+        "With the guard, the same two falls left the loan at 1.0682. The guard cannot save every loan: a fast fall can still win, and the risk list says when."
       ],
       "numbers": [
         { "name": "health factor without the guard", "text": "0.9392", "source": "run" },
@@ -76,7 +76,11 @@
         { "name": "debt in USD before and after", "text": "807.23 to 0.00", "source": "run", "spoken": false },
         { "name": "collateral in USD before and after", "text": "1083.14 to 233.27", "source": "run", "spoken": false },
         { "name": "liquidation transaction on the copy", "text": "0x55ddd720371ce765fca54c79abb0a79faeb167111a96dec90f959f10749f929c", "source": "run", "spoken": false },
-        { "name": "health factor of the protected loan", "text": "1.2567", "source": "drill", "drill": { "path": "protect.receipt.healthFactorAfter", "kind": "wad4" } }
+        { "name": "health factor of the protected loan after two falls", "text": "1.0682", "source": "run" }
+      ],
+      "compares": [
+        { "text": "0.9392", "falls": 2 },
+        { "text": "1.0682", "falls": 2 }
       ]
     },
     {
