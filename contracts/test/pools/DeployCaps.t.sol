@@ -314,10 +314,14 @@ contract DeployCapsForkTest is FloorFork {
         uint128 liquidity = IPoolLiquidity(address(_pool(stock))).liquidity();
         uint256 stockIn = seller.sell(ISellerPool(address(_pool(stock))), 100e6, type(uint256).max);
         (uint160 sqrtAfter,,,,,) = IPoolPrice(address(_pool(stock))).slot0();
+        uint128 liquidityAfter = IPoolLiquidity(address(_pool(stock))).liquidity();
         uint256 netIn = Math.mulDiv(liquidity, sqrtAfter - sqrtBefore, 1 << 96, Math.Rounding.Ceil);
         uint256 paidPpm = (stockIn - netIn) * 1e6 / netIn;
         console.log("  fee set / fee a sale paid, ppm of net input", feePpm, paidPpm);
+        console.log("  pool liquidity before / after the probe sale", liquidity, liquidityAfter);
         vm.revertToState(snapshot); // the fee set goes back with the state; each later try sets its own
+        // The paid fee is measured with the liquidity before the sale: only true when the sale stays in one tick range.
+        assertEq(liquidityAfter, liquidity, "the probe sale stayed in one tick range");
         assertApproxEqAbs(paidPpm, feePpm * 1e6 / (1e6 - feePpm), 10, "a sale pays the fee set");
     }
 
