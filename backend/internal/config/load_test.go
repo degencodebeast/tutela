@@ -140,3 +140,49 @@ func TestLoad_configVarSetButEmpty_isRefusedWithAClearMessage(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// writeMainnet writes a mainnet config with a guard deployment and, when abiPath is not empty, the guardAbi key naming
+// it. The ABI file itself is written only when abiBody is not empty.
+func writeMainnet(t *testing.T, abiKey, abiPath, abiBody string) string {
+	t.Helper()
+	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
+	root := t.TempDir()
+	must := func(p, body string) {
+		full := filepath.Join(root, p)
+		_ = os.MkdirAll(filepath.Dir(full), 0o755)
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	abiField := ""
+	if abiKey != "" {
+		abiField = `,"guardAbi":"` + abiPath + `"`
+	}
+	must("config/tutela.mainnet.json", `{"mode":"mainnet","chainId":8453,"aave":{"spoke":"0x17905Db0e4A3514467539956c084180616AE7B8D"},"deployment":"config/deployments/mainnet.json"`+abiField+`}`)
+	must("config/deployments/mainnet.json", `{"guard":"0x00000000000000000000000000000000000000AA","deployBlock":77}`)
+	if abiBody != "" {
+		must(abiPath, abiBody)
+	}
+	return root
+}
+
+// A deployment with no guardAbi key started before and failed later with 502 on the guard routes: Load refuses it.
+func TestLoad_deploymentWithoutGuardAbiKey_isRefusedAtStartWithAClearMessage(t *testing.T) {
+	for name, root := range map[string]string{
+		"no key":    writeMainnet(t, "", "", ""),
+		"empty key": writeMainnet(t, "guardAbi", "", ""),
+	} {
+		_, err := config.Load(root)
+		if err == nil || !strings.Contains(err.Error(), "config names a guard deployment but no guardAbi") {
+			t.Errorf("%s: want the no-guardAbi refusal, got %v", name, err)
+		}
+	}
+}
+
+// The f.Deployment branch reads the ABI file it names: a missing file stops Load and names the guard ABI.
+func TestLoad_deploymentWithMissingAbiFile_isRefusedNamingTheGuardAbi(t *testing.T) {
+	_, err := config.Load(writeMainnet(t, "guardAbi", "config/abi/missing.json", ""))
+	if err == nil || !strings.Contains(err.Error(), "guard ABI") || !strings.Contains(err.Error(), "missing.json") {
+		t.Fatalf("want a guard ABI error naming the file, got %v", err)
+	}
+}
