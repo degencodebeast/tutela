@@ -387,3 +387,34 @@ Owner: the weekend line. Tests: `backend/internal/weekend/` and `backend/interna
 | The feed age limit is min(3 x the largest gap, 25 h) = min(259,260 s, 90,000 s) = 25 h (90,000 s), the named setting `MaxFeedAge` in `backend/internal/weekend/feed.go` (2026-12-09; it was 156,690 s from the 120-round window). Past it the Chainlink estimate is not used and the stock shows "no weekend estimate for this stock". | `TestMaxFeedAge_isTheSmallerOfThreeTimesTheLargestGapAnd25Hours`, `TestFeedPrices_refusesAnAnswer26HoursOld` |
 | Aave's own stock prices are not on 24/7 feeds (2026-12-09, block 68,179,370, read only). For each stock reserve, `ORACLE().getReserveSource(r)` on the spoke is the same Chainlink proxy as in `backend/internal/gap/gap-history.json`, with the same current aggregator, and its `description()` has no "(24/7)": "Coinbase AAPL", "Coinbase AMZN", "Coinbase GOOGL", "Coinbase META", "Coinbase MSFT", "Coinbase NVDA", "Coinbase TSLA", "Coinbase SPCX". Over the same two weeks each of these paused every weekend: largest gaps 173,356 s to 207,749 s, each from Friday or early Saturday UTC to Monday 01:00 UTC; AAPL, GOOGL, MSFT, NVDA and TSLA had no Saturday update, AMZN, META and SPCX one or two in the first hour of Saturday UTC (Friday evening in New York). | `cast call` and `cast logs` on Base mainnet, 2026-12-09 |
 | Anvil's next block takes the real clock while the pinned block is old, so on a fork that has mined a block the feed answers look about a week old. The fork test measures the age from the pinned block's time. | block timestamps on the fork |
+
+## Before the mainnet deploy
+
+Owner: the early mainnet checks. Reads of Base mainnet only (`cast call`, `cast logs`, `eth_simulateV1`); nothing sent or
+signed. Simulation runs give each block's calls with `validation: false` and a zero base fee.
+
+### The real token through the built guard (eth_simulateV1)
+
+Read 2026-12-09, latest Base block 68,185,227 (borrower 1) and 68,185,313 (borrower 2). The guard is the Foundry build of
+this repository (runtime code keccak 0xdc905e06...cbe6, as under Deploy and walking path), deployed inside the
+simulation with the real pools, a test fee recipient and owner, and caps of 1,000,000 USDC. Two real plain-wallet
+borrowers with NVDAc collateral and USDC debt. Block 1: deploy; the borrower approves the Giver and the Taker
+(`spoke.setUserPositionManager`) and gives the guard a Taker allowance of 1 NVDAc (`approveWithdraw`). Block 2: a rule
+written into the guard's storage (trigger 10, target 20, NVDAc; slot 21 as in `fork.ArmGuard`, because a real
+borrower's setup signature cannot be made), then `protect(borrower, false, 5 USDC)` from a separate caller. Block 3: the
+no-site guard-off call, then protect again. The real NVDAc token runs on the node; no stand-in.
+
+| Check | Borrower 1 | Borrower 2 |
+| --- | --- | --- |
+| Every call of blocks 1 and 2 succeeded | yes | yes |
+| USDC debt | 600.142872 to 595.142872 | 100.020080 to 95.020080 |
+| NVDAc supplied | 2.82869163 to 2.79096591 | 0.53841520 to 0.50065868 |
+| Health factor (preview before, Aave after) | 2.4708 to 2.4856 | 2.3660 to 2.4528 |
+| NVDAc transfer logs in the protect | 5: Taker to the guard 0.03862320, guard to the pool 0.03772572, guard to the Giver 0.00089748 and the Giver to the hub (the unsold rest back), and the Taker withdraw from the hub | 5 |
+| Fee and tip (a cut call of 5 USDC: the share, no minimum tip) | 0.005000 and 0.005000 USDC | same shape |
+| Guard balance after (USDC, NVDAc) | 0, 0 | 0, 0 |
+| PolicyRegistry `isAuthorized(5, guard)` | true | true |
+| Guard off with no site: `approveWithdraw(spoke, 5, guard, 0)` on the Taker from the borrower, then `withdrawAllowance` reads 0 and protect reverts `RepayBelowMinimum(0, 5000000)` | yes | yes |
+
+- Block 68,185,382: all 8 stock tokens have transfer policy 5 for the sender and the receiver (`policyId(TRANSFER_SENDER_POLICY())`, `policyId(TRANSFER_RECEIVER_POLICY())`), and the CL factory's `getPool(stock, USDC, 10)` returns the same 8 pools as under Pools. Pool USDC sides then: AAPLc 162,944; AMZNc 779,414; GOOGLc 620,506; METAc 609,379; MSFTc 144,124; NVDAc 544,178; TSLAc 129,985; SPCXc 364,887 (whole USDC).
+- So the guard-off call on the region page and in README (Taker `approveWithdraw(spoke, reserveId, guard, 0)`) works on mainnet data with the real token: the allowance becomes 0 and protect is refused.
