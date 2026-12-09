@@ -109,6 +109,9 @@ func Load(root string) (Config, error) {
 		if err := readJSON(filepath.Join(root, f.Deployment), &d); err != nil {
 			return Config{}, fmt.Errorf("guard deployment (run scripts/deploy-fork.sh): %w", err)
 		}
+		if f.GuardABI == "" {
+			return Config{}, fmt.Errorf("config names a guard deployment but no guardAbi (%s)", rel)
+		}
 		if guardABI, err = loadABI(filepath.Join(root, f.GuardABI)); err != nil {
 			return Config{}, fmt.Errorf("guard ABI: %w", err)
 		}
