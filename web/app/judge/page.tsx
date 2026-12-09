@@ -1,6 +1,8 @@
 import { ForkLabel } from "../ForkLabel";
 import { SiteHeader } from "../SiteHeader";
+import { DrillReplay } from "./DrillReplay";
 import { JudgeContent } from "./JudgeContent";
+import { drillView } from "@/lib/drillView";
 import { judgeView } from "@/lib/judgeView";
 import { readJudgeSources } from "@/lib/judgeSources";
 
@@ -17,6 +19,7 @@ export default async function JudgePage() {
       <main className="t-main t-judge">
         <ForkLabel />
         <JudgeContent view={judgeView(values)} repoUrl={repoUrl} />
+        <DrillReplay view={drillView(values)} />
       </main>
     </div>
   );

@@ -21,5 +21,14 @@ test("the judge page shows every README row, each label, and links that resolve"
   }
   for (const href of hrefs) expect(href, "no placeholder link").toMatch(/^(\/|https:\/\/)\S+$/);
 
+  // Replay the drill, one step at a time, to the receipt.
+  await expect(page.getByText("recorded on a Base mainnet fork at block 62,300,000")).toBeVisible();
+  await expect(page.getByText("Step 1 of 5")).toBeVisible();
+  for (let i = 2; i <= 5; i++) {
+    await page.getByRole("button", { name: "Next step" }).click();
+    await expect(page.getByText(`Step ${i} of 5`)).toBeVisible();
+  }
+  await expect(page.getByText("Health factor after")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next step" })).toBeDisabled();
   await page.screenshot({ path: "../logs/judge-page.png", fullPage: true });
 });
