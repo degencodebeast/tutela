@@ -346,23 +346,31 @@ contract DeployCapsForkTest is FloorFork {
 
     /// The fee set is the fee a sale pays: a 100 USDC sale inside one tick range, on a copy of the state, pays `feePpm`
     /// of its net stock input (as ChargedFee.t.sol measures it). Without this the fee search could move only what the
-    /// guard reads.
+    /// guard reads. The net input is liquidity x price move, true only inside one tick range: a probe sale that crosses
+    /// a tick (the pool liquidity changes) is not measured, and the next probe starts past that tick (at most 5).
     function _chargedFeeIsTheFeeSet(uint256 stock, uint256 feePpm) internal {
         uint256 snapshot = vm.snapshotState();
         _setPoolFee(stock, feePpm);
         ExactOutputSeller seller = new ExactOutputSeller();
-        (uint160 sqrtBefore,,,,,) = IPoolPrice(address(_pool(stock))).slot0();
-        uint128 liquidity = IPoolLiquidity(address(_pool(stock))).liquidity();
-        uint256 stockIn = seller.sell(ISellerPool(address(_pool(stock))), 100e6, type(uint256).max);
-        (uint160 sqrtAfter,,,,,) = IPoolPrice(address(_pool(stock))).slot0();
-        uint128 liquidityAfter = IPoolLiquidity(address(_pool(stock))).liquidity();
-        uint256 netIn = Math.mulDiv(liquidity, sqrtAfter - sqrtBefore, 1 << 96, Math.Rounding.Ceil);
-        uint256 paidPpm = (stockIn - netIn) * 1e6 / netIn;
+        address pool = address(_pool(stock));
+        uint256 paidPpm;
+        uint256 probes;
+        bool measured;
+        while (!measured && probes < 5) {
+            (uint160 sqrtBefore,,,,,) = IPoolPrice(pool).slot0();
+            uint128 liquidity = IPoolLiquidity(pool).liquidity();
+            uint256 stockIn = seller.sell(ISellerPool(pool), 100e6, type(uint256).max);
+            ++probes;
+            (uint160 sqrtAfter,,,,,) = IPoolPrice(pool).slot0();
+            if (IPoolLiquidity(pool).liquidity() != liquidity) continue; // crossed a tick
+            uint256 netIn = Math.mulDiv(liquidity, sqrtAfter - sqrtBefore, 1 << 96, Math.Rounding.Ceil);
+            paidPpm = (stockIn - netIn) * 1e6 / netIn;
+            measured = true;
+        }
         console.log("  fee set / fee a sale paid, ppm of net input", feePpm, paidPpm);
-        console.log("  pool liquidity before / after the probe sale", liquidity, liquidityAfter);
+        console.log("  probe sales (those that crossed a tick are not measured)", probes);
         vm.revertToState(snapshot); // the fee set goes back with the state; each later try sets its own
-        // The paid fee is measured with the liquidity before the sale: only true when the sale stays in one tick range.
-        assertEq(liquidityAfter, liquidity, "the probe sale stayed in one tick range");
+        assertTrue(measured, "a probe sale stayed in one tick range");
         assertApproxEqAbs(paidPpm, feePpm * 1e6 / (1e6 - feePpm), 10, "a sale pays the fee set");
     }
 
