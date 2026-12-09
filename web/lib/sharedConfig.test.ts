@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import forkFile from "../../config/tutela.json";
+import { builderCodeSuffix } from "./builderCode";
 import { CONFIGS, parseSharedConfig, readSharedConfig, selectConfigPath } from "./sharedConfig";
 
 const savedConfig = process.env.TUTELA_CONFIG;
@@ -106,5 +107,21 @@ describe("waitlistUrl in the shared config", () => {
 
   it("refuses a bad link, so the start check stops the server", () => {
     expect(() => parseSharedConfig(forkWith((c) => { c.waitlistUrl = "http://tally.so/r/Qz81mN"; }), "config/tutela.json")).toThrow("waitlistUrl");
+  });
+});
+
+describe("the mainnet Builder Code", () => {
+  it("refuses a mainnet config that carries the marked test Builder Code", () => {
+    const mainnet: Record<string, unknown> = structuredClone(CONFIGS["config/tutela.mainnet.json"]);
+    mainnet.builderCode = { value: "bc_tutela_test", isTestValue: true };
+    expect(() => parseSharedConfig(mainnet, "config/tutela.mainnet.json")).toThrow("test Builder Code");
+  });
+
+  it("the page loads the registered code from the mainnet config, and its write suffix carries it", async () => {
+    process.env.TUTELA_CONFIG = "config/tutela.mainnet.json";
+    const config = await readSharedConfig();
+    expect(config.builderCode).toEqual({ value: "bc_kly0e8ts", isTestValue: false });
+    const hex = [..."bc_kly0e8ts"].map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+    expect(builderCodeSuffix(config.builderCode.value)).toBe(`0x${hex}0b0080218021802180218021802180218021`);
   });
 });

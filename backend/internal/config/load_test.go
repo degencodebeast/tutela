@@ -186,3 +186,34 @@ func TestLoad_deploymentWithMissingAbiFile_isRefusedNamingTheGuardAbi(t *testing
 		t.Fatalf("want a guard ABI error naming the file, got %v", err)
 	}
 }
+
+// A mainnet config may never carry the fork's marked test Builder Code: the keeper and the page would attribute every
+// mainnet call to a code nobody registered. Load refuses it at start.
+func TestLoad_mainnetConfigWithTestBuilderCode_isRefused(t *testing.T) {
+	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"mode":"mainnet","chainId":8453,"aave":{"spoke":"0x17905Db0e4A3514467539956c084180616AE7B8D"},` +
+		`"builderCode":{"value":"bc_tutela_test","isTestValue":true}}`
+	if err := os.WriteFile(filepath.Join(root, "config/tutela.mainnet.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := config.Load(root)
+	if err == nil || !strings.Contains(err.Error(), "test Builder Code") {
+		t.Fatalf("Load = %v, want a refusal naming the test Builder Code", err)
+	}
+}
+
+// The committed mainnet config carries the registered Builder Code, not the test value.
+func TestLoad_committedMainnetConfig_carriesTheRegisteredBuilderCode(t *testing.T) {
+	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
+	cfg, err := config.Load(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BuilderCode.Value != "bc_kly0e8ts" || cfg.BuilderCode.IsTestValue {
+		t.Fatalf("mainnet Builder Code %+v, want bc_kly0e8ts, not a test value", cfg.BuilderCode)
+	}
+}
