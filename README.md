@@ -174,6 +174,7 @@ Method: all 47 liquidations on Aave V4's stock market on Base, blocks 51,478,830
   - 6 fell below the floor in one move;
   - 3 came from the borrower's own action (a borrow or a collateral withdraw) seconds before the liquidation.
 - A fast price jump can skip past the floor. When that happens, the guard does not sell, and the liquidation goes ahead.
+- The guard does not sell when the pool fee is 2.5% or more. Aerodrome raises its fee when prices move fast, up to 5%. In a very fast drop the guard can wait until the fee falls, and the loan can be liquidated in that time. Below 2.5%, a higher fee leaves less room for price impact, so the keeper sells smaller slices. On 2026-12-09, with the pool at the oracle price, a full-cap slice still filled up to a pool fee of 0.18% (AAPLc) to 2.19% (MSFTc). For TSLAc the full cap did not fill even at a normal fee, so the keeper sold smaller slices. See FORK_FACTS.
 - The loans were small (median debt 21.31 USD), so the dollar totals are small. They say nothing about larger loans.
 
 ## Stated limits
