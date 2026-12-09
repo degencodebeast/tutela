@@ -258,6 +258,38 @@ contract DeployCapsForkTest is FloorFork {
         _feeCase(8, "SPCXc");
     }
 
+    /// The charged-fee check must hold when the pool price sits just before an initialized tick, so that a 100 USDC
+    /// probe sale crosses it (what made the TSLAc fee case fail at Base block 68,295,535: liquidity changed inside
+    /// the probe, and the fee was measured with the liquidity before it).
+    function test_chargedFee_probeNextToATick_tslac() public {
+        uint256 stock = 6;
+        _guardedLoanAtTheOracle(stock); // the same setup as the fee case
+        // The fee first: measured on the fork, a fee set after the move in the same block reads 158 (the fee the
+        // move's swaps ran at), and in the next block the dynamic part adds to it.
+        _setPoolFee(stock, 20_000);
+        _moveNextToATick(stock);
+        _chargedFeeIsTheFeeSet(stock, 20_000);
+    }
+
+    /// Moves the pool price to the last point before a 100 USDC sale step crosses an initialized tick.
+    function _moveNextToATick(uint256 stock) internal {
+        address pool = address(_pool(stock));
+        uint256 snapshot = vm.snapshotState();
+        ExactOutputSeller seller = new ExactOutputSeller();
+        uint160 start;
+        for (uint256 i; i < 300 && start == 0; ++i) {
+            (uint160 sqrtBefore,,,,,) = IPoolPrice(pool).slot0();
+            uint128 liquidity = IPoolLiquidity(pool).liquidity();
+            seller.sell(ISellerPool(pool), 100e6, type(uint256).max);
+            if (IPoolLiquidity(pool).liquidity() != liquidity) start = sqrtBefore;
+        }
+        vm.revertToState(snapshot);
+        assertGt(start, 0, "a tick is crossed within 30,000 USDC of sales");
+        mover.moveTo(_pool(stock), start);
+        (uint160 sqrtNow,,,,,) = IPoolPrice(pool).slot0();
+        assertEq(sqrtNow, start, "the pool price is next to the tick");
+    }
+
     function _feeCase(uint256 stock, string memory name) internal {
         uint256 cap = new DeployMainnet().sliceCaps()[stock];
         _guardedLoanAtTheOracle(stock);
