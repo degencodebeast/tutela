@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { amountText } from "./receiptView";
+import { figure, type FigureKind } from "./demoFigures";
 
 // The demo narration timeline (docs/demo/narration.json) is checked against its sources, never against a copy:
 // the beat order against the demo contract, the labels against the page code and the staging spec, the fork tag against the
@@ -16,13 +16,14 @@ type Num = {
   text: string;
   source: "drill" | "run";
   spoken?: boolean;
-  drill?: { path: string; kind: "wad4" | "units"; decimals?: number; places?: number; raw?: boolean };
+  drill?: { path: string; figure?: FigureKind; raw?: boolean };
   run?: string;
   key?: string;
+  figure?: FigureKind;
 };
 type Recorded = { source: "drill" | "run"; run?: string; date: string };
 type Beat = { n: number; name: string; mode: "fork" | "mainnet"; label: string; startSeconds?: number; recorded: Recorded[]; spoken: string[]; numbers: Num[]; pending?: string; extra?: boolean; durationSeconds?: number; caption?: string; compares?: { text: string; falls: number }[] };
-type Source = { kind: "drill" | "run"; command?: string; file?: string; block: number; date: string; values?: Record<string, string> };
+type Source = { kind: "drill" | "run"; command?: string; file?: string; block: number; date: string; values?: Record<string, string>; raw?: Record<string, string> };
 type Timeline = {
   forkTag: string;
   forkBlock: number;
@@ -70,14 +71,14 @@ function drillValue(p: string): string {
   const v = p.split(".").reduce<unknown>((acc, k) => (acc as Record<string, unknown>)[k], drill);
   return String(v);
 }
+// A spoken figure is what the page shows, derived from the recorded raw value with the page's own formatter (web/lib/demoFigures.ts).
 function fromDrill(d: NonNullable<Num["drill"]>): string {
   const v = drillValue(d.path);
-  if (d.raw) return v;
-  // A spoken health factor is what the page shows: the wad floored to two decimals. The page rule is FormatHealthFactor in
-  // backend/internal/loan/loan.go; amountText (the page's TypeScript cut, never rounded up) mirrors it and is imported, not copied.
-  if (d.kind === "wad4") return amountText(BigInt(v), 18, 2);
-  return (Number(BigInt(v)) / 10 ** (d.decimals ?? 0)).toFixed(d.places ?? 2);
+  return d.raw ? v : figure(d.figure!, v);
 }
+
+// NARRATION_RUN names the staging run to check against (default: each number's own committed run).
+const runOf = (n: Num) => process.env.NARRATION_RUN ?? n.run ?? "";
 
 const tokens = (s: string) => s.match(/0x[0-9a-fA-F]+|\d+(?:[.-]\d+)*/g) ?? [];
 
@@ -171,6 +172,15 @@ describe("narration timeline", () => {
     }
   });
 
+  it("derives every spoken health factor and every USDC or NVDAc amount from a raw value, never from typed text", () => {
+    const nums = timeline.beats.flatMap((b) => b.numbers.filter((n) => n.spoken !== false));
+    for (const n of nums) {
+      const want: FigureKind | null = /health factor/.test(n.name) ? "hf" : /in USDC/.test(n.name) ? "usdc" : /in NVDAc/.test(n.name) ? "nvdac" : null;
+      if (want === null) continue;
+      expect(n.figure ?? n.drill?.figure, `${n.name} is derived as ${want}`).toBe(want);
+    }
+  });
+
   it("records every run in docs/demo/runs.json with its id, the fork block and a date", () => {
     for (const [id, src] of Object.entries(recorded.sources)) {
       expect(id, "an id").toMatch(/^[a-z0-9][a-z0-9-]*$/);
@@ -187,10 +197,15 @@ describe("narration timeline", () => {
     expect(runNums.length).toBeGreaterThanOrEqual(8);
     for (const n of runNums) {
       expect(n.drill, `${n.name} has no drill path`).toBeUndefined();
-      const src = recorded.sources[n.run ?? ""];
+      const src = recorded.sources[runOf(n)];
       expect(src?.kind, `${n.name} names a recorded run`).toBe("run");
       expect(n.key, `${n.name} names its key in that run`).toBeTruthy();
-      expect(n.text, `${n.name} equals ${n.run}.${n.key}`).toBe(src!.values![n.key!]);
+      if (n.figure) {
+        expect(src!.raw?.[n.key!], `${n.name} has a raw value in ${runOf(n)}`).toBeDefined();
+        expect(n.text, `${n.name} is the page figure of ${runOf(n)}.${n.key}`).toBe(figure(n.figure, src!.raw![n.key!]!));
+      } else {
+        expect(n.text, `${n.name} equals ${runOf(n)}.${n.key}`).toBe(src!.values![n.key!]);
+      }
     }
   });
 
@@ -200,7 +215,7 @@ describe("narration timeline", () => {
       const named = new Set(b.recorded.map((r) => (r.source === "run" ? `run:${r.run}` : "drill")));
       expect(named, `beat ${b.n} names exactly the sources of its numbers`).toEqual(used);
       for (const r of b.recorded) {
-        const src = recorded.sources[r.source === "run" ? r.run ?? "" : "drill"];
+        const src = recorded.sources[r.source === "run" ? process.env.NARRATION_RUN ?? r.run ?? "" : "drill"];
         expect(src?.kind, `beat ${b.n} ${r.source}`).toBe(r.source);
         expect(r.date, `beat ${b.n} date for ${r.source}`).toBe(src!.date);
       }

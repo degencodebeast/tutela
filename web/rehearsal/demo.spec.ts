@@ -4,9 +4,11 @@ import path from "node:path";
 import { expect } from "@playwright/test";
 import { test } from "../e2e/capture";
 import { installWallet } from "../e2e/wallet";
+import { readFileSync } from "node:fs";
 import { amountText } from "../lib/receiptView";
+import { figure } from "../lib/demoFigures";
 import {
-  LOGS, CONSENT, chain, keeperOnce, minedHash, receiptsOf, wadToText, hfNumber, units, endsWithBuilderCode, expectForkTag,
+  LOGS, CONSENT, chain, keeperOnce, minedHash, receiptsOf, hfNumber, endsWithBuilderCode, expectForkTag,
   openLoan, connectWallet, runSetup, pageWrites, type Snap, type Liquidation,
 } from "./helpers";
 
@@ -20,6 +22,15 @@ const ACCOUNT_SECOND = (process.env.REHEARSAL_ACCOUNT_SECOND ?? "") as `0x${stri
 const ACCOUNT_BORROW = (process.env.REHEARSAL_ACCOUNT_BORROW ?? "") as `0x${string}`;
 const NARRATION = path.join(LOGS, "demo-narration.txt");
 const FALL_BPS = "1500"; // each of the two legs of the fall, in basis points
+const RUN_RECORD = path.join(LOGS, "demo-run.json");
+
+// Every spoken figure is written the way the page writes it (web/lib/demoFigures.ts): a health factor cut to two decimals, an amount in
+// the receipt's own format. The raw value of each one is kept in the run record, so the narration test derives the same text from it.
+const hf = (wad: string) => figure("hf", wad);
+const usdc = (v: string) => figure("usdc", v);
+const nvdac = (v: string) => figure("nvdac", v);
+const raw: Record<string, string> = {};
+const values: Record<string, string> = {};
 
 const say = (line: string) => {
   appendFileSync(NARRATION, `${line}\n`);
@@ -96,10 +107,11 @@ test("beat 3: the fall, the time jump, the protect and the receipt", async ({ pa
   chain("fall", "-bps", FALL_BPS, "-borrower", l1);
   const second = chain<Snap>("warp", "-seconds", "150", "-borrower", l1);
   expect(hfNumber(second.healthFactor!), "with the guard, the loan survives both legs").toBeGreaterThan(1.0);
-  say(`Step 3: stock fell ${Number(FALL_BPS) / 100}%. Health factor ${wadToText(before.healthFactor!)} then ${wadToText(fell.healthFactor!)} under the 1.15 trigger.`);
-  say(`Step 3: the guard protected. Repaid ${units(f.repay!, 6)} USDC. Sold ${units(f.stockSold!, 8, 6)} NVDAc. Tip ${units(f.tip!, 6)} USDC.`);
-  say(`Step 3: health factor before ${wadToText(f.healthFactorBefore!)}, after ${wadToText(f.healthFactorAfter!)}. Transaction ${hash}.`);
-  say(`Step 3: stock fell ${Number(FALL_BPS) / 100}% again. With the guard the health factor is ${wadToText(second.healthFactor!)}: not liquidated.`);
+  raw.guardHfAfterSecondFall = second.healthFactor!;
+  say(`Step 3: stock fell ${Number(FALL_BPS) / 100}%. Health factor ${hf(before.healthFactor!)} then ${hf(fell.healthFactor!)} under the 1.15 trigger.`);
+  say(`Step 3: the guard protected. Repaid ${usdc(f.repay!)} USDC. Sold ${nvdac(f.stockSold!)} NVDAc. Tip ${usdc(f.tip!)} USDC.`);
+  say(`Step 3: health factor before ${hf(f.healthFactorBefore!)}, after ${hf(f.healthFactorAfter!)}. Transaction ${hash}.`);
+  say(`Step 3: stock fell ${Number(FALL_BPS) / 100}% again. With the guard the health factor is ${hf(second.healthFactor!)}: not liquidated.`);
 });
 
 test("beat 4: the same loan, the same fall, no guard: a real liquidation", async ({ page }) => {
@@ -149,10 +161,16 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   const repaidUsdc = Number(BigInt(lq.debtRepaid)) / 1e6;
   expect(Math.abs(repaidUsdc - Number(lq.debtUsdBefore)) / repaidUsdc, "debt repaid = debt before").toBeLessThan(0.001);
   await page.screenshot({ path: path.join(LOGS, "demo-4-liquidated.png"), fullPage: true });
-  say(`Step 4: the same loan, the same two falls, no guard. Health factor ${wadToText(second.healthFactor!)}, under 1.00.`);
+  raw.noGuardHfAfterSecondFall = second.healthFactor!;
+  raw.debtRepaidUsdc = lq.debtRepaid;
+  raw.stockTakenNvdac = lq.stockSeized;
+  values.debtUsdBeforeAfter = `${lq.debtUsdBefore} to ${lq.debtUsdAfter}`;
+  values.collateralUsdBeforeAfter = `${lq.collateralUsdBefore} to ${lq.collateralUsdAfter}`;
+  values.liquidationTx = lq.txHash;
+  say(`Step 4: the same loan, the same two falls, no guard. Health factor ${hf(second.healthFactor!)}, under 1.00.`);
   say(`Step 4: the page says Liquidated: debt repaid ${amountText(BigInt(lq.debtRepaid), 6, 6)} USDC, stock taken ${amountText(BigInt(lq.stockSeized), 8, 6)} NVDAc.`);
   say(`Step 4: a liquidator called Aave. Debt ${lq.debtUsdBefore} USD became ${lq.debtUsdAfter}. Collateral ${lq.collateralUsdBefore} USD became ${lq.collateralUsdAfter}. Transaction ${lq.txHash}.`);
-  say(`Step 4: the protected loan in step 3 was at ${wadToText(beat3HealthAfterFirstLeg)} after the guard acted.`);
+  say(`Step 4: the protected loan in step 3 was at ${hf(beat3HealthAfterFirstLeg)} after the guard acted.`);
 });
 
 test("beat 5: the borrow screen with the 1.4 page limit and the cost box", async ({ page }) => {
@@ -196,7 +214,9 @@ test("beat 6: a stranger calls protect and earns the tip; revoke", async ({ page
   chain("warp", "-seconds", "1000", "-borrower", l2);
   expect(chain<{ revertReason: string }>("simulate", "-borrower", l2).revertReason, "after revoke the guard refuses").toContain("RuleOff");
   await page.screenshot({ path: path.join(LOGS, "demo-6-revoked.png"), fullPage: true });
-  say(`Step 6: a stranger with no rights called protect and earned a tip of ${units(String(tip), 6)} USDC. Transaction ${r.txHash}.`);
+  raw.strangerTipUsdc = String(tip);
+  values.strangerProtectTx = r.txHash;
+  say(`Step 6: a stranger with no rights called protect and earned a tip of ${usdc(String(tip))} USDC. Transaction ${r.txHash}.`);
   say("Step 6: the owner turned the guard off. A further protect is refused: the rule is off.");
 });
 
@@ -255,6 +275,19 @@ test("beat 9 (extra): a frozen stock market: the debt is repaid and the rest goe
   await stagingCaption(page, ["Replay on a copy of Base", FROZEN_CAPTION]);
   await expect(page.getByTestId("staging-caption")).toContainText(FROZEN_CAPTION);
   await page.screenshot({ path: path.join(LOGS, "demo-9-frozen.png"), fullPage: true });
-  say(`Step 9: stock fell ${Number(FALL_BPS) / 100}%. Health factor ${wadToText(fell.healthFactor!)}, under the 1.15 trigger. The stock market on Aave was frozen.`);
-  say(`Step 9: the guard protected. Health factor before ${wadToText(f.healthFactorBefore!)}, after ${wadToText(f.healthFactorAfter!)}. Repaid ${units(f.repay!, 6)} USDC. Sent ${units(String(sent), 8, 6)} NVDAc to the borrower's wallet. Transaction ${hash}.`);
+  raw.frozenHfBefore = f.healthFactorBefore!;
+  raw.frozenHfAfter = f.healthFactorAfter!;
+  raw.frozenRepayUsdc = f.repay!;
+  raw.frozenStockSentNvdac = String(sent);
+  values.frozenTx = hash!;
+  say(`Step 9: stock fell ${Number(FALL_BPS) / 100}%. Health factor ${hf(fell.healthFactor!)}, under the 1.15 trigger. The stock market on Aave was frozen.`);
+  say(`Step 9: the guard protected. Health factor before ${hf(f.healthFactorBefore!)}, after ${hf(f.healthFactorAfter!)}. Repaid ${usdc(f.repay!)} USDC. Sent ${nvdac(String(sent))} NVDAc to the borrower's wallet. Transaction ${hash}.`);
+  // The run record: one entry for docs/demo/runs.json, with the raw value of every figure and the transaction hashes, under one run id.
+  const now = new Date();
+  const date = now.toISOString().slice(0, 10);
+  const runId = process.env.DEMO_RUN_ID ?? `stage-${date}-${now.toISOString().slice(11, 16).replace(":", "")}`;
+  const cfg = JSON.parse(readFileSync(path.join(LOGS, "..", "config", "tutela.json"), "utf8"));
+  const entry = { kind: "run", command: "scripts/demo-stage.sh", block: cfg.fork.blockNumber, date, ...(process.env.REHEARSAL_UNPINNED ? { unpinned: true } : {}), values, raw };
+  writeFileSync(RUN_RECORD, `${JSON.stringify({ runId, entry }, null, 2)}\n`);
+  console.log(`narration: run id ${runId}`);
 });
