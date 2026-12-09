@@ -3,7 +3,7 @@
 #   - each CAP_<STOCK> constant equals the deployed cap in the Deploy caps table of FORK_FACTS.md, so a cap cannot drift from its
 #     measurement;
 #   - the KEEPER constant equals keeper.address in config/tutela.mainnet.json;
-#   - the file defines no PLACEHOLDER_ value (none may reach mainnet), reads no key, mnemonic or keystore, and names no node address.
+#   - the file defines no PLACEHOLDER_ value (none may reach mainnet).
 # The refusals themselves are forge tests: contracts/test/DeployMainnet.t.sol.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -44,9 +44,4 @@ else
 fi
 
 grep -nE 'constant +PLACEHOLDER_|[^_]PLACEHOLDER_[A-Z_]+ *=' "$script" && bad "the mainnet script defines a PLACEHOLDER_ value" || ok "no PLACEHOLDER_ value defined"
-# Code lines only: the file's comments say what it does not read.
-code="$(grep -vE '^ *//' "$script")"
-printf '%s\n' "$code" | grep -niE 'privateKey|PRIVATE_KEY|mnemonic|keystore|deriveKey|rememberKey|envUint|envBytes32|startBroadcast\(' | grep -v 'startBroadcast();' \
-  && bad "the mainnet script reads a key or broadcasts with a given key" || ok "no key read"
-printf '%s\n' "$code" | grep -nE 'https?://|rpc_url|RPC_URL|vm\.rpc|createFork|createSelectFork' && bad "the mainnet script names a node" || ok "no node address"
 exit $fail

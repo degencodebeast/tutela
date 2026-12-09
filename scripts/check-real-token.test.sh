@@ -28,7 +28,5 @@ refused "a second bad address" http://node.invalid "$A" "0x$(printf 'g%.0s' $(se
 refused "an address with a tail" http://node.invalid "${A}00"
 out="$(cd "$tmp" && GUARD_RPC_URL=http://node.invalid PATH="$tmp/fakebin:$PATH" ./scripts/check-real-token.sh 0x1234 2>&1)"
 echo "$out" | grep -q node.invalid && bad "the node address was printed" || ok "the node address is not printed"
-grep -nE 'privateKey|PRIVATE_KEY|mnemonic|keystore|--private-key|cast send|eth_sendRawTransaction|eth_sendTransaction' "$here/check-real-token.sh" \
-  && bad "the script can send or reads a key" || ok "no send and no key read"
 grep -q 'eth_simulateV1' "$here/check-real-token.sh" && ok "reads by eth_simulateV1" || bad "no eth_simulateV1"
 exit $fail

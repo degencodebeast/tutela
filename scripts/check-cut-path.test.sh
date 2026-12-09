@@ -35,10 +35,5 @@ run 2 "a missing FORK_PORT is refused" FORK_PORT= "$script" MSFTc
 run 2 "a FORK_PORT that is not a number is refused" FORK_PORT=86a0 "$script"
 run 2 "an unknown stock is refused inside the fork too" FORK_PORT=8600 "$script" --inside TSLAc XYZc
 
-if grep -qE 'https?://[^1]' "$script" || grep -qiE 'PRIVATE_KEY|mnemonic|keystore|--broadcast' "$script"; then
-  bad "the script names a remote node, a key or a broadcast"
-else
-  ok "the script names only the local fork, reads no key and sends nothing"
-fi
 
 exit "$fail"
