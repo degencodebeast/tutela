@@ -53,8 +53,18 @@ export type GuardView = {
   /** Set exactly when the status is "waiting". */
   wait: Wait | null;
   /** What protect would repay (USDC units) and sell (stock units) right now, from the guard's own previewProtect; null when it would not run. */
-  protectPreview: { repay: bigint; slice: bigint } | null;
+  protectPreview: ProtectPreview | null;
 };
+
+/** restToWallet: Aave takes no new supply of the guarded stock now, so the unsold rest goes to the borrower's wallet, not back into the loan. */
+export type ProtectPreview = { repay: bigint; slice: bigint; restToWallet: boolean };
+
+function parsePreview(v: unknown): ProtectPreview | null {
+  if (!isRecord(v)) return null;
+  const flag = v.restToWallet ?? false;
+  if (typeof flag !== "boolean") throw new Error("bad protectPreview.restToWallet in server response");
+  return { repay: units(v.repay, "protectPreview.repay"), slice: units(v.slice, "protectPreview.slice"), restToWallet: flag };
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
@@ -139,7 +149,7 @@ export function parseGuardView(raw: unknown): GuardView {
     status: { kind: kind as StatusKind, ...(typeof raw.status.stock === "string" ? { stock: raw.status.stock } : {}) },
     stuckReason: typeof raw.stuckReason === "string" ? raw.stuckReason : null,
     wait: parseWait_(raw, kind),
-    protectPreview: isRecord(raw.protectPreview) ? { repay: units(raw.protectPreview.repay, "protectPreview.repay"), slice: units(raw.protectPreview.slice, "protectPreview.slice") } : null,
+    protectPreview: parsePreview(raw.protectPreview),
   };
 }
 

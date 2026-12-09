@@ -49,6 +49,16 @@ describe("receiptRows", () => {
   it("has fifteen rows, one per field of spec 4.4", () => {
     expect(receiptRows(receipt)).toHaveLength(15);
   });
+  it("after a refused resupply (nothing resupplied), shows the unsold rest as sent to the borrower's wallet", () => {
+    const fallback = receiptRows({ ...receipt, stockResupplied: 0n });
+    expect(fallback).toHaveLength(16);
+    const at = fallback.findIndex((r) => r.label === "Stock resupplied");
+    expect(fallback[at]).toEqual({ label: "Stock resupplied", value: "0.00 NVDAc" });
+    expect(fallback[at + 1]).toEqual({ label: "Stock sent to the borrower's wallet", value: "0.1046 NVDAc" });
+  });
+  it("shows no wallet row when the whole slice was sold", () => {
+    expect(receiptRows({ ...receipt, stockSold: 310_000_000n, stockResupplied: 0n })).toHaveLength(15);
+  });
 });
 
 describe("amountText", () => {

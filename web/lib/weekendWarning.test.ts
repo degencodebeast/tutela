@@ -7,6 +7,7 @@ import {
   parseWeekendWarning,
   raiseEffectText,
   afterSetRuleText,
+  restToWalletText,
   amountText,
   raiseTriggerPrefill,
   stressReachesTrigger,
@@ -191,10 +192,22 @@ describe("no calendar logic in the page", () => {
   });
 });
 
+describe("restToWalletText", () => {
+  it("names the stock and says the unsold rest goes to the wallet when the preview flags it", () => {
+    expect(restToWalletText({ repay: 1n, slice: 2n, restToWallet: true }, "NVDAc")).toBe(
+      "Aave takes no new NVDAc supply right now. Protect still repays, but the unsold NVDAc goes to the borrower's wallet, not back into the loan.",
+    );
+  });
+  it("shows nothing for an unflagged preview or none", () => {
+    expect(restToWalletText({ repay: 1n, slice: 2n, restToWallet: false }, "NVDAc")).toBeNull();
+    expect(restToWalletText(null, "NVDAc")).toBeNull();
+  });
+});
+
 describe("afterSetRuleText", () => {
   const nvda = { symbol: "NVDAc", decimals: 8 };
   it("states the guard's own amounts with the stock and USDC, cut to a few decimals", () => {
-    expect(afterSetRuleText({ repay: 265_088_717n, slice: 181_236_125n }, nvda)).toBe(
+    expect(afterSetRuleText({ repay: 265_088_717n, slice: 181_236_125n, restToWallet: false }, nvda)).toBe(
       "Protect can run now: the guard would sell about 1.8123 NVDAc to repay about 265.08 USDC. The amount depends on the market at that moment.",
     );
   });

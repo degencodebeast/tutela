@@ -135,7 +135,9 @@ describe("plateFor", () => {
 describe("protectPreview", () => {
   it("reads the repay and the slice, and is null when the server sends none", () => {
     expect(view({}).protectPreview).toBeNull();
-    expect(view({ protectPreview: { repay: "265088717", slice: "181236125" } }).protectPreview).toEqual({ repay: 265_088_717n, slice: 181_236_125n });
+    expect(view({ protectPreview: { repay: "265088717", slice: "181236125", restToWallet: false } }).protectPreview).toEqual({ repay: 265_088_717n, slice: 181_236_125n, restToWallet: false });
+    expect(view({ protectPreview: { repay: "265088718", slice: "181236126", restToWallet: true } }).protectPreview).toEqual({ repay: 265_088_718n, slice: 181_236_126n, restToWallet: true });
+    expect(() => view({ protectPreview: { repay: "1", slice: "1", restToWallet: "yes" } })).toThrow();
     expect(() => view({ protectPreview: { repay: "x", slice: "1" } })).toThrow();
   });
 });

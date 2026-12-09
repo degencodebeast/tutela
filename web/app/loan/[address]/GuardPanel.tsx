@@ -36,7 +36,7 @@ import {
   toWad,
 } from "@/lib/ruleInput";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
-import { afterSetRuleText, raiseEffectText, stressReachesTrigger, stressStillReachesText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
+import { afterSetRuleText, raiseEffectText, restToWalletText, stressReachesTrigger, stressStillReachesText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
 import { PauseWarning } from "./PauseWarning";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { setupStart } from "@/lib/setupStart";
@@ -350,6 +350,7 @@ export function GuardPanel({
   };
 
   const afterRaise = afterSetRuleText(view.protectPreview, { symbol: rule.stockSymbol, decimals: stockDecimals });
+  const restToWallet = restToWalletText(view.protectPreview, rule.stockSymbol);
 
   const connectBar = <WalletBar w={walletConn} address={view.address} />;
 
@@ -442,6 +443,12 @@ export function GuardPanel({
       {confirmedRaise !== null && rule.trigger === (confirmedRaise / 100).toFixed(2) && afterRaise ? (
         <p className="t-alert" role="status" data-testid="after-setrule">
           {afterRaise}
+        </p>
+      ) : null}
+
+      {restToWallet ? (
+        <p className="t-alert" role="status" data-testid="rest-to-wallet">
+          {restToWallet}
         </p>
       ) : null}
 

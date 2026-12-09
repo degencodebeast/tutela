@@ -1,5 +1,6 @@
 import { formatUnits } from "viem";
 import { checkRule, formatHundredths, parseHundredths, triggerAboveHealth, type RuleBounds } from "./ruleInput";
+import type { ProtectPreview } from "./guardView";
 
 /** The reopen stress: the loan's health factor with every stock collateral reserve lower by `percent`, as the server computed it. */
 export type Stress = { percent: string; window: string; healthFactorStressed: string };
@@ -168,9 +169,15 @@ export function amountText(units: bigint, decimals: number, places: number): str
  * previewProtect gives for a protect now. Null when protect would not run (the receipts below show one that already did).
  */
 export function afterSetRuleText(
-  preview: { repay: bigint; slice: bigint } | null,
+  preview: ProtectPreview | null,
   stock: { symbol: string; decimals: number },
 ): string | null {
   if (preview === null) return null;
   return `Protect can run now: the guard would sell about ${amountText(preview.slice, stock.decimals, 4)} ${stock.symbol} to repay about ${amountText(preview.repay, 6, 2)} USDC. The amount depends on the market at that moment.`;
+}
+
+/** The line for a guarded stock Aave takes no new supply of: the guard's preview says the unsold rest of a protect goes to the borrower's wallet. */
+export function restToWalletText(preview: ProtectPreview | null, symbol: string): string | null {
+  if (preview === null || !preview.restToWallet) return null;
+  return `Aave takes no new ${symbol} supply right now. Protect still repays, but the unsold ${symbol} goes to the borrower's wallet, not back into the loan.`;
 }

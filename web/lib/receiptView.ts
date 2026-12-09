@@ -18,7 +18,7 @@ export function basescanTxUrl(mode: string, txHash: string): string | null {
 
 export type ReceiptRow = { label: string; value: string };
 
-/** Every field of the receipt (spec 4.4) as a labelled row, in the event's order. */
+/** Every field of the receipt (spec 4.4) as a labelled row, in the event's order, plus the stock sent to the wallet when nothing was resupplied. */
 export function receiptRows(r: Receipt): ReceiptRow[] {
   const stock = (units: bigint) => `${amountText(units, r.stockDecimals, 6)} ${r.stockSymbol}`;
   const usdc = (units: bigint) => `${amountText(units, USDC_DECIMALS, 6)} USDC`;
@@ -30,6 +30,10 @@ export function receiptRows(r: Receipt): ReceiptRow[] {
     { label: "Stock withdrawn", value: stock(r.stockWithdrawn) },
     { label: "Stock sold", value: stock(r.stockSold) },
     { label: "Stock resupplied", value: stock(r.stockResupplied) },
+    // ADR 0005: when the Giver supply fails, the unsold rest goes to the borrower's wallet and nothing is resupplied.
+    ...(r.stockResupplied === 0n && r.stockWithdrawn > r.stockSold
+      ? [{ label: "Stock sent to the borrower's wallet", value: stock(r.stockWithdrawn - r.stockSold) }]
+      : []),
     { label: "USDC received", value: usdc(r.usdcReceived) },
     { label: "Oracle price", value: price(r.oraclePrice) },
     { label: "TWAP price", value: price(r.twapPrice) },
