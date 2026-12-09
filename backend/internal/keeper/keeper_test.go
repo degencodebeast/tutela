@@ -49,9 +49,13 @@ func TestCutPath_whenUncutOversells_bisectsToTheLargestPassingSize(t *testing.T)
 		t.Fatalf("sent %+v, want one call", r.f.sent)
 	}
 	got := r.f.sent[0].max
-	// It must pass (at most the boundary) and sit within one MIN_REPAY (5 USDC) of it.
-	if got.Cmp(boundary) > 0 || new(big.Int).Sub(boundary, got).Cmp(usdc(5)) > 0 {
-		t.Fatalf("sent %s, want within 5 USDC under 700 USDC", got)
+	// The bisected largest is within one MIN_REPAY (5 USDC) under 700; the call is 75% of it.
+	lo, hi := new(big.Int).Div(new(big.Int).Mul(usdc(695), big.NewInt(75)), big.NewInt(100)), new(big.Int).Div(new(big.Int).Mul(boundary, big.NewInt(75)), big.NewInt(100))
+	if got.Cmp(lo) < 0 || got.Cmp(hi) > 0 {
+		t.Fatalf("sent %s, want 75%% of a largest passing size in 695..700 USDC (%s..%s)", got, lo, hi)
+	}
+	if got.Cmp(usdc(300)) <= 0 {
+		t.Errorf("sent %s, not above the coarse search's 300 USDC", got)
 	}
 	if first := r.f.sims[0].max; first.Cmp(usdc(1000)) != 0 {
 		t.Errorf("first simulation at %s, want the uncut budget left 1000 USDC", first)
@@ -71,8 +75,9 @@ func TestOvernightBasis_keeperFindsASizeThatSells(t *testing.T) {
 		return loan.SimResult{OK: true}
 	}
 	r.tick(2)
-	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(boundary) > 0 || new(big.Int).Sub(boundary, r.f.sent[0].max).Cmp(usdc(5)) > 0 {
-		t.Fatalf("sent %+v, want within 5 USDC under 130 USDC", r.f.sent)
+	// 75% of a largest passing size in 125..130 USDC.
+	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(new(big.Int).Div(new(big.Int).Mul(usdc(125), big.NewInt(75)), big.NewInt(100))) < 0 || r.f.sent[0].max.Cmp(new(big.Int).Div(new(big.Int).Mul(boundary, big.NewInt(75)), big.NewInt(100))) > 0 {
+		t.Fatalf("sent %+v, want 75%% of a largest passing size in 125..130 USDC", r.f.sent)
 	}
 }
 
@@ -146,11 +151,11 @@ func TestCutPath_tryBoundStopsTheBisection_sendsTheBestPassingSize(t *testing.T)
 		return loan.SimResult{OK: true}
 	}
 	r.tick(2)
-	if n := len(r.f.sims); n != 1+MaxSizeTries {
-		t.Fatalf("%d simulations, want the bound %d to stop the search", n, 1+MaxSizeTries)
+	if n := len(r.f.sims); n != 1+MaxSizeTries+1 { // the uncut one, the bounded bisection, and the first share (it passes)
+		t.Fatalf("%d simulations, want the bound %d to stop the search", n, 1+MaxSizeTries+1)
 	}
-	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(boundary) > 0 || r.f.sent[0].max.Cmp(usdc(29_000_000)) < 0 {
-		t.Fatalf("sent %+v, want a passing size just under 30,000,000 USDC", r.f.sent)
+	if len(r.f.sent) != 1 || r.f.sent[0].max.Cmp(boundary) > 0 || r.f.sent[0].max.Cmp(usdc(21_000_000)) < 0 {
+		t.Fatalf("sent %+v, want 75%% of a passing size just under 30,000,000 USDC", r.f.sent)
 	}
 }
 
@@ -620,5 +625,31 @@ func TestFrozenStock_previewFlag_isInTheDecisionLine_andTheKeeperStillSends(t *t
 		if said != frozen {
 			t.Errorf("frozen %v: flag line logged %v; logs %q", frozen, said, r.logs)
 		}
+	}
+}
+
+// The margin stays: the sent size is a CutPercents share of the bisected largest, and the first share that passes wins.
+func TestCutPath_sentSizeIsACutPercentsShareOfTheBisectedLargest(t *testing.T) {
+	r := newRig(t)
+	b := addr(33)
+	r.f.under(b)
+	boundary := usdc(640)
+	var largest *big.Int // the largest size the search saw pass, before the cut candidates
+	r.f.simulate = func(_ common.Address, _ bool, max *big.Int) loan.SimResult {
+		if max.Cmp(boundary) > 0 {
+			return refuse("Oversell", "Oversell(stockIn=1, maxStockIn=0)")
+		}
+		if largest == nil || max.Cmp(largest) > 0 {
+			largest = new(big.Int).Set(max)
+		}
+		return loan.SimResult{OK: true}
+	}
+	r.tick(2)
+	if len(r.f.sent) != 1 || largest == nil {
+		t.Fatalf("sent %+v largest %v", r.f.sent, largest)
+	}
+	want := new(big.Int).Div(new(big.Int).Mul(largest, big.NewInt(75)), big.NewInt(100))
+	if r.f.sent[0].max.Cmp(want) != 0 {
+		t.Fatalf("sent %s, want 75%% of the bisected largest %s = %s", r.f.sent[0].max, largest, want)
 	}
 }
