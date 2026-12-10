@@ -645,6 +645,15 @@ func (c *RealChain) sendPlan(ctx context.Context, e *ethclient.Client, p txPlan)
 			return sent, &UnconfirmedSend{Sent: sent, Err: err} // unknown: it may be ours and mined
 		}
 	}
+	if refusal == feeCapUnderBaseFee {
+		// Not a pool check in go-ethereum, so the text alone proves nothing: the node is asked whether it holds the hash. Only
+		// "not held" is a refusal; the next try then plans fresh fees from the new head (a base fee spike) at the same nonce.
+		_, _, lerr := e.TransactionByHash(ctx, sent.Hash)
+		if errors.Is(lerr, ethereum.NotFound) {
+			return Sent{}, err
+		}
+		return sent, &UnconfirmedSend{Sent: sent, Err: err} // held, or the node cannot say
+	}
 	if refusal != "" {
 		return Sent{}, err // the node checked the transaction and did not take it
 	}
@@ -654,7 +663,10 @@ func (c *RealChain) sendPlan(ctx context.Context, e *ethclient.Client, p txPlan)
 	return sent, &UnconfirmedSend{Sent: sent, Err: err}
 }
 
-const nonceTooLow = "nonce too low"
+const (
+	nonceTooLow        = "nonce too low"
+	feeCapUnderBaseFee = "max fee per gas less than block base fee"
+)
 
 // clearRefusals are the pool's answers that prove a sent transaction was not taken: the node validates a transaction before it
 // adds it to the pool, and these are validation failures (go-ethereum core/txpool/validation.go and legacypool, the texts of
@@ -667,6 +679,9 @@ var clearRefusals = []string{
 	"transaction gas price below minimum", // txpool.ErrTxGasPriceTooLow: under the node's minimum tip
 	"intrinsic gas too low",               // core.ErrIntrinsicGas: the gas limit is under the intrinsic gas (21,000 plus the call data)
 	nonceTooLow,                           // core.ErrNonceTooLow: a mined transaction used the nonce (sendPlan reads the receipt first)
+	// core.ErrFeeCapTooLow comes from execution (core/state_transition.go), not from the pool: some nodes check it on entry in
+	// a base fee spike. sendPlan asks the node whether it holds the hash first.
+	feeCapUnderBaseFee,
 }
 
 // clearRefusal gives the entry of clearRefusals that err is, or "". Only a JSON-RPC answer counts: an HTTP failure is not an
