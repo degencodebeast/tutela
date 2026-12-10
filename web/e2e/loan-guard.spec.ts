@@ -128,7 +128,7 @@ test("the loan has no rule: Guard off, the trigger warning, and setup needs the 
   // The consent box: unchecked by default, the exact text, and a link to the Terms page.
   const box = page.getByLabel(CONSENT);
   await expect(box).not.toBeChecked();
-  await expect(page.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+  await expect(page.getByRole("main").getByRole("link", { name: "Terms", exact: true })).toHaveAttribute("href", "/terms");
   await box.check();
   await expect(page.getByRole("button", { name: "Turn guard on" })).toBeEnabled();
   await box.uncheck();

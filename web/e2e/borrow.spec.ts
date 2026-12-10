@@ -108,7 +108,7 @@ test("the screen is labelled, shows the cost box from Aave and the shared limits
   await expect(cost).toContainText(`Protect tipup to ${limits.tipMaxBps / 100}% of the amount repaid`);
   // Not connected: the primary button is the connect button, not a disabled borrow button.
   await expect(page.getByRole("button", { name: "Borrow", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button", { name: "Connect wallet" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Turn on the guard for this loan" })).toBeVisible();
   await expect(page.getByTestId("deposit-help")).toContainText("Connect your wallet to see your NVDAc.");
   await expect(page.getByTestId("deposit-help")).not.toContainText("unknown until");
