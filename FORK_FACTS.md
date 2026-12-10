@@ -484,9 +484,10 @@ fee at its deploy value, 10 bps (the owner can only lower it). (Stand-in)
   measured cap costs about 2.49%, at 80% of it about 2.0%; the push adds 1% and 0.28% to 0.62% of pool fee, over the
   2.5% band. On MSFTc and TSLAc the push alone takes most of the pool's USDC side (to 23,732 and 30,397).
 - The keeper's size path still lands a protect on every stock, with no owner action (run at block 68,216,808,
-  2026-12-09). `test_keeperCutPath_*` repeats `keeper.size()` step by step: the uncut repay; on `Oversell` or
-  `SaleShort` the largest passing size among half, a quarter, ... of it (not under the 5 USDC minimum repay); then 75%,
-  70%, 80% of that size, the first that passes. Every try is a simulation (`eth_call`), so a refused size costs no gas.
+  2026-12-09, with the keeper's earlier search: the uncut repay; on `Oversell` or `SaleShort` the largest passing size
+  among half, a quarter, ... of it, not under the 5 USDC minimum repay; then 75%, 70%, 80% of that size, the first that
+  passes. The table below is of that earlier search. The keeper now bisects, see the next table). `test_keeperCutPath_*`
+  repeats `keeper.size()` step by step. Every try is a simulation (`eth_call`), so a refused size costs no gas.
   `scripts/keeper-mirror.test.sh` fails if the keeper's cut shares, halving rule or minimum repay no longer match the test.
 
 | Stock | Pool fee after the push (ppm) | Size sent (USDC) | Share of the deployed cap | Simulated tries | Sale cost vs oracle | Health factor after (from 1.020) |
@@ -506,11 +507,44 @@ fee at its deploy value, 10 bps (the owner can only lower it). (Stand-in)
   keeper cuts the size, as above. The caps are not measured again at the deploy block (the owner can only lower a cap,
   so a cap set at a thin moment would be lost for good); `scripts/check-cut-path.sh` checks before signing that the
   keeper still finds a slice for MSFTc and TSLAc (docs/deploy-mainnet.md).
-- The shares are steps of the search (a power of one half, times 75%); the keeper does not search finer, so the size it
-  sends can be well under the largest that would fill.
+- The shares in that table are steps of the earlier search (a power of one half, times 75%); that search was coarse, so
+  the size it sent could be well under the largest that would fill. Ticket 49 replaces it with a bisection (below).
 - In a falling market these sizes, not the calm caps, are the honest size of one protect. MSFTc is thin under the push:
   about 6,656 USDC per protect, so a large MSFTc loan needs many protects, each within the window budget and cooldown.
 - A cut call earns only the 0.1% share with no minimum tip (README, Keeper and tip).
+
+#### The keeper's bisection under the same 1% push
+
+Test: `test_keeperCutPath_*` in `contracts/test/pools/DeployCaps.t.sol` (via `scripts/check-cut-path.sh`, all 8 stocks, a
+`FORK_LATEST=1` fork at block 68,409,638, 2026-12-10). `keeper.go size()` and its forge mirror (`KeeperSizeMirror.sol`) now
+search for the largest passing size by bisection between the refused uncut repay and 0, by simulation (`eth_call`) only:
+the middle of the two, never under the 5 USDC minimum repay, until the two ends are one minimum repay apart or 20 tries
+have run (`MaxSizeTries`); then 75%, 70%, 80% of that size, the first that passes (at most 3 more calls, so at most 24
+simulations with the first). Send and Replace come after `size()` returns. The same test runs the earlier coarse search on
+the same fork state and asserts that the bisection sends at least its size. (Stand-in)
+
+| Stock | Coarse size, same block (USDC) | Bisection size (USDC) | Share of the deployed cap | Simulated tries | Pool fee after the push (ppm) | Sale cost vs oracle | Health factor after (from 1.020) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| AAPLc | 25,688 | 32,802 | 23.94% | 17 | 5,979 | 2.20% | 1.026 |
+| AMZNc | 79,125 | 143,605 | 34.03% | 19 | 5,768 | 2.26% | 1.059 |
+| GOOGLc | 123,000 | 127,636 | 38.91% | 19 | 4,618 | 2.23% | 1.049 |
+| METAc | 109,875 | 128,532 | 43.87% | 18 | 2,908 | 2.19% | 1.071 |
+| MSFTc | 6,656 | 7,150 | 5.04% | 17 | 5,207 | 2.25% | 1.021 |
+| NVDAc | 124,125 | 135,995 | 41.09% | 19 | 6,188 | 2.20% | 1.063 |
+| TSLAc | 13,312 | 20,986 | 14.78% | 17 | 3,207 | 1.49% | 1.028 |
+| SPCXc | 81,750 | 118,519 | 54.37% | 18 | 2,848 | 2.05% | 1.093 |
+
+- Every slice is at least the coarse slice of the same block, and every sale cost is inside the 2.5% band. The coarse
+  sizes of AAPLc, AMZNc, GOOGLc, METAc, MSFTc, NVDAc and SPCXc equal the earlier table's; TSLAc's pool had moved (13,312
+  against 26,625), so only its bisection size is new. The first run of this check (block 68,400,983) passed on six stocks
+  and failed on SPCXc and TSLAc with an upstream "operation timed out" from the fork's node; those two did not run and
+  were rerun in the full run above, not counted as passes.
+- Time: one `previewProtect` plus one simulated protect on a fork took 460 ms on average and 3.5 s at worst (10 pairs,
+  NVDAc). Twenty-four simulations at the worst time would take about 80 s, over the 60 s TWAP window, so `keeper.go`
+  also stops the bisection after a wall time of 20 s (`SearchBudget`) and sends the best passing share found. At the
+  mean time the bound of 24 calls takes about 11 s. (Stand-in)
+- The share sent is 75% of the bisected largest, so a small move of the pool between the simulation and the mined send
+  does not oversell it (the 70 to 80% margin is unchanged).
 
 #### The deployed caps and the pool fee
 
