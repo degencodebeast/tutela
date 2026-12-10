@@ -152,6 +152,21 @@ describe("plateFor", () => {
   });
 });
 
+describe("allowance nearly used banner", () => {
+  const preview = { repay: "265088717", slice: "261068190", restToWallet: false };
+  it("shows when the guard is on and the allowance left is below what one protect sells", () => {
+    const b = bannerFor(view({ allowanceLeft: "150000000", protectPreview: preview }));
+    expect(b?.text).toBe("Allowance left: 1.5 NVDAc. One protect needs 2.6106819 NVDAc.");
+    expect(b?.actions).toEqual(["topUpAllowance"]);
+  });
+  it("stays away when the allowance covers one protect, when no protect would run, or in another status", () => {
+    expect(bannerFor(view({ allowanceLeft: "261068190", protectPreview: preview }))).toBeNull();
+    expect(bannerFor(view({ allowanceLeft: "150000000", protectPreview: null }))).toBeNull();
+    expect(bannerFor(view({ status: { kind: "off" }, allowanceLeft: "150000000", protectPreview: preview }))).toBeNull();
+    expect(bannerFor(view({ status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1795651425 }, allowanceLeft: "150000000", protectPreview: preview }))?.actions).toEqual([]);
+  });
+});
+
 describe("protectPreview", () => {
   it("reads the repay and the slice, and is null when the server sends none", () => {
     expect(view({}).protectPreview).toBeNull();

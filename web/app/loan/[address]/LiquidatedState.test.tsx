@@ -80,3 +80,19 @@ describe("the protect stuck page", () => {
     expect(out).toMatch(/data-testid="guard-banner"[\s\S]*could not: RepayBelowMinimum\(repay=1\)/);
   });
 });
+
+describe("the allowance nearly used banner", () => {
+  const on = view({
+    hasLoan: true, healthFactor: "1.25", healthFactorWad: 1_252_900_000_000_000_000n, status: { kind: "on" },
+    rule: { active: true, trigger: "1.15", target: "1.25", stockReserveId: 5, stockSymbol: "NVDAc" },
+    allowanceLeft: 150_000_000n, protectPreview: { repay: 265_088_717n, slice: 261_068_190n, restToWallet: false },
+  });
+  it("shows the amounts and a Top up allowance button when the allowance is nearly used", async () => {
+    const out = await html(<GuardPanel view={on} suffix="0x" limitsText="" feePercent="0.1" />);
+    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*Allowance left: 1\.5 NVDAc\. One protect needs 2\.6106819 NVDAc\.[\s\S]*Top up allowance/);
+  });
+  it("shows no banner when the allowance covers a protect", async () => {
+    const out = await html(<GuardPanel view={{ ...on, allowanceLeft: 1_000_000_000n }} suffix="0x" limitsText="" feePercent="0.1" />);
+    expect(out).not.toContain('data-testid="guard-banner"');
+  });
+});

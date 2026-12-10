@@ -93,6 +93,7 @@ const BANNER_LABELS: Record<BannerAction, (v: GuardView) => string> = {
   supplyMore: (v) => `Supply more ${v.rule.stockSymbol}`,
   changeStock: () => "Change guarded stock",
   topUp: () => "Top up",
+  topUpAllowance: () => "Top up allowance",
 };
 
 function initialDraft(view: GuardView): SetupDraft {
@@ -141,6 +142,7 @@ export function GuardPanel({
   const [message, setMessage] = useState<string | null>(null);
   const [draft, setDraft] = useState<SetupDraft>(() => initialDraft(view));
   const [notice, setNotice] = useState<string | null>(null);
+  const flowRef = useRef<HTMLDivElement>(null);
   const [topUpText, setTopUpText] = useState("");
   const [ruleDraft, setRuleDraft] = useState({ trigger: DEFAULT_TRIGGER, target: DEFAULT_TARGET });
   const [dismissed, setDismissed] = useState(false);
@@ -263,6 +265,7 @@ export function GuardPanel({
   function openTopUp() {
     setTopUpText(defaultAllowance(view.supplied, stockDecimals));
     setStep({ kind: "flow", flow: "topUp", phase: "form" });
+    setTimeout(() => flowRef.current?.scrollIntoView({ block: "start" }), 0);
   }
 
   async function topUp() {
@@ -315,6 +318,7 @@ export function GuardPanel({
     switch (a) {
       case "turnOnAgain":
       case "topUp":
+      case "topUpAllowance":
         return openTopUp();
       case "leaveOff":
         return setDismissed(true);
@@ -454,6 +458,7 @@ export function GuardPanel({
       ) : null}
 
       {flow ? (
+        <div ref={flowRef}>
         <FlowPanel
           flow={flow}
           view={view}
@@ -485,6 +490,7 @@ export function GuardPanel({
             setStep(IDLE);
           }}
         />
+        </div>
       ) : !on && !view.hasLoan ? null : !on ? (
         <SetupForm
           stocks={view.holdings}

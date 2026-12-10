@@ -179,7 +179,7 @@ function stockText(units: bigint, decimals: number): string {
 }
 
 /** The button a banner offers. The page decides what each one does. */
-export type BannerAction = "turnOnAgain" | "leaveOff" | "offAndOn" | "supplyMore" | "changeStock" | "topUp";
+export type BannerAction = "turnOnAgain" | "leaveOff" | "offAndOn" | "supplyMore" | "changeStock" | "topUp" | "topUpAllowance";
 
 export type Banner = { text: string; actions: BannerAction[] };
 
@@ -197,7 +197,17 @@ function waitText(wait: Wait | null): string {
 export function bannerFor(v: GuardView): Banner | null {
   const stock = v.rule.stockSymbol;
   switch (v.status.kind) {
-    case "on":
+    case "on": {
+      const decimals = v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8;
+      // Nearly used: the allowance left is under what the next protect would sell, so that protect could not run in full.
+      if (v.protectPreview !== null && v.allowanceLeft < v.protectPreview.slice) {
+        return {
+          text: `Allowance left: ${stockText(v.allowanceLeft, decimals)} ${stock}. One protect needs ${stockText(v.protectPreview.slice, decimals)} ${stock}.`,
+          actions: ["topUpAllowance"],
+        };
+      }
+      return null;
+    }
     case "off":
       return null;
     case "stopped":
