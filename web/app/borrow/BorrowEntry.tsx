@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { STOCK_SYMBOLS } from "@/lib/staticPages";
 import { EntryWallet } from "../EntryWallet";
+import { useSiteWallet } from "../useSiteWallet";
+import { WalletChecking } from "../WalletChecking";
 import { Plate } from "../Plate";
 
 /**
@@ -15,6 +17,9 @@ export function BorrowEntry({ feePercent, tipPercent }: { feePercent: string; ti
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
+  const { snap } = useSiteWallet();
+  // While the wallet is checked: one neutral state, never the page for no wallet.
+  if (!snap.ready) return <WalletChecking />;
 
   return (
     <Plate label="Borrow USDC against your stock" hydrated={hydrated}>

@@ -2,6 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+// The site's wallet as the page sees it once it is known: no wallet.
+const site = vi.hoisted(() => ({ snap: { ready: true, account: null as string | null, chainId: null, connecting: false, error: null, setup: true, wallets: [], picking: false } }));
+vi.mock("../useSiteWallet", () => ({ useSiteWallet: () => ({ snap: site.snap, store: null }) }));
 const { LoanEntry } = await import("./LoanEntry");
 
 describe("the Your loan page with no wallet", () => {
@@ -15,5 +18,12 @@ describe("the Your loan page with no wallet", () => {
   });
   it("has no address field: it never guesses an address", () => {
     expect(html).not.toMatch(/<input|0x[0-9a-fA-F]{40}/);
+  });
+  it("shows only the neutral checking state while the wallet is not known yet", () => {
+    site.snap = { ...site.snap, ready: false };
+    const checking = renderToStaticMarkup(<LoanEntry />);
+    site.snap = { ...site.snap, ready: true };
+    expect(checking).toContain("Checking your wallet");
+    expect(checking).not.toMatch(/Connect wallet|Connect your wallet/);
   });
 });

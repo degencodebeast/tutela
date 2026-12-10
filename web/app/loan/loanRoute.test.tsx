@@ -15,7 +15,9 @@ describe("/loan", () => {
   it("shows the wallet prompt and never redirects to the start page when no address is given", async () => {
     const html = renderToStaticMarkup(await LoanPage({ searchParams: Promise.resolve({}) }));
     expect(redirect).not.toHaveBeenCalled();
-    expect(html).toContain("Connect your wallet to see your loan");
+    // Before the wallet is known (the server's render) the page shows the neutral checking state, never the connect step.
+    expect(html).toContain("Checking your wallet");
+    expect(html).not.toContain("Connect wallet");
     expect(html).toMatch(/aria-current="page"[^>]*>Your loan/);
   });
   it("still sends the start page form's address to that loan", async () => {

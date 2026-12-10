@@ -2,6 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+// The site's wallet as the page sees it once it is known: no wallet.
+const site = vi.hoisted(() => ({ snap: { ready: true, account: null as string | null, chainId: null, connecting: false, error: null, setup: true, wallets: [], picking: false } }));
+vi.mock("../useSiteWallet", () => ({ useSiteWallet: () => ({ snap: site.snap, store: null }) }));
 const { BorrowEntry } = await import("./BorrowEntry");
 
 describe("the borrow entry", () => {
@@ -30,5 +33,12 @@ describe("the borrow entry", () => {
     expect([...html.matchAll(/>Connect wallet</g)]).toHaveLength(1);
     expect(html).toMatch(/<a [^>]*href="\/health"[^>]*>Check a loan without a wallet<\/a>/);
     expect(html).not.toContain('href="#"');
+  });
+  it("shows only the neutral checking state while the wallet is not known yet", () => {
+    site.snap = { ...site.snap, ready: false };
+    const checking = renderToStaticMarkup(<BorrowEntry feePercent="0.7" tipPercent="3" />);
+    site.snap = { ...site.snap, ready: true };
+    expect(checking).toContain("Checking your wallet");
+    expect(checking).not.toMatch(/Connect wallet|Borrow USDC against your stock/);
   });
 });

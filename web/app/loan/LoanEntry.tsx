@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ConnectWallet } from "../ConnectWallet";
 import { useSiteWallet } from "../useSiteWallet";
+import { WalletChecking } from "../WalletChecking";
 
 /**
  * The Your loan front door when the address is not known. With the site's connection (a wallet the user chose here, the same one the
@@ -24,6 +25,8 @@ export function LoanEntry() {
     router.replace(`/loan/${account}`);
   }, [account, router]);
 
+  // While the wallet is checked: one neutral state, never the connect step (it would flash before the jump).
+  if (!snap.ready) return <WalletChecking />;
   return (
     <section className="t-panel t-msg t-msg-stack" aria-label="Connect to see your loan" data-hydrated={hydrated}>
       <div>
