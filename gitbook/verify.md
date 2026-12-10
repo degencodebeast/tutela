@@ -1,0 +1,39 @@
+# Verify it yourself
+
+Every row is a command you can run or a link you can open. Rows for mainnet are empty until the deploy.
+
+Source: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Verify in 2 minutes" and "Verify it yourself"; [docs/judge/judge.json](https://github.com/degencodebeast/tutela/blob/main/docs/judge/judge.json).
+
+## Three checks that need no setup
+
+| Check | What to open | What you should see | About how long |
+| --- | --- | --- | --- |
+| Replay the recorded drill | Open the /judge page. Go to "Replay the drill". Click "Next step" four times. | Five steps, each with a block, a health factor and an oracle price. The label says "recorded on a Base mainnet fork at block 62,300,000". Step 5 shows the receipt: the amount repaid, the fee, and the health factor before and after. | about 1 minute |
+| Verified guard source | filled at mainnet deploy | After the deploy: the Basescan page for the guard shows its source code as verified. | about 1 minute |
+| Mainnet protect receipt (builder test) | filled at mainnet deploy | After the first mainnet protect: a successful Basescan transaction. Its label says "builder test", and it is never counted as user traction. | about 30 seconds |
+
+## Commands
+
+| What | Command | Result |
+| --- | --- | --- |
+| Guard address and verified source | filled at mainnet deploy | filled at mainnet deploy |
+| Bytecode hash of the build | `forge build && forge inspect TutelaGuard deployedBytecode \| cast keccak` | build hash on the final commit: filled at mainnet deploy |
+| Check of the deployed code against the build | `FORK_PORT=<port> ./scripts/check-deployed-code.sh` after `./scripts/deploy-fork.sh` | mainnet check: filled at mainnet deploy |
+| Seams 1 and 2: contracts, server and keeper, on the fork | `./scripts/test.sh` (start the fork and deploy first) | run it |
+| Seam 3: the page, on the fork | `./scripts/page-path.sh` | run it |
+| Every measured fact and its test | [FORK_FACTS.md](https://github.com/degencodebeast/tutela/blob/main/FORK_FACTS.md), one command per row | see the file |
+
+A plain hash of the deployed code never matches the build, because the guard has immutable values that the constructor writes into the code. The script sets those ranges to zero, then compares. It does not check the constructor values themselves: those are read through the guard's getters at the mainnet deploy.
+
+Most tests need a local copy of Base at the pinned block 62,300,000, set in [config/tutela.json](https://github.com/degencodebeast/tutela/blob/main/config/tutela.json). A fork test marked "(Stand-in)" in FORK_FACTS.md uses a plain token at the stock address. Those facts are not proved on mainnet until the first mainnet protect.
+
+## Mainnet transactions
+
+Every protect made by the builder or the Tutela team is labelled "builder test" and is never counted as user traction. Real protect count after mainnet: filled at mainnet deploy.
+
+| What it shows | Transaction hash |
+| --- | --- |
+| Guard deploy | filled at mainnet deploy |
+| Setup of a loan (builder test) | filled at mainnet deploy |
+| First protect, with its receipt (builder test) | filled at mainnet deploy |
+| Revoke | filled at mainnet deploy |
