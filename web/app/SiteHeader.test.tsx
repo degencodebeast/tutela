@@ -16,12 +16,12 @@ describe("SiteHeader", () => {
     expect(renderToStaticMarkup(<SiteHeader current={null} />)).toContain('data-testid="header-wallet"');
   });
 
-  it("lists Health, Your loan, Borrow and Verify, in that order", () => {
-    expect(navLinks(renderToStaticMarkup(<SiteHeader current={null} />)).map((l) => l.label)).toEqual(["Health", "Your loan", "Borrow", "Verify"]);
+  it("lists Your loan, Borrow, Verify and Loan health, in that order", () => {
+    expect(navLinks(renderToStaticMarkup(<SiteHeader current={null} />)).map((l) => l.label)).toEqual(["Your loan", "Borrow", "Verify", "Loan health"]);
   });
 
   it.each([
-    ["health", "Health"],
+    ["health", "Loan health"],
     ["loan", "Your loan"],
     ["borrow", "Borrow"],
     ["judge", "Verify"],
@@ -37,7 +37,7 @@ describe("SiteHeader", () => {
   it("sends Your loan to the page that asks for an address when no address is known", () => {
     const links = navLinks(renderToStaticMarkup(<SiteHeader current={null} />));
     expect(links.find((l) => l.label === "Your loan")?.href).toBe("/loan");
-    expect(links.map((l) => l.href)).toEqual(["/health", "/loan", "/borrow", "/judge"]);
+    expect(links.map((l) => l.href)).toEqual(["/loan", "/borrow", "/judge", "/health"]);
   });
 
   it("sends Your loan to that loan when the page knows the address", () => {

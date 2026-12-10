@@ -13,7 +13,7 @@ export default function NotFound() {
           <p className="t-lead">The link may be old or mistyped.</p>
           <div className="t-btns">
             <Link className="t-primary" href="/health">
-              Go to Health
+              Go to Loan health
             </Link>
             <Link className="t-second" href="/loan">
               Your loan

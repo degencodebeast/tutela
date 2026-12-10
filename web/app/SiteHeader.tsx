@@ -7,15 +7,15 @@ export type NavPage = "health" | "loan" | "borrow" | "judge";
 /**
  * The page header from the design: the name, then the Base mark, the theme button and the site wallet at the far right (Connect wallet,
  * or the chip with its menu) on the top row,
- * then the four pages. Your loan needs an address: a page that knows the loan's address links to it, and every other
+ * then the four pages: Your loan, Borrow, Verify and Loan health (/health). Your loan needs an address: a page that knows the loan's address links to it, and every other
  * page links to /loan, which asks for one.
  */
 export function SiteHeader({ current = null, loanAddress, walletConnectedOnly = false }: { current?: NavPage | null; loanAddress?: string; walletConnectedOnly?: boolean }) {
   const items: { page: NavPage; href: string; label: string }[] = [
-    { page: "health", href: "/health", label: "Health" },
     { page: "loan", href: loanAddress ? `/loan/${encodeURIComponent(loanAddress)}` : "/loan", label: "Your loan" },
     { page: "borrow", href: "/borrow", label: "Borrow" },
     { page: "judge", href: "/judge", label: "Verify" },
+    { page: "health", href: "/health", label: "Loan health" },
   ];
   return (
     <header className="t-header">

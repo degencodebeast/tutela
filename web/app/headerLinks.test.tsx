@@ -13,7 +13,7 @@ const hasRoute = (href: string) => {
 describe("the header links", () => {
   const hrefs = [...renderToStaticMarkup(<SiteHeader current={null} />).matchAll(/<a [^>]*href="(\/[^"]*)"/g)].map((m) => m[1] ?? "");
   it("finds the logo and the four pages", () => {
-    expect(hrefs).toEqual(["/", "/health", "/loan", "/borrow", "/judge"]);
+    expect(hrefs).toEqual(["/", "/loan", "/borrow", "/judge", "/health"]);
   });
   for (const href of hrefs) {
     it(`${href} has a page of its own`, () => {
