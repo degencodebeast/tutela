@@ -105,16 +105,21 @@ forge build
 GUARD_RPC_URL=<Base node> scripts/check-guard.sh <guard address> logs/guard-intended-mainnet.json
 ```
 
+Run the check against a build made from the checkout that deployed. A build in another folder gives another IPFS metadata hash in the tail of the code (32 bytes near the end of the code), so its masked hash differs from the deployed one even when every executable byte is equal; on 2026-12-10 a worktree build gave 0x73d47541...2077 against the deployed 0x2a5b1882...b4d8, and the only differing bytes were 22080 to 22111 of 22,123. If you must compare a build from another folder, strip that metadata tail from both codes and compare the executable bytes; this is the fallback, not the pass.
+
 Pass: `ok    code equals the build`, an `ok` line for each of the 28 values (spoke, giver, taker, morpho, usdc,
 feeRecipient, owner, pendingOwner = 0, the pool and slice cap of each of the 9 reserve ids, feeBps, minTip), and exit 0.
 Any `WRONG` line or a non-zero exit: stop; do not set up any loan on that guard. The code hash it prints must equal the
-build hash recorded in FORK_FACTS.md (Deploy and walking path) for the same commit.
+masked hash of the build from the checkout that deployed, recorded in FORK_FACTS.md (Deploy and walking path).
 
 ## 5. After the check
 
 - Basescan shows the verified source of the guard address.
-- Only then: the mainnet deployment file and its import in the web app (one change, with its test), the guard address as
-  the spender in the region page's guard-off call and in README.
+- Only then: the mainnet deployment file (`config/deployments/mainnet.json`, named by `deployment` and `guardAbi` in
+  `config/tutela.mainnet.json`; the web app imports it by that name) and the guard address in README and the GitBook
+  pages (one change, with its test). The guard-off call's spender needs no edit: the page takes it from the guard the
+  server reads from this file. Both Docker contexts list the file, and the server's lists the guard ABI too.
+- Done on 2026-12-10 for the guard at the address in the deployment file (deploy block 68,584,132).
 
 ## 6. Keeper low-gas limit (the builder, in the keeper hosting step)
 

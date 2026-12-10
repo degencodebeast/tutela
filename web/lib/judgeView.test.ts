@@ -8,6 +8,9 @@ const repo = path.join(import.meta.dirname, "..", "..");
 const readme = readFileSync(path.join(repo, "README.md"), "utf8");
 const guard = "0x2222222222222222222222222222222222222222";
 const tx = "0x" + "cd".repeat(32);
+// The deployed guard and its deploy transaction are filled in the README, so the judge data holds them without any config value.
+const deployedGuard = "0x4542E059B49391e515977D17F1E1E17bEcF8E493";
+const deployTx = "0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949";
 
 describe("judge page data", () => {
   it("has one verify row for each README row, in order", () => {
@@ -38,9 +41,14 @@ describe("judge page data", () => {
     expect(fact).toContain("All 47 Base liquidations from 2026-09-25 to 2026-11-20 fell on weekdays");
     expect(fact).not.toMatch(/[\/\\]|\.md\b/);
   });
-  it("adds mainnet links to the rows only when the values exist", () => {
+  it("holds the deployed guard and its deploy transaction from the README, and adds the other mainnet links only when their values exist", () => {
     const none = judgeView({});
-    expect(JSON.stringify(none)).not.toContain("basescan.org");
+    const text = JSON.stringify(none);
+    expect(text).toContain(`https://basescan.org/address/${deployedGuard}#code`);
+    expect(text).toContain(`https://basescan.org/tx/${deployTx}`);
+    // The first protect is not done: no other transaction link, and its rows still say so.
+    expect([...text.matchAll(/basescan\.org\/tx\/(0x[0-9a-fA-F]+)/g)].every((m) => m[1] === deployTx)).toBe(true);
+    expect(JSON.stringify(none.receipts[2])).toContain("filled at mainnet deploy");
     const set = judgeView({ guard, protectTx: tx });
     const first = JSON.stringify(set.verify[0]);
     expect(first).toContain(`https://basescan.org/address/${guard}#code`);
@@ -61,11 +69,11 @@ describe("the two-minute checks", () => {
     expect(view.quick[1]?.check).toContain("source");
     expect(view.quick[2]?.check).toContain("receipt");
   });
-  it("keeps the two mainnet rows empty and labelled until their values exist", () => {
+  it("links the deployed guard's source from the README, and keeps the receipt row empty and labelled until its value exists", () => {
     const view = judgeView({});
-    expect(JSON.stringify(view.quick)).not.toContain("basescan.org");
-    expect(JSON.stringify(view.quick[1]?.open)).toContain("filled at mainnet deploy");
+    expect(JSON.stringify(view.quick[1]?.open)).toContain(`https://basescan.org/address/${deployedGuard}#code`);
     expect(JSON.stringify(view.quick[2]?.open)).toContain("filled at mainnet deploy");
+    expect(JSON.stringify(view.quick[2])).not.toContain("basescan.org");
     expect(JSON.stringify(judgeView({ guard }).quick[2])).not.toContain("basescan.org");
   });
   it("links the source and the receipt only when their values exist", () => {

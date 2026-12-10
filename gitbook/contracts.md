@@ -6,12 +6,12 @@ The guard is one contract, `TutelaGuard`. It is not upgradable.
 
 | Item | Value |
 | --- | --- |
-| Guard address | filled at mainnet deploy |
-| Verified source on Basescan | filled at mainnet deploy |
+| Guard address | `0x4542E059B49391e515977D17F1E1E17bEcF8E493` on Base mainnet |
+| Verified source on Basescan | [Guard 0x4542E059B49391e515977D17F1E1E17bEcF8E493](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) |
 | Verified source on Sourcify | filled at mainnet deploy |
-| Deployed commit | filled at mainnet deploy |
+| Deployed commit | `e127037`. Nothing in `contracts/`, `foundry.toml` or `lib/` has changed since. |
 
-Nothing here is on Base mainnet yet. A predicted address would be a guess, so none is given.
+Deploy transaction: [0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949](https://basescan.org/tx/0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949), Base block 68,584,132, status 1.
 
 Source: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Verify it yourself" and "Source verification". Contract source: [contracts/src/TutelaGuard.sol](https://github.com/degencodebeast/tutela/blob/main/contracts/src/TutelaGuard.sol).
 

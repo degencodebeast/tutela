@@ -40,8 +40,8 @@ describe("judge sources", () => {
   it("hides every mainnet link from the shipped fork config", async () => {
     expect(await readJudgeSources({})).toEqual({ repoUrl: repo });
   });
-  it("hides every mainnet link from the shipped mainnet config", async () => {
-    expect(await readJudgeSources({ TUTELA_CONFIG: "config/tutela.mainnet.json" })).toEqual({ repoUrl: repo });
+  it("gives the deployed guard, and no receipt yet, from the shipped mainnet config", async () => {
+    expect(await readJudgeSources({ TUTELA_CONFIG: "config/tutela.mainnet.json" })).toEqual({ guard: "0x4542E059B49391e515977D17F1E1E17bEcF8E493", repoUrl: repo });
   });
 });
 

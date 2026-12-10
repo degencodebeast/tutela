@@ -42,7 +42,7 @@ The borrower can switch the guard off from the wallet that holds the loan, for e
 
 - `spoke`: the Aave spoke for the stock market.
 - `reserveId`: the reserve id of the guarded stock.
-- `spender`: the guard address. It is filled at mainnet deploy.
+- `spender`: the guard address, `0x4542E059B49391e515977D17F1E1E17bEcF8E493` on Base mainnet.
 - `amount`: `0`.
 
 The allowance becomes 0 and every protect refuses. The rule stays on in the guard, so a status view must read the allowance too. Do not use `setUserPositionManager(Taker, false)` for this: other apps that use the Taker for the loan stop working too.

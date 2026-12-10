@@ -6,6 +6,7 @@ import LoanFormTarget from "./loan/page";
 import LoanPage from "./loan/[address]/page";
 import StartPage from "./page";
 import { ForkLabel } from "./ForkLabel";
+import { CONFIGS } from "@/lib/sharedConfig";
 
 /** Renders a server component tree, async children included, to its HTML. */
 async function renderToStaticMarkup(node: ReactNode): Promise<string> {
@@ -16,7 +17,12 @@ async function renderToStaticMarkup(node: ReactNode): Promise<string> {
 
 const saved = { config: process.env.TUTELA_CONFIG };
 
+// The committed mainnet config now names the deployed guard. These tests need the state before a deploy, so they run
+// against a copy of it with the deployment keys removed, swapped into the build's config map and put back after.
+const committedMainnet = CONFIGS["config/tutela.mainnet.json"];
+
 afterEach(() => {
+  (CONFIGS as Record<string, unknown>)["config/tutela.mainnet.json"] = committedMainnet;
   for (const [key, value] of [["TUTELA_CONFIG", saved.config]] as const) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -25,6 +31,13 @@ afterEach(() => {
 
 function useConfig(file: "config/tutela.json" | "config/tutela.mainnet.json") {
   process.env.TUTELA_CONFIG = file;
+}
+
+/** The mainnet config as it was before the deploy: no deployment record, no guard ABI. */
+function useMainnetWithoutGuard() {
+  const { deployment: _d, guardAbi: _a, ...bare } = committedMainnet as Record<string, unknown>;
+  (CONFIGS as Record<string, unknown>)["config/tutela.mainnet.json"] = bare;
+  process.env.TUTELA_CONFIG = "config/tutela.mainnet.json";
 }
 
 const loan = {
@@ -56,7 +69,7 @@ describe("health result", () => {
 
 describe("loan routes while no guard is deployed (mainnet config)", () => {
   it("/loan/<address> shows a plain Not deployed yet page: no form, no input, no script", async () => {
-    useConfig("config/tutela.mainnet.json");
+    useMainnetWithoutGuard();
     const html = await renderToStaticMarkup(await LoanPage({ params: Promise.resolve({ address: loan.address }) }));
     expect(html).toContain("Not deployed yet");
     expect(html).not.toMatch(/<form|<input|<button|<script|wallet/i);
@@ -64,13 +77,13 @@ describe("loan routes while no guard is deployed (mainnet config)", () => {
   });
 
   it("/loan/<not an address> shows the same page, not a not-found", async () => {
-    useConfig("config/tutela.mainnet.json");
+    useMainnetWithoutGuard();
     const html = await renderToStaticMarkup(await LoanPage({ params: Promise.resolve({ address: "word" }) }));
     expect(html).toContain("Not deployed yet");
   });
 
   it("/loan?address=... shows the page instead of redirecting to the loan", async () => {
-    useConfig("config/tutela.mainnet.json");
+    useMainnetWithoutGuard();
     const html = await renderToStaticMarkup(await LoanFormTarget({ searchParams: Promise.resolve({ address: loan.address }) }));
     expect(html).toContain("Not deployed yet");
   });
@@ -83,8 +96,14 @@ describe("start page", () => {
     expect(html).toContain('action="/loan"');
   });
 
-  it("mainnet mode: Check loan goes to the health page", async () => {
+  it("mainnet mode with the deployed guard: Check loan goes to /loan", async () => {
     useConfig("config/tutela.mainnet.json");
+    const html = await renderToStaticMarkup(await StartPage());
+    expect(html).toContain('action="/loan"');
+  });
+
+  it("mainnet mode before a guard is deployed: Check loan goes to the health page", async () => {
+    useMainnetWithoutGuard();
     const html = await renderToStaticMarkup(await StartPage());
     expect(html).toContain('action="/health"');
     expect(html).not.toContain('action="/loan"');

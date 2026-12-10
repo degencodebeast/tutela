@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"tutela/backend/internal/config"
 )
 
 type rule struct {
@@ -101,11 +103,20 @@ func TestBuildContext_secretsAndPrivateFoldersCannotEnter(t *testing.T) {
 	}
 }
 
+// The config files the mainnet config names: the config itself, its deployment record and the guard ABI. Without the last
+// two in the image the server stops at start.
+var mainnetConfigInputs = map[string]bool{
+	"config/tutela.mainnet.json":      true,
+	"config/deployments/mainnet.json": true,
+	"config/abi/TutelaGuard.json":     true,
+}
+
 func TestBuildContext_theBuildInputsDoEnter(t *testing.T) {
 	rules := load(t)
 	for _, p := range []string{
 		"backend/go.mod", "backend/go.sum", "backend/deps.go", "backend/cmd/server/main.go",
 		"backend/internal/config/config.go", "backend/internal/chaincheck/chaincheck.go", "config/tutela.mainnet.json",
+		"config/deployments/mainnet.json", "config/abi/TutelaGuard.json",
 	} {
 		if !included(rules, p) {
 			t.Errorf("%s is needed by the build but is ignored", p)
@@ -135,7 +146,7 @@ func TestBuildContext_realTree_onlyBuildInputsAndNoSecretNames(t *testing.T) {
 			return nil
 		}
 		count++
-		if !strings.HasPrefix(rel, "backend/") && rel != "config/tutela.mainnet.json" {
+		if !strings.HasPrefix(rel, "backend/") && !mainnetConfigInputs[rel] {
 			t.Errorf("%s enters the context but is not a build input", rel)
 		}
 		if secretName.MatchString(filepath.Base(rel)) {
@@ -162,9 +173,52 @@ func TestKeeperBuildContext_keysStayOut_keeperInputsEnter(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"backend/go.mod", "backend/go.sum", "backend/cmd/keeper/main.go", "backend/internal/keeper/keeper.go",
-		"backend/internal/config/config.go", "config/tutela.mainnet.json", "config/abi/TutelaGuard.json"} {
+		"backend/internal/config/config.go", "config/tutela.mainnet.json", "config/abi/TutelaGuard.json", "config/deployments/mainnet.json"} {
 		if !included(rules, p) {
 			t.Errorf("%s is needed by the keeper build but is ignored", p)
+		}
+	}
+}
+
+// The images start the server and the keeper with TUTELA_CONFIG=config/tutela.mainnet.json against a root that holds only
+// the files each build context lets in. Copy exactly those files into an empty root and run the real config loader on it:
+// a file the loader reads for mainnet (the config, the deployment record, the guard ABI) that a .dockerignore leaves out
+// stops it, so the image would fail at start. The list is never written here: it is whatever the loader needs.
+func TestBuildContext_mainnetConfigLoadsFromOnlyTheFilesEachImageGets(t *testing.T) {
+	repo := filepath.Join("..", "..", "..")
+	for _, name := range []string{"Dockerfile.dockerignore", "Dockerfile.keeper.dockerignore"} {
+		rules := loadFile(t, name)
+		root := t.TempDir()
+		err := filepath.WalkDir(filepath.Join(repo, "config"), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			rel, _ := filepath.Rel(repo, path)
+			rel = filepath.ToSlash(rel)
+			if !included(rules, rel) {
+				return nil
+			}
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			dst := filepath.Join(root, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return err
+			}
+			return os.WriteFile(dst, body, 0o644)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
+		cfg, err := config.Load(root)
+		if err != nil {
+			t.Errorf("%s: the image's config files do not load: %v", name, err)
+			continue
+		}
+		if !cfg.GuardDeployed() {
+			t.Errorf("%s: the image loads no guard address", name)
 		}
 	}
 }

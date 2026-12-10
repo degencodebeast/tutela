@@ -157,6 +157,8 @@ describe("top-up, revoke and change rule", () => {
     expect((topUp.args![0] as { amount: bigint }).amount).toBe(7n * 10n ** 8n);
     expect(revoke.functionName).toBe("revoke");
     expect((revoke.args![0] as { amount: bigint }).amount).toBe(0n);
+    // The guard-off permit names the guard from the loan view (which the server fills from the shared config), not a literal.
+    expect((revoke.args![0] as { spender: string }).spender.toLowerCase()).toBe(view.guard.toLowerCase());
   });
   it("change rule is one call with no signature", async () => {
     const { wallet, sent, signed } = fakeWallet();

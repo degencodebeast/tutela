@@ -27,10 +27,10 @@ describe("JudgeContent", () => {
     expect(out).toContain("-2.62% (NVDA, 2026-11-09)");
     expect(out).toContain("Guard address and verified source");
   });
-  it("has no mainnet link and no repo link while the values are missing", async () => {
+  it("has no repo link and no mainnet link beyond the deployed guard and its deploy transaction while the values are missing", async () => {
     const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
-    expect(out).not.toContain("basescan.org");
-    expect(out).not.toMatch(/href="(?!#|\/)/);
+    const hrefs = [...out.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).filter((h) => !h!.startsWith("#") && !h!.startsWith("/"));
+    expect(new Set(hrefs)).toEqual(new Set([`https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code`, `https://basescan.org/tx/0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949`]));
     expect(out).toContain("filled at mainnet deploy");
   });
   it("links the mainnet values and the repository files once they exist", async () => {
@@ -50,15 +50,14 @@ describe("JudgeContent", () => {
     expect(out).toContain("Replay the drill");
     expect(out).toContain("about 1 minute");
   });
-  it("shows no live link in the two mainnet rows while their values are empty", async () => {
+  it("links the deployed guard's source and shows no live link in the receipt row while its value is empty", async () => {
     const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
     const block = out.slice(out.indexOf("Verify in 2 minutes"), out.indexOf('id="verify"'));
     const rows = block.split("</tr>").filter((r) => r.includes("data-quick-row"));
     expect(rows.length).toBe(3);
-    for (const r of rows.slice(1)) {
-      expect(r).toContain("filled at mainnet deploy");
-      expect(r).not.toContain("<a ");
-    }
+    expect(rows[1]).toContain(`href="https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code"`);
+    expect(rows[2]).toContain("filled at mainnet deploy");
+    expect(rows[2]).not.toContain("<a ");
   });
   it("links the two mainnet rows once the values exist", async () => {
     const out = await html(<JudgeContent view={judgeView({ guard, protectTx: tx })} repoUrl={undefined} />);

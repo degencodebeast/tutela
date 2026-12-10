@@ -45,6 +45,24 @@ describe("the typed config map", () => {
   });
 });
 
+describe("the mainnet deployment", () => {
+  it("names its own record, never the fork's, and the record holds the deployed guard and its block", async () => {
+    const mainnet = CONFIGS["config/tutela.mainnet.json"] as Record<string, unknown>;
+    expect(mainnet.deployment).toBe("config/deployments/mainnet.json");
+    expect(mainnet.guardAbi).toBe("config/abi/TutelaGuard.json");
+    const record = (await import("../../config/deployments/mainnet.json")).default;
+    expect(record).toEqual({ contract: "TutelaGuard", deployBlock: 68584132, guard: "0x4542E059B49391e515977D17F1E1E17bEcF8E493" });
+  });
+  it("leaves the default config on the fork", async () => {
+    expect(selectConfigPath({})).toBe("config/tutela.json");
+    expect(CONFIGS["config/tutela.json"].mode).toBe("fork");
+  });
+  it("a mainnet config with no deployment key still reads, with no guard", () => {
+    const { deployment: _d, guardAbi: _a, ...bare } = CONFIGS["config/tutela.mainnet.json"] as Record<string, unknown>;
+    expect(parseSharedConfig(bare, "config/tutela.mainnet.json").guardDeployed).toBe(false);
+  });
+});
+
 describe("config choice", () => {
   it("reads the fork config when TUTELA_CONFIG is unset, with a guard and the fork label", async () => {
     delete process.env.TUTELA_CONFIG;
@@ -54,11 +72,11 @@ describe("config choice", () => {
     expect(config.forkLabel).toBe("Replay on a copy of Base");
   });
 
-  it("reads the mainnet config when TUTELA_CONFIG names it: no guard, no fork label", async () => {
+  it("reads the mainnet config when TUTELA_CONFIG names it: a guard, no fork label", async () => {
     process.env.TUTELA_CONFIG = "config/tutela.mainnet.json";
     const config = await readSharedConfig();
     expect(config.mode).toBe("mainnet");
-    expect(config.guardDeployed).toBe(false);
+    expect(config.guardDeployed).toBe(true);
     expect(config.forkLabel).toBe("");
     expect(config.countryHeader).toBe("x-vercel-ip-country");
   });

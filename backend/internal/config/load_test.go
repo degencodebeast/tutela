@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +41,34 @@ func TestLoad_noConfigVar_readsForkConfigWithGuard(t *testing.T) {
 	}
 }
 
-func TestLoad_mainnetConfig_startsWithoutGuardAndWithoutForkLabel(t *testing.T) {
+// A mainnet config that names no deployment still starts, with no guard and no fork label.
+func TestLoad_mainnetConfigWithoutDeployment_startsWithoutGuardAndWithoutForkLabel(t *testing.T) {
+	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"mode":"mainnet","chainId":8453,"builderCode":{"value":"bc_x","isTestValue":false},"aave":{"spoke":"0x17905Db0e4A3514467539956c084180616AE7B8D"}}`
+	if err := os.WriteFile(filepath.Join(root, "config/tutela.mainnet.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Mode != config.ModeMainnet || cfg.ChainID != 8453 {
+		t.Fatalf("mode %q chain %d", cfg.Mode, cfg.ChainID)
+	}
+	if cfg.GuardDeployed() || cfg.Guard != (common.Address{}) {
+		t.Fatal("a mainnet config with no deployment must have no guard")
+	}
+	if cfg.ForkLabel != "" || cfg.ForkBlock != 0 {
+		t.Fatalf("mainnet config carries fork data: %q %d", cfg.ForkLabel, cfg.ForkBlock)
+	}
+}
+
+// The committed mainnet config names the deployed guard and its deploy block, reads the guard ABI, and carries no fork data.
+func TestLoad_committedMainnetConfig_namesTheDeployedGuard(t *testing.T) {
 	t.Setenv("TUTELA_CONFIG", "config/tutela.mainnet.json")
 	cfg, err := config.Load(repoRoot(t))
 	if err != nil {
@@ -49,14 +77,49 @@ func TestLoad_mainnetConfig_startsWithoutGuardAndWithoutForkLabel(t *testing.T) 
 	if cfg.Mode != config.ModeMainnet || cfg.ChainID != 8453 {
 		t.Fatalf("mode %q chain %d", cfg.Mode, cfg.ChainID)
 	}
-	if cfg.GuardDeployed() || cfg.Guard != (common.Address{}) {
-		t.Fatal("mainnet config must have no guard")
+	want := common.HexToAddress("0x4542E059B49391e515977D17F1E1E17bEcF8E493")
+	if !cfg.GuardDeployed() || cfg.Guard != want {
+		t.Fatalf("guard %s, want %s", cfg.Guard, want)
+	}
+	if cfg.Guard.Hex() != "0x4542E059B49391e515977D17F1E1E17bEcF8E493" {
+		t.Fatalf("guard %s is not in checksum form", cfg.Guard.Hex())
+	}
+	if cfg.DeployBlock != 68584132 {
+		t.Fatalf("deploy block %d, want 68584132", cfg.DeployBlock)
+	}
+	if _, ok := cfg.GuardABI.Methods["revoke"]; !ok {
+		t.Fatal("the guard ABI has no revoke")
 	}
 	if cfg.ForkLabel != "" || cfg.ForkBlock != 0 {
 		t.Fatalf("mainnet config carries fork data: %q %d", cfg.ForkLabel, cfg.ForkBlock)
 	}
-	if cfg.Spoke != common.HexToAddress("0x17905Db0e4A3514467539956c084180616AE7B8D") {
-		t.Fatalf("spoke %s", cfg.Spoke)
+	if cfg.Guard == forkGuard(t) {
+		t.Fatal("the mainnet guard equals the fork guard")
+	}
+}
+
+func forkGuard(t *testing.T) common.Address {
+	t.Helper()
+	unsetConfigVar(t)
+	fork, err := config.Load(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fork.Guard
+}
+
+// The public deployment record holds the guard, the deploy block and the contract name, and no other address.
+func TestCommittedMainnetDeploymentRecord_holdsOnlyTheGuardAndTheDeployBlock(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "config/deployments/mainnet.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec) != 3 || rec["contract"] != "TutelaGuard" || rec["guard"] != "0x4542E059B49391e515977D17F1E1E17bEcF8E493" || rec["deployBlock"] != float64(68584132) {
+		t.Fatalf("deployment record %v", rec)
 	}
 }
 

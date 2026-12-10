@@ -7,6 +7,7 @@
 !backend/cmd/keeper/**
 !backend/internal/**
 !config/tutela.mainnet.json
+!config/deployments/mainnet.json
 !config/abi/TutelaGuard.json
 # Hidden files and folders at any depth stay out, even inside an allowed folder.
 **/.*

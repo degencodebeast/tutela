@@ -18,7 +18,9 @@ describe("every mainnet receipt link on the judge page carries the label builder
   it("holds for each link, so a new link cannot miss it", async () => {
     const values = { guard, protectTx: tx };
     const page = (await html(<JudgeContent view={judgeView(values)} repoUrl={undefined} />));
-    const blocks = page.split(/<\/tr>|<\/p>/).filter((b) => b.includes("basescan.org/tx/"));
+    // The guard deploy is not a protect: it carries no label. Any other transaction link is a protect and must carry it.
+    const deployTx = "0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949";
+    const blocks = page.split(/<\/tr>|<\/p>/).filter((b) => b.includes("basescan.org/tx/") && !b.includes(deployTx));
     expect(blocks.length).toBeGreaterThanOrEqual(2);
     for (const b of blocks) expect(b, b.slice(-160)).toContain("builder test");
   });

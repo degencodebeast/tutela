@@ -8,16 +8,16 @@ On Aave V4's stock market on Base, no loan automation we found works from a plai
 
 <!-- TODO (mainnet): add the two liquidation counts to the line above after a fresh recount. -->
 
-**Status.** The guard contract and its tests are done on a local copy of Base. Nothing here is on Base mainnet yet. Every row that needs mainnet says "filled at mainnet deploy". Terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr/](docs/adr/). Source: [github.com/degencodebeast/tutela](https://github.com/degencodebeast/tutela).
+**Status.** The guard contract is deployed on Base mainnet at `0x4542E059B49391e515977D17F1E1E17bEcF8E493`, and its source is verified on Basescan. No loan is set up on it yet and the keeper does not run on mainnet yet. Every row that needs one of those later steps says "filled at mainnet deploy". Terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr/](docs/adr/). Source: [github.com/degencodebeast/tutela](https://github.com/degencodebeast/tutela).
 
 ## Verify in 2 minutes
 
-Three checks that need no setup. The first runs on the page. The other two stay empty until the mainnet deploy. The full table is under [Verify it yourself](#verify-it-yourself).
+Three checks that need no setup. The first runs on the page. The second is filled. The third stays empty until the first mainnet protect. The full table is under [Verify it yourself](#verify-it-yourself).
 
 | Check | What to open | What you should see | About how long |
 | --- | --- | --- | --- |
 | Replay the recorded drill | Open the /judge page. Go to "Replay the drill". Click "Next step" four times. | Five steps, each with a block, a health factor and an oracle price. The label says "recorded on a Base mainnet fork at block 62,300,000". Step 5 shows the receipt: the amount repaid, the fee, and the health factor before and after. | about 1 minute |
-| Verified guard source | filled at mainnet deploy | After the deploy: the Basescan page for the guard shows its source code as verified. | about 1 minute |
+| Verified guard source | [Guard 0x4542E059B49391e515977D17F1E1E17bEcF8E493 on Basescan](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) | The Basescan page for the guard shows its source code as verified. | about 1 minute |
 | Mainnet protect receipt (builder test) | filled at mainnet deploy | After the first mainnet protect: a successful Basescan transaction. Its label says "builder test", and it is never counted as user traction. | about 30 seconds |
 
 ## Contents
@@ -36,12 +36,12 @@ Three checks that need no setup. The first runs on the page. The other two stay 
 
 ## Verify it yourself
 
-Every row is either a command you can run or a link. Rows for mainnet are empty until the deploy.
+Every row is either a command you can run or a link. Rows that need a later mainnet step are empty until it happens.
 
 | What | Where or command | Result |
 | --- | --- | --- |
-| Guard address and verified source | filled at mainnet deploy | filled at mainnet deploy |
-| Deployed commit | filled at mainnet deploy | filled at mainnet deploy |
+| Guard address and verified source | `0x4542E059B49391e515977D17F1E1E17bEcF8E493` on Base mainnet | [Source verified on Basescan](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) |
+| Deployed commit | `git diff --stat e127037 HEAD -- contracts foundry.toml lib` prints nothing | The deployed contracts are those of commit `e127037`. Nothing in `contracts/`, `foundry.toml` or `lib/` has changed since. |
 | Bytecode hash of the build | `forge build && forge inspect TutelaGuard deployedBytecode \| cast keccak` (no fork needed; this is the hash of the build with empty immutable slots) | build hash on the final commit: filled at mainnet deploy |
 | Check of the deployed code against the build | `FORK_PORT=<port> ./scripts/check-deployed-code.sh` after `./scripts/deploy-fork.sh` (fork). A plain hash of the deployed code never matches the build, because the guard has 6 immutable values (49 byte ranges) that the constructor writes into the code. The script sets those ranges to zero in the deployed code, then compares; on the fork both hash to `0xb5ff541464cae48322c6a34ec8407491470d19dba179c026de49e75a915b3863` ([FORK_FACTS.md](FORK_FACTS.md), "Deploy and walking path"). It does not check the constructor values themselves: those are read through the guard's getters (`spoke`, `giver`, `taker`, `morpho`, `usdc`, `feeRecipient`) at the mainnet deploy. | mainnet check: filled at mainnet deploy. The script makes no mainnet RPC call: it runs on a local fork of Base taken at a block after the deploy |
 | Seam 1: contracts, on the fork | `forge test -j 1` (fork: needs `./scripts/start-fork.sh` and `./scripts/deploy-fork.sh` first; `./scripts/test.sh` runs seams 1 and 2) | run it: `./scripts/test.sh` |
@@ -70,7 +70,7 @@ Every protect made by the builder or the Tutela team is labelled "builder test" 
 
 | Transaction hash | What it shows | Builder Code suffix present |
 | --- | --- | --- |
-| filled at mainnet deploy | guard deploy | filled at mainnet deploy |
+| [0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949](https://basescan.org/tx/0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949) | guard deploy, Base block 68,584,132, status 1 | no: a contract creation carries no suffix |
 | filled at mainnet deploy | setup of a loan (builder test) | filled at mainnet deploy |
 | filled at mainnet deploy | first protect, with its receipt (builder test) | filled at mainnet deploy |
 | filled at mainnet deploy | revoke | filled at mainnet deploy |
@@ -81,7 +81,7 @@ Real protect count after mainnet: filled at mainnet deploy. It is stated even if
 
 | Where | Link |
 | --- | --- |
-| Basescan | filled at mainnet deploy |
+| Basescan | [Guard 0x4542E059B49391e515977D17F1E1E17bEcF8E493](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) |
 | Sourcify | filled at mainnet deploy |
 
 ### For agents
@@ -105,7 +105,7 @@ Tools: Foundry (forge, anvil, cast) with solc 0.8.30, Go 1.26, Node 24.
 
 `./scripts/deploy-fork.sh` has the host `127.0.0.1` written in it, takes only a port from `FORK_PORT` (8545 when unset, otherwise 8600 to 8699) and reads no RPC variable, so it cannot reach mainnet. `./scripts/with-fork.sh <command>` starts a fork, runs the command and always stops the fork.
 
-The shared config in [config/](config/) (guard address, guard ABI, fork or mainnet mode, Builder Code) is read by the server, the page and the keeper. The Builder Code there is a marked test value. The real guard is named by two keys in [config/tutela.json](config/tutela.json): `deployment` (the file `config/deployments/fork.json`, which holds the guard address and deploy block) and `guardAbi` (`config/abi/TutelaGuard.json`, equal to `forge inspect TutelaGuard abi`). Mainnet: filled at mainnet deploy.
+The shared config in [config/](config/) (guard address, guard ABI, fork or mainnet mode, Builder Code) is read by the server, the page and the keeper. The Builder Code there is a marked test value. The real guard is named by two keys in [config/tutela.json](config/tutela.json): `deployment` (the file `config/deployments/fork.json`, which holds the guard address and deploy block) and `guardAbi` (`config/abi/TutelaGuard.json`, equal to `forge inspect TutelaGuard abi`). Mainnet: [config/tutela.mainnet.json](config/tutela.mainnet.json) names the same two keys; its `deployment` is `config/deployments/mainnet.json` (the guard `0x4542E059B49391e515977D17F1E1E17bEcF8E493`, deploy block 68,584,132).
 
 Status: the real guard runs on the fork copy of Base. The keeper watches every loan with an active rule, simulates protect before each send and sends it from its own key file.
 
