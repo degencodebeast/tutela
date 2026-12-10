@@ -196,6 +196,8 @@ export function GuardPanel({
   const signed = useRef<{ managers?: SignedManagers; permit?: SignedPermit }>({});
   const stopWaiting = useRef<() => void>(() => {});
   const afterOff = useRef<"restart" | null>(null);
+  // The send that set the last `change`. A late end of another send never takes it back.
+  const changeOwner = useRef<string | null>(null);
   const moneyRef = useRef<HTMLDivElement>(null);
 
   // With no debt there is nothing to repay: the money panel stays on Withdraw.
@@ -236,7 +238,7 @@ export function GuardPanel({
     stopWaiting.current = () => {
       send.stopped = true;
       setUnknown((now) => now ?? { id: send.id, end, sent: NO_ANSWER, at: Date.now() });
-      changed(end.flow);
+      changed(end.flow, send.id);
     };
     return send;
   }
@@ -250,7 +252,7 @@ export function GuardPanel({
   /** Keeps a sent transaction. One that turns the guard on or off is never replaced by one that does not. */
   function keep(send: GuardSend, end: GuardFlowEnd, sent: SentTx) {
     setUnknown((now) => (now !== null && switchesGuard(now.end.flow) && !switchesGuard(end.flow) ? now : { id: send.id, end, sent, at: Date.now() }));
-    changed(end.flow);
+    changed(end.flow, send.id);
   }
 
   /** Closes the step of this flow. A step of another flow, that the user opened since, stays. */
@@ -273,14 +275,15 @@ export function GuardPanel({
         newer = now !== null && now.id !== send.id;
         return newer ? now : null;
       });
-      if ((send.sent || send.stopped) && !newer && switchesGuard(flow)) setChange(null);
+      if ((send.sent || send.stopped) && !newer && switchesGuard(flow) && changeOwner.current === send.id) setChange(null);
       if (send.stopped) return;
     }
     setStep({ kind: "flow", flow, phase: f.kind, detail: f.text });
   }
 
   /** A transaction that went through, or may: from here only a read that comes after it says whether the guard is on. */
-  function changed(kind: FlowKind | Flow) {
+  function changed(kind: FlowKind | Flow, owner: string | null = null) {
+    changeOwner.current = owner;
     if (kind === "setup") setChange({ wantsActive: true, at: Date.now() });
     if (kind === "turnOff" || kind === "restart") setChange({ wantsActive: false, at: Date.now() });
   }

@@ -395,6 +395,22 @@ describe("a transaction that was sent but whose result is not known", () => {
     expect(hasNotice(p)).toBe(true);
     expect(testId(p, "guard-word")).toBe("Guard state not known");
   });
+  it("the late rejection of an older stopped turn-off never takes back the mark of a newer turn-off that went through", async () => {
+    let reject: (e: Error) => void = () => {};
+    sendRevoke.mockReturnValueOnce(new Promise((_, r) => (reject = r))).mockResolvedValue("0x2");
+    const p = await open();
+    await turnOff(p);
+    (flowPanel(p) as unknown as { onStop: () => void }).onStop();
+    await p.settle();
+    notice(p).onUnlock(false);
+    await p.settle();
+    await turnOff(p);
+    await pass(p, 0);
+    expect(testId(p, "guard-word")).not.toBe("Guard on");
+    reject(Object.assign(new Error("no"), { code: 4001 }));
+    await pass(p, 0);
+    expect(testId(p, "guard-word")).not.toBe("Guard on");
+  });
   it("a clock that goes back 20 s after a turn-off never shows the old Guard on; a minute later the chain is believed", async () => {
     const p = await open();
     await pass(p, 30_000);
