@@ -52,4 +52,17 @@ describe("the borrow panel with a connected wallet", () => {
     const help = find(panel.tree(), (p) => p["data-testid"] === "deposit-help") as { props: { children: string } };
     expect(help.props.children).toContain("In your wallet: 10 NVDAc.");
   });
+
+  it("reads the wallet's stock once, not once per key typed", async () => {
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    await panel.settle();
+    const reads = tokenBalance.mock.calls.length;
+    const input = (id: string) => find(panel.tree(), (p) => p.id === id).props as { onChange: (e: unknown) => void };
+    for (const v of ["1", "12", "123", "1234"]) {
+      input("deposit-amount").onChange({ target: { value: v } });
+      await panel.settle();
+    }
+    expect(reads).toBe(1);
+    expect(tokenBalance.mock.calls.length).toBe(1);
+  });
 });

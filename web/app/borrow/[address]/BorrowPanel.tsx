@@ -126,16 +126,21 @@ export function BorrowPanel({
   const underLimit = !borrowed && shown !== null && shown !== "error" && !shown.allowed;
   const consentOk = !REQUIRE_CONSENT || consent;
 
+  // The wallet object is new on each draw: the read keys on the account, the chain and the stock (plain values), so typing reads nothing.
+  const latestWallet = useRef(wallet);
+  latestWallet.current = wallet;
+  const stockReadKey = wallet && stock ? `${wallet.account}:${view.chainId}:${stock.underlying}` : null;
+  const stockToken = stock?.underlying;
   const refreshWalletStock = useCallback(async () => {
-    if (!wallet || !stock) return;
-    const key = `${wallet.account}:${stock.underlying}`;
+    const w = latestWallet.current;
+    if (!w || !stockToken || stockReadKey === null) return;
     try {
-      setWalletStock(await tokenBalance(wallet, stock.underlying));
+      setWalletStock(await tokenBalance(w, stockToken));
     } catch {
       setWalletStock("error");
     }
-    setWalletStockKey(key);
-  }, [wallet, stock]);
+    setWalletStockKey(stockReadKey);
+  }, [stockReadKey, stockToken]);
   useEffect(() => {
     void refreshWalletStock();
   }, [refreshWalletStock]);
@@ -314,7 +319,7 @@ export function BorrowPanel({
               <span className="help" data-testid="deposit-help">
                 {depositDone
                   ? "Deposit done."
-                  : `${walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: wallet && stock && walletStockKey === `${wallet.account}:${stock.underlying}` ? walletStock : null })} Already supplied: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against what you supplied.`}
+                  : `${walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: stockReadKey !== null && walletStockKey === stockReadKey ? walletStock : null })} Already supplied: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against what you supplied.`}
               </span>
             </div>
             <div className="t-field">
