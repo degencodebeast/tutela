@@ -20,7 +20,7 @@ describe("LoanTestProof", () => {
     const out = await html(<LoanTestProof view={loanTestProofView()} />);
     expect(out).toContain("Loan test proof");
     expect(out.match(/<dt>/g)?.length).toBe(4);
-    expect(out.match(/not yet/g)?.length).toBe(4);
+    expect(out.match(/Basescan: not yet/g)?.length).toBe(4);
     expect(out.match(/builder test/g)?.length).toBeGreaterThanOrEqual(4);
     expect(out).not.toContain("basescan.org");
     for (const step of ["Buy", "Deposit and borrow", "Guard on", "Rescue"]) expect(out).toContain(step);
@@ -29,7 +29,7 @@ describe("LoanTestProof", () => {
     const view = loanTestProofView({ ...proofFile, rows: proofFile.rows.map((r, i) => (i === 3 ? { ...r, tx: goodTx } : r)) });
     const out = await html(<LoanTestProof view={view} />);
     expect(out).toContain(`href="https://basescan.org/tx/${goodTx}"`);
-    expect(out.match(/not yet/g)?.length).toBe(3);
+    expect(out.match(/Basescan: not yet/g)?.length).toBe(3);
   });
   it("keeps its own style file small and wraps long hashes", () => {
     expect(css).toContain("overflow-wrap: anywhere");
