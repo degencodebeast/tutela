@@ -1,0 +1,11 @@
+$schema: https://api.gitbook.com/gitbook-docs.yaml
+site:
+  title: Tutela
+  structure:
+    - type: space
+      key: tutela
+      title: Tutela
+      path: docs
+      default: true
+      content:
+        directory: ./gitbook
