@@ -11,4 +11,8 @@ describe("the address form", () => {
   it("makes Check loan the main button", () => {
     expect(html).toMatch(/<button class="t-primary"[^>]*>Check loan<\/button>/);
   });
+  it("shows each line of text once, and none of them in the form without text", () => {
+    expect([...html.matchAll(/We never list or rank loans\./g)]).toHaveLength(1);
+    expect(renderToStaticMarkup(<AddressForm bare />)).not.toContain("We never list or rank loans.");
+  });
 });

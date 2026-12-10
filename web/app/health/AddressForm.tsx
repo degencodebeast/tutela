@@ -1,8 +1,8 @@
-/** Plain form: the browser sends it, the server redirects to the address link. It works without a wallet or script. */
-export function AddressForm({ defaultValue = "" }: { defaultValue?: string }) {
+/** Plain form (`bare`: the loading page shows only the box and the button, so no sentence is on the page twice): the browser sends it, the server redirects to the address link. It works without a wallet or script. */
+export function AddressForm({ defaultValue = "", bare = false }: { defaultValue?: string; bare?: boolean }) {
   return (
     <>
-    <p className="t-lead t-find-lead">See how close any loan on Aave V4&apos;s stock market on Base is to liquidation. No wallet needed.</p>
+    {bare ? null : <p className="t-lead t-find-lead">See how close any loan on Aave V4&apos;s stock market on Base is to liquidation. No wallet needed.</p>}
     <form className="t-find" action="/health" method="get">
       <label htmlFor="addrP">Base address</label>
       <div className="row">
@@ -11,7 +11,7 @@ export function AddressForm({ defaultValue = "" }: { defaultValue?: string }) {
           Check loan
         </button>
       </div>
-      <p>Paste any Base address. We never list or rank loans.</p>
+      {bare ? null : <p>Paste any Base address. We never list or rank loans.</p>}
     </form>
     </>
   );

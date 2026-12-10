@@ -19,4 +19,11 @@ describe("health loading file", () => {
     expect(html).toContain("Check loan");
     expect(html.indexOf('class="t-find"')).toBeLessThan(html.indexOf("t-skel"));
   });
+  it("repeats no sentence of the page: the form shows without its lines of text, so the sentence is on the page once", async () => {
+    const stream = await renderToReadableStream(<Loading />);
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(html).not.toContain("We never list or rank loans.");
+    expect(html).not.toContain("See how close");
+  });
 });

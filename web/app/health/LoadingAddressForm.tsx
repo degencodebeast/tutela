@@ -13,5 +13,5 @@ export function LoadingAddressForm() {
   } catch {
     value = "";
   }
-  return <AddressForm defaultValue={value} />;
+  return <AddressForm defaultValue={value} bare />;
 }
