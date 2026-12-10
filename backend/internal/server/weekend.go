@@ -72,6 +72,11 @@ type weekendResponse struct {
 	HealthFactor           *string            `json:"healthFactor"`
 	HealthFactorAtEstimate *string            `json:"healthFactorAtEstimate"`
 	Stocks                 []weekendStockJSON `json:"stocks"`
+	// While the feeds are paused: the oldest guarded feed's age, whether the guard can still act (age at most 25 h),
+	// and when it stops being able to act (RFC 3339 UTC). Null otherwise. The guard acts again at PauseEnd.
+	GuardCanAct         *bool   `json:"guardCanAct"`
+	GuardFeedAgeSeconds *int64  `json:"guardFeedAgeSeconds"`
+	GuardStopsAt        *string `json:"guardStopsAt"`
 }
 
 func registerWeekendRoute(mux *http.ServeMux, cfg config.Config, src WeekendSource) {
@@ -121,6 +126,10 @@ func toWeekendResponse(cfg config.Config, borrower common.Address, v weekend.Vie
 	if v.HealthFactorAtEstimate != nil {
 		hf := loan.FormatHealthFactor(v.HealthFactorAtEstimate)
 		resp.HealthFactorAtEstimate = &hf
+	}
+	if v.GuardCanAct != nil && v.GuardFeedAge != nil && v.GuardStopsAt != nil {
+		age, stops := int64(*v.GuardFeedAge/time.Second), v.GuardStopsAt.UTC().Format(time.RFC3339)
+		resp.GuardCanAct, resp.GuardFeedAgeSeconds, resp.GuardStopsAt = v.GuardCanAct, &age, &stops
 	}
 	for _, s := range v.Stocks {
 		row := weekendStockJSON{Symbol: s.Symbol, AavePriceUsd: s.Aave.FloatString(2), Source: string(s.Source), Held: s.Held}

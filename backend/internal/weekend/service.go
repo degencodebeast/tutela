@@ -39,6 +39,12 @@ type View struct {
 	HealthFactorNow        *big.Int // Aave's own health factor, at its paused prices (WAD)
 	Stocks                 []StockEstimate
 	HealthFactorAtEstimate *big.Int
+	// While the feeds are paused: GuardFeedAge is how old the oldest guarded feed is (the feeds are quiet from the
+	// pause start), GuardCanAct says whether that age is within MaxFeedAge (the contract accepts exactly that age), and
+	// GuardStopsAt is the pause start plus MaxFeedAge. All nil otherwise.
+	GuardFeedAge *time.Duration
+	GuardCanAct  *bool
+	GuardStopsAt *time.Time
 }
 
 // LoanReader reads one loan's collateral and debt.
@@ -95,6 +101,10 @@ func (s Service) Read(ctx context.Context, borrower common.Address) (View, error
 		return View{}, err
 	}
 	view := View{State: state, WarningWindow: true, PauseStart: &start, PauseEnd: &end, Now: now, HasLoan: in.HasLoan}
+	if state == StatePaused {
+		age, canAct, stops := guardReach(start, now)
+		view.GuardFeedAge, view.GuardCanAct, view.GuardStopsAt = &age, &canAct, &stops
+	}
 	if !in.HasLoan {
 		return view, nil
 	}
@@ -130,4 +140,11 @@ func needsFeed(in loan.Inputs, marks map[string]Quote) bool {
 		}
 	}
 	return false
+}
+
+// guardReach is the oldest guarded feed's age at now, whether the guard can still act (age at most MaxFeedAge, as the
+// contract's check), and the time it stops being able to act.
+func guardReach(pauseStart, now time.Time) (age time.Duration, canAct bool, stopsAt time.Time) {
+	age = now.Sub(pauseStart)
+	return age, age <= MaxFeedAge, pauseStart.Add(MaxFeedAge)
 }

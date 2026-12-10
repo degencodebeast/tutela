@@ -1,5 +1,5 @@
 import { groupThousands } from "@/lib/health";
-import { ageText, estimateText, FALLBACK_SOURCE, heldWithoutEstimate, WEEKEND_LABELS, type WeekendStock } from "@/lib/weekend";
+import { ageText, estimateText, FALLBACK_SOURCE, guardLine, heldWithoutEstimate, WEEKEND_LABELS, type WeekendStock } from "@/lib/weekend";
 import type { WeekendResult } from "@/lib/weekendApi";
 
 function missingText(symbols: string[]): string {
@@ -60,6 +60,11 @@ export function WeekendPanel({ result }: { result: WeekendResult }) {
       return (
         <section className="t-weekend" aria-label="Weekend" data-testid="weekend-panel">
           <p className="t-wk-line">The US market is closed. Aave&apos;s stock prices are paused.</p>
+          {view.guard !== null ? (
+            <p className="t-wk-line" data-testid="weekend-guard">
+              {guardLine(view.guard)}
+            </p>
+          ) : null}
           <div className="t-wk-labels">
             {WEEKEND_LABELS.map((label) => (
               <span className="t-wk-label" key={label}>

@@ -1,4 +1,5 @@
 import { groupThousands } from "./health";
+import { etText } from "./weekendWarning";
 
 // Pure pieces of the weekend line: parsing the server's answer and the words on the page. No secrets, no fetch.
 
@@ -23,7 +24,10 @@ export type WeekendView =
   | { kind: "none" }
   | { kind: "live" }
   | { kind: "noCalendar" }
-  | { kind: "paused"; healthFactor: string; healthFactorAtEstimate: string | null; stocks: WeekendStock[] };
+  | { kind: "paused"; healthFactor: string; healthFactorAtEstimate: string | null; stocks: WeekendStock[]; guard: WeekendGuard | null };
+
+/** Whether the guard can still act while the feeds are paused: the oldest feed is at most 25 h old. Times are RFC 3339. */
+export type WeekendGuard = { canAct: boolean; stopsAt: string; resumesAt: string | null };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
@@ -64,6 +68,18 @@ function parseStock(v: unknown): WeekendStock {
   };
 }
 
+function parseGuard(raw: Record<string, unknown>): WeekendGuard | null {
+  if (raw.guardCanAct === null || raw.guardCanAct === undefined) return null;
+  if (typeof raw.guardCanAct !== "boolean") throw new Error("bad server response: guardCanAct");
+  return { canAct: raw.guardCanAct, stopsAt: str(raw, "guardStopsAt"), resumesAt: strOrNull(raw, "pauseEnd") };
+}
+
+/** The guard line under the paused line: the design's two states. */
+export function guardLine(g: WeekendGuard): string {
+  if (g.canAct) return `The guard can still act. It stops at ${etText(g.stopsAt)}, when the oldest price is 25 hours old.`;
+  return g.resumesAt === null ? "The guard cannot act now." : `The guard cannot act until ${etText(g.resumesAt)}.`;
+}
+
 /** Parses the server's /api/weekend response at the boundary. */
 export function parseWeekendView(raw: unknown): WeekendView {
   if (!isRecord(raw) || typeof raw.hasLoan !== "boolean") throw new Error("bad server response");
@@ -78,6 +94,7 @@ export function parseWeekendView(raw: unknown): WeekendView {
     healthFactor: str(raw, "healthFactor"),
     healthFactorAtEstimate: strOrNull(raw, "healthFactorAtEstimate"),
     stocks: raw.stocks.map(parseStock),
+    guard: parseGuard(raw),
   };
 }
 

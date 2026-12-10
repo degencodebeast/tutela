@@ -81,3 +81,13 @@ describe("held, age and the stocks without an estimate", () => {
     expect(heldWithoutEstimate(v.stocks)).toEqual(["AAPLc"]);
   });
 });
+
+describe("weekend guard line", () => {
+  const base = { address: "0x1", hasLoan: true, state: "paused", healthFactor: "2.01", healthFactorAtEstimate: null, stocks: [], pauseEnd: "2026-12-07T01:00:00Z" };
+  it("parses the guard fields and keeps a view without them", () => {
+    const v = parseWeekendView({ ...base, guardCanAct: false, guardStopsAt: "2026-12-06T02:00:00Z" });
+    expect(v.kind === "paused" && v.guard).toEqual({ canAct: false, stopsAt: "2026-12-06T02:00:00Z", resumesAt: "2026-12-07T01:00:00Z" });
+    const old = parseWeekendView({ ...base, guardCanAct: null });
+    expect(old.kind === "paused" && old.guard).toBeNull();
+  });
+});

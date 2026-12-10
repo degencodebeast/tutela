@@ -239,3 +239,43 @@ func TestService_warningWindowWithNoLoanHasNoEstimateOrStress(t *testing.T) {
 		t.Errorf("%+v, %v", v, err)
 	}
 }
+
+// The oracle feeds are quiet from the pause start, so the oldest feed's age is now minus that start. The contract
+// accepts a price up to and including MaxFeedAge, so at exactly 25 h the guard can still act.
+func TestService_guardCanActUntilTheOldestFeedPassesTheLimit(t *testing.T) {
+	cases := []struct {
+		name, now string
+		age       time.Duration
+		canAct    bool
+	}{
+		{"just under 25 h", "2026-12-06T01:59:59Z", 25*time.Hour - time.Second, true},
+		{"exactly 25 h", "2026-12-06T02:00:00Z", 25 * time.Hour, true},
+		{"just over 25 h", "2026-12-06T02:00:01Z", 25*time.Hour + time.Second, false},
+	}
+	for _, c := range cases {
+		s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: &fakePerp{}, Chain: goodChain(), Now: clockAt(t, c.now)}
+		v, err := s.Read(context.Background(), common.Address{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.State != StatePaused || v.GuardFeedAge == nil || v.GuardCanAct == nil || v.GuardStopsAt == nil {
+			t.Fatalf("%s: guard fields missing: %+v", c.name, v)
+		}
+		if *v.GuardFeedAge != c.age || *v.GuardCanAct != c.canAct || !v.GuardStopsAt.Equal(at(t, "2026-12-06T02:00:00Z")) {
+			t.Errorf("%s: age %v canAct %v stops %v", c.name, *v.GuardFeedAge, *v.GuardCanAct, v.GuardStopsAt)
+		}
+	}
+}
+
+func TestService_guardFieldsAreSetOnlyWhilePaused(t *testing.T) {
+	for _, now := range []string{wednesday, "2026-12-05T00:59:00Z"} {
+		s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: &fakePerp{}, Chain: goodChain(), Now: clockAt(t, now)}
+		v, err := s.Read(context.Background(), common.Address{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.GuardCanAct != nil || v.GuardFeedAge != nil || v.GuardStopsAt != nil {
+			t.Errorf("%s: live view has guard fields: %+v", now, v)
+		}
+	}
+}

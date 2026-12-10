@@ -178,3 +178,30 @@ func perpStub(t *testing.T, hits *atomic.Int32) *httptest.Server {
 	t.Cleanup(srv.Close)
 	return srv
 }
+
+func TestWeekendRoute_pausedCarriesWhetherTheGuardCanAct(t *testing.T) {
+	stops := time.Date(2026, 12, 6, 2, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		canAct bool
+		age    time.Duration
+	}{{true, 25 * time.Hour}, {false, 25*time.Hour + time.Second}} {
+		canAct, age := c.canAct, c.age
+		view := weekend.View{State: weekend.StatePaused, GuardCanAct: &canAct, GuardFeedAge: &age, GuardStopsAt: &stops}
+		code, body := get(t, weekendHandler(fakeWeekend{view: view}), someAddr)
+		var r struct {
+			GuardCanAct         *bool   `json:"guardCanAct"`
+			GuardFeedAgeSeconds *int64  `json:"guardFeedAgeSeconds"`
+			GuardStopsAt        *string `json:"guardStopsAt"`
+		}
+		if code != http.StatusOK || json.Unmarshal([]byte(body), &r) != nil {
+			t.Fatalf("%d %s", code, body)
+		}
+		if r.GuardCanAct == nil || *r.GuardCanAct != c.canAct || r.GuardFeedAgeSeconds == nil || *r.GuardFeedAgeSeconds != int64(c.age/time.Second) || r.GuardStopsAt == nil || *r.GuardStopsAt != "2026-12-06T02:00:00Z" {
+			t.Errorf("canAct %v: %s", c.canAct, body)
+		}
+	}
+	_, body := get(t, weekendHandler(fakeWeekend{view: weekend.View{State: weekend.StateLive}}), someAddr)
+	if !strings.Contains(body, `"guardCanAct":null`) {
+		t.Errorf("live view must carry null guard fields: %s", body)
+	}
+}

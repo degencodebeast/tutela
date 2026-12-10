@@ -16,6 +16,7 @@ const closed: WeekendResult = {
     kind: "paused",
     healthFactor: "2.01",
     healthFactorAtEstimate: "1.95",
+    guard: { canAct: true, stopsAt: "2026-12-06T02:00:00Z", resumesAt: "2026-12-07T01:00:00Z" },
     stocks: [
       { symbol: "NVDAc", aavePriceUsd: "1180.00", estimatePriceUsd: "1173.70", source: "perp", changePercent: "-3.5", held: true, ageSeconds: 125 },
       { symbol: "AAPLc", aavePriceUsd: "250.00", estimatePriceUsd: null, source: "none", changePercent: null, held: true, ageSeconds: null },
@@ -37,6 +38,24 @@ describe("WeekendPanel", () => {
     expect(out).toContain("updated 2 min ago");
     expect(out).toContain("in your loan");
     expect(out).toContain('href="#margin-line"');
+  });
+  it("says the guard can still act and when it stops, and keeps the word paused", async () => {
+    const out = await html(<WeekendPanel result={closed} />);
+    expect(out).toContain("The guard can still act. It stops at Saturday 21:00 ET, when the oldest price is 25 hours old.");
+    expect(out).toContain("stock prices are paused");
+  });
+  it("says the guard cannot act until the reopen when the oldest price is over 25 hours old", async () => {
+    if (closed.kind !== "ok" || closed.view.kind !== "paused") throw new Error("fixture");
+    const guard = { canAct: false, stopsAt: "2026-12-06T02:00:00Z", resumesAt: "2026-12-07T01:00:00Z" };
+    const out = await html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, guard } }} />);
+    expect(out).toContain("The guard cannot act until Sunday 20:00 ET.");
+    expect(out).not.toContain("The guard can still act");
+    expect(out).toContain("stock prices are paused");
+  });
+  it("shows no guard line when the server sends none", async () => {
+    if (closed.kind !== "ok" || closed.view.kind !== "paused") throw new Error("fixture");
+    const out = await html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, guard: null } }} />);
+    expect(out).not.toContain("weekend-guard");
   });
   it("a perp row names no fallback source and shows minutes under 120 min", async () => {
     const out = await html(<WeekendPanel result={closed} />);
