@@ -54,7 +54,8 @@ describe("the allowance is part of the question", () => {
 
 describe("protectNeedUnits", () => {
   it("turns the estimated stock sold into token units, and is null without a figure", () => {
-    expect(protectNeedUnits(parseEstimateBody(body), 8)).toBe(299_540_000n);
+    // The guard withdraws the need at the price floor, 2.5% under the quote: 2.9954 / 0.975 = 3.07220512..., rounded up.
+    expect(protectNeedUnits(parseEstimateBody(body), 8)).toBe(307_220_513n);
     expect(protectNeedUnits({ kind: "reading" }, 8)).toBeNull();
     expect(protectNeedUnits({ kind: "error" }, 8)).toBeNull();
     expect(protectNeedUnits({ kind: "none", reason: "x" }, 8)).toBeNull();

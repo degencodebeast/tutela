@@ -62,7 +62,17 @@ export function estimatePath(address: string, reserveId: number, trigger: number
   return allowance === null ? base : `${base}&allowance=${allowance}`;
 }
 
-/** The estimated stock one protect sells, in token units; null when the estimate has no figure or the figure has more decimals than the token. */
+/** The contract's price band: the guard's floor sits this far under the reference price (BAND_CEILING_BPS). */
+const BAND_CEILING_BPS = 250n;
+
+/**
+ * The stock one protect can withdraw, in token units, rounded up; null when the estimate has no figure or the figure has more decimals than
+ * the token. The estimate sells at the pool quote, but the guard withdraws the need at its price floor, so the figure is divided by (1 - band).
+ */
 export function protectNeedUnits(state: EstimateState, decimals: number): bigint | null {
-  return state.kind === "ok" ? parseAllowance(state.stockSold, decimals) : null;
+  if (state.kind !== "ok") return null;
+  const sold = parseAllowance(state.stockSold, decimals);
+  if (sold === null) return null;
+  const keep = 10_000n - BAND_CEILING_BPS;
+  return (sold * 10_000n + keep - 1n) / keep;
 }

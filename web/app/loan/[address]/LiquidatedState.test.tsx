@@ -96,7 +96,7 @@ describe("the allowance nearly used banner", () => {
   it("shows the amounts and a Top up allowance button when the estimate is above the allowance", async () => {
     estimateNow.value = ok;
     const out = await html(<GuardPanel view={on} suffix="0x" limitsText="" feePercent="0.1" />);
-    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*Allowance left: 1\.5 NVDAc\. One protect needs about 2\.6106819 NVDAc\.[\s\S]*Top up allowance/);
+    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*Allowance left: 1\.5 NVDAc\. One protect needs about 2\.6777 NVDAc\.[\s\S]*Top up allowance/);
   });
   it("shows no banner when the allowance covers the estimate, or while the estimate is read", async () => {
     estimateNow.value = ok;

@@ -195,6 +195,13 @@ function stockText(units: bigint, decimals: number): string {
   return frac === "" ? `${units / base}` : `${units / base}.${frac}`;
 }
 
+/** Stock units as text with at most `places` decimals, rounded up (a need) or down (what is left), without trailing zeros. */
+function fewDecimals(units: bigint, decimals: number, round: "up" | "down", places = 4): string {
+  const step = 10n ** BigInt(Math.max(0, decimals - places));
+  const cut = round === "up" ? ((units + step - 1n) / step) * step : (units / step) * step;
+  return stockText(cut, decimals);
+}
+
 /** The button a banner offers. The page decides what each one does. */
 export type BannerAction = "turnOnAgain" | "leaveOff" | "offAndOn" | "supplyMore" | "changeStock" | "topUp" | "topUpAllowance";
 
@@ -219,7 +226,7 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
       // Nearly used: the allowance left is under the estimated stock one protect at the trigger sells (an estimate, so the text says "about").
       if (oneProtectUnits !== null && v.allowanceLeft < oneProtectUnits) {
         return {
-          text: `Allowance left: ${stockText(v.allowanceLeft, decimals)} ${stock}. One protect needs about ${stockText(oneProtectUnits, decimals)} ${stock}.`,
+          text: `Allowance left: ${fewDecimals(v.allowanceLeft, decimals, "down")} ${stock}. One protect needs about ${fewDecimals(oneProtectUnits, decimals, "up")} ${stock}.`,
           actions: ["topUpAllowance"],
         };
       }

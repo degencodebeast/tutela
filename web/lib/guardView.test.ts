@@ -159,7 +159,7 @@ describe("allowance nearly used banner", () => {
   const need = 261_068_190n;
   it("shows when the guard is on and the allowance left is below the estimated stock one protect sells", () => {
     const b = bannerFor(view({ allowanceLeft: "150000000" }), need);
-    expect(b?.text).toBe("Allowance left: 1.5 NVDAc. One protect needs about 2.6106819 NVDAc.");
+    expect(b?.text).toBe("Allowance left: 1.5 NVDAc. One protect needs about 2.6107 NVDAc.");
     expect(b?.actions).toEqual(["topUpAllowance"]);
   });
   it("stays away when the allowance covers the estimate, when there is no estimate, or in another status", () => {
