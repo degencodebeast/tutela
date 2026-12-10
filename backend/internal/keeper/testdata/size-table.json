@@ -1,5 +1,5 @@
 {
- "about": "Shared input table for the keeper's size search. backend/internal/keeper/sizetable_test.go runs keeper.go size() on each row and contracts/test/KeeperSizeTable.t.sol runs the forge mirror (contracts/test/pools/KeeperSizeMirror.sol); both must send `send` (0: nothing). scripts/keeper-mirror.test.sh runs both and compares. A size's simulated result: its entry in `at`, else `over` above passMax, else a pass. The first simulation is at `budgetLeft` (default: `repay`); the halving starts from `repay`, the plan's repay. A result is `pass`, `empty` (a revert with no data) or a guard error name. A change of the size search changes this table and both sides together.",
+ "about": "Shared input table for the keeper's size search. backend/internal/keeper/sizetable_test.go runs keeper.go size() on each row and contracts/test/KeeperSizeTable.t.sol runs the forge mirror (contracts/test/pools/KeeperSizeMirror.sol); both must send `send` (0: nothing). scripts/keeper-mirror.test.sh runs both and compares. A size's simulated result: its entry in `at`, else `over` above passMax, else a pass. The first simulation is at `budgetLeft` (default: `repay`); the halving starts from `repay`, the plan's repay. A result is `pass`, `empty` (a revert with no data), `Error` or `Panic` (a revert that is not a guard error) or a guard error name. A change of the size search changes this table and both sides together.",
  "rows": [
   {
    "name": "uncut-passes",
@@ -1013,6 +1013,162 @@
     {
      "size": 500000000,
      "result": "HealthStaysUnderOne"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "deployed-cap-scale-halves-from-the-plan-repay",
+   "repay": 50000000123,
+   "minRepay": 5000000,
+   "passMax": 20000000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 9375000022
+  },
+  {
+   "name": "deployed-cap-scale-137e9",
+   "repay": 137000000001,
+   "minRepay": 5000000,
+   "passMax": 50000000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 25687500000
+  },
+  {
+   "name": "deployed-cap-scale-422e9",
+   "repay": 422000000003,
+   "minRepay": 5000000,
+   "passMax": 100000000000,
+   "over": "SaleShort",
+   "at": [],
+   "send": 39562500000
+  },
+  {
+   "name": "just-over-3e9-halves-the-same",
+   "repay": 3000000001,
+   "minRepay": 5000000,
+   "passMax": 1000000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 562500000
+  },
+  {
+   "name": "a-cut-refused-by-a-guard-error-the-next-share-goes-on",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "FeeAtCeiling"
+    }
+   ],
+   "send": 175000000
+  },
+  {
+   "name": "a-cut-refused-by-an-empty-revert-the-next-share-goes-on",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "empty"
+    }
+   ],
+   "send": 175000000
+  },
+  {
+   "name": "a-cut-refused-by-a-non-guard-revert-the-next-share-goes-on",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "Error"
+    }
+   ],
+   "send": 175000000
+  },
+  {
+   "name": "each-cut-refused-by-another-kind-sends-nothing",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "FeeAtCeiling"
+    },
+    {
+     "size": 175000000,
+     "result": "empty"
+    },
+    {
+     "size": 200000000,
+     "result": "Panic"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "error-string-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "Error"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "error-string-inside-the-search-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "Error"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "panic-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "Panic"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "panic-inside-the-search-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "Panic"
     }
    ],
    "send": 0

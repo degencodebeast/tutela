@@ -52,9 +52,12 @@ contract KeeperSizeTableTest is Test, KeeperSizeMirror {
         return (false, _selector(result));
     }
 
-    /// Every error of the guard by name, and "empty" for a revert with no data (no selector).
+    /// Every error of the guard by name, "empty" for a revert with no data (no selector), and "Error" and "Panic" for the
+    /// two reverts that are not guard errors.
     function _selector(string memory name) internal pure returns (bytes4) {
         if (_is(name, "empty")) return bytes4(0);
+        if (_is(name, "Error")) return 0x08c379a0; // Error(string): a revert that is not a guard error
+        if (_is(name, "Panic")) return 0x4e487b71; // Panic(uint256)
         if (_is(name, "NotYourSignature")) return TutelaGuard.NotYourSignature.selector;
         if (_is(name, "WrongPositionManagers")) return TutelaGuard.WrongPositionManagers.selector;
         if (_is(name, "WrongPermit")) return TutelaGuard.WrongPermit.selector;

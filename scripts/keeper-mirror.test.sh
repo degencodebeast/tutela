@@ -110,6 +110,8 @@ drift go-empty-is-a-cause       go  's/(\t\tif )!sizeCauses\[r\.Name\] \{/$1!siz
 drift go-incooldown-is-a-cause  go  's/\{"Oversell": true, "SaleShort": true\}/{"Oversell": true, "SaleShort": true, "InCooldown": true}/'
 drift go-halving-minimum-minus-1 go 's/size\.Cmp\(p\.MinRepay\) >= 0/new(big.Int).Add(size, big.NewInt(1)).Cmp(p.MinRepay) >= 0/'
 drift go-cut-minimum-minus-1    go  's/if c\.Cmp\(p\.MinRepay\) >= 0 \{/if new(big.Int).Add(c, big.NewInt(1)).Cmp(p.MinRepay) >= 0 {/'
+drift go-cut-loop-stops-on-refusal go 's/(\t\tlast = r\n)/$1\t\tif !sizeCauses[r.Name] {\n\t\t\treturn k.refused(s, head, b, br, p, left, windowEnd, r), nil\n\t\t}\n/'
+drift go-halving-goes-on-after-a-non-guard-revert go 's/(\t\tif )!sizeCauses\[r\.Name\] \{/$1!sizeCauses[r.Name] \&\& (guardError(r.Name) || r.Empty) {/'
 # the forge mirror
 drift sol-causes-widened        sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == TutelaGuard.FeeAtCeiling.selector;/'
 drift sol-cause-by-bytes        sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == bytes4(keccak256("FeeAtCeiling(uint256,uint256)"));/'
@@ -131,5 +133,7 @@ drift sol-empty-is-a-cause      sol 's/refusal == TutelaGuard\.SaleShort\.select
 drift sol-halving-minimum-minus-1 sol 's/size >= minRepay;/size + 1 >= minRepay;/'
 drift sol-cut-minimum-minus-1   sol 's/if \(c >= minRepay\)/if (c + 1 >= minRepay)/'
 drift sol-first-call-at-uncut   sol 's/tryAt\(left\);/tryAt(uncut);/'
+drift sol-halves-by-three-above-3e9 sol 's/size = uncut \/ 2;/size = uncut > 3e9 ? uncut \/ 3 : uncut \/ 2;/'
+drift sol-cut-loop-stops-on-refusal sol 's/\(bool passes,\) = tryAt\(cands\[i\]\);/(bool passes, bytes4 cwhy) = tryAt(cands[i]);\n            if (!passes \&\& !_isSizeCause(cwhy)) return (0, largest, tries);/'
 
 exit "$fail"
