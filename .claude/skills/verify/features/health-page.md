@@ -10,7 +10,7 @@
 - The overnight gap panel below the health result: all 8 stocks, worst gap and date. It has its own file: [Overnight gap](overnight-gap.md).
 - A "Protect this loan" link to `/loan/<address>`. It shows only when a guard is deployed (`HealthResult.tsx`). The fork always has one.
 - The address is shown short (`0x15d3...6A65`, full on hover). `Share` shows only where the browser can share or copy a link, and posts nothing; beside it, "Share only your own loan."
-- No loan: "This address has no loan on the Aave V4 stock market on Base." with a link `Borrow against your stock` when a guard is deployed. Bad input: "That is not a Base wallet address." plus the rule that it starts with 0x and has 40 more characters (`web/app/health/[address]/page.tsx`).
+- No loan: "This wallet has no stock loan on Aave yet." with a link `Borrow against your stock` when a guard is deployed. Bad input: "That is not a Base wallet address." plus the rule that it starts with 0x and has 40 more characters (`web/app/health/[address]/page.tsx`).
 
 ## How to get to it (user POV)
 

@@ -16,11 +16,11 @@ const BANNED = /guaranteed|\bsafe\b|safely|never liquidated|risk-free|\balways\b
 
 describe("How it works", () => {
   it("states what the contract does: anyone may call protect under the trigger, the floor, the put back, a receipt", () => {
-    expect(HOW_IT_WORKS).toContain("anyone can call protect");
+    expect(HOW_IT_WORKS).toContain("anyone can run protect");
     expect(guard).toContain("anyone may call it for a loan whose rule is on and whose health factor is under the trigger");
-    expect(HOW_IT_WORKS).toContain("price floor");
+    expect(HOW_IT_WORKS).toContain("minimum price");
     expect(guard).toContain("function _readFloor(");
-    expect(HOW_IT_WORKS).toContain("puts the rest back into your loan");
+    expect(HOW_IT_WORKS).toContain("returns the unsold stock to your loan");
     expect(guard).toContain("_resupply(");
     const protect = guard.slice(guard.indexOf("function protect("), guard.indexOf("function previewProtect("));
     expect(HOW_IT_WORKS).toContain("receipt");
@@ -48,25 +48,24 @@ describe("Known limits", () => {
     expect(clock).toContain("so it joins a weekend window with no gap");
     expect(clock).toContain("if wd != time.Saturday && wd != time.Sunday && closures[d.Year()]");
     expect(lines[0]).toBe(
-      "On weekends the guard stops once the oldest price is 25 hours old, and starts again at the market reopen (Sunday 20:00 ET, later after a Monday holiday).",
+      "On weekends the guard stops once the oldest price is 25 hours old. It starts again when the market reopens (Sunday 20:00 ET, or later after a Monday holiday).",
     );
   });
   it("sudden drop line: the minute is the contract's 60 second price window", () => {
     expect(guard).toContain("uint32 public constant TWAP_WINDOW = 60;");
     expect(readme).toContain("After a sudden drop, protect waits until the price average catches up, about one window after a single jump.");
-    expect(lines[1]).toBe("After a sudden drop, protect waits until the price average catches up, about one minute after a single jump.");
+    expect(lines[1]).toBe("After a sudden drop, protect waits for the average pool price to catch up, about one minute after a single move.");
   });
   it("band line: the ceiling is the number in docs/guard-limits.json and in the contract", () => {
     const bps = (limitsFile as Record<string, number>).bandCeilingBps!;
     expect(guard).toContain(`BAND_CEILING_BPS = ${bps};`);
     expect(readme).toContain(`${bps / 100}% of the slice sold`);
-    expect(lines[2]).toContain(`${bps / 100}% of the slice sold`);
-    expect(lines[2]).toContain("band ceiling");
-    expect(knownLimits({ bandCeilingBps: 300, feeBps: 10, tipMaxBps: 200 })[2]).toContain("3% of the slice sold");
+    expect(lines[2]).toBe(`A sale can lose up to ${bps / 100}% of the value of the stock sold if another trader jumps ahead of it.`);
+    expect(knownLimits({ bandCeilingBps: 300, feeBps: 10, tipMaxBps: 200 })[2]).toContain("3% of the value of the stock sold");
   });
   it("region line: the README statement that the block covers the site, not the chain", () => {
     expect(readme).toContain("The block covers the site, not the chain: the contracts stay open to anyone.");
-    expect(lines[3]).toBe("The region block covers this site, not the chain: the contracts stay open to anyone.");
+    expect(lines[3]).toBe("The region block covers this site, not Base. Anyone can still use the contracts directly.");
   });
 });
 

@@ -186,7 +186,7 @@ export function WithdrawTab({
               ) : null}
             </>
           )}
-          {connected && !walletReady ? <p className="t-note">Connect your wallet on the right network to continue.</p> : blocked ? <p className="t-note" data-testid="withdraw-other-open">A borrow of this loan is open. Wait for its result.</p> : gate.reason && !underLimit ? <p className="t-note">{gate.reason}</p> : null}
+          {connected && !walletReady ? <p className="t-note">Connect your wallet to Base to continue.</p> : blocked ? <p className="t-note" data-testid="withdraw-other-open">A borrow of this loan is open. Wait for its result.</p> : gate.reason && !underLimit ? <p className="t-note">{gate.reason}</p> : null}
         </div>
         {unknown && !busy ? (
           <UnknownResult
@@ -223,7 +223,7 @@ export function WithdrawTab({
             <span className={shown === null || shown === "error" ? "next empty" : "next"}>{shown === null ? "–" : shown === "error" ? "?" : (shown.after ?? "no debt")}</span>
           </span>
         </div>
-        <span className="t-sub">{shown === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. This page stops at 1.40."}</span>
+        <span className="t-sub">{shown === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. On this site, withdrawals stop at 1.40."}</span>
       </div>
     </div>
   );

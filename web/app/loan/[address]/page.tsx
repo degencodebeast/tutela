@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { KeepLast } from "../../KeepLast";
 import { ForkLabel } from "../../ForkLabel";
@@ -49,7 +50,15 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
         <ForkLabel />
         {result.view.liquidation !== null ? <LiquidatedPanel liquidation={result.view.liquidation} mode={result.view.mode} /> : null}
         <section className="t-panel t-msg" role="status">
-          <p>This address has no loan on the spoke.</p>
+          <p>This wallet has no stock loan on Aave yet.</p>
+          <div className="t-actions">
+            <Link className="t-link-btn" href="/borrow">
+              Borrow against your stock
+            </Link>
+            <Link className="t-link-btn" href="/health">
+              Check another address
+            </Link>
+          </div>
         </section>
         {result.view.history === "reading" && result.view.liquidation === null ? <HistoryReading what="A liquidation may show here when it is done." address={address} /> : null}
         <ProtectLine view={result.view} />

@@ -84,7 +84,7 @@ test("the health factor at the estimate follows the held stock's estimate: it mo
 
 test("an address with no loan has no weekend panel", async ({ page }) => {
   await page.goto(`/health/${noLoan}`);
-  await expect(page.getByText("This address has no loan on the Aave V4 stock market on Base.")).toBeVisible();
+  await expect(page.getByText("This wallet has no stock loan on Aave yet.")).toBeVisible();
   await expect(page.getByTestId("weekend-panel")).toHaveCount(0);
 });
 

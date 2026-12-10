@@ -38,6 +38,16 @@ describe("BorrowPanel and the health factor after read", () => {
   });
   const readsFor = (units: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(`amount=${units}&`) || String(url).endsWith(`amount=${units}`)).length;
 
+  it("says deposit, not supply, and names this site for the 1.40 stop", async () => {
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    await panel.settle();
+    const help = find(panel.tree(), (p) => (p as Record<string, unknown>)["data-testid"] === "deposit-help").props.children;
+    expect([help].flat().join("")).toBe("In your wallet: 0 NVDAc. Already deposited: 0. Leave empty to borrow against your deposit.");
+    const textOf = (n: unknown): string => (Array.isArray(n) ? n.map(textOf).join("") : typeof n === "string" || typeof n === "number" ? String(n) : typeof n === "object" && n !== null && "props" in n ? textOf((n as { props: { children?: unknown } }).props.children) : "");
+    const out = textOf(panel.tree());
+    expect(out).toContain("Liquidation at 1.00. This site stops at 1.40.");
+    expect(out).not.toContain("This page stops");
+  });
   it("starts no read while a borrow is being sent, and one fresh read when the send ends", async () => {
     const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
     const input = (id: string) => find(panel.tree(), (p) => p.id === id).props as { onChange: (e: unknown) => void };

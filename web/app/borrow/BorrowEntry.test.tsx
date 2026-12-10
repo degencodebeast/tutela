@@ -13,12 +13,12 @@ describe("the borrow entry", () => {
     expect(html).toContain("t-plate");
     expect(html).toContain("<h1");
     expect(html).toContain("Borrow USDC against your stock.");
-    expect(html).toContain("Deposit stock tokens into your Aave loan, then borrow USDC against them. This page will not let your health factor go under 1.40.");
+    expect(html).toContain("Deposit stock tokens into your Aave loan, then borrow USDC against them. This site will not let your health factor go under 1.40.");
   });
   it("lists the costs, with the fee and the tip from the numbers it is given and no rate before a wallet is connected", () => {
     expect(html).toContain("Aave borrow rate: shown after you connect.");
-    expect(html).toContain("Tutela fee: 0.7% of each repay.");
-    expect(html).toContain("Tip to whoever runs a protect: up to 3% of each repay.");
+    expect(html).toContain("Tutela fee: 0.7% of the amount repaid.");
+    expect(html).toContain("Tip to whoever runs a protect: up to 3% of the amount repaid.");
   });
   it("lists the eight stocks the market has, from the same list as the region page", () => {
     const list = html.slice(html.indexOf('aria-label="Stock tokens"'));

@@ -64,7 +64,7 @@ test("the Protect this loan link opens the loan page for the same address", asyn
 
 test("an address with no loan says so", async ({ page }) => {
   await page.goto(`/health/${noLoan}`);
-  await expect(page.getByText("This address has no loan on the Aave V4 stock market on Base.")).toBeVisible();
+  await expect(page.getByText("This wallet has no stock loan on Aave yet.")).toBeVisible();
   await expect(page.getByTestId("health-factor")).toHaveCount(0);
 });
 

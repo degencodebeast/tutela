@@ -37,7 +37,7 @@ describe("the health result", () => {
 describe("the no-loan card", () => {
   it("says there is no loan and offers one real next step when the guard is deployed", () => {
     const html = renderToStaticMarkup(<NoLoanCard guardDeployed />);
-    expect(html).toContain("This address has no loan on the Aave V4 stock market on Base.");
+    expect(html).toContain("This wallet has no stock loan on Aave yet.");
     expect(html).toMatch(/<a [^>]*href="\/borrow"[^>]*>Borrow against your stock<\/a>/);
   });
   it("offers no next step when no guard is deployed, because the borrow screen is not there", () => {

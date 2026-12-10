@@ -46,6 +46,6 @@ test("a protected loan shows every receipt field and says the fork transaction h
     await expect(receipt.getByTestId("receipt-field").filter({ has: page.getByText(label, { exact: true }) })).toHaveCount(1);
   }
   await expect(receipt.getByTestId("receipt-field").filter({ hasText: "Stock" }).first()).toContainText("NVDAc");
-  await expect(receipt.getByTestId("receipt-no-basescan")).toHaveText("This transaction exists only on the fork. It has no Basescan page.");
+  await expect(receipt.getByTestId("receipt-no-basescan")).toHaveText("This test transaction ran on a copy of Base, not real money. It has no Basescan page.");
   await expect(receipt.getByTestId("receipt-basescan")).toHaveCount(0);
 });

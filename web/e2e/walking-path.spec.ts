@@ -45,6 +45,6 @@ test("a loan the keeper protected once on the real guard shows its receipt", asy
 
 test("an address with no loan shows protect in plain words", async ({ page }) => {
   await page.goto(`/loan/${noLoan}`);
-  await expect(page.getByText("This address has no loan on the spoke.")).toBeVisible();
+  await expect(page.getByText("This wallet has no stock loan on Aave yet.")).toBeVisible();
   await expect(page.getByTestId("revert-reason")).toContainText("The guard is off for this loan, so protect cannot run.");
 });

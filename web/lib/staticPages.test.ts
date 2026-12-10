@@ -136,12 +136,12 @@ describe("the Terms page", () => {
       "Tutela is not insurance.",
       "Tutela gives no guarantee.",
       "The contracts are unaudited.",
-      "The guard can sell part of your stock to repay your loan, only within the rule you set. Each protect may sell at up to 1.11% below the market price, charges a fee of at most 0.22% of the repay, and pays the keeper a tip of at most 3.33% of the repay. The setup screen shows your exact numbers before you sign.",
-      "The guard can fail to act, for example if Aave pauses a market or a price feed is stale. Your loan can still be liquidated.",
+      "The guard can sell part of your stock to repay your loan, only within the rule you set. Each protect may sell up to 1.11% below the market price, charges a fee of at most 0.22% of the amount repaid, and pays a tip of at most 3.33% of the amount repaid to whoever runs protect. The setup screen shows your exact numbers before you sign.",
+      "The guard can fail to act, for example if Aave pauses a stock or a price is too old. Your loan can still be liquidated.",
       "You can turn the guard off at any time.",
       "Nothing on this site is financial advice. You use it at your own risk.",
       "You keep your own assets. Tutela never holds your keys.",
-      "The block covers this site, not the chain.",
+      "The region block covers this site, not Base.",
     ]);
   });
   it("has no draft tag", () => {
@@ -150,8 +150,8 @@ describe("the Terms page", () => {
   it("shows the numbers of the limits it is given", () => {
     const html = termsPageHtml({ ...terms, limits: { bandCeilingBps: 250, feeBps: 10, tipMaxBps: 200 } });
     expect(html).toContain("up to 2.5% below");
-    expect(html).toContain("at most 0.1% of the repay");
-    expect(html).toContain("at most 2% of the repay");
+    expect(html).toContain("at most 0.1% of the amount repaid");
+    expect(html).toContain("at most 2% of the amount repaid");
   });
   it("links only to the start page, the region page, the footer links and the Basescan address it is given", () => {
     expect(links(termsPageHtml(terms)).sort()).toEqual(["/", "/region", "/terms", "https://basescan.org", X_URL].sort());

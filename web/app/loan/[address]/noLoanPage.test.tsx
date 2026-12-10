@@ -36,6 +36,18 @@ describe("the loan page for an address with no loan and no stock", () => {
     expect(out.split(FORK).length - 1).toBe(1);
     expect(out.indexOf(FORK)).toBeLessThan(out.indexOf('data-testid="liquidated"'));
   });
+  it("says the wallet has no stock loan on Aave yet, with two actions and no word spoke", async () => {
+    state.history = "complete";
+    state.withLiquidation = false;
+    const stream = await renderToReadableStream(await LoanPage({ params: Promise.resolve({ address: ADDRESS }) }));
+    await stream.allReady;
+    const out = await new Response(stream).text();
+    expect(out).toContain("This wallet has no stock loan on Aave yet.");
+    expect(out).toMatch(/<a [^>]*href="\/borrow"[^>]*>Borrow against your stock<\/a>/);
+    expect(out).toMatch(/<a [^>]*href="\/health"[^>]*>Check another address<\/a>/);
+    expect(out).not.toContain("spoke");
+    state.withLiquidation = true;
+  });
   it("while the history is still being read, says so and never implies nothing was liquidated", async () => {
     state.history = "reading";
     state.withLiquidation = false;

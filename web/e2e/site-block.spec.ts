@@ -46,8 +46,8 @@ test.describe("a US visitor", () => {
     const termsHtml = await (await request.get("/terms", { headers })).text();
     expect(termsHtml).toContain("not insurance");
     expect(termsHtml).toContain("up to 2.5% below");
-    expect(termsHtml).toContain("at most 0.1% of the repay");
-    expect(termsHtml).toContain("at most 2% of the repay");
+    expect(termsHtml).toContain("at most 0.1% of the amount repaid");
+    expect(termsHtml).toContain("at most 2% of the amount repaid");
     expect(termsHtml).not.toMatch(/draft/i);
   });
 

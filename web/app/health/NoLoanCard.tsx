@@ -4,7 +4,7 @@ import Link from "next/link";
 export function NoLoanCard({ guardDeployed }: { guardDeployed: boolean }) {
   return (
     <section className="t-panel t-msg" role="status">
-      <p>This address has no loan on the Aave V4 stock market on Base.</p>
+      <p>This wallet has no stock loan on Aave yet.</p>
       {guardDeployed ? (
         <Link className="t-link-btn" href="/borrow">
           Borrow against your stock

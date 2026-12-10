@@ -319,7 +319,7 @@ export function BorrowPanel({
               <span className="help" data-testid="deposit-help">
                 {depositDone
                   ? "Deposit done."
-                  : `${walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: stockReadKey !== null && walletStockKey === stockReadKey ? walletStock : null })} Already supplied: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against what you supplied.`}
+                  : `${walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: stockReadKey !== null && walletStockKey === stockReadKey ? walletStock : null })} Already deposited: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against your deposit.`}
               </span>
             </div>
             <div className="t-field">
@@ -361,7 +361,7 @@ export function BorrowPanel({
               {!hasStocks ? (
                 <p className="t-note">The server returned no stock to deposit.</p>
               ) : !walletReady ? (
-                <p className="t-note">Connect your wallet on the right network to continue.</p>
+                <p className="t-note">Connect your wallet to Base to continue.</p>
               ) : withdrawBusy || withdrawLock.unknown !== null ? (
                 <p className="t-note" data-testid="borrow-other-open">
                   A withdraw of this loan is open. Wait for its result.
@@ -414,7 +414,7 @@ export function BorrowPanel({
                   ? "Borrow done. The health factor now is on the left."
                   : shown === "error"
                     ? "The health factor after could not be read. Try again."
-                    : "Liquidation at 1.00. This page stops at 1.40."}
+                    : "Liquidation at 1.00. This site stops at 1.40."}
               </span>
             </div>
             <dl className="t-cost" data-testid="cost-box" aria-label="Cost">

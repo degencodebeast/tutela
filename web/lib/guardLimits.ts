@@ -7,5 +7,5 @@ export function percent(bps: number): string {
 
 /** The three caps a borrower agrees to, from docs/guard-limits.json: the same numbers as the Terms page. */
 export function limitsSummary(limits: GuardLimits): string {
-  return `The guard may sell up to ${percent(limits.bandCeilingBps)}% below the market price, with a fee of at most ${percent(limits.feeBps)}% of the repay and a keeper tip of at most ${percent(limits.tipMaxBps)}% of the repay.`;
+  return `The guard may sell up to ${percent(limits.bandCeilingBps)}% below the market price. Fees are at most ${percent(limits.feeBps)}% of the amount repaid, plus a tip of at most ${percent(limits.tipMaxBps)}% of the amount repaid to whoever runs protect.`;
 }

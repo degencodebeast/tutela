@@ -263,7 +263,7 @@ export function MoneyPanel({
               </button>
             ) : null}
             {!walletReady ? (
-              <p className="t-note">Connect your wallet on the right network to continue.</p>
+              <p className="t-note">Connect your wallet to Base to continue.</p>
             ) : gate.reason && !underLimit ? (
               <p className="t-note" data-testid="money-reason">
                 {gate.reason}
@@ -309,7 +309,7 @@ export function MoneyPanel({
               </span>
             </div>
             <span className="t-sub">
-              {shown === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. Withdraw stops at 1.40."}
+              {shown === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. On this site, withdrawals stop at 1.40."}
             </span>
           </div>
         ) : null}

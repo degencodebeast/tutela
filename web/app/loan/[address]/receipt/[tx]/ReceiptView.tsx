@@ -55,7 +55,7 @@ export function ReceiptView({ address, receipt, mode }: { address: string; recei
             </a>
           ) : (
             <small className="t-note" data-testid="receipt-no-basescan">
-              This transaction exists only on the fork. It has no Basescan page.
+              This test transaction ran on a copy of Base, not real money. It has no Basescan page.
             </small>
           )}
         </div>

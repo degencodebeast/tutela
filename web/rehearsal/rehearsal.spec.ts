@@ -88,7 +88,7 @@ async function connectWallet(page: Page, account: string) {
 async function runSetup(page: Page) {
   await page.getByLabel(CONSENT).check();
   await page.getByRole("button", { name: "Turn guard on" }).click();
-  await expect(page.getByTestId("flow-text")).toContainText("Lets Aave's two position managers act for your account on this market. They cannot borrow.");
+  await expect(page.getByTestId("flow-text")).toContainText("Lets two Aave contracts manage this loan for you. They cannot borrow.");
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
   await expect(page.getByTestId("flow-text")).toContainText("Lets the Tutela guard withdraw up to");
   await page.getByRole("button", { name: "Sign 2 of 2" }).click();
@@ -304,7 +304,7 @@ test("6 repay and withdraw to zero debt, from the loan page", async ({ page }) =
   await page.screenshot({ path: path.join(LOGS, "rehearsal-after-withdraw.png"), fullPage: true });
   // Nothing left: now the page is the "no loan" view.
   await page.reload();
-  await expect(page.getByText("This address has no loan on the spoke.")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("This wallet has no stock loan on Aave yet.")).toBeVisible({ timeout: 60_000 });
   const account = chain<{ borrowCount: string; activeCollateralCount: string; totalDebtValueRay: string }>("account", "-borrower", l1);
   expect(account.borrowCount, "zero debt").toBe("0");
   expect(BigInt(account.totalDebtValueRay), "zero debt value").toBe(0n);

@@ -850,7 +850,7 @@ function FlowPanel(props: {
       button = { label: "Try again", on: actions.startSetup, disabled: !props.walletReady };
       break;
     case "sig1":
-      text = "Lets Aave's two position managers act for your account on this market. They cannot borrow.";
+      text = "Lets two Aave contracts manage this loan for you. They cannot borrow.";
       note = `Your wallet shows Aave's contract. ${props.limitsText}`;
       button = { label: "Sign 1 of 2", on: actions.signFirst, disabled: !props.walletReady };
       break;

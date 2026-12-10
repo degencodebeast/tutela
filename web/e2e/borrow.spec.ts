@@ -104,8 +104,8 @@ test("the screen is labelled, shows the cost box from Aave and the shared limits
   const cost = page.getByTestId("cost-box");
   await expect(cost).toContainText(`Aave borrow rate${apr} a year`);
   await expect(cost).toContainText("Variable. It can change.");
-  await expect(cost).toContainText(`Tutela fee${limits.feeBps / 100}% of each repay`);
-  await expect(cost).toContainText(`Tipup to ${limits.tipMaxBps / 100}% of each repay`);
+  await expect(cost).toContainText(`Tutela fee${limits.feeBps / 100}% of the amount repaid`);
+  await expect(cost).toContainText(`Protect tipup to ${limits.tipMaxBps / 100}% of the amount repaid`);
   // Not connected: the primary button is the connect button, not a disabled borrow button.
   await expect(page.getByRole("button", { name: "Borrow", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();

@@ -90,7 +90,7 @@ function guardOffSteps(guard: GuardNote): string {
   const rows = RESERVE_IDS.map(([stock, id]) => `<tr><td>${stock}</td><td>${id}</td></tr>`).join("\n");
   return `<section class="plate" aria-labelledby="off"><span class="screw s1" aria-hidden="true"></span><span class="screw s2" aria-hidden="true"></span><span class="screw s3" aria-hidden="true"></span><span class="screw s4" aria-hidden="true"></span><div>
 <h2 id="off">Turn the guard off without this site</h2>
-<p>The block covers this site, not the chain. If you have a guard, you can turn it off with one call from the wallet that holds the loan, for example on Basescan. The guard then cannot withdraw your stock, and every protect is refused.</p>
+<p>The region block covers this site, not Base. If you have a guard, you can turn it off with one call from the wallet that holds the loan, for example on Basescan. The guard then cannot withdraw your stock, and every protect is refused.</p>
 <ol>
 <li>Contract: Aave's TakerPositionManager on Base, <code>${TAKER}</code>.</li>
 <li>Function: <code>approveWithdraw(address spoke, uint256 reserveId, address spender, uint256 amount)</code>.</li>
@@ -150,12 +150,12 @@ export function termsPageHtml({ basescanUrl, limits }: TermsInput): string {
     "Tutela is not insurance.",
     "Tutela gives no guarantee.",
     "The contracts are unaudited.",
-    `The guard can sell part of your stock to repay your loan, only within the rule you set. Each protect may sell at up to ${percent(limits.bandCeilingBps)}% below the market price, charges a fee of at most ${percent(limits.feeBps)}% of the repay, and pays the keeper a tip of at most ${percent(limits.tipMaxBps)}% of the repay. The setup screen shows your exact numbers before you sign.`,
-    "The guard can fail to act, for example if Aave pauses a market or a price feed is stale. Your loan can still be liquidated.",
+    `The guard can sell part of your stock to repay your loan, only within the rule you set. Each protect may sell up to ${percent(limits.bandCeilingBps)}% below the market price, charges a fee of at most ${percent(limits.feeBps)}% of the amount repaid, and pays a tip of at most ${percent(limits.tipMaxBps)}% of the amount repaid to whoever runs protect. The setup screen shows your exact numbers before you sign.`,
+    "The guard can fail to act, for example if Aave pauses a stock or a price is too old. Your loan can still be liquidated.",
     "You can turn the guard off at any time.",
     "Nothing on this site is financial advice. You use it at your own risk.",
     "You keep your own assets. Tutela never holds your keys.",
-    "The block covers this site, not the chain.",
+    "The region block covers this site, not Base.",
   ];
   return document(
     "Tutela Terms",
@@ -163,7 +163,7 @@ export function termsPageHtml({ basescanUrl, limits }: TermsInput): string {
 <ul>
 ${lines.map((l) => `<li>${l}</li>`).join("\n")}
 </ul>
-<p class="after"><a href="${basescanUrl}">Basescan</a> shows the contracts on the chain.</p>
+<p class="after"><a href="${basescanUrl}">Basescan</a> shows the contracts on Base.</p>
 <p><a href="/region">Back</a></p></article>`,
   );
 }

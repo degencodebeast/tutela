@@ -7,8 +7,8 @@ describe("costRows: the cost box of the borrow screen", () => {
     expect(rows[0]).toEqual({ label: "Aave borrow rate", value: "3.33% a year", note: "Variable. It can change." });
   });
   it("shows the fee and the tip each from its own limit, so a swap fails", () => {
-    expect(rows[1]).toEqual({ label: "Tutela fee", value: "0.1% of each repay", note: null });
-    expect(rows[2]).toEqual({ label: "Tip", value: "up to 0.25% of each repay", note: null });
+    expect(rows[1]).toEqual({ label: "Tutela fee", value: "0.1% of the amount repaid", note: null });
+    expect(rows[2]).toEqual({ label: "Protect tip", value: "up to 0.25% of the amount repaid", note: null });
   });
   it("has exactly three rows", () => {
     expect(rows).toHaveLength(3);
