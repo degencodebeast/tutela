@@ -67,6 +67,10 @@ type RealChain struct {
 
 	mu     sync.Mutex
 	active int
+
+	pinMu  sync.Mutex // guards pin and pinned; never held across a request
+	pin    uint64     // the nonce of a clearly refused send: the next Send uses it while the latest nonce is <= it (see nextNonce)
+	pinned bool
 }
 
 // checkAccount: on mainnet the keeper signs only as the account the config names (the gas wallet that the low-gas alert
@@ -640,6 +644,7 @@ func (c *RealChain) sendPlan(ctx context.Context, e *ethclient.Client, p txPlan)
 		case rerr == nil && r != nil:
 			return sent, nil // the keeper reads its receipt next
 		case errors.Is(rerr, ethereum.NotFound):
+			c.unpin(p.nonce)   // the nonce is used on chain: a pin at or under it has passed
 			return Sent{}, err // another transaction used the nonce: this one was not taken
 		default:
 			return sent, &UnconfirmedSend{Sent: sent, Err: err} // unknown: it may be ours and mined
@@ -650,11 +655,13 @@ func (c *RealChain) sendPlan(ctx context.Context, e *ethclient.Client, p txPlan)
 		// "not held" is a refusal; the next try then plans fresh fees from the new head (a base fee spike) at the same nonce.
 		_, _, lerr := e.TransactionByHash(ctx, sent.Hash)
 		if errors.Is(lerr, ethereum.NotFound) {
+			c.pinAt(p.nonce)
 			return Sent{}, err
 		}
 		return sent, &UnconfirmedSend{Sent: sent, Err: err} // held, or the node cannot say
 	}
 	if refusal != "" {
+		c.pinAt(p.nonce)
 		return Sent{}, err // the node checked the transaction and did not take it
 	}
 	// A timeout, a reset, an internal error, "already known" or any other answer: the node may have kept the transaction. The
@@ -701,6 +708,46 @@ func clearRefusal(err error) string {
 	return ""
 }
 
+// pinAt records a clear refusal at nonce n. A refusal proves only that the node that answered did not take the transaction: behind
+// a load balancer another backend may hold it, and its pending count then says n+1. So the next Send stays at n (the lower pin
+// wins) until the latest nonce passes it: a wrong refusal then costs a replacement at n, never a second protect at n+1.
+func (c *RealChain) pinAt(n uint64) {
+	c.pinMu.Lock()
+	defer c.pinMu.Unlock()
+	if !c.pinned || n < c.pin {
+		c.pin, c.pinned = n, true
+	}
+}
+
+// unpin clears a pin at or under n: nonce n is used on chain.
+func (c *RealChain) unpin(n uint64) {
+	c.pinMu.Lock()
+	defer c.pinMu.Unlock()
+	if c.pinned && c.pin <= n {
+		c.pinned = false
+	}
+}
+
+// nextNonce is the nonce of a new protect. With a pin at n and the latest (mined) nonce <= n, it is n; once the latest nonce
+// passes n (our transaction or another mined there), the pin clears and it is the node's pending count. The pin lives in memory:
+// a restart starts without one, and restart recovery cancels any nonce the pending count shows above the latest.
+func (c *RealChain) nextNonce(ctx context.Context, e *ethclient.Client) (uint64, error) {
+	c.pinMu.Lock()
+	pin, pinned := c.pin, c.pinned
+	c.pinMu.Unlock()
+	if pinned {
+		latest, err := e.NonceAt(ctx, c.from, nil)
+		if err != nil {
+			return 0, err
+		}
+		if latest <= pin {
+			return pin, nil
+		}
+		c.unpin(latest - 1)
+	}
+	return e.PendingNonceAt(ctx, c.from)
+}
+
 // UnconfirmedSend is a send whose answer does not prove the node refused it (a timeout, a reset, an internal error, any answer
 // not in clearRefusals): the node may or may not hold the signed transaction. Sent carries its hash and nonce.
 type UnconfirmedSend struct {
@@ -740,8 +787,8 @@ func (c *RealChain) withPlan(ctx context.Context, prev *Sent, scale int64, to co
 	return out, nil
 }
 
-// Send signs and sends protect. The nonce comes from the node's pending count; the keeper tracks one protect at a time, so
-// it never sends above a pending one (see Keeper).
+// Send signs and sends protect. The nonce comes from the node's pending count, or from the pin of a clear refusal (see
+// nextNonce); the keeper tracks one protect at a time, so it never sends above a pending one (see Keeper).
 func (c *RealChain) Send(ctx context.Context, b common.Address, zeroTip bool, maxRepay *big.Int) (Sent, error) {
 	data, err := c.protectData(b, zeroTip, maxRepay)
 	if err != nil {
@@ -750,7 +797,7 @@ func (c *RealChain) Send(ctx context.Context, b common.Address, zeroTip bool, ma
 	return c.withPlan(ctx, nil, 1, c.cfg.Guard, data, false, func(ctx context.Context, e *ethclient.Client, p txPlan) (Sent, error) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		nonce, err := e.PendingNonceAt(ctx, c.from)
+		nonce, err := c.nextNonce(ctx, e)
 		if err != nil {
 			return Sent{}, err
 		}
