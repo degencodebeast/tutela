@@ -194,8 +194,8 @@ func (c *RealChain) CheckLogRange(ctx context.Context, rng uint64, logf func(str
 		cl   *rpc.Client
 	}
 	var nodes []node
-	for _, cl := range c.logClients {
-		nodes = append(nodes, node{"log", cl})
+	for i, cl := range c.logClients {
+		nodes = append(nodes, node{fmt.Sprintf("log %d", i+1), cl}) // named by place in the list, never by address
 	}
 	for i, cl := range c.clients {
 		role := "main"
@@ -214,7 +214,7 @@ func (c *RealChain) CheckLogRange(ctx context.Context, rng uint64, logf func(str
 	for _, n := range nodes {
 		cctx, cancel := context.WithTimeout(ctx, c.opTimeout)
 		e := ethclient.NewClient(n.cl)
-		if n.role == "log" { // a log node on another chain must not count as a working one
+		if strings.HasPrefix(n.role, "log") { // a log node on another chain must not count as a working one
 			id, idErr := e.ChainID(cctx)
 			switch {
 			case idErr != nil:
@@ -371,6 +371,8 @@ const (
 	DefaultLogTimeout = 5 * time.Second
 	// maxCatchUpQueries: a node whose range would need more queries than this to reach the head is skipped for the read, not tried.
 	maxCatchUpQueries = 1000
+	// maxFallbackQueries: the most queries a main node may need for a log read while a log node is listed.
+	maxFallbackQueries = 4
 	// logLagBlocks: a node this far or more behind the end the keeper asks for is behind, not at its head.
 	logLagBlocks = 50
 )
@@ -432,7 +434,11 @@ func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEven
 			continue
 		}
 		tried++
-		nctx, cancel := context.WithTimeout(ctx, bound)
+		per := bound
+		if c.isLogNode(cl) {
+			per = bound / time.Duration(max(len(c.logClients), 1)) // all log nodes together take one bound, however many are listed
+		}
+		nctx, cancel := context.WithTimeout(ctx, per)
 		out, covered, err := c.ruleEventsOn(nctx, cl, from, to)
 		cancel()
 		switch {
@@ -529,7 +535,11 @@ func (c *RealChain) ruleEventsOn(ctx context.Context, cl *rpc.Client, from, to u
 	if end < from {
 		return nil, from - 1, nil
 	}
-	if sp := c.spanOf(cl); sp != math.MaxUint64 && (head-from+1)/sp > maxCatchUpQueries {
+	limit := uint64(maxCatchUpQueries)
+	if len(c.logClients) > 0 && !c.isLogNode(cl) {
+		limit = maxFallbackQueries // a log node is listed: a small-range main node is a fallback for a short read, not the normal path
+	}
+	if sp := c.spanOf(cl); sp != math.MaxUint64 && (head-from+1)/sp > limit {
 		return nil, 0, errSmallRange
 	}
 	lowered := false

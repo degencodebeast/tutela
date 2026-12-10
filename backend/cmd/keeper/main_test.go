@@ -54,3 +54,25 @@ func TestKeeperMain_buildsItsClientsWithDialClient(t *testing.T) {
 		t.Error("main.go does not build its RPC clients with keeper.DialClient")
 	}
 }
+
+// A list with an empty item stops the start with a message that does not print the value; the main path redacts each log address alone.
+func TestKeeperBinary_logListWithAnEmptyItem_isAStartError_withoutTheValue(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "keeper")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	cmd := exec.Command(bin, "-once")
+	cmd.Env = []string{"TUTELA_KEEPER_RPC_URL=http://127.0.0.1:1", "KEEPER_KEY_FILE=/nonexistent", "TUTELA_LOG_RPC_URL=http://logone.invalid/secret1,, http://logtwo.invalid/secret2"}
+	var out bytes.Buffer
+	cmd.Stderr, cmd.Stdout = &out, &out
+	if err := cmd.Run(); err == nil {
+		t.Fatal("the keeper started with an empty list item")
+	}
+	if !strings.Contains(out.String(), "TUTELA_LOG_RPC_URL") || strings.Contains(out.String(), "secret") || strings.Contains(out.String(), "logone") {
+		t.Errorf("output %q", out.String())
+	}
+	src, _ := os.ReadFile("main.go")
+	if !strings.Contains(string(src), "for _, u := range env.LogRPCURLs") || !strings.Contains(string(src), "redact.Writer(logOut, u)") {
+		t.Error("main.go does not redact each log address alone")
+	}
+}

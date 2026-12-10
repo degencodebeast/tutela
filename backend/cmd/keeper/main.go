@@ -40,8 +40,8 @@ func main() {
 	// Second layer after rpcerr.Safe: no RPC address, backup address, heartbeat or alert URL can reach the output.
 	// The log node's address is a secret too; it is not in the list of redact.EnvWriter.
 	logOut, stdout := redact.EnvWriter(os.Stderr), redact.EnvWriter(os.Stdout)
-	if env.LogRPCURL != "" {
-		logOut, stdout = redact.Writer(logOut, env.LogRPCURL), redact.Writer(stdout, env.LogRPCURL)
+	for _, u := range env.LogRPCURLs { // each address alone: a list as one secret would not match one address in a line
+		logOut, stdout = redact.Writer(logOut, u), redact.Writer(stdout, u)
 	}
 	log.SetOutput(logOut)
 
@@ -78,13 +78,13 @@ func main() {
 		}
 		clients = append(clients, client)
 	}
-	// The optional log node answers eth_getLogs only (see keeper.LogRPCVar). It is not one of the main nodes: it is never counted
+	// The optional log node answers eth_getLogs only (see keeper.LogRPCVar; a list, tried in order). They are not main nodes: it is never counted
 	// among them and never used for a send or any other read.
 	var logClients []*rpc.Client
-	if env.LogRPCURL != "" {
-		client, err := keeper.DialClient(ctx, env.LogRPCURL, perRequest)
+	for i, u := range env.LogRPCURLs {
+		client, err := keeper.DialClient(ctx, u, perRequest)
 		if err != nil {
-			log.Fatal("log rpc dial failed")
+			log.Fatalf("log rpc %d dial failed", i+1)
 		}
 		defer client.Close()
 		logClients = append(logClients, client)

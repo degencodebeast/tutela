@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 )
 
@@ -36,7 +37,7 @@ type Env struct {
 	AlertURL     string
 	LowGasWei    *big.Int      // nil: the default level
 	Poll         time.Duration // 0: the default (1 s)
-	LogRPCURL    string        // empty: logs come from the main nodes
+	LogRPCURLs   []string      // empty: logs come from the main nodes; else tried in order before them
 	LogRange     uint64        // 0: the default (10,000 blocks)
 	WaitBlocks   uint64        // 0: the default (100 blocks, about 20 s)
 	MaxCost      *big.Int      // nil: DefaultMaxCostWei
@@ -46,7 +47,7 @@ type Env struct {
 
 // ReadEnv reads the keeper's environment through get. The key file is required; the rest may be empty.
 func ReadEnv(get func(string) string) (Env, error) {
-	e := Env{KeyFile: get(KeyFileVar), BackupRPCURL: get(BackupRPCVar), HeartbeatURL: get(HeartbeatURLVar), AlertURL: get(AlertURLVar), LogRPCURL: get(LogRPCVar)}
+	e := Env{KeyFile: get(KeyFileVar), BackupRPCURL: get(BackupRPCVar), HeartbeatURL: get(HeartbeatURLVar), AlertURL: get(AlertURLVar)}
 	if e.KeyFile == "" {
 		return Env{}, errors.New(KeyFileVar + " is not set")
 	}
@@ -63,6 +64,14 @@ func ReadEnv(get func(string) string) (Env, error) {
 			return Env{}, fmt.Errorf("%s must be a whole number of blocks above 0", WaitBlocksVar)
 		}
 		e.WaitBlocks = n.Uint64()
+	}
+	if v := get(LogRPCVar); v != "" {
+		for _, item := range strings.Split(v, ",") {
+			if item = strings.TrimSpace(item); item == "" {
+				return Env{}, errors.New(LogRPCVar + " has an empty item; give a comma-separated list of addresses") // never the value
+			}
+			e.LogRPCURLs = append(e.LogRPCURLs, item)
+		}
 	}
 	if v := get(LogRangeVar); v != "" {
 		n, ok := new(big.Int).SetString(v, 10)
@@ -104,8 +113,8 @@ func ReadEnv(get func(string) string) (Env, error) {
 
 // Secrets lists the environment values that must never appear in a log line or an error.
 func (e Env) Secrets() []string {
-	var out []string
-	for _, v := range []string{e.BackupRPCURL, e.HeartbeatURL, e.AlertURL, e.LogRPCURL} {
+	out := append([]string(nil), e.LogRPCURLs...) // each address alone: a list as one secret would not match one address in a log line
+	for _, v := range []string{e.BackupRPCURL, e.HeartbeatURL, e.AlertURL} {
 		if v != "" {
 			out = append(out, v)
 		}

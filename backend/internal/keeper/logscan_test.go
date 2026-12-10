@@ -167,7 +167,7 @@ func TestFirstScan_isBoundedPerCycle_andDoesNotBlockLoansAlreadyFound(t *testing
 func TestReadEnv_logRPCAndRange(t *testing.T) {
 	vars := map[string]string{KeyFileVar: "/k", LogRPCVar: "http://log.invalid/key-abc", LogRangeVar: "500"}
 	e, err := ReadEnv(func(k string) string { return vars[k] })
-	if err != nil || e.LogRPCURL != vars[LogRPCVar] || e.LogRange != 500 {
+	if err != nil || len(e.LogRPCURLs) != 1 || e.LogRPCURLs[0] != vars[LogRPCVar] || e.LogRange != 500 {
 		t.Fatalf("%+v %v", e, err)
 	}
 	found := false
@@ -184,7 +184,7 @@ func TestReadEnv_logRPCAndRange(t *testing.T) {
 		}
 	}
 	empty, err := ReadEnv(func(k string) string { return map[string]string{KeyFileVar: "/k"}[k] })
-	if err != nil || empty.LogRPCURL != "" || empty.LogRange != 0 {
+	if err != nil || len(empty.LogRPCURLs) != 0 || empty.LogRange != 0 {
 		t.Errorf("an empty value is the default: %+v %v", empty, err)
 	}
 }
