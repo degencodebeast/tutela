@@ -103,8 +103,10 @@ test("the screen is labelled, shows the cost box from Aave and the shared limits
   await expect(cost).toContainText("Variable. It can change.");
   await expect(cost).toContainText(`Tutela fee${limits.feeBps / 100}% of each repay`);
   await expect(cost).toContainText(`Tipup to ${limits.tipMaxBps / 100}% of each repay`);
-  // Not connected: the button says why it cannot run.
-  await expect(page.getByRole("button", { name: "Borrow", exact: true })).toBeDisabled();
+  // Not connected: the primary button is the connect button, not a disabled borrow button.
+  await expect(page.getByRole("button", { name: "Borrow", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Turn on the guard for this loan" })).toBeVisible();
   await connectWallet(page);
   const box = page.getByLabel(CONSENT);
   await expect(box).not.toBeChecked();

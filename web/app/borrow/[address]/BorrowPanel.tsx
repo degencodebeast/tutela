@@ -11,11 +11,13 @@ import { describeFailure, sendBorrow, sendDeposit, SENT_FAILED_TEXT, suppliedAss
 import type { GuardView } from "@/lib/guardView";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { parseAllowance } from "@/lib/ruleInput";
+import Link from "next/link";
 import { GuardPanel } from "../../loan/[address]/GuardPanel";
 import { loadGuard } from "../../loan/[address]/useLiveGuard";
 import { didNotMove, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, type ReadAgain } from "@/lib/sentTx";
 import { UnknownResult } from "../../UnknownResult";
 import { type SendNote, useSendLock } from "../../useSendLock";
+import { WithdrawTab } from "./WithdrawTab";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 
 const USDC_DECIMALS = 6;
@@ -94,6 +96,7 @@ export function BorrowPanel({
   const depositAttempt = useRef<{ reserveId: number; units: bigint; before: bigint } | null>(null);
   const [walletStock, setWalletStock] = useState<bigint | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [tab, setTab] = useState<"borrow" | "withdraw">("borrow");
 
   // A sent transaction whose result is not known yet. Nothing more can be sent here until it is: a second send could run twice. It outlives this page.
   const lock = useSendLock("borrow-sent", view, parseBorrow);
@@ -224,12 +227,32 @@ export function BorrowPanel({
   const label = depositLeg ? "Deposit and borrow" : "Borrow";
   const hasStocks = stocks.length > 0;
 
+  const notConnected = !wallet && !walletConn.conn;
+  const wrongNetwork = Boolean(walletConn.conn) && !walletConn.onRightNetwork;
+
   return (
     <>
+      {wrongNetwork ? (
+        <div className="t-alert t-netbar" role="alert">
+          <span data-testid="wrong-network">Switch your wallet to Base.</span>
+          <button type="button" className="t-key" onClick={walletConn.onSwitch}>
+            Switch network
+          </button>
+        </div>
+      ) : null}
       <section className="t-panel" aria-label="Deposit and borrow" data-hydrated={hydrated}>
         <div className="t-top">
-          <h2 style={{ margin: 0, fontSize: 24 }}>Deposit and borrow</h2>
+          <div className="t-tabs" role="tablist">
+            {(["borrow", "withdraw"] as const).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+                {t === "borrow" ? "Deposit and borrow" : "Withdraw"}
+              </button>
+            ))}
+          </div>
         </div>
+        {tab === "withdraw" ? (
+          <WithdrawTab view={view} wallet={wallet} walletReady={walletReady} onChanged={() => router.refresh()} />
+        ) : (
         <div className="t-money">
           <div className="t-fields">
             <div className="t-field">
@@ -292,14 +315,22 @@ export function BorrowPanel({
               </label>
             ) : null}
             <div>
-              <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
-                {busy ? "Working" : label}
-              </button>
-              {busy ? (
-                <button type="button" className="t-key" onClick={onStop}>
-                  Stop waiting
+              {notConnected ? (
+                <button type="button" className="t-cta-btn" onClick={walletConn.onConnect}>
+                  Connect wallet
                 </button>
-              ) : null}
+              ) : (
+                <>
+                  <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
+                    {busy ? "Working" : label}
+                  </button>
+                  {busy ? (
+                    <button type="button" className="t-key" onClick={onStop}>
+                      Stop waiting
+                    </button>
+                  ) : null}
+                </>
+              )}
               {!hasStocks ? (
                 <p className="t-note">The server returned no stock to deposit.</p>
               ) : !walletReady ? (
@@ -342,7 +373,7 @@ export function BorrowPanel({
                 <span aria-label="to">→</span>
                 <span className="n">
                   <small>after</small>
-                  <span className="next" data-testid="health-after-value">
+                  <span className={borrowed || shown === null || shown === "error" ? "next empty" : "next"} data-testid="health-after-value">
                     {borrowed ? "–" : shown === null ? "–" : shown === "error" ? "?" : (shown.after ?? "no debt")}
                   </span>
                 </span>
@@ -366,9 +397,13 @@ export function BorrowPanel({
                 </div>
               ))}
             </dl>
+            <Link className="t-guardlink" href={`/loan/${view.address}`}>
+              Turn on the guard for this loan
+            </Link>
           </div>
         </div>
-        <WalletBar w={walletConn} address={view.address} />
+        )}
+        <WalletBar w={walletConn} address={view.address} compact />
       </section>
       {borrowed && view.hasLoan ? (
         <section aria-label="Turn the guard on" data-testid="guard-setup-offer">

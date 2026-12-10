@@ -88,11 +88,12 @@ export function WalletChip({ account }: { account: string }) {
  * The wallet line: a wrong-owner note, a wrong-network note with its button, or the connect button. The connected account
  * goes into the header chip; a page whose header has no chip slot keeps the account in this line.
  */
-export function WalletBar({ w, address }: { w: WalletConnection; address: string }) {
+export function WalletBar({ w, address, compact = false }: { w: WalletConnection; address: string; compact?: boolean }) {
   const { conn, isOwner, onRightNetwork, connectError, onConnect, onSwitch } = w;
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById("account-chip-slot")), []);
-  const quiet = slot !== null && conn !== null && isOwner && onRightNetwork && !connectError;
+  // A page that shows the connect button and the wrong-network banner itself passes compact: only the notes stay here.
+  const quiet = slot !== null && conn !== null && isOwner && (onRightNetwork || compact) && !connectError;
   if (quiet) return createPortal(<WalletChip account={conn.account} />, slot);
   return (
     <div className="t-wallet" data-testid="wallet-bar">
@@ -107,12 +108,12 @@ export function WalletBar({ w, address }: { w: WalletConnection; address: string
           )}
           {!isOwner ? <span role="status">This wallet is not the owner of this loan. Connect {address} to change it.</span> : null}
         </>
-      ) : (
+      ) : compact ? null : (
         <button type="button" className="t-key" onClick={onConnect}>
           Connect wallet
         </button>
       )}
-      {conn && !onRightNetwork ? (
+      {conn && !onRightNetwork && !compact ? (
         <>
           <span role="alert" data-testid="wrong-network">
             Switch your wallet to Base.

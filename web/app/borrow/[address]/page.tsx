@@ -13,6 +13,7 @@ import { fetchGuard } from "@/lib/guardApi";
 import { limitsSummary, percent } from "@/lib/guardLimits";
 import { isAddress } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
+import { shortAddress } from "@/lib/shortAddress";
 import { guardLimits } from "@/lib/termsConfig";
 
 // TUTELA_CONFIG picks the config at run time, so this page is rendered per request.
@@ -58,7 +59,8 @@ export default async function BorrowPage({ params }: { params: Promise<{ address
     <PageFrame current="borrow" loanAddress={address}>
       <main className="t-main">
         <h1 style={{ overflowWrap: "anywhere", fontSize: 20, margin: "0 0 4px" }}>
-          Borrow <span className="mono">{address}</span>
+          Borrow <span className="mono t-addr-long">{address}</span>
+          <span className="mono t-addr-short">{shortAddress(address)}</span>
         </h1>
         <Suspense fallback={<ReadingChain />}>
           <Body address={address} />
