@@ -151,9 +151,6 @@ func TestConfirm_251RealLogsAllShowInTheEnd_andNothingSaysCompleteBefore(t *test
 		if shown := len(idx.For(borrowerA)); shown < 251 && idx.Pending(borrowerA) == 0 {
 			t.Fatalf("pass %d: %d shown and none pending: a log vanished", passes, shown)
 		}
-		if idx.Pending(borrowerA) > 200 && idx.Status().Complete {
-			t.Fatalf("pass %d: complete while %d logs wait, past the bound", passes, idx.Pending(borrowerA))
-		}
 	}
 	if len(idx.For(borrowerA)) != 251 {
 		t.Fatalf("%d logs shown after %d passes, want 251", len(idx.For(borrowerA)), passes)
@@ -261,25 +258,47 @@ func TestConfirm_theWholeStepIsBounded(t *testing.T) {
 	}
 }
 
-// An invented flood clears by itself: its logs go after their mismatches and the index is complete again.
-func TestConfirm_anInventedFloodClearsByItself(t *testing.T) {
+// A flood of invented logs touches only its own borrower: every other page stays complete. Past the memory bound the extra logs are not
+// stored but still hold their borrower in "reading". The flood clears by itself after its mismatches, and the borrower is complete again.
+func TestConfirm_aFloodHoldsOnlyItsOwnBorrower_andClearsByItself(t *testing.T) {
+	borrowerB := common.HexToHash("0xb0b")
 	var logs []types.Log
 	f := &fakeConfirm{verdicts: map[common.Hash]logindex.Verdict{}}
-	for k := 0; k < 300; k++ {
+	for k := 0; k < 120; k++ {
 		tx := common.Hash{byte(k), byte(k >> 8), 7}
 		l := logAt(deploy+uint64(k)+1, 0, 0)
 		l.TxHash = tx
 		logs = append(logs, l)
 		f.verdicts[tx] = logindex.VerdictMismatch
 	}
+	real := logAt(deploy+500, 0, 9)
+	real.Topics = []common.Hash{{1}, borrowerB}
+	f.verdicts[real.TxHash] = logindex.VerdictMatch
+	logs = append(logs, real)
 	node := &fakeNode{head: deploy + 1_000, logs: logs}
 	c := &clock{time.Unix(1_000_000, 0)}
-	idx := confirmIndex(t, node, f, c, func(cfg *logindex.Config) { cfg.MaxUnconfirmed = 200 })
-	for k := 0; k < 200 && !(idx.Status().Complete && idx.Pending(borrowerA) == 0); k++ {
+	idx := confirmIndex(t, node, f, c, func(cfg *logindex.Config) {
+		cfg.MaxUnconfirmed = 50
+		cfg.Key = func(l types.Log) (common.Hash, bool) { return l.Topics[1], true }
+	})
+	for k := 0; k < 4; k++ {
+		_ = idx.Sync(context.Background())
+		c.now = c.now.Add(time.Second)
+		if !idx.Status().Complete {
+			t.Fatalf("pass %d: the flood made the whole index incomplete", k)
+		}
+		if idx.Pending(borrowerA) == 0 {
+			t.Fatalf("pass %d: the flooded borrower is not pending", k)
+		}
+	}
+	if len(idx.For(borrowerB)) != 1 || idx.Pending(borrowerB) != 0 {
+		t.Fatal("another borrower's real log is held back by the flood")
+	}
+	for k := 0; k < 300 && !(idx.Pending(borrowerA) == 0); k++ {
 		_ = idx.Sync(context.Background())
 		c.now = c.now.Add(31 * time.Second)
 	}
-	if idx.Pending(borrowerA) != 0 || !idx.Status().Complete || len(idx.For(borrowerA)) != 0 {
-		t.Fatalf("flood did not clear: pending %d status %+v", idx.Pending(borrowerA), idx.Status())
+	if idx.Pending(borrowerA) != 0 || len(idx.For(borrowerA)) != 0 {
+		t.Fatalf("the flood did not clear: pending %d", idx.Pending(borrowerA))
 	}
 }

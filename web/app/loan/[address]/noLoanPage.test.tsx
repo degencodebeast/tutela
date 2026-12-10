@@ -11,7 +11,7 @@ const liquidation = {
   debtRepaid: 900_000_000n, collateralSeized: 520_000_000n,
 };
 
-const state = vi.hoisted(() => ({ history: "complete", withLiquidation: true }));
+const state = vi.hoisted(() => ({ history: "complete", withLiquidation: true, loan: false }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/sharedConfig", () => ({
   readSharedConfig: async () => ({ mode: "fork", forkLabel: FORK, guardDeployed: true, builderCode: { value: "0x", isTestValue: true } }),
@@ -22,7 +22,7 @@ vi.mock("@/lib/loanApi", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchLoan: async () => ({
     kind: "ok",
-    view: { kind: "noLoan", address: ADDRESS, mode: "fork", history: state.history, liquidation: state.withLiquidation ? liquidation : null, protectCheck: { kind: "wouldRevert", reason: "RuleOff()" } },
+    view: { kind: state.loan ? "loan" : "noLoan", healthFactor: "1.30", receipts: [], address: ADDRESS, mode: "fork", history: state.history, liquidation: state.withLiquidation ? liquidation : null, protectCheck: { kind: "wouldRevert", reason: "RuleOff()" } },
   }),
 }));
 
@@ -64,5 +64,23 @@ describe("the loan page for an address with no loan and no stock", () => {
     const out = await new Response(stream).text();
     expect(out).toContain(`href="/loan/${ADDRESS}"`);
     expect(out).toContain("Check again");
+  });
+  it("passes the real history value to the receipts list: reading says reading, complete says none found", async () => {
+    state.loan = true;
+    state.withLiquidation = false;
+    const render = async () => {
+      const stream = await renderToReadableStream(await LoanPage({ params: Promise.resolve({ address: ADDRESS }) }));
+      await stream.allReady;
+      return new Response(stream).text();
+    };
+    state.history = "reading";
+    const reading = await render();
+    expect(reading).toContain("Still reading past activity.");
+    expect(reading).not.toContain("No receipts found");
+    state.history = "complete";
+    const complete = await render();
+    expect(complete).toContain("No receipts found.");
+    expect(complete).not.toContain("Still reading past activity");
+    state.loan = false;
   });
 });

@@ -75,7 +75,7 @@ type Config struct {
 	// Confirm is the main node's word on one log (nil: every log is trusted at once). A log shows only once it is confirmed. A pass
 	// asks about at most ConfirmPerPass logs (default 20), each cut at ConfirmTimeout (default 5 s). A mismatch is not final: the
 	// log is asked again after RecheckEvery (default 30 s) and dropped at the MaxMismatch-th (default 3). At most MaxUnconfirmed
-	// logs (default 200) may wait before the whole index stops being complete; none is ever dropped for that.
+	// logs (default 200) of one borrower are stored while they wait (and ten times that in all); more are not stored but keep their borrower pending, and are read again once there is room.
 	Confirm        func(ctx context.Context, l types.Log) Verdict
 	ConfirmPerPass int
 	ConfirmTimeout time.Duration
@@ -176,10 +176,15 @@ type Index struct {
 
 	nodes []*nodeState // the last one is the main node
 
-	mu          sync.RWMutex
-	entries     []*entry // oldest first by block, then log index
-	rejected    map[logID]bool
-	overloaded  bool // more logs wait for the main node than MaxUnconfirmed: the index is not complete
+	mu       sync.RWMutex
+	entries  []*entry // oldest first by block, then log index
+	rejected map[logID]bool
+	// unseen counts, by borrower, the unconfirmed logs that were not stored because MaxUnconfirmed logs already wait. Each keeps its
+	// borrower pending (never "complete"); skippedFrom is where to read again once there is room. Only a flood of more than 10 x
+	// MaxUnconfirmed distinct borrowers makes the whole index incomplete (overloaded): memory stays bounded.
+	unseen      map[common.Hash]int
+	skippedFrom uint64
+	overloaded  bool
 	next        uint64
 	filled      bool
 	lastSuccess time.Time
@@ -235,7 +240,7 @@ func New(cfg Config) *Index {
 	if cfg.TinyCooldown <= 0 {
 		cfg.TinyCooldown = 2 * time.Minute
 	}
-	idx := &Index{cfg: cfg, next: cfg.From, rejected: map[logID]bool{}}
+	idx := &Index{cfg: cfg, next: cfg.From, rejected: map[logID]bool{}, unseen: map[common.Hash]int{}}
 	for k, n := range cfg.Nodes {
 		name := "log"
 		if k == len(cfg.Nodes)-1 {
@@ -275,7 +280,7 @@ func (i *Index) For(key common.Hash) []types.Log {
 func (i *Index) Pending(key common.Hash) int {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
-	n := 0
+	n := i.unseen[key]
 	for _, e := range i.entries {
 		if k, ok := i.cfg.Key(e.log); ok && k == key && !e.confirmed {
 			n++
@@ -511,6 +516,16 @@ func (i *Index) commit(from, to uint64, fresh []types.Log) {
 			kept = append(kept, e)
 			delete(inWindow, idOf(l))
 		} else if !containsID(kept, idOf(l)) {
+			key, _ := i.cfg.Key(l)
+			if i.cfg.Confirm != nil && (unconfirmed(kept, i, key) >= i.cfg.MaxUnconfirmed || unconfirmed(kept, i, nil) >= 10*i.cfg.MaxUnconfirmed) {
+				// No room for this borrower: not stored, but the borrower stays pending, and the block is read again once there is room.
+				i.unseen[key]++
+				if i.skippedFrom == 0 || l.BlockNumber < i.skippedFrom {
+					i.skippedFrom = l.BlockNumber
+				}
+				i.overloaded = len(i.unseen) > 10*i.cfg.MaxUnconfirmed
+				continue
+			}
 			kept = append(kept, &entry{log: l, confirmed: i.cfg.Confirm == nil})
 		}
 	}
@@ -530,6 +545,23 @@ func (i *Index) commit(from, to uint64, fresh []types.Log) {
 	})
 	i.entries = kept
 	i.next = max(i.next, to+1)
+}
+
+// unconfirmed counts the waiting entries of one borrower (key given), or all of them (key nil).
+func unconfirmed(es []*entry, i *Index, key any) int {
+	n := 0
+	for _, e := range es {
+		if e.confirmed {
+			continue
+		}
+		if k, ok := key.(common.Hash); ok {
+			if who, _ := i.cfg.Key(e.log); who != k {
+				continue
+			}
+		}
+		n++
+	}
+	return n
 }
 
 func containsID(es []*entry, id logID) bool {
@@ -569,8 +601,11 @@ func (i *Index) confirmStep(ctx context.Context) {
 			due = append(due, e)
 		}
 	}
-	// Nothing is dropped for a cap. Past MaxUnconfirmed waiting logs the whole index is not complete (see Status).
-	i.overloaded = len(waiting) > i.cfg.MaxUnconfirmed
+	// Once there is room again, the blocks whose logs were not stored are read again.
+	if i.skippedFrom != 0 && len(waiting) < i.cfg.MaxUnconfirmed/2 {
+		i.next = min(i.next, i.skippedFrom)
+		i.skippedFrom, i.unseen, i.overloaded = 0, map[common.Hash]int{}, false
+	}
 	if len(due) > i.cfg.ConfirmPerPass {
 		// The oldest first, with half the pass kept for the newest, so new logs do not wait behind a backlog.
 		front := (i.cfg.ConfirmPerPass + 1) / 2

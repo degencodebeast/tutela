@@ -507,7 +507,7 @@ func TestRead_aConfirmedReceiptSurvivesAnEmptyReReadWhileTheMainNodeHasIt(t *tes
 	}
 }
 
-// "Complete" needs a good pass within a few polls: 10 s on Base, 3 s on a fork, and never shorter than 3 polls, so a slow allowed poll
+// "Complete" needs a good pass within a few polls: 20 s on Base, 10 s on a fork, and never shorter than 3 polls, so a slow allowed poll
 // cannot flip it for good.
 func TestHistoryStaleAfter(t *testing.T) {
 	for _, tc := range []struct {
