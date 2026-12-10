@@ -393,3 +393,23 @@ describe("wallets that come from Privy", () => {
     expect(store.getSnapshot()).toMatchObject({ setup: false, error: NOT_SET_UP_TEXT });
   });
 });
+
+describe("a second wallet from Privy", () => {
+  it("is never shown with the old wallet's account while its own is read", async () => {
+    const store = createWalletStore({ target: new EventTarget(), injected: () => null, storage: memoryStorage(), offered: true, pick: () => {} });
+    store.start();
+    store.settle();
+    const a = fakeWallet({ account: ALICE, shared: true });
+    await store.adopt({ info: { uuid: "privy:io.metamask", name: "MetaMask", rdns: "io.metamask", icon: "" }, provider: a.provider });
+    expect(store.getSnapshot().account?.toLowerCase()).toBe(ALICE);
+    const b = fakeWallet({ account: BOB, shared: true });
+    let release = () => {};
+    b.hold = new Promise<void>((r) => (release = r));
+    const done = store.adopt({ info: { uuid: "privy:app.phantom", name: "Phantom", rdns: "app.phantom", icon: "" }, provider: b.provider });
+    expect(store.getSnapshot().chosen?.provider).toBe(b.provider);
+    expect(store.getSnapshot().account).toBeNull();
+    release();
+    await done;
+    expect(store.getSnapshot().account?.toLowerCase()).toBe(BOB);
+  });
+});

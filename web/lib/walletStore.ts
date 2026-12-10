@@ -294,7 +294,9 @@ export function createWalletStore(env: Env) {
       }
       keep(JSON.stringify({ rdns: w.info.rdns }));
       const t = ++turn;
-      set({ chosen: w, connecting: false, error: null, ready: true });
+      // Another wallet: its account is unknown until read, and the old wallet's account never stands for it.
+      const other = snap.chosen?.provider !== w.provider;
+      set({ chosen: w, connecting: false, error: null, ready: true, ...(other ? { account: null, chainId: null } : {}) });
       follow(w, t);
       return read(w, t);
     },

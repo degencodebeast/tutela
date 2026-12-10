@@ -1,12 +1,13 @@
 "use client";
 
-import { PrivyProvider, useConnectWallet, useWallets, type ConnectedWallet } from "@privy-io/react-auth";
+import { PrivyProvider, useConnectWallet, useModalStatus, useWallets, type ConnectedWallet } from "@privy-io/react-auth";
 import { createConfig, WagmiProvider } from "@privy-io/wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Chain } from "viem";
 import { http } from "wagmi";
 import type { Eip1193 } from "@/lib/flows";
+import { privyEvents } from "@/lib/privyBridge";
 import { SITE_CHAIN_ID } from "@/lib/siteChain";
 import { privyLoaded } from "@/lib/siteWallet";
 import { cleanInfo, type FoundWallet, type WalletStore } from "@/lib/walletStore";
@@ -31,13 +32,15 @@ async function found(w: ConnectedWallet): Promise<FoundWallet | null> {
 
 function Bridge({ store }: { store: WalletStore }) {
   const { wallets, ready } = useWallets();
+  const events = useMemo(() => privyEvents(store), [store]);
+  const { isOpen } = useModalStatus();
+  useEffect(() => events.modal(isOpen), [events, isOpen]);
   const { connectWallet } = useConnectWallet({
     onSuccess: ({ wallet }) => {
       if (wallet.type !== "ethereum") return store.failed(null);
       void found(wallet as ConnectedWallet).then((w) => (w ? store.adopt(w) : store.failed(null)), (err) => store.failed(err));
     },
-    // Closing the window is no failure.
-    onError: (code) => store.failed(String(code).includes("exited") ? null : new Error(String(code))),
+    onError: (code) => events.error(code),
   });
   useEffect(() => {
     privyLoaded(() => connectWallet({ walletChainType: "ethereum-only" }));
