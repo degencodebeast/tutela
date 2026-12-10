@@ -11,14 +11,15 @@
 - What protect would do now (`rest-to-wallet`, `after-setrule`, "Protect would run now.") shows only while the guard can act and its state is known. The protect line at the end of the page also goes away when the guard's state changes after the page was loaded.
 - Repay, withdraw (blocked when the health factor after is under 1.40) and deposit, in one plate with tabs Repay, Withdraw and Deposit; the amount field holds a Max button. With no debt the panel opens on Withdraw and the Repay tab is disabled. The action row reads Change rule, Top up guard limit, Repay or withdraw, Turn guard off. A liquidation with no debt now shows the plate `Liquidation found` and the panel adds the restored premium.
 - Error states: wallet rejected, transaction failed, wrong network.
+- A disconnect in the header, or a connect again, while a result is not known keeps the notice and the lock (no second send).
 
 ## How to get to it (user POV)
 
-Open `/loan/<address>` for a loan on the fork, press `Connect wallet`, fill the form and press `Turn guard on`.
+Open `/loan/<address>` for a loan on the fork, press `Connect wallet` in the header, fill the form and press `Turn guard on`.
 
 ## Driving it with Playwright
 
-`web/e2e/loan-guard.spec.ts`, run by `./.claude/skills/verify/scripts/verify.sh`. The page gets a wallet from `window.ethereum`; the spec installs one that signs and sends on Anvil for the staged loan on Anvil dev account 3 (`STAGED_GUARD_BORROWER`). Handles: `data-testid` `guard-word`, `guard-plate`, `guard-banner`, `guard-message`, `flow-text`, `result-unknown`, `plate-*`, `health-after-value`, `withdraw-blocked`, `wrong-network`. Proof: each write sent by the page ends with the Builder Code suffix, read back from the chain. Screenshot: `logs/verify/loan-guard.png`.
+`web/e2e/loan-guard.spec.ts`, run by `./.claude/skills/verify/scripts/verify.sh`. The page gets a wallet from the site connection (EIP-6963, else `window.ethereum`; see `header-wallet.md`); the spec installs one that signs and sends on Anvil for the staged loan on Anvil dev account 3 (`STAGED_GUARD_BORROWER`). Handles: `data-testid` `guard-word`, `guard-plate`, `guard-banner`, `guard-message`, `flow-text`, `result-unknown`, `plate-*`, `health-after-value`, `withdraw-blocked`, `wrong-network`. Proof: each write sent by the page ends with the Builder Code suffix, read back from the chain. Screenshot: `logs/verify/loan-guard.png`.
 
 ## Gotchas
 

@@ -11,4 +11,5 @@ One file per user-facing feature of the page. Each lists how to reach it and wha
 - [Region block](region-block.md): a US or sanctioned-region visitor gets the static region page; the region page and Terms stay open.
 - [Terms](terms.md): the static Terms page with the guard limits and a Basescan link, open to blocked visitors.
 - [Verify page](judge.md): the short plain page, the with and without comparison and the test run replay.
+- [Header wallet](header-wallet.md): connect at the top right (a list when several wallets announce themselves), the address chip with Copy address and Disconnect, a disconnect that holds over a reload.
 - [Borrow screen](borrow-screen.md): deposit stock, borrow within the 1.4 limit, see the cost box, turn the guard on in the same flow.

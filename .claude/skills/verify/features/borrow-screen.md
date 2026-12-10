@@ -14,7 +14,7 @@
 
 ## How to get to it (user POV)
 
-Open `/borrow`, press `Connect wallet`, tick the box, type a deposit and a borrow, press `Deposit and borrow`, then `Turn guard on`.
+Open `/borrow`, press `Connect wallet` (in the header or in the prompt), tick the box, type a deposit and a borrow, press `Deposit and borrow`, then `Turn guard on`.
 
 ## Driving it with Playwright
 
