@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ShareRow } from "./ShareRow";
+import { shortAddress } from "@/lib/shortAddress";
 import type { ReactNode } from "react";
 import {
   groupThousands,
@@ -124,7 +126,11 @@ export function HealthResult({
             </span>
           </div>
           <span className="t-sub">
-            Loan <span className="mono">{loan.address}</span>. Liquidation at 1.00.
+            Loan{" "}
+            <span className="mono" title={loan.address}>
+              {shortAddress(loan.address)}
+            </span>
+            . Liquidation at 1.00.
           </span>
         </div>
         <Rail wad={loan.healthFactorWad} healthFactor={loan.healthFactor} />
@@ -159,7 +165,7 @@ export function HealthResult({
               <strong data-testid="debt">{groupThousands(loan.debtUsdc)} USDC</strong>
             </div>
           </div>
-          <p className="t-note">Share only your own loan.</p>
+          <ShareRow />
         </div>
       </section>
     </>

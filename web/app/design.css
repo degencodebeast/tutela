@@ -359,3 +359,4 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-netbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; }
 .t-guardlink { display: flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 700; color: var(--ink); }
 .tutela a.t-guardlink { text-decoration: underline; }
+.t-share { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }

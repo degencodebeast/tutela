@@ -4,6 +4,7 @@ import { HealthResult } from "../HealthResult";
 import { WeekendPanel } from "../WeekendPanel";
 import { LimitsBlock } from "../../LimitsBlock";
 import { GapPanel } from "../GapPanel";
+import { NoLoanCard } from "../NoLoanCard";
 import { fetchGaps } from "@/lib/gapApi";
 import { fetchHealth } from "@/lib/healthApi";
 import { isAddress } from "@/lib/loanApi";
@@ -34,15 +35,15 @@ async function Body({ address }: { address: string }) {
   if (!isAddress(address)) return <Message text="That is not a Base address. It starts with 0x and has 40 more characters." />;
   const result = await fetchHealth(address);
   if (result.kind === "error") return <Message text={result.message} retryHref={`/health/${address}`} />;
+  const config = await readSharedConfig();
   if (result.view.kind === "noLoan") {
     return (
       <>
-        <Message text="This address has no loan on the Aave V4 stock market on Base." />
+        <NoLoanCard guardDeployed={config.guardDeployed} />
         <Gaps held={[]} />
       </>
     );
   }
-  const config = await readSharedConfig();
   const weekend = await fetchWeekend(address);
   return (
     <>

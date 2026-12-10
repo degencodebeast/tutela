@@ -1,0 +1,39 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { HealthResult } from "./HealthResult";
+import { NoLoanCard } from "./NoLoanCard";
+
+const address = "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65";
+const loan = {
+  address,
+  healthFactor: "1.31",
+  healthFactorWad: 1_310_000_000_000_000_000n,
+  collateralUsd: "1000.00",
+  debtUsdc: "500.00",
+  marginPercent: "12.5",
+  stocks: [],
+};
+
+describe("the health result", () => {
+  const html = renderToStaticMarkup(<HealthResult loan={loan} dataLabel={null} guardDeployed />);
+  it("shows the short address in the well, with the full address on hover", () => {
+    expect(html).toContain("0x15d3...6A65");
+    expect(html).toContain(`title="${address}"`);
+    expect(html).not.toMatch(/>0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65</);
+  });
+  it("keeps the line about sharing only your own loan and shows no Share button before the browser is known to share", () => {
+    expect(html).toContain("Share only your own loan.");
+    expect(html).not.toMatch(/<button[^>]*>Share</);
+  });
+});
+
+describe("the no-loan card", () => {
+  it("says there is no loan and offers one real next step when the guard is deployed", () => {
+    const html = renderToStaticMarkup(<NoLoanCard guardDeployed />);
+    expect(html).toContain("This address has no loan on the Aave V4 stock market on Base.");
+    expect(html).toMatch(/<a [^>]*href="\/borrow"[^>]*>Borrow against your stock<\/a>/);
+  });
+  it("offers no next step when no guard is deployed, because the borrow screen is not there", () => {
+    expect(renderToStaticMarkup(<NoLoanCard guardDeployed={false} />)).not.toContain("/borrow");
+  });
+});
