@@ -627,17 +627,63 @@ func (c *RealChain) sendPlan(ctx context.Context, e *ethclient.Client, p txPlan)
 		return Sent{}, err
 	}
 	sent := Sent{Hash: tx.Hash(), Nonce: p.nonce, TipCap: p.tip, FeeCap: p.feeCap, Gas: p.gas, L1Fee: p.l1, BaseFee: p.baseFee, Bumps: p.bumps}
-	if err := e.SendTransaction(ctx, tx); err != nil {
-		var answer rpc.Error
-		var httpErr rpc.HTTPError
-		if errors.As(err, &answer) && !errors.As(err, &httpErr) { // an HTTP failure is not an answer from the node's pool
-			return Sent{}, err // the node answered with a refusal: the transaction was not taken
-		}
-		// A timeout, a reset or a bad answer: the node may have kept the transaction. The hash is known (it is signed here), so
-		// the caller tracks it at this nonce and never sends at the next one while it is unresolved.
-		return sent, &UnconfirmedSend{Sent: sent, Err: err}
+	err = e.SendTransaction(ctx, tx)
+	if err == nil {
+		return sent, nil
 	}
-	return sent, nil
+	refusal := clearRefusal(err)
+	if refusal == nonceTooLow {
+		// The nonce is used on chain. If the transaction there is this very one, it is ours and mined: track it.
+		r, rerr := e.TransactionReceipt(ctx, sent.Hash)
+		switch {
+		case rerr == nil && r != nil:
+			return sent, nil // the keeper reads its receipt next
+		case errors.Is(rerr, ethereum.NotFound):
+			return Sent{}, err // another transaction used the nonce: this one was not taken
+		default:
+			return sent, &UnconfirmedSend{Sent: sent, Err: err} // unknown: it may be ours and mined
+		}
+	}
+	if refusal != "" {
+		return Sent{}, err // the node checked the transaction and did not take it
+	}
+	// A timeout, a reset, an internal error, "already known" or any other answer: the node may have kept the transaction. The
+	// hash is known (it is signed here), so the caller tracks it at this nonce and never sends at the next one while it is
+	// unresolved; the backup node is not tried (see do).
+	return sent, &UnconfirmedSend{Sent: sent, Err: err}
+}
+
+const nonceTooLow = "nonce too low"
+
+// clearRefusals are the pool's answers that prove a sent transaction was not taken: the node validates a transaction before it
+// adds it to the pool, and these are validation failures (go-ethereum core/txpool/validation.go and legacypool, the texts of
+// core.Err* and txpool.Err*; op-geth on Base uses the same texts). Each is the start of the node's message, which may add
+// details after a colon.
+var clearRefusals = []string{
+	"insufficient funds",                       // core.ErrInsufficientFunds(ForTransfer): the balance check failed
+	"transaction underpriced",                  // txpool.ErrUnderpriced: the pool is full of better-paying transactions
+	"replacement transaction underpriced",      // txpool.ErrReplaceUnderpriced: the old transaction at the nonce stays
+	"transaction gas price below minimum",      // txpool.ErrTxGasPriceTooLow: under the node's minimum tip
+	"intrinsic gas too low",                    // core.ErrIntrinsicGas: the gas limit is under the base cost
+	"max fee per gas less than block base fee", // core.ErrFeeCapTooLow: refused by nodes that check the base fee on entry
+	nonceTooLow, // core.ErrNonceTooLow: a mined transaction used the nonce (sendPlan reads the receipt first)
+}
+
+// clearRefusal gives the entry of clearRefusals that err is, or "". Only a JSON-RPC answer counts: an HTTP failure is not an
+// answer from the node's pool. Any other text, even one that names a refusal later on, is not a clear refusal.
+func clearRefusal(err error) string {
+	var answer rpc.Error
+	var httpErr rpc.HTTPError
+	if !errors.As(err, &answer) || errors.As(err, &httpErr) {
+		return ""
+	}
+	msg := strings.ToLower(strings.TrimSpace(answer.Error()))
+	for _, r := range clearRefusals {
+		if strings.HasPrefix(msg, r) {
+			return r
+		}
+	}
+	return ""
 }
 
 // UnconfirmedSend is a send whose answer did not come back (a timeout, a reset): the node may or may not hold the signed
