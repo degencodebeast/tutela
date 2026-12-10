@@ -18,7 +18,7 @@ const USDC_DECIMALS = 6;
 /** A transaction on the screen, and the lock that holds it. */
 type Unknown = MoneySent & { lock: { unlock: () => void } };
 
-const TITLES: Record<MoneyTab, string> = { repay: "Repay", withdraw: "Withdraw", supply: "Supply" };
+const TITLES: Record<MoneyTab, string> = { repay: "Repay", withdraw: "Withdraw", supply: "Deposit" };
 
 /** One health-factor-after read through the page server. "error" for any failure. */
 async function readAfter(address: string, action: "repay" | "withdraw", reserve: number, units: bigint, signal?: AbortSignal): Promise<After | "error"> {
@@ -170,9 +170,18 @@ export function MoneyPanel({
     setMessage({ tone: "ok", text: checked ? UNLOCKED_TEXT : UNLOCKED_ANYWAY_TEXT });
   }
 
+  const amountLabel = tab === "repay" ? "Amount to repay" : tab === "withdraw" ? "Amount to withdraw" : "Amount to deposit";
+  const maxText = tab === "repay" ? formatUnits(view.debtUnits, USDC_DECIMALS) : stock ? formatUnits(stock.supplied, stock.decimals) : "";
+  const maxName = tab === "repay" ? "Repay the rest" : stock ? `All ${stock.symbol} supplied` : "Max";
+
   return (
-    <section className="t-section" aria-label="Repay, withdraw and supply">
+    <section className="t-section" aria-label="Repay, withdraw and deposit">
       <h2>Your loan</h2>
+      <div className="t-panel t-moneyplate">
+      <span className="screw tl" aria-hidden="true" />
+      <span className="screw tr" aria-hidden="true" />
+      <span className="screw bl" aria-hidden="true" />
+      <span className="screw br" aria-hidden="true" />
       <div className="t-tabs" role="tablist">
         {(Object.keys(TITLES) as MoneyTab[]).map((t) => (
           <button
@@ -217,21 +226,16 @@ export function MoneyPanel({
             </div>
           ) : null}
           <div className="t-field">
-            <label htmlFor="money-amount">{TITLES[tab]}</label>
+            <label htmlFor="money-amount">{amountLabel}</label>
             <div className="t-input">
               <input id="money-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
               <span>{symbol}</span>
+              {tab !== "supply" && maxText !== "" ? (
+                <button type="button" className="t-max" aria-label={maxName} onClick={() => setAmount(maxText)}>
+                  Max
+                </button>
+              ) : null}
             </div>
-            {tab === "repay" ? (
-              <button type="button" className="t-key plain" onClick={() => setAmount(formatUnits(view.debtUnits, USDC_DECIMALS))}>
-                Repay the rest
-              </button>
-            ) : null}
-            {tab === "withdraw" && stock ? (
-              <button type="button" className="t-key plain" onClick={() => setAmount(formatUnits(stock.supplied, stock.decimals))}>
-                All {stock.symbol} supplied
-              </button>
-            ) : null}
           </div>
           {underLimit ? (
             <p className="t-warn" role="status" data-testid="withdraw-blocked">
@@ -241,7 +245,7 @@ export function MoneyPanel({
           ) : null}
           <div>
             <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
-              {busy ? "Working" : `${TITLES[tab]} ${tab === "repay" ? "" : "stock"}`.trim()}
+              {busy ? "Working" : tab === "repay" ? (units === null ? "Repay" : `Repay ${amount} USDC`) : `${TITLES[tab]} stock`}
             </button>
             {busy ? (
               <button type="button" className="t-key" onClick={onStop}>
@@ -299,6 +303,7 @@ export function MoneyPanel({
             </span>
           </div>
         ) : null}
+      </div>
       </div>
     </section>
   );

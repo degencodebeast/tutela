@@ -7,7 +7,7 @@ function ProtectCheckLine({ check }: { check: ProtectCheck }) {
     case "wouldRevert":
       if (isWaitRefusal(check.reason)) return <p className="t-nl" data-testid="protect-waits">Protect would wait: the guard is resting. Its status above says until when.</p>;
       return (
-        <p className="t-nl bad">
+        <p className="t-nl">
           Protect would revert: <code data-testid="revert-reason">{check.reason}</code>
         </p>
       );

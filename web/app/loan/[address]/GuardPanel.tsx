@@ -656,7 +656,7 @@ export function GuardPanel({
 
       {supplyHint && gs.known && !gs.canAct ? (
         <p className="t-alert" role="status" data-testid="supply-hint">
-          {`The supply form is open below. Supply more ${rule.stockSymbol} so the guard can act again.`}
+          {`The deposit form is open below. Deposit more ${rule.stockSymbol} so the guard can act again.`}
         </p>
       ) : null}
 
