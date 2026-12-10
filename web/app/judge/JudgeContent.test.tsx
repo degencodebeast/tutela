@@ -1,10 +1,12 @@
+import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { renderToReadableStream } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import mainnet from "../../../config/deployments/mainnet.json";
 import { JudgeContent } from "./JudgeContent";
-import { judgeView } from "@/lib/judgeView";
-import { OWNER_POWERS, knownLimits } from "@/lib/limits";
+import { drillView } from "@/lib/drillView";
 import { guardLimits } from "@/lib/termsConfig";
+import { verifyView } from "@/lib/verifyView";
 
 async function html(node: ReactNode): Promise<string> {
   const stream = await renderToReadableStream(node);
@@ -12,113 +14,101 @@ async function html(node: ReactNode): Promise<string> {
   return new Response(stream).text();
 }
 
-const guard = "0x2222222222222222222222222222222222222222";
-const tx = "0x" + "cd".repeat(32);
-const repo = "https://example.test/tutela";
+const page = (technicalHref: string | null = null) =>
+  html(<JudgeContent view={verifyView(guardLimits())} drill={drillView({})} technicalHref={technicalHref} />);
+const css = readFileSync(new URL("./verify.css", import.meta.url), "utf8");
 
-describe("JudgeContent", () => {
-  it("shows every verify row, each number group under its label, and the weekday fact", async () => {
-    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
-    expect(out.match(/data-verify-row/g)?.length).toBe(10);
-    expect(out).toContain("market replay, Sep 1 to Nov 30, 12 weekends; weekend news risk not measured");
-    expect(out).toContain("Replay on a copy of Base");
-    expect(out).toContain("builder test");
-    expect(out).toContain("All 47 Base liquidations from 2026-09-25 to 2026-11-20 fell on weekdays");
-    expect(out).toContain("-2.62% (NVDA, 2026-11-09)");
-    expect(out).toContain("Guard address and verified source");
+describe("the Verify page", () => {
+  it("opens with the heading and the one-line promise, then the sections in the design's order", async () => {
+    const out = await page();
+    expect(out).toContain('<h1 id="vH" class="tv-h1">Verify it yourself</h1>');
+    expect(out).toContain("You can check Tutela in about 2 minutes. Here is what to look at.");
+    const order = ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "What the owner can and can", "Known limits"].map((h) => out.indexOf(h));
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
-  it("has no repo link and no mainnet link beyond the deployed guard and its deploy transaction while the values are missing", async () => {
-    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
-    const hrefs = [...out.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).filter((h) => !h!.startsWith("#") && !h!.startsWith("/"));
-    expect(new Set(hrefs)).toEqual(new Set([`https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code`, `https://basescan.org/tx/0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949`]));
-    expect(out).toContain("filled at mainnet deploy");
+  it("has no table and none of the build-log words", async () => {
+    const out = await page();
+    expect(out).not.toContain("<table");
+    for (const word of ["Seam", "forge", "bytecode", "keccak", "FORK_FACTS", "builder test", "allowance", "supply"]) expect(out).not.toContain(word);
   });
-  it("links the mainnet values and the repository files once they exist", async () => {
-    const out = await html(<JudgeContent view={judgeView({ guard, protectTx: tx })} repoUrl={repo} />);
-    expect(out).toContain(`href="https://basescan.org/address/${guard}#code"`);
-    expect(out).toContain(`href="https://basescan.org/tx/${tx}"`);
-    expect(out).toContain(`href="${repo}/blob/main/FORK_FACTS.md"`);
+  it("shows four numbered steps and the one link to the contract on Basescan", async () => {
+    const out = await page();
+    expect(out.match(/<li class="tv-step"/g)?.length).toBe(4);
+    expect(out).toContain(`href="https://basescan.org/address/${mainnet.guard}#code"`);
+    expect(out).toContain("Open the contract on Basescan");
   });
-  it("opens with the two-minute block, above the table, the drill and the numbers", async () => {
-    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
-    const at = out.indexOf("Verify in 2 minutes");
-    expect(at).toBeGreaterThan(0);
-    expect(at).toBeLessThan(out.indexOf('id="verify"'));
-    expect(at).toBeLessThan(out.indexOf('id="measured"'));
-    expect(at).toBeLessThan(out.indexOf('id="receipts"'));
-    expect(out.match(/data-quick-row/g)?.length).toBe(3);
-    expect(out).toContain("Replay the drill");
-    expect(out).toContain("about 1 minute");
-  });
-  it("links the deployed guard's source and shows no live link in the receipt row while its value is empty", async () => {
-    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
-    const block = out.slice(out.indexOf("Verify in 2 minutes"), out.indexOf('id="verify"'));
-    const rows = block.split("</tr>").filter((r) => r.includes("data-quick-row"));
-    expect(rows.length).toBe(3);
-    expect(rows[1]).toContain(`href="https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code"`);
-    expect(rows[2]).toContain("filled at mainnet deploy");
-    expect(rows[2]).not.toContain("<a ");
-  });
-  it("links the two mainnet rows once the values exist", async () => {
-    const out = await html(<JudgeContent view={judgeView({ guard, protectTx: tx })} repoUrl={undefined} />);
-    const block = out.slice(out.indexOf("Verify in 2 minutes"), out.indexOf('id="verify"'));
-    expect(block).toContain(`href="https://basescan.org/address/${guard}#code"`);
-    expect(block).toContain(`href="https://basescan.org/tx/${tx}"`);
-  });
-  it("shows the same fall with and without the guard from one run, with the fork label, block and date", async () => {
-    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
-    const at = out.indexOf('id="guard-compare"');
-    expect(at).toBeGreaterThan(0);
+  it("shows both cases from the one run: 0.93 liquidated, 1.06 still open, each tagged as a replay on a copy of Base", async () => {
+    const out = await page();
+    const at = out.indexOf('aria-labelledby="v3"');
     const sec = out.slice(at, out.indexOf("</section>", at));
-    expect(sec).toContain("With the guard");
-    expect(sec).toContain("1.06");
-    expect(sec).toContain("Not liquidated");
     expect(sec).toContain("Without the guard");
     expect(sec).toContain("0.93");
     expect(sec).toContain("Liquidated");
-    expect(sec).toContain("Replay on a copy of Base");
-    expect(sec).toContain("62,300,000");
-    expect(sec).toContain("2026-12-09");
-    expect(sec).toContain("The guard cannot save every loan");
+    expect(sec).toContain("With the guard");
+    expect(sec).toContain("1.06");
+    expect(sec).toContain("Still open");
+    expect(sec.match(/Replay on a copy of Base/g)?.length).toBe(2);
+    expect(sec).toContain("block 62,300,000");
+    expect(sec).toContain("Health factor is how far a loan is from liquidation. Below 1.00, it can be liquidated.");
     expect(sec).not.toContain("<button");
   });
-  it("states the owner powers and each known limit, from the one shared text", async () => {
-    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
-    const at = out.indexOf('id="owner-limits"');
-    expect(at).toBeGreaterThan(0);
-    const sec = out.slice(at, out.indexOf("</section>", at));
+  it("gives the test run a button that is a real control, and the landing anchor", async () => {
+    const out = await page();
+    expect(out).toContain('id="drill"');
+    expect(out).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Replay the test run<\/button>/);
+    expect(out).not.toContain("Step 1 of 5");
+  });
+  it("says the mainnet protect has not happened yet, in plain words, with no transaction link", async () => {
+    const out = await page();
+    expect(out).toContain("not yet");
+    expect(out).not.toContain("basescan.org/tx/");
+  });
+  it("states the owner powers and each known limit from the shared data", async () => {
+    const out = await page();
+    const view = verifyView(guardLimits());
     const esc = (t: string): string => t.replaceAll("&", "&amp;").replaceAll("'", "&#x27;").replaceAll('"', "&quot;");
-    expect(sec).toContain(">Owner powers</th>");
-    expect(sec).toContain(esc(OWNER_POWERS));
-    expect(sec).toContain(">Known limits</th>");
-    const lines = knownLimits(guardLimits());
-    for (const line of lines) expect(sec).toContain(esc(line));
-    expect(sec.match(/data-limit-line/g)?.length).toBe(lines.length);
+    for (const line of [...view.ownerCan, ...view.ownerCannot, ...view.limits.map((l) => l.text)]) expect(out, line).toContain(esc(line));
+    expect(out).toContain("The owner can</h3>");
+    expect(out).toContain("The owner can’t</h3>");
+    expect(out.match(/<dt>/g)?.length).toBe(4);
   });
-  it("puts every table in a focusable plate card and gives the page heading the design heading class", async () => {
-    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
-    const tables = out.match(/<table/g)?.length ?? 0;
-    expect(tables).toBeGreaterThanOrEqual(6);
-    const plates = out.match(/<div [^>]*class="t-judge-plate"[^>]*>/g) ?? [];
-    expect(plates.length).toBe(tables);
-    for (const tag of plates) {
-      expect(tag).toContain('tabindex="0"');
-      expect(tag).toContain('role="region"');
-      expect(tag).toMatch(/aria-label="[^"]+"/);
-    }
-    expect(out).toContain('<h1 class="t-h1">Verify it yourself</h1>');
+  it("hides the technical checks block while the repository address is empty, so no dead link ships", async () => {
+    const out = await page(null);
+    expect(out).not.toContain("Technical checks");
+    const hrefs = [...out.matchAll(/href="([^"]*)"/g)].map((m) => m[1] ?? "").filter((h) => !h.startsWith("#") && !h.startsWith("/"));
+    expect(hrefs).toEqual([`https://basescan.org/address/${mainnet.guard}#code`]);
   });
-  it("styles the plate like the design card: 18px radius, 6px shadow, 6px by padding", async () => {
-    const css = (await import("node:fs")).readFileSync(new URL("../design.css", import.meta.url), "utf8");
-    const rule = css.match(/\.t-judge-plate \{[^}]*\}/)?.[0] ?? "";
-    expect(rule).toContain("border-radius: 18px");
-    expect(rule).toContain("box-shadow: 0 6px 0 var(--shadow)");
-    expect(rule).toContain("padding: 6px var(--ppad)");
+  it("links the technical checks once the repository address exists", async () => {
+    const out = await page("https://example.test/o/r/blob/main/docs/technical-checks.md");
+    expect(out).toContain("Tests, build details and every command are kept in one place.");
+    expect(out).toMatch(/<a [^>]*href="https:\/\/example.test\/o\/r\/blob\/main\/docs\/technical-checks.md"[^>]*>Technical checks on GitHub<\/a>/);
   });
-  it("shows the design focus ring on a focused plate", async () => {
-    const css = (await import("node:fs")).readFileSync(new URL("../design.css", import.meta.url), "utf8");
-    const rule = css.match(/\.t-judge-plate:focus-visible \{[^}]*\}/)?.[0] ?? "";
-    expect(rule).toContain("outline: 3px solid var(--focus)");
-    expect(rule).toContain("outline-offset: 2px");
+});
+
+describe("the Verify page styles", () => {
+  const rule = (sel: string): string => css.match(new RegExp(`${sel.replace(/[.]/g, "\\.")} \\{[^}]*\\}`))?.[0] ?? "";
+  it("uses design tokens only: no hex color except the fixed key colors", () => {
+    const hex = [...css.matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map((m) => m[0].toUpperCase());
+    expect(new Set(hex)).toEqual(new Set(["#0000FF", "#FFFFFF", "#0A0B0D"]));
+  });
+  it("styles the plate and the rows like the design cards: 22 px plate, 18 px card, 6 px shadow", () => {
+    expect(rule(".tv-plate")).toContain("border-radius: 22px");
+    expect(rule(".tv-rows")).toContain("border-radius: 18px");
+    expect(rule(".tv-rows")).toContain("box-shadow: 0 6px 0 var(--shadow)");
+  });
+  it("stacks the two cases and the two owner columns below 720 px", () => {
+    const small = css.slice(css.indexOf("@media (max-width: 719.98px)"));
+    expect(small).toMatch(/\.tv-two[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+    expect(small).toMatch(/\.tv-cc[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+    expect(small).toMatch(/\.tv-rows > div \{ display: block/);
+  });
+  it("keeps labels whole: a word never breaks inside, only a long address may", () => {
+    expect(css).toContain("overflow-wrap: break-word");
+    expect(css).not.toMatch(/word-break:\s*break-all/);
+  });
+  it("shows the focus ring on links and buttons, and stills the motion for reduced motion", () => {
+    expect(css).toMatch(/:focus-visible[^}]*outline: 3px solid var\(--focus\)/);
+    expect(css).toContain("outline-offset: 2px");
   });
 });

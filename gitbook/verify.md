@@ -1,16 +1,16 @@
 # Verify it yourself
 
-Every row is a command you can run or a link you can open. Rows that need a later mainnet step are empty until it happens.
+Every row is a command you can run or a link you can open. Rows that need a later mainnet step say "not yet" until it happens.
 
-Source: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Verify in 2 minutes" and "Verify it yourself"; [docs/judge/judge.json](https://github.com/degencodebeast/tutela/blob/main/docs/judge/judge.json).
+Source: [docs/technical-checks.md](https://github.com/degencodebeast/tutela/blob/main/docs/technical-checks.md).
 
 ## Three checks that need no setup
 
 | Check | What to open | What you should see | About how long |
 | --- | --- | --- | --- |
-| Replay the recorded drill | Open the /judge page. Go to "Replay the drill". Click "Next step" four times. | Five steps, each with a block, a health factor and an oracle price. The label says "recorded on a Base mainnet fork at block 62,300,000". Step 5 shows the receipt: the amount repaid, the fee, and the health factor before and after. | about 1 minute |
+| Replay the recorded test run | Open the Verify page (/judge). Under "Replay the test run", press "Replay the test run", then press "Next step" four times. | Five steps, each with a block, a health factor and an oracle price. The label says "recorded on a Base mainnet fork at block 62,300,000". Step 5 shows the receipt: the amount repaid, the fee, and the health factor before and after. | about 1 minute |
 | Verified guard source | [Guard 0x4542E059B49391e515977D17F1E1E17bEcF8E493 on Basescan](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) | The Basescan page for the guard shows its source code as verified. | about 1 minute |
-| Mainnet protect receipt (builder test) | filled at mainnet deploy | After the first mainnet protect: a successful Basescan transaction. Its label says "builder test", and it is never counted as user traction. | about 30 seconds |
+| Mainnet protect receipt (builder test) | not yet | After the first mainnet protect: a successful Basescan transaction. Its label says "builder test", and it is never counted as user traction. | about 30 seconds |
 
 ## Commands
 
@@ -29,11 +29,11 @@ Most tests need a local copy of Base at the pinned block 62,300,000, set in [con
 
 ## Mainnet transactions
 
-Every protect made by the builder or the Tutela team is labelled "builder test" and is never counted as user traction. Real protect count after mainnet: filled at mainnet deploy.
+Every protect made by the builder or the Tutela team is labelled "builder test" and is never counted as user traction. Real protect count after mainnet: not yet.
 
 | What it shows | Transaction hash |
 | --- | --- |
 | Guard deploy | [0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949](https://basescan.org/tx/0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949) |
-| Setup of a loan (builder test) | filled at mainnet deploy |
-| First protect, with its receipt (builder test) | filled at mainnet deploy |
-| Revoke | filled at mainnet deploy |
+| Setup of a loan (builder test) | not yet |
+| First protect, with its receipt (builder test) | not yet |
+| Revoke | not yet |

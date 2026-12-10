@@ -12,9 +12,9 @@ export const HOW_IT_WORKS =
   "When your loan falls under your trigger, anyone can call protect. The guard repays debt on your loan, sells only enough of the stock you chose, above a price floor, and puts the rest back into your loan. Every protect writes a receipt.";
 
 /** The 60 second price window of the contract (TWAP_WINDOW). */
-const PRICE_WINDOW_SECONDS = 60;
+export const PRICE_WINDOW_SECONDS = 60;
 /** The contract's feed age limit (CollateralChecks MAX_FEED_AGE). */
-const FEED_AGE_HOURS = 25;
+export const FEED_AGE_HOURS = 25;
 
 /** The four limit lines. The band ceiling comes from docs/guard-limits.json through `limits`. */
 export function knownLimits(limits: GuardLimits): string[] {

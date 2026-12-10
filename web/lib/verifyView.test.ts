@@ -1,0 +1,84 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import mainnet from "../../config/deployments/mainnet.json";
+import { guardCompare } from "./guardCompare";
+import { OWNER_POWERS } from "./limits";
+import { technicalChecksHref, verifyView } from "./verifyView";
+import { guardLimits } from "./termsConfig";
+
+const root = path.join(import.meta.dirname, "..", "..");
+const guardSol = readFileSync(path.join(root, "contracts/src/TutelaGuard.sol"), "utf8");
+const BANNED = /guaranteed|\bsafe\b|safely|never liquidated|risk-free|\balways\b|\bnever\b/i;
+const view = verifyView(guardLimits());
+
+describe("the Verify page data", () => {
+  it("links the guard in the mainnet record to its verified source, and no other address", () => {
+    expect(view.contract).toEqual({ address: mainnet.guard, href: `https://basescan.org/address/${mainnet.guard}#code` });
+  });
+  it("has four steps in the design's order", () => {
+    expect(view.steps).toHaveLength(4);
+    expect(view.steps[0]).toBe("Open the contract on Basescan. Its code is published there, so anyone can read it.");
+    expect(view.steps[2]).toBe("Step through our recorded test run.");
+  });
+  it("takes both health factors, the block and the date from the one recorded run", () => {
+    const cmp = guardCompare();
+    expect(view.compare).toEqual({
+      forkLabel: cmp.forkLabel,
+      block: cmp.block,
+      date: cmp.date,
+      without: { hf: "0.93", liquidated: true },
+      with: { hf: "1.06", liquidated: false },
+    });
+  });
+  it("states each owner power from the contract: three onlyOwner functions and the two step hand over", () => {
+    expect(guardSol).toContain("function lowerSliceCap(uint256 reserveId, uint256 newCap) external onlyOwner");
+    expect(guardSol).toContain("function lowerFee(uint256 newFeeBps) external onlyOwner");
+    expect(guardSol).toContain("function setMinTip(uint256 newMinTip) external onlyOwner");
+    expect(guardSol).toContain("Renounce leaves no owner");
+    expect(view.ownerCan).toEqual([
+      "Lower the most the guard may sell in one go.",
+      "Lower the fee.",
+      "Change the smallest tip, within fixed limits.",
+      "Hand over or give up ownership.",
+    ]);
+    expect(OWNER_POWERS).toContain("lower a slice cap, lower the fee, set the minimum tip between 0.05 and 1.00 USDC, and hand over or give up ownership");
+  });
+  it("states what the owner cannot do, the same list as the owner powers text", () => {
+    expect(OWNER_POWERS).toContain("The owner cannot raise a cap or the fee, change a pool or the fee recipient, move funds or upgrade the contract.");
+    expect(view.ownerCannot).toEqual([
+      "Move your money or your stock.",
+      "Raise the fee.",
+      "Raise a sale limit.",
+      "Change where stock is sold or who gets the fee.",
+      "Change the contract’s code.",
+    ]);
+  });
+  it("gives four known limits, with the numbers from the code", () => {
+    expect(view.limits.map((l) => l.label)).toEqual(["Weekends", "Sudden drops", "Cost of selling", "Region block"]);
+    const byLabel = Object.fromEntries(view.limits.map((l) => [l.label, l.text]));
+    expect(byLabel["Weekends"]).toContain("25 hours old");
+    expect(byLabel["Weekends"]).toContain("Sunday 20:00 ET, or later after a Monday holiday");
+    expect(byLabel["Sudden drops"]).toContain("about one minute");
+    expect(byLabel["Cost of selling"]).toBe("A sale can lose up to 2.5% of the value of the stock sold if another trader jumps ahead of it.");
+    expect(byLabel["Region block"]).toBe("It covers this website only. Anyone can still use the contracts directly.");
+  });
+  it("changes the sale limit when the limits file changes", () => {
+    const other = verifyView({ bandCeilingBps: 300, feeBps: 10, tipMaxBps: 200 });
+    expect(other.limits[2]?.text).toContain("3%");
+  });
+  it("uses no banned word", () => {
+    for (const line of [...view.steps, ...view.ownerCan, ...view.ownerCannot, ...view.limits.map((l) => l.text)]) expect(line).not.toMatch(BANNED);
+  });
+});
+
+describe("the technical checks link", () => {
+  it("is absent while the repository address is empty, and for a value that is not an https address", () => {
+    expect(technicalChecksHref("")).toBeNull();
+    expect(technicalChecksHref("http://example.test/a")).toBeNull();
+    expect(technicalChecksHref("javascript:alert(1)")).toBeNull();
+  });
+  it("points to the document in the repository once the address is set", () => {
+    expect(technicalChecksHref("https://example.test/o/r/")).toBe("https://example.test/o/r/blob/main/docs/technical-checks.md");
+  });
+});

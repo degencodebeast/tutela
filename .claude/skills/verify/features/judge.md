@@ -1,20 +1,21 @@
-# Judge page
+# Verify page (route /judge)
 
 ## Sub-features
 
-- `/judge`: the README's verify-it-yourself table (10 rows), the measured numbers under their labels ("market replay, Sep 1 to Nov 30, 12 weekends; weekend news risk not measured"; "Replay on a copy of Base"; "builder test"), and the weekday fact with its dates.
-- Mainnet links (guard address, Basescan source, mainnet protect receipt): hidden until their value exists in the repository. A fork guard never links to Basescan.
-- "Replay the drill": the recorded drill (`docs/drill/drill.json`) step by step, labelled with its fork block.
+- `/judge`: the short Verify page. A heading, four steps with one Basescan link to the deployed guard's source (the guard in `config/deployments/mainnet.json`), the same price fall with and without the guard (0.93 liquidated, 1.06 still open, from one recorded run, each tagged "Replay on a copy of Base"), the test run, what the owner can and can't do, and four known limits.
+- "Replay the test run": a button that opens the recorded drill (`docs/drill/drill.json`) step by step, labelled with its fork block. Below it, "Mainnet protect: not yet." until a mainnet protect exists.
+- "Technical checks on GitHub": shown only when `GITHUB_URL` in `web/lib/landing.ts` is set. While the repository is private the block is hidden, so no dead link ships.
+- The commands, hashes, test seams, measured numbers and mainnet transactions are in `docs/technical-checks.md`, not on the page.
 
 ## How to get to it (user POV)
 
-Open `/judge`, or press `Verify` in the page header. Press `Next step` to move through the drill.
+Open `/judge`, or press `Verify` in the page header. Press `Replay the test run`, then `Next step` to move through the drill.
 
 ## Driving it with Playwright
 
-`web/e2e/judge.spec.ts`. Proof: 10 rows, each label, no Basescan link, every on-site link answers 200, five drill steps to the receipt. Screenshot: `logs/verify/judge-page.png`.
+`web/e2e/judge.spec.ts`. Proof: the five sections, four steps, no table, one Basescan link, every on-site link answers 200, the replay button opens five steps to the receipt, no word split and nothing past the right edge at 390 and 1440 in light and dark. Screenshots: `logs/judge-page.png`, `logs/judge-390-light.png`, `logs/judge-390-dark.png`, `logs/judge-1440-light.png`, `logs/judge-1440-dark.png`.
 
 ## Gotchas
 
-- The table text comes from `docs/judge/judge.json`, generated from the README by `scripts/judge-data.mjs`. After a README table change, run the script; a unit test fails otherwise.
-- File references in the table are plain paths until a public repository address exists.
+- The page text comes from `web/lib/verifyView.ts`. The hours, the wait and the sale limit come from `web/lib/limits.ts` and `docs/guard-limits.json`. A change to the technical checks document is checked by `web/lib/technicalChecks.test.ts`.
+- The mainnet receipt link appears only when a mainnet run with a well-formed protect hash exists in `docs/demo/runs.json`.

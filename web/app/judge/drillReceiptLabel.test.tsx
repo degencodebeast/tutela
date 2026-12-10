@@ -10,7 +10,7 @@ async function html(node: ReactNode): Promise<string> {
   return new Response(stream).text();
 }
 
-describe("the mainnet receipt link beside the drill replay", () => {
+describe("the mainnet receipt link beside the test run replay", () => {
   it("says builder test", async () => {
     const tx = "0x" + "cd".repeat(32);
     const page = await html(<DrillReplay view={drillView({ protectTx: tx })} />);

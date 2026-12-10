@@ -4,7 +4,8 @@
 
 ## Start here
 
-- [README](README.md): what it does, owner powers, measured numbers, stated limits, and the verify table.
+- [README](README.md): what it does, owner powers, stated limits and the judge bar.
+- [Technical checks](docs/technical-checks.md): the verify table, every command, the measured numbers and the mainnet transactions.
 - [Facts and the test for each](FORK_FACTS.md): every measured number with its test command.
 - [Terms](GLOSSARY.md) and [decisions](docs/adr/).
 
@@ -20,4 +21,4 @@ Link added at mainnet deploy.
 
 ## Notes
 
-Nothing here is on Base mainnet until the README rows say so. Rows marked "filled at mainnet deploy" are empty on purpose.
+Nothing here is on Base mainnet until the technical checks say so. Rows that say "not yet" are empty on purpose.

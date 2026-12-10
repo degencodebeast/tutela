@@ -12,7 +12,7 @@ The guard is one contract, `TutelaGuard`. It is not upgradable.
 
 Deploy transaction: [0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949](https://basescan.org/tx/0xab34a562e619521e670964d98bed00954c1be98467bd0aab1460217b5c314949), Base block 68,584,132, status 1.
 
-Source: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Verify it yourself" and "Source verification". Contract source: [contracts/src/TutelaGuard.sol](https://github.com/degencodebeast/tutela/blob/main/contracts/src/TutelaGuard.sol).
+Source: [docs/technical-checks.md](https://github.com/degencodebeast/tutela/blob/main/docs/technical-checks.md), "Verify it yourself", and [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Source verification". Contract source: [contracts/src/TutelaGuard.sol](https://github.com/degencodebeast/tutela/blob/main/contracts/src/TutelaGuard.sol).
 
 ## Contracts the guard uses
 

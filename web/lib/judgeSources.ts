@@ -1,17 +1,10 @@
-import judgeData from "../../docs/judge/judge.json";
 import { CONFIGS, selectConfigPath, type Mode } from "./sharedConfig";
 import { deploymentFor } from "./guardNote";
 import type { MainnetValues } from "./judgeLinks";
 
-export type JudgeSources = MainnetValues & { repoUrl?: string };
+export type JudgeSources = MainnetValues;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
-
-/** The public repository address from the judge data: an https address, or nothing. File links appear only when it is set. */
-export function repoUrlFrom(data: unknown): string | undefined {
-  const v = isRecord(data) ? data.repoUrl : undefined;
-  return typeof v === "string" && /^https:\/\/\S+$/.test(v) ? v.replace(/\/+$/, "") : undefined;
-}
 
 /** The file name (without .json) of a deployment record, only for a path inside config/deployments. */
 export function deploymentName(path: unknown): string | null {
@@ -54,11 +47,9 @@ function runsFileName(): string {
 export async function readJudgeSources(env: Record<string, string | undefined> = process.env): Promise<JudgeSources> {
   const raw: unknown = CONFIGS[selectConfigPath(env)];
   const mode = isRecord(raw) && raw.mode === "mainnet" ? "mainnet" : "fork";
-  const repoUrl = repoUrlFrom(judgeData);
-  const withRepo = (s: JudgeSources): JudgeSources => (repoUrl === undefined ? s : { ...s, repoUrl });
-  if (mode !== "mainnet") return withRepo({});
+  if (mode !== "mainnet") return {};
   const record = deploymentFor(raw);
   // The file name is a variable so the build still works while the runs file is absent; the build bundles every JSON file in that folder.
   const runs = await optional(() => import(`../../docs/demo/${runsFileName()}.json`));
-  return withRepo(judgeSourcesFrom({ mode, record, runs }));
+  return judgeSourcesFrom({ mode, record, runs });
 }

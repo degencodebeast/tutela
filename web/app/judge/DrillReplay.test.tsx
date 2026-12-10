@@ -11,18 +11,32 @@ async function html(node: ReactNode): Promise<string> {
 }
 
 describe("DrillReplay", () => {
-  it("opens on the first step with the fork label and a next-step button", async () => {
+  it("starts closed: the plate, the sentence and the button, with no step yet", async () => {
     const out = await html(<DrillReplay view={drillView({})} />);
+    expect(out).toContain("The test run is a recording of that same price fall on a copy of Base, with the guard on. Step through our recorded test.");
+    expect(out).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Replay the test run<\/button>/);
+    expect(out).not.toContain("Step 1 of 5");
+    expect(out).not.toContain("Next step");
+  });
+  it("names the recording's block when it is open, from the drill file", async () => {
+    const out = await html(<DrillReplay view={drillView({})} initiallyOpen />);
     expect(out).toContain("recorded on a Base mainnet fork at block 62,300,000");
     expect(out).toContain("Step 1 of 5");
     expect(out).toContain("staged");
     expect(out).toContain("Next step");
     expect(out).not.toContain("Health factor after");
   });
-  it("shows no mainnet receipt link until it exists", async () => {
-    expect(await html(<DrillReplay view={drillView({})} />)).not.toContain("basescan.org");
+  it("says not yet for the mainnet protect, and links no transaction", async () => {
+    const out = await html(<DrillReplay view={drillView({})} />);
+    expect(out).toContain("Mainnet protect: not yet.");
+    expect(out).not.toContain("basescan.org");
+  });
+  it("links the mainnet protect once it exists, labelled builder test", async () => {
     const tx = "0x" + "ef".repeat(32);
-    expect(await html(<DrillReplay view={drillView({ protectTx: tx })} />)).toContain(`href="https://basescan.org/tx/${tx}"`);
+    const out = await html(<DrillReplay view={drillView({ protectTx: tx })} />);
+    expect(out).toContain(`href="https://basescan.org/tx/${tx}"`);
+    expect(out).toContain("builder test");
+    expect(out).not.toContain("not yet");
   });
   it("opens on the last step, with the receipt, when asked to start at the receipt", async () => {
     const out = await html(<DrillReplay view={drillView({})} startAtReceipt />);
