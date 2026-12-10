@@ -64,7 +64,11 @@ async function runSetup(page: Page, allowance: string | null) {
   await page.getByRole("button", { name: "Sign 2 of 2" }).click();
   await expect(page.getByTestId("flow-text")).toHaveText("Send 1 transaction to turn the guard on.");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByTestId("guard-message")).toHaveText("The guard is on.", { timeout: 20_000 });
+  // The line says what the state is: on, on and waiting, or the transaction went through but the guard cannot act yet.
+  await expect(page.getByTestId("guard-message")).toHaveText(
+    /^(The guard is on\.|The guard is on and waiting\. The banner says why\.|The transaction went through, but the guard cannot act yet\. The banner says why\.)$/,
+    { timeout: 20_000 },
+  );
 }
 
 /** Waits for a mined receipt and checks it succeeded. */

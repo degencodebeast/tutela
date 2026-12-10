@@ -88,8 +88,9 @@ func TestCannotActCause_namesTheLimitTheBorrowerCanLift(t *testing.T) {
 		"HealthStaysUnderOne(limit=3, healthFactor=0.97)": "allowance",
 		"HealthStaysUnderOne(limit=4, healthFactor=0.97)": "stock",
 		"HealthStaysUnderOne(limit=9, healthFactor=0.97)": "",
-		"PriceBelowFloor()": "",
-		"":                  "",
+		"PriceBelowFloor()":     "",
+		"StockOff(reserveId=5)": "stockOff",
+		"":                      "",
 	}
 	for refusal, want := range cases {
 		if got := cannotActCause(refusal); got != want {
@@ -104,5 +105,24 @@ func TestStuckReason_neverSaysCannotAct(t *testing.T) {
 		if got := stuckReason("HealthStaysUnderOne(limit=" + code + ", healthFactor=0.97)"); strings.Contains(got, "cannot act") {
 			t.Errorf("limit %s: %q", code, got)
 		}
+	}
+}
+
+// The owner turned the guarded stock off for good (a slice cap of 0 can never rise): the committed ABI's own
+// StockOff revert, decoded, gives cannotAct "stockOff".
+func TestCannotActCause_stockOff_fromTheCommittedABI(t *testing.T) {
+	f, err := os.Open("../../../config/abi/TutelaGuard.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	guardABI, err := abi.JSON(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := crypto.Keccak256([]byte("StockOff(uint256)"))[:4]
+	data = append(data, common.LeftPadBytes(big.NewInt(5).Bytes(), 32)...)
+	if got := cannotActCause(DecodeRevert(guardABI, data)); got != "stockOff" {
+		t.Errorf("cannotActCause = %q (refusal %q), want stockOff", got, DecodeRevert(guardABI, data))
 	}
 }

@@ -107,7 +107,7 @@ type GuardView struct {
 	Status        StatusResult
 	// StuckReason is the guard's own refusal while the health factor is under the trigger, or "".
 	StuckReason string
-	// CannotAct is what a loan-under-1 refusal needs: "allowance", "stock", "cap" or "waits"; "" for any other refusal.
+	// CannotAct is what a loan-under-1 refusal needs: "allowance", "stock", "cap", "waits" or "stockOff"; "" for any other refusal.
 	CannotAct string
 	// Wait is set while the guard refuses with InCooldown or WindowBudgetUsed: a normal wait, never a fault.
 	Wait *Wait
@@ -357,8 +357,12 @@ func stuckReason(reason string) string {
 
 // cannotActCause names what a refusal of a loan under 1 needs, for the page's switch: "allowance" and "stock" (the
 // borrower tops up or supplies), "cap" (the slice cap: the borrower repays), "waits" (the caller's amount and the
-// volume budget: they clear without the borrower). Any other refusal gives "".
+// volume budget: they clear without the borrower), "stockOff" (the owner turned the stock off for good: the borrower\nchooses another stock). Any other refusal gives "".
 func cannotActCause(refusal string) string {
+	// The owner turned the stock off for good: a slice cap only goes down, so a cap of 0 never rises.
+	if strings.HasPrefix(refusal, "StockOff(") {
+		return "stockOff"
+	}
 	code, ok := strings.CutPrefix(refusal, "HealthStaysUnderOne(limit=")
 	if !ok {
 		return ""

@@ -21,6 +21,8 @@ import { railPercent } from "@/lib/health";
 import { amountText } from "@/lib/receiptView";
 import {
   guardState,
+  flowMessage,
+  type FlowKind,
   turnOffPanelText,
   plateFor,
   ruleThresholds,
@@ -139,7 +141,7 @@ export function GuardPanel({
   const walletConn = useWalletConnection(view, suffix);
   const { walletReady, wallet } = walletConn;
   const [step, setStep] = useState<Step>(IDLE);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ kind: FlowKind; text: string } | null>(null);
   const [draft, setDraft] = useState<SetupDraft>(() => initialDraft(view));
   const [notice, setNotice] = useState<string | null>(null);
   const flowRef = useRef<HTMLDivElement>(null);
@@ -173,9 +175,9 @@ export function GuardPanel({
     setStep({ kind: "flow", flow, phase: f.kind, detail: f.text });
   }
 
-  function done(text: string) {
+  function done(kind: FlowKind, text: string) {
     setStep(IDLE);
-    setMessage(text);
+    setMessage({ kind, text });
     setNotice(null);
     refresh();
   }
@@ -229,7 +231,7 @@ export function GuardPanel({
     setStep({ kind: "flow", flow: "setup", phase: "working" });
     try {
       await sendSetup(wallet, { managers, permit, trigger: toWad(draft.trigger), target: toWad(draft.target) });
-      done("The guard is on.");
+      done("setup", "The guard is on.");
     } catch (err) {
       fail("setup", err);
     }
@@ -255,11 +257,11 @@ export function GuardPanel({
           `Allowance resets to the default: all your ${rule.stockSymbol} supplied (${stock ? defaultAllowance(stock.supplied, stock.decimals) : "0"}). Trigger ${rule.trigger} and target ${rule.target} are filled in.`,
         );
         setStep(IDLE);
-        setMessage("The guard is off. Review the form and turn it on again.");
+        setMessage({ kind: "restart", text: "The guard is off. Review the form and turn it on again." });
         refresh();
         return;
       }
-      done("The guard is off.");
+      done("turnOff", "The guard is off.");
     } catch (err) {
       fail("turnOff", err);
     }
@@ -282,7 +284,7 @@ export function GuardPanel({
     setStep({ kind: "flow", flow: "topUp", phase: "working" });
     try {
       await sendTopUp(wallet, await signPermit(wallet, rule.stockReserveId, topUpUnits));
-      done(`The allowance is now ${topUpText} ${rule.stockSymbol}.`);
+      done("topUp", `The allowance is now ${topUpText} ${rule.stockSymbol}.`);
     } catch (err) {
       fail("topUp", err);
     }
@@ -311,7 +313,7 @@ export function GuardPanel({
       await sendSetRule(wallet, toWad(ruleDraft.trigger), toWad(ruleDraft.target));
       // The line with the guard's own amount waits for the page to read the guard again (the new trigger on the plate).
       setConfirmedRaise(fromRaise ? ruleDraft.trigger : null);
-      done(`The rule is now trigger ${(ruleDraft.trigger / 100).toFixed(2)}, target ${(ruleDraft.target / 100).toFixed(2)}.`);
+      done("changeRule", `The rule is now trigger ${(ruleDraft.trigger / 100).toFixed(2)}, target ${(ruleDraft.target / 100).toFixed(2)}.`);
     } catch (err) {
       fail("changeRule", err);
     }
@@ -361,6 +363,7 @@ export function GuardPanel({
   const plate = plateFor(view, liquidated);
   const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals));
   const { banner, word } = gs;
+  const shownMessage = message ? flowMessage(message.kind, message.text, gs, rule.active) : null;
   const flow = step.kind === "flow" ? step : null;
 
   const stepIndex: Record<string, number> = { sig1: 0, sig2: 1, send: 2, working: 2 };
@@ -466,9 +469,9 @@ export function GuardPanel({
         </p>
       ) : null}
 
-      {message ? (
+      {shownMessage ? (
         <p className="t-alert" role="status" data-testid="guard-message">
-          {message}
+          {shownMessage}
         </p>
       ) : null}
 

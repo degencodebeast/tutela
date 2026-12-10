@@ -98,7 +98,7 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   });
 });
 
-import { guardState, plateFor, turnOffPanelText } from "./guardView";
+import { flowMessage, guardState, plateFor, turnOffPanelText } from "./guardView";
 
 const switchState = (v: GuardView) => guardState(v).sw;
 const guardWord = (v: GuardView) => guardState(v).word;
@@ -289,6 +289,7 @@ const REASONS: [string | null, string | null][] = [
   ["Loan is below 1. The slice cap limits this protect, so it cannot bring the loan back; the guard cannot act.", "cap"],
   ["Loan is below 1. The allowance limits this protect, so it cannot bring the loan back; the guard cannot act.", "allowance"],
   ["Loan is below 1. The guarded stock supplied limits this protect, so it cannot bring the loan back; the guard cannot act.", "stock"],
+  ["StockOff(reserveId=5)", "stockOff"],
   ["HealthStaysUnderOne(limit=9, healthFactor=0.97)", null],
   ["PriceBelowFloor()", null],
 ];
@@ -330,7 +331,7 @@ describe("no state contradicts itself: switch, word, banner, On, cancel", () => 
     expect(s.canAct).toBe(s.sw === "on");
     // On leads to a real fix, or is disabled and the visible banner says what to do.
     if (s.sw === "on") expect(s.on).toEqual({ kind: "none" });
-    else if (s.onDisabled) expect(s.banner?.text).toMatch(/[Rr]epay/);
+    else if (s.onDisabled) expect(s.banner?.text).toMatch(/[Rr]epay|no other stock/);
     else expect(["fix", "turnOff"]).toContain(s.on.kind);
     if (s.on.kind === "turnOff" && s.on.restart) expect(v.status.kind).toBe("approvalsRemoved");
     // Off is one action, never a restore.
@@ -347,5 +348,55 @@ describe("slice cap and waiting limits", () => {
   it("waits: On with the waiting word", () => {
     const s = guardState(view({ status: { kind: "stuck" }, cannotAct: "waits" }));
     expect(s).toMatchObject({ sw: "on", word: "Guard waiting", onDisabled: false, canAct: true });
+  });
+});
+
+describe("stock turned off for good", () => {
+  const other = { reserveId: 6, symbol: "AAPLc", decimals: 8, supplied: "500", underlying: "0xb20000000000000000000078ee7ce2fE4908108C" };
+  it("with another stock: neither side, On opens change stock", () => {
+    const v = view({ status: { kind: "stuck" }, cannotAct: "stockOff", holdings: [...(body.holdings as unknown[]), other] });
+    const s = guardState(v);
+    expect(s).toMatchObject({ sw: "neither", word: "Guard cannot act", canAct: false, onDisabled: false, on: { kind: "fix", action: "changeStock" } });
+    expect(s.banner?.text).toBe("The guard cannot act: this stock can no longer be guarded. Choose another stock.");
+  });
+  it("with no other stock: On is disabled and the banner says why", () => {
+    const s = guardState(view({ status: { kind: "stuck" }, cannotAct: "stockOff" }));
+    expect(s).toMatchObject({ sw: "neither", onDisabled: true });
+    expect(s.banner?.text).toBe("The guard cannot act: this stock can no longer be guarded, and the loan has no other stock to guard.");
+  });
+});
+
+describe("flow messages never contradict the guard state", () => {
+  const kinds = ["setup", "topUp", "changeRule", "turnOff", "restart"] as const;
+  const texts = { setup: "The guard is on.", topUp: "The allowance is now 5 NVDAc.", changeRule: "The rule is now trigger 1.20, target 1.25.", turnOff: "The guard is off.", restart: "The guard is off. Review the form and turn it on again." };
+  const reasons = REASONS.map(([r, c]) => [r, c] as const);
+  for (const status of STATUSES) {
+    for (const [reason, cannotAct] of reasons) {
+      for (const kind of kinds) {
+        it(`${kind} | ${status} | ${cannotAct ?? "no cannotAct"}`, () => {
+          const v = view({
+            status: { kind: status },
+            rule: { ...(body.rule as object), active: status !== "off" },
+            ...(status === "waiting" ? { wait: { kind: "cooldown", endsAt: 1 } } : {}),
+            ...(reason === null ? {} : { stuckReason: reason }),
+            ...(cannotAct === null ? {} : { cannotAct }),
+          });
+          const gs = guardState(v);
+          const m = flowMessage(kind, texts[kind], gs, v.rule.active);
+          if (m === null) return;
+          if (/guard is on/i.test(m)) expect(gs.sw === "on" && ["Guard on", "Guard waiting"].includes(gs.word ?? "")).toBe(true);
+          if (m === "The guard is on.") expect(gs.word).toBe("Guard on");
+          if (/cannot act/i.test(m)) expect(gs.sw).not.toBe("on");
+          if (/guard is off/i.test(m)) expect(v.rule.active).toBe(false);
+        });
+      }
+    }
+  }
+  it("setup after the transaction says what the state is", () => {
+    const cannot = guardState(view({ status: { kind: "stuck" }, cannotAct: "allowance" }));
+    expect(flowMessage("setup", "The guard is on.", cannot, true)).toBe("The transaction went through, but the guard cannot act yet. The banner says why.");
+    expect(flowMessage("setup", "The guard is on.", guardState(view({})), true)).toBe("The guard is on.");
+    expect(flowMessage("setup", "The guard is on.", guardState(view({})), false)).toBeNull();
+    expect(flowMessage("setup", "The guard is on.", guardState(view({ status: { kind: "stockPaused" } })), true)).toBe("The guard is on and waiting. The banner says why.");
   });
 });

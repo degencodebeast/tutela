@@ -2,7 +2,7 @@ import type { Address } from "viem";
 import { boundsFromWad, defaultAllowance, type RuleBounds } from "./ruleInput";
 
 /** What a loan-under-1 refusal needs, from the server: the borrower tops up (allowance), supplies (stock) or repays (cap); or it clears by itself (waits). */
-export type CannotAct = "allowance" | "stock" | "cap" | "waits";
+export type CannotAct = "allowance" | "stock" | "cap" | "waits" | "stockOff";
 
 export type StatusKind =
   | "off"
@@ -153,7 +153,7 @@ export function parseGuardView(raw: unknown): GuardView {
     }),
     status: { kind: kind as StatusKind, ...(typeof raw.status.stock === "string" ? { stock: raw.status.stock } : {}) },
     stuckReason: typeof raw.stuckReason === "string" ? raw.stuckReason : null,
-    cannotAct: raw.cannotAct === "allowance" || raw.cannotAct === "stock" || raw.cannotAct === "cap" || raw.cannotAct === "waits" ? raw.cannotAct : null,
+    cannotAct: raw.cannotAct === "allowance" || raw.cannotAct === "stock" || raw.cannotAct === "cap" || raw.cannotAct === "waits" || raw.cannotAct === "stockOff" ? raw.cannotAct : null,
     wait: parseWait_(raw, kind),
     protectPreview: parsePreview(raw.protectPreview),
   };
@@ -253,6 +253,11 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
       if (v.cannotAct === "cap") {
         return { text: "The guard cannot act: the loan is below 1 and the slice cap limits this protect. Repay part of the loan to bring it back above 1.", actions: [] };
       }
+      if (v.cannotAct === "stockOff") {
+        return v.holdings.some((h) => h.reserveId !== v.rule.stockReserveId)
+          ? { text: "The guard cannot act: this stock can no longer be guarded. Choose another stock.", actions: ["changeStock"] }
+          : { text: "The guard cannot act: this stock can no longer be guarded, and the loan has no other stock to guard.", actions: [] };
+      }
       if (v.cannotAct === "waits") {
         return { text: "The guard is waiting: the loan is below 1 and this protect's repay is limited for now. It tries again.", actions: [] };
       }
@@ -317,7 +322,7 @@ export function plateFor(v: GuardView, liquidated = false): Plate {
 /** Which side of the switch is pressed: "neither" while the rule is on the chain but the guard cannot act until the borrower fixes it. */
 /** A stuck loan where the borrower has to act: top up, supply or repay. */
 function stuckCannotAct(v: GuardView): boolean {
-  return v.cannotAct === "allowance" || v.cannotAct === "stock" || v.cannotAct === "cap";
+  return v.cannotAct === "allowance" || v.cannotAct === "stock" || v.cannotAct === "cap" || v.cannotAct === "stockOff";
 }
 
 export type SwitchState = "on" | "off" | "neither";
@@ -433,4 +438,24 @@ export function guardState(v: GuardView, oneProtectUnits: bigint | null = null):
     onDisabled: sw !== "on" && on.kind === "none",
     cancel: turnOffPanelText({ restart: false, canAct: sw === "on" }).cancel,
   };
+}
+
+export type FlowKind = "setup" | "topUp" | "changeRule" | "turnOff" | "restart";
+
+/**
+ * The line the page shows after a flow. It says only what is true now: a claim about the guard's state ("is on", "is off") is
+ * rebuilt from the state, so it never contradicts the switch and never stays after the state changes. Null shows nothing.
+ */
+export function flowMessage(kind: FlowKind, text: string, gs: GuardState, ruleActive: boolean): string | null {
+  switch (kind) {
+    case "setup":
+      if (!ruleActive) return null;
+      if (gs.sw !== "on") return "The transaction went through, but the guard cannot act yet. The banner says why.";
+      return gs.word === "Guard waiting" ? "The guard is on and waiting. The banner says why." : text;
+    case "turnOff":
+    case "restart":
+      return ruleActive ? null : text;
+    default:
+      return text;
+  }
 }
