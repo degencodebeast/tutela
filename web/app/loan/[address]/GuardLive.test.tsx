@@ -269,7 +269,7 @@ describe("after a turn-off", () => {
 describe("a transaction that was sent but whose result is not known", () => {
   const HASH = `0x${"ab".repeat(32)}` as const;
   const unknown = () => new ResultUnknownError({ hash: HASH, step: "main" });
-  const notice = (p: Panel) => find(p.tree(), (x) => x.sent !== undefined).props as unknown as { sent: { hash: string }; what: string; onKnown: (r: "success" | "failed") => void; onUnlock: () => void; readAgain: () => Promise<string> };
+  const notice = (p: Panel) => find(p.tree(), (x) => x.sent !== undefined).props as unknown as { sent: { hash: string }; what: string; onKnown: (r: "success" | "failed") => void; onUnlock: (checked: boolean) => void; twice: string | null; readAgain: () => Promise<string> };
   const hasNotice = (p: Panel) => {
     try {
       return notice(p) !== undefined;
@@ -330,7 +330,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     await turnOff(p);
     await pass(p, 90_000);
     expect(await notice(p).readAgain()).toBe("read");
-    notice(p).onUnlock();
+    notice(p).onUnlock(true);
     await p.settle();
     expect(hasNotice(p)).toBe(false);
     expect(disabled(p, "Turn guard off")).toBe(false);
@@ -347,6 +347,31 @@ describe("a transaction that was sent but whose result is not known", () => {
     await p.settle();
     expect(hasNotice(p)).toBe(false);
     expect(testId(p, "guard-message")).toBe("The guard is off.");
+  });
+  it("a wallet prompt that hangs has a way out: the result is not known, and a late rejection takes that back", async () => {
+    let reject: (e: Error) => void = () => {};
+    sendRevoke.mockReturnValue(new Promise((_, r) => (reject = r)));
+    const p = await open();
+    await turnOff(p);
+    (flowPanel(p) as unknown as { onStop: () => void }).onStop();
+    await p.settle();
+    expect(() => flowPanel(p)).toThrow();
+    expect(notice(p)).toMatchObject({ sent: { hash: null }, twice: null });
+    expect(testId(p, "guard-word")).toBe("Guard state not known");
+    reject(Object.assign(new Error("no"), { code: 4001 }));
+    await pass(p, 0);
+    expect(hasNotice(p)).toBe(false);
+    expect(testId(p, "guard-word")).toBe("Guard on");
+  });
+  it("a clock that was set back after an unknown turn-off: a read that shows the guard off is still the result", async () => {
+    sendRevoke.mockRejectedValue(unknown());
+    const p = await open();
+    await turnOff(p);
+    vi.setSystemTime(T0 - 8 * 3_600_000);
+    answer = body(OFF);
+    await pass(p, 11_000);
+    expect(hasNotice(p)).toBe(false);
+    expect(testId(p, "guard-word")).toBe("Guard off");
   });
   it("a Change rule that ends well never takes the turn-off's notice away", async () => {
     let ruleDone: (h: string) => void = () => {};
@@ -490,7 +515,7 @@ describe("a transaction that was sent but whose result is not known", () => {
       await turnOff(p);
       const q = await back(p);
       expect(hasNotice(q)).toBe(true);
-      notice(q).onUnlock();
+      notice(q).onUnlock(false);
       await q.settle();
       expect(hasNotice(q)).toBe(false);
       writeKept(`tutela:guard-change:8453:${body().address.toLowerCase()}`, null); // the next test starts with nothing

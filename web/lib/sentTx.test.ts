@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkAgain, parseSentTx, watchSent } from "./sentTx";
+import type { SentResult } from "./flows";
+import { checkAgain, didNotMove, parseSentTx, watchSent } from "./sentTx";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -34,21 +35,39 @@ describe("a sent transaction is looked up until its result is known", () => {
 
 describe("the way out when a transaction never runs", () => {
   const MINUTE = 60_000;
-  const check = (o: { result?: "success" | "failed" | "unknown"; read?: "known" | "read" | "failed"; age?: number }) =>
-    checkAgain({ look: async () => o.result ?? "unknown", readAgain: async () => o.read ?? "read", at: Date.now() - (o.age ?? MINUTE) });
+  const check = (o: { result?: SentResult; read?: "known" | "read" | "failed" | "unchanged"; age?: number; hash?: boolean }) =>
+    checkAgain({ look: async () => o.result ?? "unknown", readAgain: async () => o.read ?? "read", at: Date.now() - (o.age ?? MINUTE), hasHash: o.hash ?? true });
+  const NOT_CHECKED = { kind: "locked", why: "This page could not check whether it ran, so it stays locked." };
   it("a result that is found ends it", async () => {
     expect(await check({ result: "success" })).toEqual({ kind: "known", result: "success" });
     expect(await check({ result: "failed", read: "failed" })).toEqual({ kind: "known", result: "failed" });
   });
-  it("no result a minute after the send, and the page was read again: it unlocks", async () => {
-    expect(await check({})).toEqual({ kind: "unlock" });
+  it("a node that says not found a minute after the send, and the page was read again: it unlocks", async () => {
+    expect(await check({ result: "notFound" })).toEqual({ kind: "unlock" });
+  });
+  it("a lookup that did not work never unlocks, whatever the page read", async () => {
+    expect(await check({ result: "unknown" })).toEqual(NOT_CHECKED);
+    expect(await check({ result: "unknown", read: "unchanged" })).toEqual(NOT_CHECKED);
+    expect(await check({ result: "unknown", hash: false })).toEqual(NOT_CHECKED);
+  });
+  it("with no hash, a loan that did not change unlocks", async () => {
+    expect(await check({ result: "unknown", hash: false, read: "unchanged" })).toEqual({ kind: "unlock" });
+    expect((await check({ result: "unknown", hash: false, read: "unchanged", age: MINUTE - 1 })).kind).toBe("locked");
   });
   it("a read that failed, or a send less than a minute ago, stays locked and says why", async () => {
-    expect(await check({ read: "failed" })).toEqual({ kind: "locked", why: "This page could not read again, so it stays locked. Check again later." });
-    expect(await check({ age: MINUTE - 1 })).toEqual({ kind: "locked", why: "There is no result yet. Check again one minute after you sent it." });
+    expect(await check({ result: "notFound", read: "failed" })).toEqual({ kind: "locked", why: "This page could not read again, so it stays locked. Check again later." });
+    expect(await check({ result: "notFound", age: MINUTE - 1 })).toEqual({ kind: "locked", why: "There is no result yet. Check again one minute after you sent it." });
+  });
+  it("a clock that was set back since does not lock it", async () => {
+    expect(await check({ result: "notFound", age: -8 * 60 * MINUTE })).toEqual({ kind: "unlock" });
   });
   it("a read that shows the result says nothing more", async () => {
     expect(await check({ read: "known" })).toEqual({ kind: "done" });
+  });
+  it("what did not move: a debt with a little interest; not a fall, a part, or the whole amount", () => {
+    expect(didNotMove(1000n, 1000n, 100n)).toBe(true);
+    expect(didNotMove(1000n, 1001n, 100n)).toBe(true);
+    for (const now of [999n, 1050n, 1100n]) expect(didNotMove(1000n, now, 100n)).toBe(false);
   });
 });
 

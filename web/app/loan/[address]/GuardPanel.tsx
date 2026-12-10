@@ -47,9 +47,9 @@ import { UnknownResult } from "../../UnknownResult";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 import { afterSetRuleText, raiseEffectText, restToWalletText, stressReachesTrigger, stressStillReachesText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
 import { PauseWarning } from "./PauseWarning";
-import { changeIsOver, guardTrust } from "@/lib/guardLive";
+import { ageOf, changeIsOver, guardTrust } from "@/lib/guardLive";
 import { parseGuardChange, parseGuardSent, switchesGuard, type GuardFlowEnd, type GuardSent } from "@/lib/guardSent";
-import { UNLOCKED_TEXT } from "@/lib/sentTx";
+import { NO_ANSWER, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT } from "@/lib/sentTx";
 import { useKept } from "../../useKept";
 import { useLiveGuard } from "./useLiveGuard";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
@@ -190,6 +190,7 @@ export function GuardPanel({
   const [confirmedRaise, setConfirmedRaise] = useState<number | null>(null);
   const [moneyTab, setMoneyTab] = useState<MoneyTab>("repay");
   const signed = useRef<{ managers?: SignedManagers; permit?: SignedPermit }>({});
+  const stopWaiting = useRef<() => void>(() => {});
   const afterOff = useRef<"restart" | null>(null);
   const moneyRef = useRef<HTMLDivElement>(null);
 
@@ -210,9 +211,10 @@ export function GuardPanel({
   }, [router, readSoon]);
 
   /** The wallet for one send. From the hash to the result the transaction is kept, so it outlives the page. `sent` says whether there was a hash. */
-  function sending(w: Wallet, end: GuardFlowEnd): { wallet: Wallet; sent: boolean } {
+  function sending(w: Wallet, end: GuardFlowEnd): { wallet: Wallet; sent: boolean; stopped: boolean } {
     const send = {
       sent: false,
+      stopped: false,
       wallet: {
         ...w,
         onSent: (sent: SentTx | null) => {
@@ -222,7 +224,18 @@ export function GuardPanel({
         },
       },
     };
+    stopWaiting.current = () => {
+      send.stopped = true;
+      setUnknown((now) => now ?? { end, sent: NO_ANSWER, at: Date.now() });
+      changed(end.flow);
+    };
     return send;
+  }
+
+  /** The user does not wait for the wallet any longer: the transaction may be sent, or not. */
+  function onStop() {
+    setStep(IDLE);
+    stopWaiting.current();
   }
 
   /** Keeps a sent transaction. One that turns the guard on or off is never replaced by one that does not. */
@@ -235,7 +248,7 @@ export function GuardPanel({
   const close = (flow: Flow) => setStep((now) => (now.kind === "flow" && now.flow !== flow ? now : IDLE));
 
   /** `send` and `end` are given where a transaction may have been sent. */
-  function fail(flow: Flow, err: unknown, send?: { sent: boolean }, end?: GuardFlowEnd) {
+  function fail(flow: Flow, err: unknown, send?: { sent: boolean; stopped: boolean }, end?: GuardFlowEnd) {
     const f = describeFailure(err);
     if (f.kind === "unknown") {
       if (!end) throw new Error("a transaction was sent where none is expected");
@@ -244,8 +257,10 @@ export function GuardPanel({
       keep(end, f.sent);
       return readSoon();
     }
-    // It was sent and did not run: the guard's state did not change.
-    if (send?.sent && switchesGuard(flow)) setChange(null);
+    // It did not run: the guard's state did not change. That also ends a wait that the user stopped.
+    const stopped = send?.stopped ?? false;
+    if (stopped) setUnknown((now) => (now?.sent.hash === null && now.end.flow === flow ? null : now));
+    if ((send?.sent || stopped) && switchesGuard(flow)) setChange(null);
     setStep({ kind: "flow", flow, phase: f.kind, detail: f.text });
   }
 
@@ -304,7 +319,7 @@ export function GuardPanel({
 
   // A read that started after the transaction and shows what it was for makes its result known, also when no receipt can be read.
   useEffect(() => {
-    if (unknown !== null && read.kind === "now" && read.startedAt > unknown.at && shows(unknown, read.view)) onKnown(unknown, "success");
+    if (unknown !== null && read.kind === "now" && (read.startedAt > unknown.at || ageOf(unknown.at) === Infinity) && shows(unknown, read.view)) onKnown(unknown, "success");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [read, unknown]);
 
@@ -322,9 +337,9 @@ export function GuardPanel({
     return "known";
   }
 
-  function onUnlock() {
+  function onUnlock(checked: boolean) {
     setUnknown(null);
-    setMessage({ kind: "unlocked", text: UNLOCKED_TEXT });
+    setMessage({ kind: "unlocked", text: checked ? UNLOCKED_TEXT : UNLOCKED_ANYWAY_TEXT });
   }
 
   // ---- setup -------------------------------------------------------------------------------------------------
@@ -628,6 +643,8 @@ export function GuardPanel({
         <UnknownResult
           sent={unknown.sent}
           at={unknown.at}
+          chainId={view.chainId}
+          twice={null}
           mode={view.mode}
           what={SENT_WORDS[unknown.end.flow]}
           onKnown={(result) => onKnown(unknown, result)}
@@ -683,6 +700,7 @@ export function GuardPanel({
               ? raiseEffectText({ stock: rule.stockSymbol, trigger: ruleDraft.trigger, target: ruleDraft.target, healthFactorNow: view.healthFactor, feePercent })
               : null
           }
+          onStop={onStop}
           onBack={() => {
             afterOff.current = null;
             setStep(IDLE);
@@ -787,6 +805,8 @@ function FlowPanel(props: {
   /** Shown under the effect line when the stress still reaches the current trigger at the draft target. */
   stressNote: string | null;
   onBack: () => void;
+  /** Stops the wait for the wallet. */
+  onStop: () => void;
 }) {
   const { flow, view, draft, actions } = props;
   const symbol = flow.flow === "setup" ? (view.holdings.find((h) => h.reserveId === draft.reserveId)?.symbol ?? "") : view.rule.stockSymbol;
@@ -937,11 +957,15 @@ function FlowPanel(props: {
             {button.label}
           </button>
         ) : null}
-        {flow.phase !== "check" && flow.phase !== "working" ? (
+        {flow.phase === "working" ? (
+          <button type="button" className="t-key" onClick={props.onStop}>
+            Stop waiting
+          </button>
+        ) : (
           <button type="button" className="t-key" onClick={props.onBack}>
             {flow.flow === "setup" ? "Back to setup" : flow.flow === "turnOff" ? panelWords.cancel : "Cancel"}
           </button>
-        ) : null}
+        )}
       </div>
     </section>
   );

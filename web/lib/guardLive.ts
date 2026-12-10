@@ -32,21 +32,31 @@ export type GuardChange = { wantsActive: boolean; at: number };
 /** Whether the last read may be shown as the guard's state: now, not checked yet, too old, or from before a transaction. */
 export type GuardTrust = GuardRead["kind"] | "beforeChange";
 
+/** How long ago a kept time was. One in the future comes from before the clock was set back: it counts as long ago. */
+export function ageOf(at: number): number {
+  const age = Date.now() - at;
+  return age < -CLOCK_AHEAD_MS ? Infinity : age;
+}
+
 /** The age of a read by the clock on the wall, from its start: a read that was on its way while the computer slept is old when it arrives. */
 function tooOld(startedAt: number): boolean {
-  const age = Date.now() - startedAt;
-  return age > OLD_AFTER_MS || age < -CLOCK_AHEAD_MS;
+  return ageOf(startedAt) > OLD_AFTER_MS;
+}
+
+/** The read started long enough after the transaction. */
+function after(read: GuardRead, change: GuardChange): boolean {
+  return ageOf(change.at) === Infinity || read.startedAt >= change.at + SETTLED_MS;
 }
 
 /** Asked at every render, so it looks at the clock itself: "now" ends without any event. */
 export function guardTrust(read: GuardRead, change: GuardChange | null): GuardTrust {
-  if (change !== null && read.view.rule.active !== change.wantsActive && read.startedAt < change.at + SETTLED_MS) return "beforeChange";
+  if (change !== null && read.view.rule.active !== change.wantsActive && !after(read, change)) return "beforeChange";
   return read.kind === "now" && tooOld(read.startedAt) ? "old" : read.kind;
 }
 
 /** A read that came long enough after the transaction: from here the read alone decides, whatever it shows. */
 export function changeIsOver(read: GuardRead, change: GuardChange): boolean {
-  return read.kind === "now" && read.startedAt >= change.at + SETTLED_MS;
+  return read.kind === "now" && after(read, change);
 }
 
 export type GuardLive = {
@@ -131,7 +141,11 @@ export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () 
     }
   }
 
-  const clock = setInterval(lookAtClock, LOOK_AT_CLOCK_MS);
+  const clock = setInterval(() => {
+    const was = read.kind;
+    lookAtClock();
+    if (was === "now" && read.kind === "old" && visible) void run();
+  }, LOOK_AT_CLOCK_MS);
   if (visible) void run();
 
   return {
@@ -139,7 +153,7 @@ export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () 
       visible = next;
       if (!visible) return clearTimeout(timer);
       lookAtClock();
-      if (Date.now() - lastStart >= MIN_GAP_MS) void run();
+      if (ageOf(lastStart) >= MIN_GAP_MS) void run();
       else schedule();
     },
     readSoon() {

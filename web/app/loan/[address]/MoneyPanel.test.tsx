@@ -4,12 +4,13 @@ import { find, mount } from "../../hookHarness";
 
 vi.mock("react", async (importOriginal) => (await import("../../hookHarness")).reactWithRuntime(await importOriginal<object>()));
 const sendRepay = vi.fn();
+const sendWithdraw = vi.fn();
 vi.mock("@/lib/flows", () => ({
   SENT_FAILED_TEXT: "The transaction failed on the chain. Nothing changed.",
-  describeFailure: (e: unknown) => (e as { failure?: unknown }).failure ?? { kind: "failed", text: String(e) },
+  describeFailure: (e: unknown) => (e as { failure?: unknown }).failure ?? ((e as { code?: unknown }).code === 4001 ? { kind: "rejected", text: "rejected" } : undefined) ?? { kind: "failed", text: String(e) },
   sendRepay: (...a: unknown[]) => sendRepay(...a),
   sendSupply: vi.fn(),
-  sendWithdraw: vi.fn(),
+  sendWithdraw: (...a: unknown[]) => sendWithdraw(...a),
   usdcBalance: vi.fn(async () => 10n ** 12n),
 }));
 
@@ -24,6 +25,7 @@ describe("MoneyPanel and the health factor after read", () => {
     fetchMock.mockReset().mockImplementation(async () => new Response(JSON.stringify({ now: "1.30", after: "1.50", allowed: true })));
     vi.stubGlobal("fetch", fetchMock);
     sendRepay.mockReset();
+    sendWithdraw.mockReset();
     const kept = new Map<string, string>();
     vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
   });
@@ -105,7 +107,7 @@ describe("MoneyPanel and the health factor after read", () => {
     expect(cta().disabled).toBe(false);
     await cta().onClick();
     await panel.settle();
-    const notice = () => find(panel.tree(), (p) => p.sent !== undefined).props as unknown as { what: string; onKnown: (r: "success" | "failed") => void; readAgain: () => Promise<string>; onUnlock: () => void };
+    const notice = () => find(panel.tree(), (p) => p.sent !== undefined).props as unknown as { what: string; twice: string | null; onKnown: (r: "success" | "failed") => void; readAgain: () => Promise<string>; onUnlock: (checked: boolean) => void };
     const message = () => find(panel.tree(), (p) => p["data-testid"] === "money-message").props;
     return { panel, cta, notice, message, onChanged };
   };
@@ -152,10 +154,69 @@ describe("MoneyPanel and the health factor after read", () => {
     expect(await notice().readAgain()).toBe("failed");
     next = view;
     expect(await notice().readAgain()).toBe("read");
-    notice().onUnlock();
+    notice().onUnlock(true);
     await back.settle();
     expect(() => notice()).toThrow();
     expect(cta().disabled).toBe(false);
     expect(find(back.tree(), (p) => p["data-testid"] === "money-message").props.children).toContain("found no result for that transaction. You can send again.");
+  });
+
+  /** The panel on one tab with "1" in the box, ready to send. */
+  const ready = async (tab: "repay" | "withdraw", readNow: () => Promise<GuardView | null>, wallet: object = {}) => {
+    const stocked = { ...view, holdings: [{ reserveId: 0, symbol: "AAPLc", decimals: 0, supplied: 10n }] } as unknown as GuardView;
+    const p = mount(MoneyPanel, { view: stocked, wallet: wallet as never, walletReady: true, tab, onTab: vi.fn(), onChanged: vi.fn(), readNow });
+    (find(p.tree(), (x) => x.id === "money-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
+    await p.settle();
+    vi.advanceTimersByTime(300);
+    await p.settle();
+    const cta = () => find(p.tree(), (x) => x.className === "t-cta-btn").props as { onClick: () => Promise<void>; disabled: boolean };
+    const notice = () => find(p.tree(), (x) => x.sent !== undefined).props as unknown as { twice: string | null; sent: { hash: string | null }; readAgain: () => Promise<string> };
+    return { p, cta, notice };
+  };
+  const supplied = (n: bigint) => ({ ...view, holdings: [{ reserveId: 0, symbol: "AAPLc", decimals: 0, supplied: n }] }) as unknown as GuardView;
+
+  it("only a withdrawal is hard to unlock; a second repay or supply only lowers the risk", async () => {
+    sendWithdraw.mockRejectedValue(unknown("main"));
+    const w = await ready("withdraw", async () => supplied(10n));
+    await w.cta().onClick();
+    await w.p.settle();
+    expect(w.notice().twice).toBe("withdraw twice");
+    w.p.unmount();
+    sessionStorage.removeItem(`tutela:money-sent:8453:${view.address.toLowerCase()}`);
+    expect((await send("main")).notice()).toMatchObject({ twice: null });
+  });
+  it("a withdrawal with no hash: the supply before and now says whether it ran", async () => {
+    sendWithdraw.mockRejectedValue(unknown("main"));
+    let now: GuardView | null = supplied(10n);
+    const w = await ready("withdraw", async () => now);
+    await w.cta().onClick();
+    await w.p.settle();
+    expect(await w.notice().readAgain()).toBe("unchanged");
+    now = supplied(9n);
+    expect(await w.notice().readAgain()).toBe("read");
+    now = null;
+    expect(await w.notice().readAgain()).toBe("failed");
+  });
+  it.each([["repay", null], ["withdraw", "withdraw twice"]] as const)("a hung wallet prompt (%s) has a way out, and nothing is sent after it", async (tab, twice) => {
+    const requests: string[] = [];
+    let go: () => void = () => {};
+    const hung = async (w: { provider: { request: (a: { method: string }) => Promise<unknown> } }) => {
+      await new Promise<void>((r) => (go = r));
+      await w.provider.request({ method: "eth_sendTransaction" });
+    };
+    sendRepay.mockImplementation(hung);
+    sendWithdraw.mockImplementation(hung);
+    const t = await ready(tab, async () => supplied(10n), { provider: { request: async (a: { method: string }) => requests.push(a.method) } });
+    void t.cta().onClick();
+    await t.p.settle();
+    (find(t.p.tree(), (x) => x.children === "Stop waiting").props as { onClick: () => void }).onClick();
+    await t.p.settle();
+    expect(t.notice()).toMatchObject({ twice, sent: { hash: null } });
+    expect(t.cta().disabled).toBe(true);
+    go();
+    await t.p.settle();
+    expect(requests).toEqual([]);
+    expect(() => t.notice()).toThrow(); // refused before it was sent, so nothing is unknown
+    expect(t.cta().disabled).toBe(false);
   });
 });

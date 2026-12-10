@@ -395,13 +395,33 @@ describe("a transaction that was sent but whose result is not known", () => {
     const { wallet, live } = fakeWallet();
     const tx = { hash: toHex(1n, { size: 32 }), step: "main" as const };
     live.receiptError = true;
-    expect(await receiptResult(wallet.provider, tx)).toBe("unknown");
+    expect(await receiptResult(wallet.provider, tx, 8453)).toBe("unknown");
     live.receiptError = false;
-    expect(await receiptResult(wallet.provider, tx)).toBe("success");
+    expect(await receiptResult(wallet.provider, tx, 8453)).toBe("success");
     live.status = "0x0";
-    expect(await receiptResult(wallet.provider, tx)).toBe("failed");
-    expect(await receiptResult(null, tx)).toBe("unknown");
-    expect(await receiptResult(wallet.provider, { hash: null, reason: "x", step: "main" })).toBe("unknown");
+    expect(await receiptResult(wallet.provider, tx, 8453)).toBe("failed");
+    expect(await receiptResult(null, tx, 8453)).toBe("unknown");
+    expect(await receiptResult(wallet.provider, { hash: null, reason: "x", step: "main" }, 8453)).toBe("unknown");
+  });
+  it("not found is only what a working node of the right chain says: not an error, a pending transaction or another chain", async () => {
+    const { wallet, live } = fakeWallet({ missingReceipts: 100 });
+    const tx = { hash: toHex(1n, { size: 32 }), step: "main" as const };
+    expect(await receiptResult(wallet.provider, tx, 8453)).toBe("unknown"); // the node still knows it as pending
+    const lost: Eip1193 = { request: (a) => (a.method === "eth_getTransactionByHash" ? Promise.resolve(null) : wallet.provider.request(a)) };
+    expect(await receiptResult(lost, tx, 8453)).toBe("notFound");
+    const broken: Eip1193 = { request: (a) => (a.method === "eth_getTransactionByHash" ? Promise.reject(Object.assign(new Error("down"), { code: 4200 })) : wallet.provider.request(a)) };
+    expect(await receiptResult(broken, tx, 8453)).toBe("unknown");
+    live.chain = "0x1";
+    expect(await receiptResult(lost, tx, 8453)).toBe("unknown");
+  });
+  it("a node that never answers is not waited for", async () => {
+    vi.useFakeTimers();
+    const got = receiptResult({ request: () => new Promise(() => {}) }, { hash: toHex(1n, { size: 32 }), step: "main" }, 8453);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await got).toBe("unknown");
+  });
+  it.each(["User canceled", "Transaction was cancelled by user", "Ledger device: Condition of use not satisfied (denied by the user?) (0x6985)"])("a rejection in other words: %s", (text) => {
+    expect(isRejection(new Error(text))).toBe(true);
   });
   it.each([
     ["a node error", -32000, "The wallet could not send the transaction."],

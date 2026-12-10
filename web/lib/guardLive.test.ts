@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { guardTrust, startGuardLive, type GuardLive, type GuardRead } from "./guardLive";
+import { changeIsOver, guardTrust, startGuardLive, type GuardLive, type GuardRead } from "./guardLive";
 import type { GuardView } from "./guardView";
 
 const T0 = 1_800_000_000_000;
@@ -91,6 +91,16 @@ describe("an open loan tab reads the guard again by itself", () => {
     expect(t.last().kind).toBe("old");
     await pass(60 * SECOND);
     expect(t.last().kind).toBe("now");
+  });
+  it("a clock that was set back: the guard is read again at once", async () => {
+    const t = setup();
+    await pass(SECOND);
+    vi.setSystemTime(T0 - 8 * 60 * MINUTE);
+    await pass(6 * SECOND);
+    expect(t.last()).toMatchObject({ kind: "now", view: { label: "read 2" } });
+    vi.setSystemTime(T0 - 16 * 60 * MINUTE);
+    t.live.setVisible(true);
+    expect(t.reads()).toBe(3);
   });
   it("an answer that was on its way while the computer slept does not count as now: the guard is read again", async () => {
     const t = setup({ takes: 2 * SECOND });
@@ -191,6 +201,12 @@ describe("what the page may claim after a transaction", () => {
     expect(guardTrust(read(T0, true), null)).toBe("old");
     vi.setSystemTime(T0 - MINUTE); // the clock was set back
     expect(guardTrust(read(T0, true), null)).toBe("old");
+  });
+  it("a transaction that is in the future by the clock now (it was set back) hides nothing", () => {
+    const later = { wantsActive: false, at: T0 + 60 * MINUTE };
+    expect(guardTrust(read(T0, true), later)).toBe("now");
+    expect(guardTrust(read(T0 + 60 * MINUTE, true), later)).toBe("old"); // a read from then is old too
+    expect(changeIsOver(read(T0, true), later)).toBe(true);
   });
   it("what the page came with is only being checked", () => {
     expect(guardTrust(read(T0, true, "checking"), null)).toBe("checking");

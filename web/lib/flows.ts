@@ -15,6 +15,8 @@ import {
   MethodNotFoundRpcError,
   MethodNotSupportedRpcError,
   TipAboveFeeCapError,
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
   TransactionTypeNotSupportedError,
   UnauthorizedProviderError,
   UnsupportedProviderMethodError,
@@ -118,7 +120,7 @@ async function assertReady(w: Wallet): Promise<void> {
 /** User code 4001 (EIP-1193) or "rejected" in the message: the user declined in the wallet. */
 export function isRejection(err: unknown): boolean {
   const e = err as { code?: unknown; cause?: { code?: unknown }; message?: unknown } | null;
-  return e?.code === 4001 || e?.cause?.code === 4001 || (typeof e?.message === "string" && /user rejected|user denied|rejected the request/i.test(e.message));
+  return e?.code === 4001 || e?.cause?.code === 4001 || (typeof e?.message === "string" && /user (rejected|denied|cancell?ed)|rejected the request|(denied|cancell?ed) by (the )?user|\b0x6985\b/i.test(e.message));
 }
 
 /** The reason as one sentence with exactly one full stop at the end. */
@@ -148,17 +150,37 @@ export class ResultUnknownError extends Error {
   }
 }
 
-export type SentResult = "success" | "failed" | "unknown";
+/** "notFound": a working node of the right chain knows no such transaction. "unknown": it is still pending, or nothing could be asked. */
+export type SentResult = "success" | "failed" | "notFound" | "unknown";
 
-/** The result of a sent transaction, read now. "unknown" while there is no receipt, or when it cannot be read. */
-export async function receiptResult(provider: Eip1193 | null, sent: SentTx): Promise<SentResult> {
+/** Longer than any good answer of a wallet's node. */
+const LOOK_TIMEOUT_MS = 10_000;
+
+/** The result of a sent transaction, read now through the wallet's node. Anything that did not work is "unknown", never "notFound". */
+export async function receiptResult(provider: Eip1193 | null, sent: SentTx, chainId: number): Promise<SentResult> {
   if (provider === null || sent.hash === null) return "unknown";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<SentResult>((resolve) => (timer = setTimeout(() => resolve("unknown"), LOOK_TIMEOUT_MS)));
+  const result = await Promise.race([lookUp(provider, sent.hash, chainId), tooLong]);
+  clearTimeout(timer);
+  return result;
+}
+
+async function lookUp(provider: Eip1193, hash: Hex, chainId: number): Promise<SentResult> {
+  const pub = createPublicClient({ transport: custom(provider) });
   try {
-    const pub = createPublicClient({ transport: custom(provider) });
-    const receipt = await pub.getTransactionReceipt({ hash: sent.hash });
+    // A wallet on another chain knows nothing about this transaction.
+    if ((await pub.getChainId()) !== chainId) return "unknown";
+    const receipt = await pub.getTransactionReceipt({ hash });
     return receipt.status === "success" ? "success" : "failed";
-  } catch {
+  } catch (err) {
+    if (!(err instanceof TransactionReceiptNotFoundError)) return "unknown";
+  }
+  try {
+    await pub.getTransaction({ hash });
     return "unknown";
+  } catch (err) {
+    return err instanceof TransactionNotFoundError ? "notFound" : "unknown";
   }
 }
 

@@ -1,11 +1,20 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SentTx } from "@/lib/flows";
-import { UnknownResult } from "./UnknownResult";
+import { find, mount, reactWithRuntime } from "./hookHarness";
+
+const hooks = vi.hoisted(() => ({ fake: false }));
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const fake = reactWithRuntime(actual) as Record<string, unknown>;
+  const pick = (name: string) => (...a: unknown[]) => ((hooks.fake ? fake : actual)[name] as (...a: unknown[]) => unknown)(...a);
+  return { ...actual, useState: pick("useState"), useEffect: pick("useEffect"), useRef: pick("useRef"), useCallback: pick("useCallback") };
+});
+const { UnknownResult } = await import("./UnknownResult");
 
 const hash = `0x${"ab".repeat(32)}` as const;
-const html = (mode: string, sent: SentTx = { hash, step: "main" }) =>
-  renderToStaticMarkup(<UnknownResult sent={sent} at={0} mode={mode} what="The repay" onKnown={() => {}} readAgain={async () => "read"} onUnlock={() => {}} />);
+const html = (mode: string, sent: SentTx = { hash, step: "main" }, twice: string | null = null) =>
+  renderToStaticMarkup(<UnknownResult sent={sent} at={0} chainId={8453} twice={twice} mode={mode} what="The repay" onKnown={() => {}} readAgain={async () => "read"} onUnlock={() => {}} />);
 
 describe("the notice for a transaction whose result is not known", () => {
   it("says so, keeps the link to the transaction, and never says that it failed", () => {
@@ -26,11 +35,52 @@ describe("the notice for a transaction whose result is not known", () => {
   });
   it("after a wallet error, with no transaction to look for, says where to look", () => {
     const out = html("mainnet", { hash: null, reason: "Request timed out.", step: "main" });
-    expect(out).toContain("Your wallet gave an error: Request timed out. The repay may have been sent. Look in your wallet before you send it again.");
+    expect(out).toContain("Your wallet did not confirm it: Request timed out. The repay may have been sent. Look in your wallet before you send it again.");
     expect(out).not.toContain("href");
   });
-  it("offers the way out", () => {
-    expect(html("mainnet")).toContain("If it never runs, for example because you cancelled it, check again to unlock this page.");
-    expect(html("mainnet")).toMatch(/<button[^>]*>Check again<\/button>/);
+  it("what only lowers risk can be unlocked at once, with a warning", () => {
+    const out = html("mainnet");
+    expect(out).toContain("If it never runs, for example because you cancelled it, unlock this page. If you send again and the first one runs too, both run.");
+    expect(out).toMatch(/<button[^>]*>Check again<\/button>/);
+    expect(out).toMatch(/<button[^>]*>Unlock now<\/button>/);
+  });
+  it("a borrow or a withdrawal cannot", () => {
+    const out = html("mainnet", undefined, "borrow twice");
+    expect(out).toContain("check again to unlock this page.");
+    expect(out).not.toContain("Unlock now");
+  });
+});
+
+/** Every element under a node, for the notice's buttons. */
+function buttons(n: unknown): { label: string; press: () => unknown }[] {
+  if (Array.isArray(n)) return n.flatMap(buttons);
+  if (typeof n !== "object" || n === null || !("props" in n)) return [];
+  const props = n.props as { children?: unknown; onClick?: () => unknown };
+  return props.onClick ? [{ label: String(props.children), press: props.onClick }] : buttons(props.children);
+}
+
+describe("a borrow that could not be checked", () => {
+  it("is unlocked only after the risk is named and accepted", async () => {
+    hooks.fake = true;
+    vi.stubGlobal("window", {}); // no wallet to look with
+    const onUnlock = vi.fn();
+    const p = mount(UnknownResult, { sent: { hash, step: "main" }, at: 0, chainId: 8453, mode: "mainnet", what: "The borrow", twice: "borrow twice", onKnown: () => {}, readAgain: async () => "read" as const, onUnlock });
+    const press = async (label: string) => {
+      await buttons(p.tree()).find((b) => b.label === label)!.press();
+      await p.settle();
+    };
+    const labels = () => buttons(p.tree()).map((b) => b.label);
+    expect(labels()).toEqual(["Check again"]);
+    await press("Check again");
+    expect(find(p.tree(), (x) => x["data-testid"] === "result-locked").props.children).toBe("This page could not check whether it ran, so it stays locked.");
+    expect(onUnlock).not.toHaveBeenCalled();
+    await press("Send anyway");
+    expect(onUnlock).not.toHaveBeenCalled();
+    expect(find(p.tree(), (x) => x["data-testid"] === "result-risk").props.children).toBe("If the first one runs too, you borrow twice. Look in your wallet first.");
+    await press("Unlock, I accept that risk");
+    expect(onUnlock).toHaveBeenCalledWith(false);
+    p.unmount();
+    hooks.fake = false;
+    vi.unstubAllGlobals();
   });
 });

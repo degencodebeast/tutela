@@ -138,9 +138,9 @@ describe("BorrowPanel and the health factor after read", () => {
     panel.unmount();
     const back = mount(BorrowPanel, props);
     await back.settle();
-    const notice = () => find(back.tree(), (p) => p.sent !== undefined).props as unknown as { what: string; onUnlock: () => void };
-    expect(notice().what).toBe("The borrow");
-    notice().onUnlock();
+    const notice = () => find(back.tree(), (p) => p.sent !== undefined).props as unknown as { what: string; twice: string; onUnlock: (checked: boolean) => void };
+    expect(notice()).toMatchObject({ what: "The borrow", twice: "borrow twice" });
+    notice().onUnlock(false);
     await back.settle();
     expect(() => notice()).toThrow();
   });
