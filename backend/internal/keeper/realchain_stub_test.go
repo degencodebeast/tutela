@@ -48,7 +48,8 @@ func scriptedNode(t *testing.T) *stubNode {
 	// The pending count includes what was sent, as a real node's does.
 	n.on("eth_getTransactionCount", func([]json.RawMessage) any { return hexutil.EncodeUint64(stubGuardNonce + uint64(len(n.raw))) })
 	n.on("eth_sendRawTransaction", func([]json.RawMessage) any { return "0x" + strings.Repeat("ab", 32) })
-	n.value("eth_estimateGas", "0x1e8480") // 2,000,000 gas simulated
+	n.value("eth_getTransactionReceipt", nil) // a real node answers null for a hash it has not mined
+	n.value("eth_estimateGas", "0x1e8480")    // 2,000,000 gas simulated
 	n.on("eth_call", oracleAnd(big.NewInt(1e9), func([]json.RawMessage) any { return "0x" }))
 	return n
 }
