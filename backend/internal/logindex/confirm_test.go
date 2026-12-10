@@ -302,3 +302,28 @@ func TestConfirm_aFloodHoldsOnlyItsOwnBorrower_andClearsByItself(t *testing.T) {
 		t.Fatalf("the flood did not clear: pending %d", idx.Pending(borrowerA))
 	}
 }
+
+// M10: when room returns and the skipped blocks are queued to be read again, the index is not complete until that re-read ran, so a
+// borrower whose log was not stored never reads "none found" in between.
+func TestConfirm_notCompleteBetweenTheRewindAndTheReRead(t *testing.T) {
+	var logs []types.Log
+	f := &fakeConfirm{verdicts: map[common.Hash]logindex.Verdict{}}
+	for k := 0; k < 8; k++ {
+		l := logAt(deploy+uint64(k)+1, 0, 0)
+		l.TxHash = common.Hash{byte(k), 5}
+		logs = append(logs, l)
+		f.verdicts[l.TxHash] = logindex.VerdictMatch
+	}
+	node := &fakeNode{head: deploy + 100, logs: logs}
+	c := &clock{time.Unix(1_000_000, 0)}
+	idx := confirmIndex(t, node, f, c, func(cfg *logindex.Config) { cfg.MaxUnconfirmed = 5 })
+	_ = idx.Sync(context.Background()) // 5 stored and confirmed, 3 not stored
+	_ = idx.Sync(context.Background()) // room again: the blocks are queued for a re-read, which runs in the next pass
+	if idx.Status().Complete && len(idx.For(borrowerA)) < 8 && idx.Pending(borrowerA) == 0 {
+		t.Fatalf("complete with %d of 8 logs and nothing pending: it would say none found", len(idx.For(borrowerA)))
+	}
+	_ = idx.Sync(context.Background())
+	if len(idx.For(borrowerA)) != 8 || !idx.Status().Complete {
+		t.Fatalf("after the re-read: %d logs, status %+v", len(idx.For(borrowerA)), idx.Status())
+	}
+}

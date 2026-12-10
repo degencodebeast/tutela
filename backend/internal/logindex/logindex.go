@@ -605,6 +605,7 @@ func (i *Index) confirmStep(ctx context.Context) {
 	if i.skippedFrom != 0 && len(waiting) < i.cfg.MaxUnconfirmed/2 {
 		i.next = min(i.next, i.skippedFrom)
 		i.skippedFrom, i.unseen, i.overloaded = 0, map[common.Hash]int{}, false
+		i.filled = false // not complete until the re-read ran
 	}
 	if len(due) > i.cfg.ConfirmPerPass {
 		// The oldest first, with half the pass kept for the newest, so new logs do not wait behind a backlog.
