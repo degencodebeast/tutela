@@ -33,7 +33,10 @@ Set these when you run it (never in the image, never in a file in the repository
 Optional settings for the log index (see "Past activity" below):
 
 - `TUTELA_LOG_RPC_URL`: an RPC address used first for `eth_getLogs` only, with the main node as the fallback. Never used for any other read. It can carry a provider key: set it only at run time, never in a file. Unset: the main node answers log queries.
-- `TUTELA_LOG_RANGE`: the widest log query in blocks. Default 10000. It must be a whole number above 0, or the server refuses to start. A node that refuses a range as too large gets a smaller one, and the server goes on.
+- `TUTELA_LOG_RANGE`: the widest log query in blocks. Default 10000. It must be a whole number above 0, or the server refuses to start. Each node has its own range: a node that refuses a range as too large gets a smaller one for itself only, and it grows back after good queries. A range past the node's head, a rate limit (429) and any other error never shrink it; the pass backs off and tries again.
+- `TUTELA_LOG_POLL`: the wait between index passes, for example `2s`. Default 2 s on Base, 0.25 s on a fork. From 250ms to 1m.
+
+The main node may allow only 10 blocks per `eth_getLogs`. Then the log node is needed in practice. At start the server sends one query at the configured range to each node and logs one line naming the node by role (`log` or `main`, never an address) that cannot serve it. This never stops the server. A node that would need over 500 queries to catch up (a 10-block node after a restart) is refused for that pass, not tried.
 
 The page host needs the same `TUTELA_CONFIG` value, plus `TUTELA_API_URL` and the same `TUTELA_API_TOKEN` (never `TUTELA_API_TOKEN_PREVIOUS`; the page sends only the current token).
 The page (Vercel) reads no file at run time: the build imports `config/tutela.json`, `config/tutela.mainnet.json` and
@@ -61,10 +64,12 @@ Base makes a block every 0.2 s (432,000 a day). The server does not scan the cha
 reads the guard's Receipt logs and the spoke's LiquidationCall logs for every borrower, from the deploy block to the head, in bounded
 ranges, and keeps them in memory. A loan page reads that index and makes no log query.
 
-- The loan answer has `history`: `complete` when the index reached the head (less 3 blocks) in a pass that worked in the last 30 s, `reading` otherwise. While it is `reading`, the page says it is still reading past activity. It never says "No receipts yet", and it never implies "not liquidated". A receipt or liquidation found before the fill ends still shows.
+- Logs from the log node are hints. Each one is checked once against the main node's own transaction receipt before the page shows it; a mismatch is dropped and logged. The wording is "no receipts found", never a firm "none".
+- The loan answer has `history`: `complete` when the index is within 30 blocks of the MAIN node's head (a stale log node never makes it complete) in a pass that worked in the last 30 s, `reading` otherwise. While it is `reading`, the page says it is still reading past activity. It never says "No receipts found", and it never implies "not liquidated". A receipt or liquidation found before the fill ends still shows.
 - A log failure never takes down the health factor or the guard status. The server logs one line (no address) and retries with a growing wait, up to 30 s.
-- Each query is clamped to the head of the same node that answers it. The newest 3 blocks wait for the next pass, and the last 64 blocks are read again each pass, so a reorg is seen. A fork reads to the head with no margin, polls each 0.25 s, and a head that falls back (a restarted fork) drops the old logs.
-- A receipt reaches the page about 3 s after its block on Base (3 blocks plus one 2 s poll), and about 0.3 s on a fork. A page that is still `reading` asks for a fresh read every 3 s.
+- Each query is clamped to the head of the same node that answers it. The newest 5 blocks wait for the next pass, and the last 64 blocks are read again each pass, so a reorg is seen. A fork reads to the head with no margin, polls each 0.25 s, and a head that falls back (a restarted fork) drops the old logs.
+- A receipt reaches the page about 3 s after its block on Base (5 blocks plus one 2 s poll), and for a log node it is checked once against the main node, and about 0.3 s on a fork. A page that is still `reading` asks for a fresh read every 3 s.
+- RPC calls, counted by tests. One index pass: 1 `eth_blockNumber` on the main node, plus 1 on the log node when there is one, plus 1 `eth_getLogs` on the answering node when the head moved (it moves 5 times a second, so every pass has one). At the 2 s poll that is 43,200 passes a day: with a log node, 43,200 block numbers and 43,200 log queries on the log node and 43,200 block numbers on the main node; without one, 86,400 block-number and log calls together on the main node (43,200 each). A fork at 0.25 s: 345,600 block numbers a day, log queries only when a block was made. Start: 1 probe per node. Fill: 1 query per 10,000 blocks (about 4 today). One page read: 0 log queries, 0 block numbers, and on the main node 1 account read, 1 protect check, 1 reserve read per stock named in a receipt or liquidation, and once per new log 1 transaction receipt (log node only). No quota was looked up.
 - Memory: one entry per Receipt or LiquidationCall of all borrowers. It is small and grows with use. A restart reads again from the deploy block (about 4 queries today, 1 more for each 10000 new blocks).
 
 ## Image checks before any push

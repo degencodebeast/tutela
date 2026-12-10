@@ -89,11 +89,15 @@ func main() {
 		if err != nil {
 			log.Fatalf("start failed: %v", err)
 		}
+		poll, err := logPoll()
+		if err != nil {
+			log.Fatalf("start failed: %v", err)
+		}
 		logNode, err := dialLogNode(ctx)
 		if err != nil {
 			log.Fatalf("start failed: %v", err)
 		}
-		history := reader.EnableHistory(loan.HistoryOptions{LogNode: logNode, Range: rangeBlocks, Logf: log.Printf})
+		history := reader.EnableHistory(loan.HistoryOptions{LogNode: logNode, Range: rangeBlocks, Poll: poll, Logf: log.Printf})
 		go history.Run(ctx)
 	}
 	addr := listenAddr()

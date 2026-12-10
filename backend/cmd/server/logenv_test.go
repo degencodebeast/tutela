@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // TUTELA_LOG_RANGE: unset gives the default (0 here means "the default"), a whole number above 0 is used, anything else is refused.
@@ -41,5 +42,22 @@ func TestDialLogNode_errorHasNoAddress(t *testing.T) {
 	}
 	if msg := err.Error(); len(msg) == 0 || strings.Contains(msg, "secret-logs") || strings.Contains(msg, "KEY77") {
 		t.Fatalf("error %q holds the address", msg)
+	}
+}
+
+func TestLogPoll(t *testing.T) {
+	for _, tc := range []struct {
+		in      string
+		want    time.Duration
+		wantErr bool
+	}{
+		{"", 0, false}, {"2s", 2 * time.Second, false}, {"250ms", 250 * time.Millisecond, false}, {"1m", time.Minute, false},
+		{"100ms", 0, true}, {"2m", 0, true}, {"2", 0, true}, {"abc", 0, true}, {"-1s", 0, true},
+	} {
+		t.Setenv("TUTELA_LOG_POLL", tc.in)
+		got, err := logPoll()
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Errorf("%q: got %v, %v; want %v, error %v", tc.in, got, err, tc.want, tc.wantErr)
+		}
 	}
 }

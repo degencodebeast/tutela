@@ -3,6 +3,7 @@ package logindex_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,7 @@ type fakeNode struct {
 	logs      []types.Log
 	maxRange  uint64 // 0: no limit; above it the node refuses with a "range too large" message
 	failFrom  uint64 // a query that reaches this block fails (0: never)
+	logErr    error  // when set, every log query fails with it
 	headErr   error
 	queries   [][2]uint64
 	blockCall int
@@ -44,6 +46,9 @@ func (n *fakeNode) FilterLogs(_ context.Context, q ethereum.FilterQuery) ([]type
 	defer n.mu.Unlock()
 	from, to := q.FromBlock.Uint64(), q.ToBlock.Uint64()
 	n.queries = append(n.queries, [2]uint64{from, to})
+	if n.logErr != nil {
+		return nil, n.logErr
+	}
 	if n.maxRange != 0 && to-from+1 > n.maxRange {
 		return nil, errors.New("query exceeds max block range 5000")
 	}
@@ -338,5 +343,133 @@ func TestRun_backsOffOnErrors(t *testing.T) {
 	}
 	if calls < 2 {
 		t.Fatalf("%d calls: Run must retry", calls)
+	}
+}
+
+func spansOver(n *fakeNode, width uint64) int {
+	c := 0
+	for _, s := range n.spans() {
+		if s[1]-s[0]+1 > width {
+			c++
+		}
+	}
+	return c
+}
+
+// Three different refusals. A range past the head and a rate limit never shrink the range, and none moves the cursor or counts
+// as "no events".
+func TestSync_onlyARangeRefusalShrinksTheRange(t *testing.T) {
+	for name, e := range map[string]error{
+		"past head":  errors.New("block range extends beyond current head block"),
+		"rate limit": errors.New("429 rate limit exceeded"),
+		"other":      errors.New("boom"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			node := &fakeNode{head: deploy + 30_000, logErr: e}
+			idx := newIndex(t, []logindex.Node{node}, nil)
+			for k := 0; k < 3; k++ {
+				if err := idx.Sync(context.Background()); err == nil {
+					t.Fatal("a refused query must be an error, never an empty answer")
+				}
+			}
+			if st := idx.Status(); st.Next != deploy || st.Complete {
+				t.Fatalf("status %+v: the cursor moved or the index is complete", st)
+			}
+			if got := spansOver(node, 10_000); got != 0 || len(node.spans()) != 3 {
+				t.Fatalf("spans %v, want three queries of the full range and no shrink", node.spans())
+			}
+		})
+	}
+}
+
+// Each node has its own range: a main node that allows 10 blocks does not narrow the log node, and a shrunk range grows back.
+func TestSync_theRangeIsPerNode_andRecovers(t *testing.T) {
+	logNode := &fakeNode{head: deploy + 5_000, headErr: errors.New("down")}
+	mainNode := &fakeNode{head: deploy + 5_000, maxRange: 10}
+	idx := newIndex(t, []logindex.Node{logNode, mainNode}, func(c *logindex.Config) { c.MaxQueries = 100_000 })
+	_ = idx.Sync(context.Background()) // the log node is down; the main node refuses wide ranges and ends at 10
+	logNode.set(func(n *fakeNode) { n.headErr = nil; n.head += 100_000 })
+	mainNode.set(func(n *fakeNode) { n.head += 100_000 })
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := logNode.spans(); len(got) == 0 || got[0][1]-got[0][0]+1 != 10_000 {
+		t.Fatalf("log node spans %v, want the first at its own 10000 range", got)
+	}
+}
+
+func TestSync_aShrunkRangeGrowsBackAfterGoodQueries(t *testing.T) {
+	node := &fakeNode{head: deploy + 1_000_000, maxRange: 2_500}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	node.set(func(n *fakeNode) { n.maxRange = 0; n.queries = nil; n.head += 500_000 })
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if spansOver(node, 5_000) == 0 {
+		t.Fatalf("the range did not grow back after good queries: %v", node.spans()[:3])
+	}
+}
+
+// "Complete" is close to the MAIN node's head. A log node that reached its own (old) head does not make the index complete, and the
+// index falls back to the main node. A log node that lags never drops logs.
+func TestSync_aStaleLogNodeNeverMakesTheIndexComplete(t *testing.T) {
+	stale := &fakeNode{head: deploy + 100, logs: []types.Log{logAt(deploy+50, 0, 1)}}
+	mainNode := &fakeNode{head: deploy + 5_000, maxRange: 10}
+	idx := newIndex(t, []logindex.Node{stale, mainNode}, func(c *logindex.Config) { c.MaxLag = 20 })
+	if err := idx.Sync(context.Background()); err == nil {
+		t.Fatal("main head is far ahead and the main node refuses the catch-up: not complete, and an error")
+	}
+	if st := idx.Status(); st.Complete {
+		t.Fatalf("status %+v: complete because a stale node reached its own head", st)
+	}
+	if got := idx.For(borrowerA); len(got) != 1 {
+		t.Fatalf("what the stale node gave must stay: %v", got)
+	}
+	mainNode.set(func(n *fakeNode) { n.head = deploy + 110; n.maxRange = 0 })
+	stale.set(func(n *fakeNode) { n.head = deploy + 105 })
+	if err := idx.Sync(context.Background()); err != nil || !idx.Status().Complete {
+		t.Fatalf("err %v status %+v, want complete once the log node is close to the main head", err, idx.Status())
+	}
+}
+
+// A node that would need thousands of queries to catch up is refused, not tried.
+func TestSync_aTinyRangeNodeIsNotAskedToCatchUpThousandsOfBlocks(t *testing.T) {
+	node := &fakeNode{head: deploy + 38_000, maxRange: 10}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	if err := idx.Sync(context.Background()); err == nil {
+		t.Fatal("want a refusal")
+	}
+	if n := len(node.spans()); n > 20 {
+		t.Fatalf("%d queries sent: the node was hammered", n)
+	}
+}
+
+// Two logs of one block number and index with different block hashes (a reorg) are two logs, and one log twice is one.
+func TestSync_dedupeUsesTheBlockHash(t *testing.T) {
+	a, b := logAt(deploy+5, 0, 1), logAt(deploy+5, 0, 2)
+	a.BlockHash, b.BlockHash = common.Hash{0xaa}, common.Hash{0xbb}
+	node := &fakeNode{head: deploy + 10, logs: []types.Log{a, b, a}}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := idx.For(borrowerA); len(got) != 2 {
+		t.Fatalf("%d logs, want 2 (two block hashes, one repeated)", len(got))
+	}
+}
+
+// The start probe names the node by role, never an address, and never stops anything.
+func TestProbe_namesTheNodeThatRefusesTheRange(t *testing.T) {
+	var lines []string
+	mainNode := &fakeNode{head: deploy + 50_000, maxRange: 10}
+	idx := newIndex(t, []logindex.Node{mainNode}, func(c *logindex.Config) {
+		c.Logf = func(f string, a ...any) { lines = append(lines, fmt.Sprintf(f, a...)) }
+	})
+	idx.Probe(context.Background())
+	if len(lines) != 1 || !strings.Contains(lines[0], "main node cannot serve a range of 10000") {
+		t.Fatalf("lines %q", lines)
 	}
 }

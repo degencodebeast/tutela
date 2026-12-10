@@ -29,6 +29,11 @@ func Safe(err error) error {
 	if errors.As(err, &done) {
 		return done
 	}
+	// A provider's HTTP refusal keeps its status number and nothing else (no status text, body or URL).
+	var httpErr rpc.HTTPError
+	if errors.As(err, &httpErr) {
+		return &safeError{fmt.Sprintf("rpc http error: status %d", httpErr.StatusCode)}
+	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
 		msg := "rpc transport error: " + urlErr.Op

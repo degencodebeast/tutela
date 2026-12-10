@@ -69,7 +69,7 @@ export function ReceiptNotFound({ address, history }: { address: string; history
     <>
       <BackLink address={address} />
       <section className="t-panel t-msg" role="status" data-testid={history === "reading" ? "history-reading" : undefined}>
-        {history === "reading" ? <p>Still reading past activity. This receipt may show in a moment.</p> : <p>No receipt with this transaction for this loan.</p>}
+        {history === "reading" ? <p>Still reading past activity. This receipt may show in a moment.</p> : <p>No receipt found with this transaction for this loan.</p>}
       </section>
     </>
   );

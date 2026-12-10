@@ -50,7 +50,7 @@ export type ProtectCheck = { kind: "wouldSucceed" } | { kind: "wouldRevert"; rea
 
 /**
  * Whether the server has read all past activity (receipts and liquidations). While it is "reading", an empty receipts list or a null liquidation
- * means "not known yet", never "none": the page says it is still reading and never says "No receipts yet" or that nothing was liquidated.
+ * means "not known yet", never "none": the page says it is still reading and never says "No receipts found" or that nothing was liquidated.
  */
 export type HistoryState = "complete" | "reading";
 

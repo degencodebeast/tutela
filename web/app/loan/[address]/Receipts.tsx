@@ -33,7 +33,7 @@ function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: strin
   );
 }
 
-/** The note while the server is still reading past activity. It is the only thing the page says then: never "No receipts yet". */
+/** The note while the server is still reading past activity. It is the only thing the page says then: never "No receipts found". */
 export function HistoryReading({ what }: { what: string }) {
   return (
     <p className="t-note" role="status" data-testid="history-reading">
@@ -51,7 +51,7 @@ export function Receipts({ receipts, history, mode, address }: { receipts: Recei
         reading ? (
           <HistoryReading what="Receipts show here when it is done." />
         ) : (
-          <p className="t-note">No receipts yet.</p>
+          <p className="t-note">No receipts found.</p>
         )
       ) : (
         <>

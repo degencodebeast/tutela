@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
@@ -39,4 +40,18 @@ func dialLogNode(ctx context.Context) (logindex.Node, error) {
 		return nil, errors.New("log rpc dial failed")
 	}
 	return ethclient.NewClient(client), nil
+}
+
+// logPoll reads TUTELA_LOG_POLL: the wait between log index passes, as a duration such as "2s". Unset gives 0, the default of the
+// mode. A value under 250ms or over 1m, or one that is not a duration, is an error.
+func logPoll() (time.Duration, error) {
+	raw := os.Getenv("TUTELA_LOG_POLL")
+	if raw == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 250*time.Millisecond || d > time.Minute {
+		return 0, errors.New("TUTELA_LOG_POLL must be a duration from 250ms to 1m")
+	}
+	return d, nil
 }

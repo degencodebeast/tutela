@@ -14,6 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
 
 	"tutela/backend/internal/config"
@@ -33,6 +34,11 @@ type historyChain struct {
 	failLogs func(from, to uint64) bool
 	logCalls int
 	hasLoan  bool
+	// logErr, when set, is the JSON-RPC error body every log query answers (a refusal).
+	logErr string
+	// txReceipts answers eth_getTransactionReceipt by lower-case transaction hash; a hash not in it answers null.
+	txReceipts map[string]string
+	methods    map[string]int
 }
 
 var reserveOutputs = func() abi.Arguments {
@@ -92,6 +98,10 @@ func (c *historyChain) client() *rpc.Client {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		if c.methods == nil {
+			c.methods = map[string]int{}
+		}
+		c.methods[req.Method]++
 		reply := func(result string) {
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":` + result + `}`))
 		}
@@ -105,8 +115,18 @@ func (c *historyChain) client() *rpc.Client {
 				field = "input"
 			}
 			reply(c.call(common.Hex2Bytes(strings.TrimPrefix(msg[field].(string), "0x"))))
+		case "eth_getTransactionReceipt":
+			if v, ok := c.txReceipts[strings.ToLower(req.Params[0].(string))]; ok {
+				reply(v)
+			} else {
+				reply(`null`)
+			}
 		case "eth_getLogs":
 			c.logCalls++
+			if c.logErr != "" {
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"error":` + c.logErr + `}`))
+				return
+			}
 			filter := req.Params[0].(map[string]any)
 			from, _ := new(big.Int).SetString(filter["fromBlock"].(string)[2:], 16)
 			to, _ := new(big.Int).SetString(filter["toBlock"].(string)[2:], 16)
@@ -297,5 +317,119 @@ func TestRead_withNoReadHistory_isNeverComplete(t *testing.T) {
 	fresh, err := reader.Read(context.Background(), histBorrower)
 	if err != nil || fresh.HistoryComplete {
 		t.Fatalf("unread index: err %v complete %v", err, fresh.HistoryComplete)
+	}
+}
+
+// Every log query is refused (the hosted node's 10-block limit, as a JSON-RPC range error): the loan read still answers with the
+// account read, and says the history is not complete.
+func TestRead_everyLogQueryRefused_stillAnswers(t *testing.T) {
+	chain, cfg := newHistoryChain(t, 5_000)
+	chain.logErr = `{"code":-32701,"message":"exceed maximum block range: 10"}`
+	reader := loan.NewReader(chain.client(), cfg)
+	idx := reader.EnableHistory(loan.HistoryOptions{Range: 10})
+	for i := 0; i < 3; i++ {
+		_ = idx.Sync(context.Background())
+	}
+	v, err := reader.Read(context.Background(), histBorrower)
+	if err != nil {
+		t.Fatalf("the loan read failed: %v", err)
+	}
+	if v.HistoryComplete || !v.HasLoan || v.HealthFactor == nil || !v.ProtectCheck.WouldSucceed {
+		t.Fatalf("view %+v, want the full account read with an incomplete history", v)
+	}
+}
+
+// receiptJSON is the main node's answer for the transaction of the stored log i, holding that log, with its data changed when tamper is set.
+func (c *historyChain) receiptJSON(i int, tamper bool) string {
+	var l map[string]any
+	_ = json.Unmarshal([]byte(c.logs[i]), &l)
+	if tamper {
+		l["data"] = "0x" + strings.Repeat("00", 32)
+	}
+	body, _ := json.Marshal([]any{l})
+	return `{"status":"0x1","cumulativeGasUsed":"0x1","gasUsed":"0x1","logsBloom":"0x` + strings.Repeat("00", 256) + `","logs":` + string(body) +
+		`,"transactionHash":` + mustJSON(l["transactionHash"]) + `,"blockHash":` + mustJSON(l["blockHash"]) + `,"blockNumber":` + mustJSON(l["blockNumber"]) + `,"transactionIndex":"0x0","type":"0x2"}`
+}
+
+func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+func logTx(c *historyChain, i int) string {
+	var l map[string]any
+	_ = json.Unmarshal([]byte(c.logs[i]), &l)
+	return strings.ToLower(l["transactionHash"].(string))
+}
+
+// A log from a log node is a hint: it shows only after the main node's receipt of its transaction holds the same log. A log the main
+// node does not match is dropped; a main node that does not know the transaction yet holds it back and the history is not complete.
+func TestRead_logsFromALogNodeAreConfirmedAgainstTheMainNode(t *testing.T) {
+	logChain, cfg := newHistoryChain(t, 200)
+	logChain.addReceipt(cfg.DeployBlock+3, 1, 1.2e18)
+	logChain.addLiquidation(cfg.DeployBlock+4, 2)
+	logChain.addReceipt(cfg.DeployBlock+5, 3, 1.3e18)
+	mainChain, _ := newHistoryChain(t, 200)
+	mainChain.logs, mainChain.logBlock = logChain.logs, logChain.logBlock
+	mainChain.txReceipts = map[string]string{logTx(logChain, 0): logChain.receiptJSON(0, false), logTx(logChain, 1): logChain.receiptJSON(1, true)}
+	// the third log's transaction is unknown to the main node
+
+	reader := loan.NewReader(mainChain.client(), cfg)
+	idx := reader.EnableHistory(loan.HistoryOptions{LogNode: ethclient.NewClient(logChain.client())})
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	v, err := reader.Read(context.Background(), histBorrower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Receipts) != 1 || v.Receipts[0].BlockNumber != cfg.DeployBlock+3 {
+		t.Fatalf("receipts %+v, want only the confirmed one", v.Receipts)
+	}
+	if v.Liquidation != nil {
+		t.Fatalf("a liquidation whose receipt does not match was shown: %+v", v.Liquidation)
+	}
+	if v.HistoryComplete {
+		t.Fatal("a log the main node cannot confirm yet must keep the history incomplete")
+	}
+	// once: a second read asks the main node nothing more about the confirmed or the dropped log
+	before := mainChain.methods["eth_getTransactionReceipt"]
+	if _, err := reader.Read(context.Background(), histBorrower); err != nil {
+		t.Fatal(err)
+	}
+	if asked := mainChain.methods["eth_getTransactionReceipt"] - before; asked != 1 {
+		t.Fatalf("second read asked %d receipts, want 1 (only the unknown one again)", asked)
+	}
+	mainChain.mu.Lock()
+	mainChain.txReceipts[logTx(logChain, 2)] = logChain.receiptJSON(2, false)
+	mainChain.mu.Unlock()
+	v, _ = reader.Read(context.Background(), histBorrower)
+	if len(v.Receipts) != 2 || !v.HistoryComplete {
+		t.Fatalf("after the main node knows it: %d receipts complete=%v", len(v.Receipts), v.HistoryComplete)
+	}
+}
+
+// RPC calls, counted. The index needs: per idle pass one block number on the main node, plus one on the log node when there is one;
+// a pass where the head moved adds one log query on the node that answers. A page read makes no log query and no block number: one account read, one protect simulation and
+// one reserve read per stock held in a receipt or liquidation (all on the main node).
+func TestCallCounts_ofAnIdlePassAndOfOnePageRead(t *testing.T) {
+	chain, cfg := newHistoryChain(t, 100)
+	chain.addReceipt(cfg.DeployBlock+3, 1, 1.2e18)
+	reader := loan.NewReader(chain.client(), cfg)
+	idx := reader.EnableHistory(loan.HistoryOptions{})
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	chain.methods = map[string]int{}
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// idle: the head did not move, so the pass asks the main node (which is also the log node here) for the head once and reads no logs
+	if got := chain.methods["eth_blockNumber"]; got != 1 || chain.methods["eth_getLogs"] != 0 {
+		t.Fatalf("idle pass: %v", chain.methods)
+	}
+	chain.methods = map[string]int{}
+	if _, err := reader.Read(context.Background(), histBorrower); err != nil {
+		t.Fatal(err)
+	}
+	if chain.methods["eth_getLogs"] != 0 || chain.methods["eth_blockNumber"] != 0 || chain.methods["eth_call"] != 3 {
+		t.Fatalf("page read: %v, want 3 eth_calls (account, one reserve, protect check) and nothing else", chain.methods)
 	}
 }

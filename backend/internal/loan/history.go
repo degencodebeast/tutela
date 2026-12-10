@@ -1,9 +1,13 @@
 package loan
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
+	"slices"
 	"time"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -12,6 +16,7 @@ import (
 
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/logindex"
+	"tutela/backend/internal/rpcerr"
 )
 
 // HistoryOptions sets the log index of a reader.
@@ -20,16 +25,19 @@ type HistoryOptions struct {
 	LogNode logindex.Node
 	// Range is the widest log query in blocks; 0 gives ReceiptBlockRange.
 	Range uint64
+	// Poll is the wait between index passes; 0 gives the default of the mode.
+	Poll time.Duration
 	// Logf receives status lines; they never hold an RPC address.
 	Logf func(format string, args ...any)
 }
 
 // The index timing, by mode. Base makes a block every 0.2 s. On the real chain the newest blocks (HistoryMargin) are read
 // a little later, and the recent HistoryOverlap blocks (about 13 s) are read again each pass, so a reorg shows. A receipt
-// reaches the page about HistoryMargin blocks (0.6 s) plus one poll (2 s) after its block. A fork has no reorgs and makes
+// reaches the page about HistoryMargin blocks (1 s) plus one poll (2 s) after its block. A fork has no reorgs and makes
 // a block only when it is sent one, so it reads to the head and polls each 0.25 s; a head that falls back is a restart.
 const (
-	HistoryMargin     = 3
+	HistoryMargin     = 5
+	HistoryMaxLag     = 25
 	HistoryOverlap    = 64
 	HistoryPoll       = 2 * time.Second
 	ForkHistoryPoll   = time.Second
@@ -52,6 +60,7 @@ func (r *Reader) EnableHistory(o HistoryOptions) *logindex.Index {
 		Key:        historyKey(receiptEventID(r.cfg.GuardABI)),
 		Range:      o.Range,
 		Margin:     HistoryMargin,
+		MaxLag:     HistoryMaxLag,
 		Overlap:    HistoryOverlap,
 		Poll:       HistoryPoll,
 		MaxBackoff: HistoryMaxBackoff,
@@ -62,8 +71,14 @@ func (r *Reader) EnableHistory(o HistoryOptions) *logindex.Index {
 		cfg.Range = ReceiptBlockRange
 	}
 	if r.cfg.Mode == config.ModeFork {
-		cfg.Margin, cfg.Overlap, cfg.Poll = 0, 0, ForkHistoryPoll
+		cfg.Margin, cfg.MaxLag, cfg.Overlap, cfg.Poll = 0, 0, 0, ForkHistoryPoll
 	}
+	if o.Poll > 0 {
+		cfg.Poll = o.Poll
+	}
+	// Logs from a log-only node (it may be a third party) are hints: each one is checked once against the main node's own
+	// transaction receipt before the page shows it.
+	r.confirmLogs = o.LogNode != nil
 	r.history = logindex.New(cfg)
 	return r.history
 }
@@ -91,7 +106,7 @@ func historyKey(receiptID common.Hash) func(types.Log) (common.Hash, bool) {
 
 // historyOf reads the borrower's receipts and latest liquidation from the index. The second result says whether the
 // history is complete. A log that does not decode makes it incomplete; it never fails the read.
-func (r *Reader) historyOf(borrower common.Address) (receipts []Receipt, liquidations []Liquidation, complete bool, err error) {
+func (r *Reader) historyOf(ctx context.Context, borrower common.Address) (receipts []Receipt, liquidations []Liquidation, complete bool, err error) {
 	if r.history == nil {
 		return nil, nil, false, nil
 	}
@@ -102,6 +117,16 @@ func (r *Reader) historyOf(borrower common.Address) (receipts []Receipt, liquida
 	}
 	receiptID := receiptEventID(r.cfg.GuardABI)
 	for _, l := range r.history.For(common.BytesToHash(borrower.Bytes())) {
+		if r.confirmLogs {
+			ok, err := r.confirmed(ctx, l)
+			if err != nil {
+				complete = false // the main node could not say yet: the log is held back, and the history is not complete
+				continue
+			}
+			if !ok {
+				continue
+			}
+		}
 		switch l.Topics[0] {
 		case receiptID:
 			rc, err := decoder.decode(l)
@@ -180,4 +205,40 @@ func (d receiptDecoder) decode(l types.Log) (Receipt, error) {
 		Tip:                amount("tip"),
 		HealthFactorBefore: amount("healthFactorBefore"),
 	}, nil
+}
+
+// confirmed checks a hinted log once against the main node's receipt of its transaction: the transaction succeeded, and the receipt
+// holds a log with the same block, index, address, topics and data. A definite mismatch is dropped and logged, and is not asked
+// again. A main node that cannot answer yet (or does not know the transaction) is an error: nothing is kept, and the next read asks again.
+func (r *Reader) confirmed(ctx context.Context, l types.Log) (bool, error) {
+	key := logKey{l.BlockNumber, l.BlockHash, l.TxHash, l.Index}
+	if v, ok := r.confirmedLogs.Load(key); ok {
+		return v.(bool), nil
+	}
+	receipt, err := r.eth.TransactionReceipt(ctx, l.TxHash)
+	if err != nil {
+		return false, rpcerr.Safe(err)
+	}
+	match := receipt.Status == types.ReceiptStatusSuccessful && (l.BlockHash == (common.Hash{}) || receipt.BlockHash == l.BlockHash)
+	if match {
+		match = false
+		for _, got := range receipt.Logs {
+			if got.Index == l.Index && got.BlockNumber == l.BlockNumber && got.Address == l.Address && bytes.Equal(got.Data, l.Data) && slices.Equal(got.Topics, l.Topics) {
+				match = true
+				break
+			}
+		}
+	}
+	if !match {
+		log.Printf("log index: a log from the log node does not match the main node's receipt of its transaction: dropped (block %d)", l.BlockNumber)
+	}
+	r.confirmedLogs.Store(key, match)
+	return match, nil
+}
+
+type logKey struct {
+	block uint64
+	hash  common.Hash
+	tx    common.Hash
+	index uint
 }

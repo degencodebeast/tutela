@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/ethereum/go-ethereum/rpc"
 	"net/url"
 	"strings"
 	"testing"
@@ -54,3 +55,43 @@ func TestSafe_transportErrorNeverHoldsUrlParts(t *testing.T) {
 		})
 	}
 }
+
+// The provider's numeric code stays (the JSON-RPC code, or the HTTP status), so a log line can tell a range refusal from a rate limit.
+// Nothing else of the error gets through: not the message, the data, nor the URL. errors.Is and errors.As still work.
+func TestSafe_keepsOnlyTheNumericCode(t *testing.T) {
+	const secret = "https://secret-node.example/v2/KEY777"
+	rpcCoded := &codedError{code: -32701, msg: "exceed maximum block range " + secret}
+	httpCoded := rpc.HTTPError{StatusCode: 429, Status: "429 Too Many Requests " + secret, Body: []byte("rate limited " + secret)}
+	wrapped := fmt.Errorf("read %s: %w", secret, &url.Error{Op: "Post", URL: secret, Err: httpCoded})
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"json-rpc code": {rpcCoded, "rpc node error: code -32701"},
+		"http status":   {httpCoded, "rpc http error: status 429"},
+		"wrapped http":  {wrapped, "rpc http error: status 429"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := Safe(c.err)
+			if got.Error() != c.want {
+				t.Fatalf("got %q, want %q", got.Error(), c.want)
+			}
+			for _, leak := range []string{"secret", "KEY777", "exceed", "rate limited", "example"} {
+				if strings.Contains(got.Error(), leak) {
+					t.Fatalf("%q holds %q", got.Error(), leak)
+				}
+			}
+		})
+	}
+	if again := Safe(Safe(httpCoded)); again.Error() != "rpc http error: status 429" {
+		t.Fatalf("not idempotent: %q", again)
+	}
+}
+
+type codedError struct {
+	code int
+	msg  string
+}
+
+func (e *codedError) Error() string  { return e.msg }
+func (e *codedError) ErrorCode() int { return e.code }
