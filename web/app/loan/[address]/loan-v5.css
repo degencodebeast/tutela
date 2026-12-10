@@ -30,7 +30,7 @@
 /* Wallet states inside the plate: a note for another owner, an amber notice for the wrong network with its blue button. */
 .t-loan .t-wallet { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; margin-top: 18px; }
 .t-loan .t-wallet > span[role="status"], .t-loan .t-wallet > span[role="alert"] { flex: 1 1 260px; min-width: 0; padding: 10px 14px; border: 2px solid var(--edge); border-radius: 12px; background: var(--well); color: var(--ink); font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
-.t-loan .t-wallet > [data-testid="wrong-network"] { background: var(--near); color: var(--nearInk); border-color: #0A0B0D; }
+.t-loan .t-wallet > span[data-testid="wrong-network"] { background: var(--near); color: var(--nearInk); border-color: #0A0B0D; }
 .t-loan .t-wallet > [data-testid="wrong-network"] + .t-key { background: #0000FF; color: #FFFFFF; border-color: var(--edge2); height: 54px; padding: 0 22px; font-size: 17px; font-weight: 800; }
 .t-loan .t-wallet .t-key:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
@@ -82,3 +82,6 @@
 .t-loan .t-liq h2 { background: var(--tagBg); color: var(--tagInk); padding: 16px var(--ppad); font-size: 18px; font-weight: 800; }
 .t-loan .t-liq .t-liq-body { display: grid; gap: 10px; padding: var(--ppad); }
 .t-loan .t-liq .t-liq-body a { font-weight: 700; }
+.t-loan .t-moneyplate .t-tabs { max-width: 100%; width: 100%; }
+.t-loan .t-moneyplate .t-tabs button { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+@media (min-width: 480px) { .t-loan .t-moneyplate .t-tabs { width: fit-content; } .t-loan .t-moneyplate .t-tabs button { flex: none; padding: 0 16px; } }
