@@ -43,7 +43,13 @@ describe("Known limits", () => {
     expect(clock).toContain("pause from Friday 20:00 to Sunday 20:00");
     expect(readme).toContain("until the oldest feed passes 25 hours");
     expect(readme).toContain("After that, protect is refused until the reopen.");
-    expect(lines[0]).toBe("On weekends the guard stops once the oldest price is 25 hours old, and starts again at the Sunday 20:00 ET reopen.");
+    // A full-day closure joins the weekend window with no gap, so after a Monday holiday the reopen is Monday 20:00 ET.
+    expect(clock).toContain("A full-day closure D pauses the feed from 20:00 the evening before to 20:00 on D");
+    expect(clock).toContain("so it joins a weekend window with no gap");
+    expect(clock).toContain("if wd != time.Saturday && wd != time.Sunday && closures[d.Year()]");
+    expect(lines[0]).toBe(
+      "On weekends the guard stops once the oldest price is 25 hours old, and starts again at the market reopen (Sunday 20:00 ET, later after a Monday holiday).",
+    );
   });
   it("sudden drop line: the minute is the contract's 60 second price window", () => {
     expect(guard).toContain("uint32 public constant TWAP_WINDOW = 60;");
@@ -65,7 +71,13 @@ describe("Known limits", () => {
 });
 
 describe("Owner powers", () => {
-  const onlyOwner = [...guard.matchAll(/function (\w+)\([^)]*\) external onlyOwner/g)].map((m) => m[1]);
+  const ownerFunctions = (source: string): (string | undefined)[] =>
+    [...source.matchAll(/function\s+(\w+)\s*\([^)]*\)[^{;]*\bonlyOwner\b/g)].map((m) => m[1]);
+  const onlyOwner = ownerFunctions(guard);
+  it("counts an onlyOwner function whose signature is split over lines", () => {
+    const split = "function lowerThing(\n    uint256 a,\n    uint256 b\n) external\n    onlyOwner\n{";
+    expect(ownerFunctions(split)).toEqual(["lowerThing"]);
+  });
   it("the contract has exactly three owner functions, and the sentence names exactly their powers", () => {
     expect(onlyOwner).toEqual(["lowerFee", "lowerSliceCap", "setMinTip"]);
     expect(OWNER_POWERS).toContain("lower a slice cap");

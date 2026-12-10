@@ -20,7 +20,7 @@ const FEED_AGE_HOURS = 25;
 export function knownLimits(limits: GuardLimits): string[] {
   const minutes = PRICE_WINDOW_SECONDS / 60;
   return [
-    `On weekends the guard stops once the oldest price is ${FEED_AGE_HOURS} hours old, and starts again at the Sunday 20:00 ET reopen.`,
+    `On weekends the guard stops once the oldest price is ${FEED_AGE_HOURS} hours old, and starts again at the market reopen (Sunday 20:00 ET, later after a Monday holiday).`,
     `After a sudden drop, protect waits until the price average catches up, about ${minutes === 1 ? "one minute" : `${minutes} minutes`} after a single jump.`,
     `A sale can lose up to the band ceiling, ${percent(limits.bandCeilingBps)}% of the slice sold, to a sandwich trade.`,
     "The region block covers this site, not the chain: the contracts stay open to anyone.",
