@@ -25,6 +25,12 @@ describe("Receipts", () => {
     expect(out.match(/data-testid="receipt-field"/g)).toHaveLength(15);
     expect(out).toContain("2.9954 NVDAc");
   });
+  it("leads with one plain line: what was sold, what was repaid, and the health factor before and after", async () => {
+    const out = await html(<Receipts receipts={[receipt]} history="complete" mode="fork" address={receipt.borrower} />);
+    expect(out).toContain("Sold 2.9954 NVDAc, repaid 439.64 USDC. Health factor 1.09 to 1.23.");
+    expect(out).toContain("Block 777");
+    expect(out).toContain(`href="/loan/${receipt.borrower}/receipt/${receipt.txHash}"`);
+  });
   it("links the transaction on Basescan on the real chain", async () => {
     const out = await html(<Receipts receipts={[receipt]} history="complete" mode="mainnet" address={receipt.borrower} />);
     expect(out).toContain(`href="https://basescan.org/tx/${receipt.txHash}"`);

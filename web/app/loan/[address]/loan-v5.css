@@ -48,3 +48,12 @@
 .t-loan .t-moneyplate .t-after .next { font-size: 56px; letter-spacing: -0.02em; }
 .t-loan .t-moneyplate .t-after .now { font-size: 40px; }
 .t-loan .t-tabs button:disabled { cursor: not-allowed; border-style: dashed; color: #8A909C; }
+
+/* Receipts: one row (block, what happened, link) with every field kept under "All fields". */
+.t-loan .t-rec { background: var(--plate); border: 2px solid var(--edge); border-radius: 14px; padding: 14px 18px; box-shadow: 0 4px 0 var(--shadow); font-size: 15px; }
+.t-loan .t-rec-row { display: grid; grid-template-columns: 1fr; gap: 6px 18px; align-items: center; }
+@media (min-width: 720px) { .t-loan .t-rec-row { grid-template-columns: 200px minmax(0, 1fr) auto; } }
+.t-loan .t-rec-row a { font-weight: 700; }
+.t-loan .t-rec details { margin-top: 10px; }
+.t-loan .t-rec summary { cursor: pointer; font-weight: 700; min-height: 32px; }
+.t-loan .t-rec details > p { margin: 8px 0; }
