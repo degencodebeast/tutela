@@ -3,7 +3,7 @@
 import type { Hex } from "viem";
 import type { Connection, Eip1193, Wallet } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
-import { siteWallet } from "@/lib/walletStore";
+import { siteWallet } from "@/lib/siteWallet";
 import { ConnectWallet } from "./ConnectWallet";
 import { useSiteWallet } from "./useSiteWallet";
 

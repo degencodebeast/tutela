@@ -1,12 +1,13 @@
 import { getAddress, type Address } from "viem";
 import { describeFailure, reasonOf, sentence, switchChain, type Eip1193 } from "./flows";
 
-/** What a wallet says about itself in its EIP-6963 announce. `icon` is a data image, or "" when the wallet gave another kind. */
+/** What a wallet says about itself. `icon` is a data image (or "" when the wallet gave another kind); `rdns` names the wallet app. */
 export type WalletInfo = { uuid: string; name: string; icon: string; rdns: string };
 export type FoundWallet = { info: WalletInfo; provider: Eip1193 };
 
 /** The site's one wallet connection. `account` is null while no wallet is connected. */
 export type WalletSnapshot = {
+  /** The wallets this page found itself (test builds: EIP-6963 and window.ethereum). Empty when the connect step is Privy's. */
   wallets: FoundWallet[];
   /** The wallet the user chose last. It stays after a disconnect, so a sent transaction can still be looked up. */
   chosen: FoundWallet | null;
@@ -18,38 +19,70 @@ export type WalletSnapshot = {
   ready: boolean;
   /** A page asked for the connect step: the header opens its wallet list. */
   picking: boolean;
+  /** False when the site's wallet connection is not set up (no Privy app id): no connect step exists. */
+  setup: boolean;
 };
 
 /** Where the choice is kept (localStorage in the browser). */
 export type KeptStore = { get: (key: string) => string | null; set: (key: string, value: string) => void };
 
-type Env = { target: EventTarget; injected: () => Eip1193 | null; storage: KeptStore; settleMs?: number };
+type Env = {
+  /** Where EIP-6963 announces arrive; a store whose wallets come from Privy gets an EventTarget nobody announces on. */
+  target: EventTarget;
+  injected: () => Eip1193 | null;
+  storage: KeptStore;
+  settleMs?: number;
+  /** The connect step of another library (Privy's window). Without it the header lists the wallets found here. */
+  pick?: () => void;
+  /** True when the wallets come from `offer` (Privy): the page is ready only after `settle`. */
+  offered?: boolean;
+  /** False when no connect step is set up. */
+  setup?: boolean;
+};
 
 const KEY = "tutela:wallet";
 const OFF = "off";
 /** The entry for a wallet that does not announce itself: the one on window.ethereum. */
 const INJECTED: Omit<WalletInfo, "uuid"> = { name: "Browser wallet", icon: "", rdns: "injected" };
+/** A wallet's icon and name are its own words: kept short, and the icon only as a data image of at most this many characters. */
+const ICON_MAX = 100_000;
+const NAME_MAX = 40;
+export const NOT_SET_UP_TEXT = "Wallet connection is not set up.";
+export const NO_WALLET_TEXT = "No wallet found in this browser. Install a wallet that works with Base, then reload.";
+export const REJECTED_TEXT = "You rejected the connection in your wallet. Nothing changed.";
 
 type Events = { on?: (e: string, f: (...a: unknown[]) => void) => void; removeListener?: (e: string, f: (...a: unknown[]) => void) => void };
 
-function isInfo(v: unknown): v is WalletInfo {
-  const i = v as Partial<WalletInfo> | null;
-  return typeof i === "object" && i !== null && typeof i.uuid === "string" && typeof i.name === "string" && typeof i.rdns === "string";
+/** A wallet's own description, made safe to show: plain short text, and an icon only when it is a small data image. */
+export function cleanInfo(v: unknown): WalletInfo | null {
+  const i = v as Partial<Record<keyof WalletInfo, unknown>> | null;
+  if (typeof i !== "object" || i === null || typeof i.uuid !== "string" || typeof i.name !== "string" || typeof i.rdns !== "string") return null;
+  const name = i.name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, NAME_MAX) || "Wallet";
+  const icon = typeof i.icon === "string" && i.icon.startsWith("data:image/") && i.icon.length <= ICON_MAX ? i.icon : "";
+  return { uuid: i.uuid, name, rdns: i.rdns, icon };
+}
+
+/** The first account of an accountsChanged event or an eth_accounts answer; null when there is none. */
+function firstAccount(v: unknown): string | null {
+  return Array.isArray(v) && typeof v[0] === "string" ? v[0] : null;
 }
 
 /**
- * The one wallet connection of the site, shared by the header and every flow. It finds wallets with EIP-6963 (and falls back to
- * window.ethereum), connects the one the user chose, and keeps that choice by its rdns. A disconnect is kept too: until the user connects
- * again, no page reads the wallet's account, so a reload stays disconnected.
+ * The one wallet connection of the site, shared by the header and every flow. Wallets come from EIP-6963 announces (and window.ethereum)
+ * in test builds, or from Privy (`offer`, `adopt`). It keeps the user's choice by the wallet's rdns, and a disconnect too: until the user
+ * connects again, no page reads the wallet's account, so a reload stays disconnected. An account the wallet allowed earlier is never used
+ * unless the user chose that wallet on this site.
  */
 export function createWalletStore(env: Env) {
   const announced: FoundWallet[] = [];
-  let snap: WalletSnapshot = { wallets: [], chosen: null, account: null, chainId: null, connecting: false, error: null, ready: false, picking: false };
+  const setup = env.setup !== false;
+  let snap: WalletSnapshot = { wallets: [], chosen: null, account: null, chainId: null, connecting: false, error: null, ready: false, picking: false, setup };
   const heard = new Set<() => void>();
   // Each connect and disconnect starts a new turn; an answer from an older turn changes nothing.
   let turn = 0;
   let unlisten = () => {};
   let started = false;
+  let settled = false;
 
   const set = (patch: Partial<WalletSnapshot>) => {
     snap = { ...snap, ...patch };
@@ -76,30 +109,38 @@ export function createWalletStore(env: Env) {
   };
 
   function wallets(): FoundWallet[] {
-    if (announced.length > 0) return [...announced];
+    if (announced.length > 0 || env.offered) return [...announced];
     const p = env.injected();
     return p ? [{ info: { uuid: "injected", ...INJECTED }, provider: p }] : [];
   }
   const refreshList = () => set({ wallets: wallets() });
 
-  function onAnnounce(e: Event) {
-    const detail = (e as CustomEvent<{ info?: unknown; provider?: unknown }>).detail;
-    if (!detail || !isInfo(detail.info) || typeof (detail.provider as Eip1193 | undefined)?.request !== "function") return;
-    if (announced.some((w) => w.info.uuid === (detail.info as WalletInfo).uuid)) return;
-    const info = detail.info;
-    const icon = typeof info.icon === "string" && info.icon.startsWith("data:image/") ? info.icon : "";
-    announced.push({ info: { uuid: info.uuid, name: info.name, rdns: info.rdns, icon }, provider: detail.provider as Eip1193 });
+  /** A wallet found (an announce, or Privy's list). The remembered one is read again, with no prompt. */
+  function found(info: WalletInfo, provider: Eip1193) {
+    const same = announced.findIndex((w) => w.info.uuid === info.uuid);
+    if (same >= 0) {
+      if (announced[same]!.provider === provider) return;
+      announced.splice(same, 1);
+    }
+    const w = { info, provider };
+    announced.push(w);
     refreshList();
     const k = kept();
-    if (k !== null && k !== OFF && k.rdns === info.rdns && snap.account === null && !snap.connecting) void resume(announced[announced.length - 1]!);
+    if (k !== null && k !== OFF && k.rdns === info.rdns && snap.chosen === null && !snap.connecting) void resume(w);
+  }
+
+  function onAnnounce(e: Event) {
+    const detail = (e as CustomEvent<{ info?: unknown; provider?: unknown }>).detail;
+    const info = cleanInfo(detail?.info);
+    const provider = detail?.provider as Eip1193 | undefined;
+    if (info && typeof provider?.request === "function") found(info, provider);
   }
 
   /** Reads the account and chain of `w`, as the wallet shares them now, with no prompt. */
   async function read(w: FoundWallet, t: number) {
     try {
-      const accounts = (await w.provider.request({ method: "eth_accounts" })) as unknown;
+      const first = firstAccount(await w.provider.request({ method: "eth_accounts" }));
       if (t !== turn) return;
-      const first = Array.isArray(accounts) && typeof accounts[0] === "string" ? accounts[0] : null;
       if (!first) return set({ account: null, chainId: null });
       const chainId = Number(BigInt((await w.provider.request({ method: "eth_chainId" })) as string));
       if (t !== turn) return;
@@ -109,17 +150,33 @@ export function createWalletStore(env: Env) {
     }
   }
 
+  /** Follows the account and network of `w`. An event that names them is shown at once: a page never acts for the old account. */
   function follow(w: FoundWallet, t: number) {
     unlisten();
     const ev = w.provider as Eip1193 & Events;
-    const again = () => {
-      if (t === turn) void read(w, t);
+    const accounts = (a?: unknown) => {
+      if (t !== turn) return;
+      if (Array.isArray(a)) {
+        const first = firstAccount(a);
+        if (!first) return set({ account: null, chainId: null });
+        try {
+          set({ account: getAddress(first) });
+        } catch {
+          return set({ account: null, chainId: null });
+        }
+      }
+      void read(w, t);
     };
-    ev.on?.("accountsChanged", again);
-    ev.on?.("chainChanged", again);
+    const chain = (c?: unknown) => {
+      if (t !== turn) return;
+      if ((typeof c === "string" && /^0x[0-9a-f]+$/i.test(c)) || typeof c === "number") set({ chainId: Number(c) });
+      void read(w, t);
+    };
+    ev.on?.("accountsChanged", accounts);
+    ev.on?.("chainChanged", chain);
     unlisten = () => {
-      ev.removeListener?.("accountsChanged", again);
-      ev.removeListener?.("chainChanged", again);
+      ev.removeListener?.("accountsChanged", accounts);
+      ev.removeListener?.("chainChanged", chain);
     };
   }
 
@@ -133,54 +190,92 @@ export function createWalletStore(env: Env) {
     return resuming;
   }
 
-  return {
+  /** The page knows what it will find: the remembered wallet, if it is there, is read; otherwise nothing is connected. */
+  function settle() {
+    if (settled) return;
+    settled = true;
+    refreshList();
+    // The remembered wallet may be one that never announces itself (window.ethereum).
+    const k = kept();
+    const back = k !== null && k !== OFF && snap.chosen === null && !snap.connecting ? snap.wallets.find((w) => w.info.rdns === k.rdns) : undefined;
+    if (back) void resume(back);
+    if (resuming) return void resuming.then(() => set({ ready: true }));
+    set({ ready: true });
+  }
+
+  const failText = (err: unknown) => (describeFailure(err).kind === "rejected" ? REJECTED_TEXT : `Could not connect: ${sentence(reasonOf(err))}`);
+
+  const store = {
     getSnapshot: () => snap,
     subscribe(f: () => void) {
       heard.add(f);
       return () => void heard.delete(f);
     },
-    /** Starts the search for wallets once, and connects again without a prompt where the user did not disconnect. */
+    /** Starts the search for wallets once, and reads the remembered wallet again where the user did not disconnect. */
     start() {
       if (started) return;
       started = true;
       env.target.addEventListener("eip6963:announceProvider", onAnnounce);
       env.target.dispatchEvent(new Event("eip6963:requestProvider"));
       refreshList();
-      setTimeout(() => {
-        refreshList();
-        const k = kept();
-        if (resuming) return void resuming.then(() => set({ ready: true }));
-        if (k === OFF || snap.chosen !== null || snap.connecting) return set({ ready: true });
-        const list = snap.wallets;
-        const pick = k === null ? (list.length === 1 ? list[0] : undefined) : list.find((w) => w.info.rdns === k.rdns);
-        if (!pick) return set({ ready: true });
-        void resume(pick).then(() => set({ ready: true }));
-      }, env.settleMs ?? 300);
+      if (!env.offered) setTimeout(settle, env.settleMs ?? 300);
     },
+    /** True while a remembered choice waits to be read again (Privy must load for it). */
+    remembers(): boolean {
+      const k = kept();
+      return k !== null && k !== OFF;
+    },
+    /** Privy's wallets, as it found them. */
+    offer(list: Array<{ info: WalletInfo; provider: Eip1193 }>) {
+      for (const w of list) found(w.info, w.provider);
+    },
+    /** Privy's list is complete. */
+    settle,
     /** Looks for wallets again: a wallet may turn on after the page loaded. */
     refresh() {
       env.target.dispatchEvent(new Event("eip6963:requestProvider"));
       refreshList();
     },
-    /** The connect step from any page: the one wallet's prompt, or the header's list when there are several. */
+    /** The connect step from any page: Privy's window, the one wallet's prompt, or the header's list when there are several. */
     requestConnect() {
-      this.refresh();
+      if (!setup) return set({ error: NOT_SET_UP_TEXT });
+      if (env.pick) {
+        set({ error: null, connecting: true });
+        return env.pick();
+      }
+      store.refresh();
       const list = snap.wallets;
-      if (list.length === 1) return void this.connect(list[0]!);
-      if (list.length === 0) return set({ error: "No wallet found in this browser. Install a wallet that works with Base, then reload." });
+      if (list.length === 1) return void store.connect(list[0]!);
+      if (list.length === 0) return set({ error: NO_WALLET_TEXT });
       set({ picking: true, error: null });
     },
     /** The header opened its list. */
     picked() {
       set({ picking: false });
     },
+    /** Change wallet: the connect step again, or with one wallet that wallet's own account list. */
+    async change() {
+      if (env.pick || snap.wallets.length !== 1) return store.requestConnect();
+      const w = snap.wallets[0]!;
+      const t = ++turn;
+      set({ connecting: true, error: null });
+      try {
+        await w.provider.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] });
+      } catch (err) {
+        if (t === turn) set({ connecting: false, error: failText(err) });
+        if (describeFailure(err).kind === "rejected" || t !== turn) return;
+        // A wallet with no account list: its own connect prompt.
+        return store.connect(w);
+      }
+      if (t !== turn) return;
+      store.adopt(w);
+    },
     /** Opens the prompt of `w`. On success it is the site's wallet. */
     async connect(w: FoundWallet) {
       const t = ++turn;
       set({ connecting: true, error: null });
       try {
-        const accounts = (await w.provider.request({ method: "eth_requestAccounts" })) as unknown;
-        const first = Array.isArray(accounts) && typeof accounts[0] === "string" ? accounts[0] : null;
+        const first = firstAccount(await w.provider.request({ method: "eth_requestAccounts" }));
         if (!first) throw new Error("The wallet gave no account.");
         const chainId = Number(BigInt((await w.provider.request({ method: "eth_chainId" })) as string));
         if (t !== turn) return;
@@ -188,9 +283,24 @@ export function createWalletStore(env: Env) {
         follow(w, t);
         set({ chosen: w, account: getAddress(first), chainId, connecting: false, ready: true });
       } catch (err) {
-        if (t !== turn) return;
-        set({ connecting: false, error: describeFailure(err).kind === "rejected" ? "You rejected the connection in your wallet. Nothing changed." : `Could not connect: ${sentence(reasonOf(err))}` });
+        if (t === turn) set({ connecting: false, error: failText(err) });
       }
+    },
+    /** A wallet that the user just connected through another library's step (Privy's onSuccess): it is the site's wallet now. */
+    adopt(w: FoundWallet) {
+      if (!announced.some((a) => a.info.uuid === w.info.uuid)) {
+        announced.push(w);
+        refreshList();
+      }
+      keep(JSON.stringify({ rdns: w.info.rdns }));
+      const t = ++turn;
+      set({ chosen: w, connecting: false, error: null, ready: true });
+      follow(w, t);
+      return read(w, t);
+    },
+    /** The connect step ended with no wallet (closed, or an error). */
+    failed(err: unknown | null) {
+      set({ connecting: false, error: err === null ? null : failText(err) });
     },
     /** Ends the connection on this site, and keeps it ended after a reload. A transaction already sent is not touched. */
     async disconnect() {
@@ -217,27 +327,12 @@ export function createWalletStore(env: Env) {
         if (t === turn) set({ error: `Could not switch the network: ${sentence(reasonOf(err))}` });
       }
     },
-    /** The wallet to read through (receipts): the chosen one, the only one that announced itself, or window.ethereum. */
+    /** The wallet to read through (receipts): the chosen one, the only one found, or window.ethereum. */
     provider(): Eip1193 | null {
       return snap.chosen?.provider ?? (announced.length === 1 ? announced[0]!.provider : null) ?? env.injected();
     },
   };
+  return store;
 }
 
 export type WalletStore = ReturnType<typeof createWalletStore>;
-
-let site: WalletStore | null = null;
-
-/** The site's one store, in the browser. Null on the server. */
-export function siteWallet(): WalletStore | null {
-  if (typeof window === "undefined") return null;
-  if (!site) {
-    site = createWalletStore({
-      target: typeof window.addEventListener === "function" ? window : new EventTarget(),
-      injected: () => (window as { ethereum?: Eip1193 }).ethereum ?? null,
-      storage: { get: (k) => window.localStorage.getItem(k), set: (k, v) => window.localStorage.setItem(k, v) },
-    });
-    site.start();
-  }
-  return site;
-}

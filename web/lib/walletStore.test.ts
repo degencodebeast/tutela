@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createWalletStore, type KeptStore } from "./walletStore";
+import { cleanInfo, createWalletStore, NOT_SET_UP_TEXT, type KeptStore } from "./walletStore";
 
 const ALICE = "0x00000000000000000000000000000000000a11ce";
 const BOB = "0x0000000000000000000000000000000000000b0b";
@@ -202,23 +202,12 @@ describe("after a reload", () => {
     expect(b.asked).not.toContain("eth_requestAccounts");
   });
 
-  it("with no remembered choice, reads the account only when there is exactly one wallet", async () => {
+  it("never uses an account the wallet allowed before, unless the user chose that wallet on this site", async () => {
     const one = fakeWallet({ shared: true });
     const alone = start({ target: fakeWindow([{ uuid: "u1", name: "Wallet A", rdns: "com.a", wallet: one }]).target });
     await settle();
-    expect(alone.getSnapshot().account?.toLowerCase()).toBe(ALICE);
-
-    const a = fakeWallet({ shared: true });
-    const b = fakeWallet({ shared: true });
-    const two = start({
-      target: fakeWindow([
-        { uuid: "u1", name: "Wallet A", rdns: "com.a", wallet: a },
-        { uuid: "u2", name: "Wallet B", rdns: "com.b", wallet: b },
-      ]).target,
-    });
-    await settle();
-    expect(two.getSnapshot().account).toBeNull();
-    expect([...a.asked, ...b.asked]).toEqual([]);
+    expect(alone.getSnapshot()).toMatchObject({ ready: true, account: null });
+    expect(one.asked).toEqual([]);
   });
 });
 
@@ -287,5 +276,120 @@ describe("disconnect", () => {
     await store.connect(store.getSnapshot().wallets[0]!);
     expect(store.getSnapshot().account?.toLowerCase()).toBe(ALICE);
     expect(JSON.parse(storage.get("tutela:wallet")!)).toEqual({ rdns: "com.a" });
+  });
+});
+
+describe("what a wallet says about itself", () => {
+  it("keeps the name as short plain text and the icon only as a small data image", () => {
+    expect(cleanInfo({ uuid: "u", rdns: "r", name: "  Evil\u0007Wallet" + "x".repeat(80), icon: "data:image/png;base64,AA" })).toEqual({
+      uuid: "u",
+      rdns: "r",
+      name: ("EvilWallet" + "x".repeat(80)).slice(0, 40),
+      icon: "data:image/png;base64,AA",
+    });
+    expect(cleanInfo({ uuid: "u", rdns: "r", name: "W", icon: "data:image/svg+xml," + "a".repeat(100_001) })?.icon).toBe("");
+    expect(cleanInfo({ uuid: "u", rdns: "r", name: "W", icon: "javascript:alert(1)" })?.icon).toBe("");
+    expect(cleanInfo({ uuid: "u", rdns: "r", name: "" })?.name).toBe("Wallet");
+    expect(cleanInfo({ uuid: 1, rdns: "r", name: "W" })).toBeNull();
+  });
+});
+
+describe("a change in the wallet", () => {
+  it("shows the new account at once, before any read of the wallet, so no page acts for the old one", async () => {
+    const a = fakeWallet({ account: ALICE });
+    const store = start({ target: fakeWindow([{ uuid: "u1", name: "Wallet A", rdns: "com.a", wallet: a }]).target });
+    await settle();
+    await store.connect(store.getSnapshot().wallets[0]!);
+    a.account = BOB;
+    a.emit("accountsChanged", [BOB]);
+    expect(store.getSnapshot().account?.toLowerCase()).toBe(BOB);
+    a.emit("chainChanged", "0xa");
+    expect(store.getSnapshot().chainId).toBe(10);
+    a.emit("accountsChanged", []);
+    expect(store.getSnapshot().account).toBeNull();
+  });
+
+  it("Change wallet with one wallet asks that wallet for its account list, and follows the account picked", async () => {
+    const a = fakeWallet({ account: ALICE });
+    const request = a.provider.request;
+    a.provider.request = async (r: { method: string }) => {
+      if (r.method !== "wallet_requestPermissions") return request(r);
+      a.asked.push(r.method);
+      a.account = BOB;
+      return null;
+    };
+    const store = start({ target: fakeWindow([{ uuid: "u1", name: "Wallet A", rdns: "com.a", wallet: a }]).target });
+    await settle();
+    await store.connect(store.getSnapshot().wallets[0]!);
+    await store.change();
+    await settle();
+    expect(a.asked).toContain("wallet_requestPermissions");
+    expect(store.getSnapshot().account?.toLowerCase()).toBe(BOB);
+  });
+});
+
+describe("wallets that come from Privy", () => {
+  function privyStore(storage = memoryStorage(), pick = () => {}) {
+    const store = createWalletStore({ target: new EventTarget(), injected: () => null, storage, offered: true, pick });
+    store.start();
+    return store;
+  }
+
+  it("is not ready until Privy's list is complete, and never reads window.ethereum", async () => {
+    const store = privyStore();
+    await settle();
+    expect(store.getSnapshot().ready).toBe(false);
+    expect(store.provider()).toBeNull();
+    store.settle();
+    expect(store.getSnapshot()).toMatchObject({ ready: true, account: null, wallets: [] });
+  });
+
+  it("opens Privy's window for Connect wallet and Change wallet, and takes the wallet Privy connected", async () => {
+    let opened = 0;
+    const storage = memoryStorage();
+    const store = privyStore(storage, () => void (opened += 1));
+    store.settle();
+    store.requestConnect();
+    expect(opened).toBe(1);
+    const a = fakeWallet({ account: ALICE, shared: true });
+    await store.adopt({ info: { uuid: "privy:io.metamask", name: "MetaMask", rdns: "io.metamask", icon: "" }, provider: a.provider });
+    expect(store.getSnapshot().account?.toLowerCase()).toBe(ALICE);
+    expect(JSON.parse(storage.get("tutela:wallet")!)).toEqual({ rdns: "io.metamask" });
+    await store.change();
+    expect(opened).toBe(2);
+  });
+
+  it("reads the remembered wallet again from Privy's list, and ignores every other wallet in it", async () => {
+    const storage = memoryStorage();
+    storage.set("tutela:wallet", JSON.stringify({ rdns: "app.phantom" }));
+    const store = privyStore(storage);
+    const owner = fakeWallet({ account: BOB, shared: true });
+    const phantom = fakeWallet({ account: ALICE, shared: true });
+    store.offer([
+      { info: { uuid: "privy:io.metamask", name: "MetaMask", rdns: "io.metamask", icon: "" }, provider: owner.provider },
+      { info: { uuid: "privy:app.phantom", name: "Phantom", rdns: "app.phantom", icon: "" }, provider: phantom.provider },
+    ]);
+    store.settle();
+    await settle();
+    expect(store.getSnapshot()).toMatchObject({ ready: true });
+    expect(store.getSnapshot().account?.toLowerCase()).toBe(ALICE);
+    expect(owner.asked).toEqual([]);
+  });
+
+  it("a remembered wallet that is gone shows nothing connected and no error", async () => {
+    const storage = memoryStorage();
+    storage.set("tutela:wallet", JSON.stringify({ rdns: "test.gone" }));
+    const store = privyStore(storage);
+    store.offer([]);
+    store.settle();
+    expect(store.getSnapshot()).toMatchObject({ ready: true, account: null, error: null });
+  });
+
+  it("says that the wallet connection is not set up when there is no app id", () => {
+    const store = createWalletStore({ target: new EventTarget(), injected: () => null, storage: memoryStorage(), offered: true, setup: false });
+    store.start();
+    store.settle();
+    store.requestConnect();
+    expect(store.getSnapshot()).toMatchObject({ setup: false, error: NOT_SET_UP_TEXT });
   });
 });
