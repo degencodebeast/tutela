@@ -94,3 +94,20 @@ func TestEnvWriter_hidesTheLogRPCAddress(t *testing.T) {
 		}
 	}
 }
+
+// TUTELA_LOG_RPC_URL is a comma-separated list. Each item alone is hidden in a log line, not only the whole value.
+func TestEnvWriter_hidesEachItemOfTheLogRPCList(t *testing.T) {
+	for _, n := range []string{"TUTELA_SERVER_RPC_URL", "TUTELA_KEEPER_RPC_URL", "TUTELA_RPC_URL"} {
+		t.Setenv(n, "")
+	}
+	t.Setenv("TUTELA_LOG_RPC_URL", "https://one-node.example/v2/ONEKEY1, https://two-node.example/v2/TWOKEY2")
+	for _, line := range []string{"Post https://one-node.example/v2/ONEKEY1: refused", "dial two-node.example: lookup failed /v2/TWOKEY2"} {
+		var out bytes.Buffer
+		_, _ = redact.EnvWriter(&out).Write([]byte(line + "\n"))
+		for _, s := range []string{"one-node", "onekey1", "two-node", "twokey2"} {
+			if strings.Contains(strings.ToLower(out.String()), s) {
+				t.Errorf("output keeps %q: %s", s, out.String())
+			}
+		}
+	}
+}

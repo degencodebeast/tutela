@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -94,21 +95,24 @@ func main() {
 		if err != nil {
 			log.Fatalf("start failed: %v", err)
 		}
-		logNode, err := dialLogNode(ctx)
+		urls, err := logURLs()
 		if err != nil {
 			log.Fatalf("start failed: %v", err)
 		}
-		if logNode != nil {
-			if err := requireSameChain(ctx, logNode, ethclient.NewClient(client)); err != nil {
-				log.Printf("log index: %v: the log node is not used", err)
-				logNode = nil
+		var logNodes []logindex.Node
+		for k, url := range urls {
+			name := fmt.Sprintf("log %d", k+1)
+			node, err := dialLogNode(ctx, url)
+			if err == nil {
+				err = requireSameChain(ctx, node, ethclient.NewClient(client))
 			}
+			if err != nil {
+				log.Printf("log index: the %s node is not used: %v", name, err)
+				continue
+			}
+			logNodes = append(logNodes, node)
 		}
-		var hintNode logindex.Node
-		if logNode != nil {
-			hintNode = logNode
-		}
-		history := reader.EnableHistory(loan.HistoryOptions{LogNode: hintNode, Range: rangeBlocks, Poll: poll, Logf: log.Printf})
+		history := reader.EnableHistory(loan.HistoryOptions{LogNodes: logNodes, Range: rangeBlocks, Poll: poll, Logf: log.Printf})
 		go history.Run(ctx)
 	}
 	addr := listenAddr()

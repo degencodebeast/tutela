@@ -32,7 +32,7 @@ Set these when you run it (never in the image, never in a file in the repository
 
 Optional settings for the log index (see "Past activity" below):
 
-- `TUTELA_LOG_RPC_URL`: an RPC address used first for `eth_getLogs` only, with the main node as the fallback. Never used for any other read. It can carry a provider key: set it only at run time, never in a file. Unset: the main node answers log queries.
+- `TUTELA_LOG_RPC_URL`: a comma-separated list of RPC addresses (spaces around an item are trimmed; an empty item stops the start), tried in order for `eth_getLogs` only, with the main node last. Each node has its own range, 15 s cool-down after a failure, chain check and start check; log lines call them `log 1`, `log 2` and `main`. One wrong, refused or hung node never blocks the next. Never used for any other read. It can carry a provider key: set it only at run time, never in a file. Unset: the main node answers log queries.
 - `TUTELA_LOG_RANGE`: the widest log query in blocks. Default 10000. It must be a whole number above 0, or the server refuses to start. Each node has its own range: a node that refuses a range as too large gets a smaller one for itself only, and it grows back after good queries. A range past the node's head, a rate limit (429) and any other error never shrink it; the pass backs off and tries again.
 - `TUTELA_LOG_POLL`: the wait between index passes, for example `2s`. Default 2 s on Base, 0.25 s on a fork. From 250ms to 1m.
 

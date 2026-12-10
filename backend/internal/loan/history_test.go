@@ -20,6 +20,7 @@ import (
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/forktest"
 	"tutela/backend/internal/loan"
+	"tutela/backend/internal/logindex"
 )
 
 // historyChain is a stub node: a spoke that answers the account and reserve reads, a guard whose protect would succeed, and
@@ -372,7 +373,7 @@ func TestRead_logsFromALogNodeAreConfirmedAgainstTheMainNode(t *testing.T) {
 	// the third log's transaction is unknown to the main node
 
 	reader := loan.NewReader(mainChain.client(), cfg)
-	idx := reader.EnableHistory(loan.HistoryOptions{LogNode: ethclient.NewClient(logChain.client())})
+	idx := reader.EnableHistory(loan.HistoryOptions{LogNodes: []logindex.Node{ethclient.NewClient(logChain.client())}})
 	if err := idx.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +444,7 @@ func TestRead_aConfirmedReceiptSurvivesAnEmptyReReadWhileTheMainNodeHasIt(t *tes
 	mainChain.logs, mainChain.logBlock = logChain.logs, logChain.logBlock
 	mainChain.txReceipts = map[string]string{logTx(logChain, 0): logChain.receiptJSON(0, false)}
 	reader := loan.NewReader(mainChain.client(), cfg)
-	idx := reader.EnableHistory(loan.HistoryOptions{LogNode: ethclient.NewClient(logChain.client())})
+	idx := reader.EnableHistory(loan.HistoryOptions{LogNodes: []logindex.Node{ethclient.NewClient(logChain.client())}})
 	if err := idx.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}

@@ -23,8 +23,9 @@ import (
 
 // HistoryOptions sets the log index of a reader.
 type HistoryOptions struct {
-	// LogNode is asked for logs before the main node (a node that only serves logs). Nil: the main node only.
-	LogNode logindex.Node
+	// LogNodes are asked for logs, in order, before the main node (nodes that only serve logs; their logs are hints). None: the main
+	// node only. They are named "log 1", "log 2" in log lines.
+	LogNodes []logindex.Node
 	// Range is the widest log query in blocks; 0 gives ReceiptBlockRange.
 	Range uint64
 	// Poll is the wait between index passes; 0 gives the default of the mode.
@@ -38,24 +39,29 @@ type HistoryOptions struct {
 // reaches the page about HistoryMargin blocks (1 s) plus one poll (2 s) after its block. A fork has no reorgs and makes
 // a block only when it is sent one, so it reads to the head and polls each 0.25 s; a head that falls back is a restart.
 const (
-	HistoryMargin     = 5
-	HistoryMaxLag     = 25
-	HistoryOverlap    = 64
-	HistoryPoll       = 2 * time.Second
-	ForkHistoryPoll   = time.Second
-	HistoryStaleAfter = 30 * time.Second
-	HistoryMaxBackoff = 30 * time.Second
+	HistoryMargin       = 5
+	HistoryMaxLag       = 25
+	HistoryNodeCooldown = 15 * time.Second
+	HistoryOverlap      = 64
+	HistoryPoll         = 2 * time.Second
+	ForkHistoryPoll     = time.Second
+	HistoryStaleAfter   = 30 * time.Second
+	HistoryMaxBackoff   = 30 * time.Second
 )
 
 // EnableHistory gives the reader its log index and returns it. The caller runs idx.Run with the process's own context.
 // Read answers receipts and liquidations from the index and makes no log query. Call it before the reader serves.
 func (r *Reader) EnableHistory(o HistoryOptions) *logindex.Index {
-	nodes := []logindex.Node{r.eth}
-	if o.LogNode != nil {
-		nodes = []logindex.Node{o.LogNode, r.eth}
+	nodes := append(append([]logindex.Node{}, o.LogNodes...), r.eth)
+	names := make([]string, len(nodes))
+	for k := range o.LogNodes {
+		names[k] = fmt.Sprintf("log %d", k+1)
 	}
+	names[len(nodes)-1] = "main"
 	cfg := logindex.Config{
 		Nodes:      nodes,
+		Names:      names,
+		Cooldown:   HistoryNodeCooldown,
 		From:       r.cfg.DeployBlock,
 		Addresses:  []common.Address{r.cfg.Guard, r.cfg.Spoke},
 		Topic0:     []common.Hash{receiptEventID(r.cfg.GuardABI), liquidationTopic},
@@ -81,7 +87,7 @@ func (r *Reader) EnableHistory(o HistoryOptions) *logindex.Index {
 	}
 	// Logs from a log-only node (it may be a third party) are hints: each one is checked once against the main node's own
 	// transaction receipt before the page shows it.
-	r.confirmLogs = o.LogNode != nil
+	r.confirmLogs = len(o.LogNodes) > 0
 	r.history = logindex.New(cfg)
 	return r.history
 }

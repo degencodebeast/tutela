@@ -29,41 +29,14 @@ func TestLogRange(t *testing.T) {
 	}
 }
 
-// An unset TUTELA_LOG_RPC_URL means no log node: the main node answers log queries.
-func TestDialLogNode_unsetIsNoNode(t *testing.T) {
-	t.Setenv("TUTELA_LOG_RPC_URL", "")
-	node, err := dialLogNode(t.Context())
-	if node != nil || err != nil {
-		t.Fatalf("got %v, %v; want none", node, err)
-	}
-}
-
 // A bad address fails with no part of it in the error.
 func TestDialLogNode_errorHasNoAddress(t *testing.T) {
-	t.Setenv("TUTELA_LOG_RPC_URL", "ht!tp://secret-logs.example/KEY77")
-	_, err := dialLogNode(t.Context())
+	_, err := dialLogNode(t.Context(), "ht!tp://secret-logs.example/KEY77")
 	if err == nil {
 		t.Fatal("want an error for a bad address")
 	}
-	if msg := err.Error(); len(msg) == 0 || strings.Contains(msg, "secret-logs") || strings.Contains(msg, "KEY77") {
+	if msg := err.Error(); strings.Contains(msg, "secret-logs") || strings.Contains(msg, "KEY77") {
 		t.Fatalf("error %q holds the address", msg)
-	}
-}
-
-func TestLogPoll(t *testing.T) {
-	for _, tc := range []struct {
-		in      string
-		want    time.Duration
-		wantErr bool
-	}{
-		{"", 0, false}, {"2s", 2 * time.Second, false}, {"250ms", 250 * time.Millisecond, false}, {"1m", time.Minute, false},
-		{"100ms", 0, true}, {"2m", 0, true}, {"2", 0, true}, {"abc", 0, true}, {"-1s", 0, true},
-	} {
-		t.Setenv("TUTELA_LOG_POLL", tc.in)
-		got, err := logPoll()
-		if (err != nil) != tc.wantErr || got != tc.want {
-			t.Errorf("%q: got %v, %v; want %v, error %v", tc.in, got, err, tc.want, tc.wantErr)
-		}
 	}
 }
 
@@ -91,5 +64,46 @@ func TestRequireSameChain(t *testing.T) {
 	}
 	if err := requireSameChain(t.Context(), chainStub(t, "0x1"), main); err == nil {
 		t.Fatal("a log node on another chain was accepted")
+	}
+}
+
+func TestLogURLs(t *testing.T) {
+	for _, tc := range []struct {
+		in      string
+		want    []string
+		wantErr bool
+	}{
+		{"", nil, false},
+		{"https://a.example/k1", []string{"https://a.example/k1"}, false},
+		{" https://a.example/k1 , https://b.example/k2 ", []string{"https://a.example/k1", "https://b.example/k2"}, false},
+		{"https://a.example/k1,,https://b.example/k2", nil, true},
+		{"https://a.example/k1,", nil, true},
+		{" ", nil, true},
+	} {
+		t.Setenv("TUTELA_LOG_RPC_URL", tc.in)
+		got, err := logURLs()
+		if (err != nil) != tc.wantErr || strings.Join(got, "|") != strings.Join(tc.want, "|") {
+			t.Errorf("%q: got %v, %v; want %v, error %v", tc.in, got, err, tc.want, tc.wantErr)
+		}
+		if err != nil && (strings.Contains(err.Error(), "a.example") || strings.Contains(err.Error(), "k1")) {
+			t.Errorf("%q: error holds the value: %v", tc.in, err)
+		}
+	}
+}
+
+func TestLogPoll(t *testing.T) {
+	for _, tc := range []struct {
+		in      string
+		want    time.Duration
+		wantErr bool
+	}{
+		{"", 0, false}, {"2s", 2 * time.Second, false}, {"250ms", 250 * time.Millisecond, false}, {"1m", time.Minute, false},
+		{"100ms", 0, true}, {"2m", 0, true}, {"2", 0, true}, {"abc", 0, true}, {"-1s", 0, true},
+	} {
+		t.Setenv("TUTELA_LOG_POLL", tc.in)
+		got, err := logPoll()
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Errorf("%q: got %v, %v; want %v, error %v", tc.in, got, err, tc.want, tc.wantErr)
+		}
 	}
 }

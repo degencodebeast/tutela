@@ -55,6 +55,8 @@ type Config struct {
 	Margin uint64
 	// Names label the nodes in log lines ("log", "main"); never an address. Default: "main" for the last node, "log" for the others.
 	Names []string
+	// Cooldown is how long a log node that failed is skipped (the main node, the last, is always tried). Zero: never skipped.
+	Cooldown time.Duration
 	// MaxLag is how many blocks behind the MAIN node's head (the last node) the cursor may be, beyond Margin, and the index still be
 	// called complete. A log node that is stale never makes the index complete.
 	MaxLag uint64
@@ -91,6 +93,8 @@ type nodeState struct {
 	name     string
 	cur, max uint64
 	good     int
+	// skipUntil is when a node that failed may be asked again.
+	skipUntil time.Time
 }
 
 const goodQueriesToGrow = 10
@@ -233,13 +237,17 @@ func (i *Index) Sync(ctx context.Context) error {
 	i.syncMu.Lock()
 	defer i.syncMu.Unlock()
 	var err error
-	for _, ns := range i.nodes {
+	for k, ns := range i.nodes {
+		if k < len(i.nodes)-1 && i.cfg.Now().Before(ns.skipUntil) {
+			continue
+		}
 		if err = i.syncOn(ctx, ns); err == nil {
 			return nil
 		}
 		if ctx.Err() != nil {
 			break
 		}
+		ns.skipUntil = i.cfg.Now().Add(i.cfg.Cooldown)
 	}
 	if err == nil {
 		err = errors.New("no log node")
@@ -304,12 +312,13 @@ func (i *Index) syncOn(ctx context.Context, ns *nodeState) error {
 	}
 	i.mu.Lock()
 	// Complete means close to the MAIN node's head, whichever node answered.
-	i.filled = mainHead+1 <= i.next+i.cfg.Margin+i.cfg.MaxLag
-	if i.filled {
+	filled := mainHead+1 <= i.next+i.cfg.Margin+i.cfg.MaxLag
+	i.filled = filled
+	if filled {
 		i.lastSuccess = i.cfg.Now()
 	}
 	i.mu.Unlock()
-	if !i.filled {
+	if !filled {
 		return fmt.Errorf("the %s node is behind the main node's head", ns.name)
 	}
 	return nil

@@ -492,3 +492,25 @@ func TestSync_aLaggingMainNodeNeverWipesTheHistory_onBase(t *testing.T) {
 		t.Fatalf("after the node caught up: err %v logs %d status %+v", err, len(idx.For(borrowerA)), idx.Status())
 	}
 }
+
+// A list of log nodes is tried in order; one that failed is skipped for its cool-down, and never blocks the next.
+func TestSync_aFailedLogNodeIsSkippedDuringItsCooldown_andNeverBlocksTheNext(t *testing.T) {
+	bad := &fakeNode{head: deploy + 100, headErr: errors.New("down")}
+	second := &fakeNode{head: deploy + 100, logs: []types.Log{logAt(deploy+10, 0, 1)}}
+	mainNode := &fakeNode{head: deploy + 100}
+	idx := newIndex(t, []logindex.Node{bad, second, mainNode}, func(c *logindex.Config) { c.Cooldown = time.Hour })
+	for k := 0; k < 3; k++ {
+		if err := idx.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(idx.For(borrowerA)) != 1 {
+		t.Fatal("the second log node's log is missing")
+	}
+	bad.mu.Lock()
+	calls := bad.blockCall
+	bad.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("the failed node was asked %d times, want 1 (then skipped for its cool-down)", calls)
+	}
+}
