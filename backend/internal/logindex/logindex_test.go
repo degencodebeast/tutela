@@ -232,7 +232,7 @@ func TestSync_ignoresRemovedLogs(t *testing.T) {
 // chain that is gone and reads again; it says "not complete" meanwhile and never keeps a ghost.
 func TestSync_aChainThatWentBackDropsItsGhostLogs(t *testing.T) {
 	node := &fakeNode{head: deploy + 50, logs: []types.Log{logAt(deploy+40, 0, 1)}}
-	idx := newIndex(t, []logindex.Node{node}, nil)
+	idx := newIndex(t, []logindex.Node{node}, func(c *logindex.Config) { c.DropOnRewind = true })
 	if err := idx.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -471,5 +471,24 @@ func TestProbe_namesTheNodeThatRefusesTheRange(t *testing.T) {
 	idx.Probe(context.Background())
 	if len(lines) != 1 || !strings.Contains(lines[0], "main node cannot serve a range of 10000") {
 		t.Fatalf("lines %q", lines)
+	}
+}
+
+// On Base a node whose head is far behind is a lagging backend, not a chain that went back: nothing is deleted, and the index is
+// not complete while the main head is behind the cursor.
+func TestSync_aLaggingMainNodeNeverWipesTheHistory_onBase(t *testing.T) {
+	node := &fakeNode{head: deploy + 5_000, logs: []types.Log{logAt(deploy+4_000, 0, 1)}}
+	idx := newIndex(t, []logindex.Node{node}, func(c *logindex.Config) { c.Overlap = 64; c.MaxLag = 25 })
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	node.set(func(n *fakeNode) { n.head = deploy + 100 }) // one lagging backend answers
+	_ = idx.Sync(context.Background())
+	if got := idx.For(borrowerA); len(got) != 1 {
+		t.Fatalf("a lagging node deleted a shown receipt: %v", got)
+	}
+	node.set(func(n *fakeNode) { n.head = deploy + 5_010 })
+	if err := idx.Sync(context.Background()); err != nil || len(idx.For(borrowerA)) != 1 || !idx.Status().Complete {
+		t.Fatalf("after the node caught up: err %v logs %d status %+v", err, len(idx.For(borrowerA)), idx.Status())
 	}
 }

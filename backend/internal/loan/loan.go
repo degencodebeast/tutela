@@ -104,6 +104,8 @@ type Reader struct {
 	// confirmLogs is set with the history when a log-only node serves it: its logs are hints (see confirmed).
 	confirmLogs   bool
 	confirmedLogs sync.Map // logKey -> bool
+	keptLogs      sync.Map // logKey -> types.Log: confirmed logs, kept when the index loses them
+	checkedAt     sync.Map // logKey -> time.Time of the last main-node check
 }
 
 func NewReader(client *rpc.Client, cfg config.Config) *Reader {

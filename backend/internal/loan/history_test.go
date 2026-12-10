@@ -433,3 +433,33 @@ func TestCallCounts_ofAnIdlePassAndOfOnePageRead(t *testing.T) {
 		t.Fatalf("page read: %v, want 3 eth_calls (account, one reserve, protect check) and nothing else", chain.methods)
 	}
 }
+
+// A confirmed receipt is not deleted because the log node later answers empty (it omitted the log, or the chain went back): it stays while the
+// main node's receipt still holds it.
+func TestRead_aConfirmedReceiptSurvivesAnEmptyReReadWhileTheMainNodeHasIt(t *testing.T) {
+	logChain, cfg := newHistoryChain(t, 300)
+	logChain.addReceipt(cfg.DeployBlock+3, 1, 1.2e18)
+	mainChain, _ := newHistoryChain(t, 300)
+	mainChain.logs, mainChain.logBlock = logChain.logs, logChain.logBlock
+	mainChain.txReceipts = map[string]string{logTx(logChain, 0): logChain.receiptJSON(0, false)}
+	reader := loan.NewReader(mainChain.client(), cfg)
+	idx := reader.EnableHistory(loan.HistoryOptions{LogNode: ethclient.NewClient(logChain.client())})
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := reader.Read(context.Background(), histBorrower); err != nil || len(v.Receipts) != 1 {
+		t.Fatalf("setup: err %v receipts %d", err, len(v.Receipts))
+	}
+	logChain.mu.Lock()
+	logChain.logs, logChain.logBlock = nil, nil
+	logChain.head = cfg.DeployBlock + 20
+	logChain.mu.Unlock()
+	mainChain.mu.Lock()
+	mainChain.head = cfg.DeployBlock + 20
+	mainChain.mu.Unlock()
+	_ = idx.Sync(context.Background())
+	v, err := reader.Read(context.Background(), histBorrower)
+	if err != nil || len(v.Receipts) != 1 {
+		t.Fatalf("err %v receipts %d, want the confirmed receipt kept", err, len(v.Receipts))
+	}
+}

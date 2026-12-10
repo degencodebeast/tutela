@@ -61,6 +61,9 @@ type Config struct {
 	// MaxQueries is the most log queries one pass may need. A node that would need more (a 10-block node asked to catch up thousands
 	// of blocks) is refused for that pass, not tried.
 	MaxQueries uint64
+	// DropOnRewind (a fork only) drops the logs above a main head that fell back by more than Overlap: a restarted fork. On Base a
+	// head that is behind is a lagging backend, so nothing is dropped.
+	DropOnRewind bool
 	// Overlap blocks before the cursor are read again each pass. A head that falls further back than this is a chain that
 	// went back (a restarted fork): the logs above it are dropped.
 	Overlap uint64
@@ -267,7 +270,8 @@ func (i *Index) syncOn(ctx context.Context, ns *nodeState) error {
 	end := exclusiveEnd(head, i.cfg.Margin)
 	i.mu.Lock()
 	// Only the MAIN node's head says the chain went back; a log node that lags or is stale never drops anything.
-	if mainEnd := exclusiveEnd(mainHead, i.cfg.Margin); mainEnd < i.next && i.next-mainEnd > i.cfg.Overlap {
+	if mainEnd := exclusiveEnd(mainHead, i.cfg.Margin); i.cfg.DropOnRewind && mainEnd < i.next && i.next-mainEnd > i.cfg.Overlap {
+		i.filled = false
 		i.dropFrom(mainEnd)
 		i.next = max(mainEnd, i.cfg.From)
 	}

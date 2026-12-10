@@ -1,9 +1,14 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ethereum/go-ethereum/ethclient"
 )
 
 // TUTELA_LOG_RANGE: unset gives the default (0 here means "the default"), a whole number above 0 is used, anything else is refused.
@@ -59,5 +64,32 @@ func TestLogPoll(t *testing.T) {
 		if (err != nil) != tc.wantErr || got != tc.want {
 			t.Errorf("%q: got %v, %v; want %v, error %v", tc.in, got, err, tc.want, tc.wantErr)
 		}
+	}
+}
+
+func chainStub(t *testing.T, id string) *ethclient.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID json.RawMessage `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":"` + id + `"}`))
+	}))
+	t.Cleanup(srv.Close)
+	c, err := ethclient.Dial(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestRequireSameChain(t *testing.T) {
+	main := chainStub(t, "0x2105")
+	if err := requireSameChain(t.Context(), chainStub(t, "0x2105"), main); err != nil {
+		t.Fatalf("same chain refused: %v", err)
+	}
+	if err := requireSameChain(t.Context(), chainStub(t, "0x1"), main); err == nil {
+		t.Fatal("a log node on another chain was accepted")
 	}
 }

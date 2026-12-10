@@ -17,6 +17,7 @@ import (
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/gap"
 	"tutela/backend/internal/loan"
+	"tutela/backend/internal/logindex"
 	"tutela/backend/internal/redact"
 	"tutela/backend/internal/server"
 	"tutela/backend/internal/weekend"
@@ -97,7 +98,17 @@ func main() {
 		if err != nil {
 			log.Fatalf("start failed: %v", err)
 		}
-		history := reader.EnableHistory(loan.HistoryOptions{LogNode: logNode, Range: rangeBlocks, Poll: poll, Logf: log.Printf})
+		if logNode != nil {
+			if err := requireSameChain(ctx, logNode, ethclient.NewClient(client)); err != nil {
+				log.Printf("log index: %v: the log node is not used", err)
+				logNode = nil
+			}
+		}
+		var hintNode logindex.Node
+		if logNode != nil {
+			hintNode = logNode
+		}
+		history := reader.EnableHistory(loan.HistoryOptions{LogNode: hintNode, Range: rangeBlocks, Poll: poll, Logf: log.Printf})
 		go history.Run(ctx)
 	}
 	addr := listenAddr()

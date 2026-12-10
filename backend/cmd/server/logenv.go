@@ -10,8 +10,6 @@ import (
 
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
-
-	"tutela/backend/internal/logindex"
 )
 
 // logRange reads TUTELA_LOG_RANGE: the widest log query in blocks. Unset gives 0, which means the default. A value that is
@@ -30,7 +28,7 @@ func logRange() (uint64, error) {
 
 // dialLogNode connects the optional log-only node (TUTELA_LOG_RPC_URL). It serves eth_getLogs and its own block number for the
 // log index and nothing else. Unset gives no node. The error never holds the address.
-func dialLogNode(ctx context.Context) (logindex.Node, error) {
+func dialLogNode(ctx context.Context) (*ethclient.Client, error) {
 	url := os.Getenv("TUTELA_LOG_RPC_URL")
 	if url == "" {
 		return nil, nil
@@ -54,4 +52,21 @@ func logPoll() (time.Duration, error) {
 		return 0, errors.New("TUTELA_LOG_POLL must be a duration from 250ms to 1m")
 	}
 	return d, nil
+}
+
+// requireSameChain refuses a log node that is on another chain than the main node: logs of the wrong chain must never count.
+// The error names no address.
+func requireSameChain(ctx context.Context, logNode, mainNode *ethclient.Client) error {
+	want, err := mainNode.ChainID(ctx)
+	if err != nil {
+		return errors.New("main node chain id unreadable")
+	}
+	got, err := logNode.ChainID(ctx)
+	if err != nil {
+		return errors.New("log node chain id unreadable")
+	}
+	if got.Cmp(want) != 0 {
+		return errors.New("log node is on another chain than the main node")
+	}
+	return nil
 }
