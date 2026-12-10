@@ -117,7 +117,8 @@ describe("pictures are not controls", () => {
     expect(html).not.toMatch(/role="(switch|checkbox|button)"/);
     expect(html).not.toMatch(/tabindex="0"/);
     const buttons = [...html.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]);
-    expect(buttons.filter((b) => !["Light", "Dark", "Check a loan"].includes(b ?? ""))).toEqual([]);
+    expect(buttons.filter((b) => !["", "Check a loan"].includes(b ?? ""))).toEqual([]);
+    expect([...html.matchAll(/<button type="button" class="t-theme-btn"/g)]).toHaveLength(2);
   });
   it("describes the hero picture as a sample illustration and hides the charts", async () => {
     const html = await page();
@@ -149,13 +150,14 @@ describe("motion", () => {
 });
 
 describe("header and footer", () => {
-  it("has the landing nav, Open app, the theme buttons and a footer with Terms and X", async () => {
+  it("has the landing nav, Open app, the theme button and a footer with Terms and X", async () => {
     const html = await page();
     const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
     for (const l of ["How it works", "Check a loan", "Verify"]) expect(header).toContain(`>${l}<`);
     expect(header).toMatch(/href="\/health"[^>]*>Open app</);
-    expect(header).toContain('aria-label="Color theme"');
-    expect(header).toContain('aria-pressed=');
+    // One in the row, and the same button inside the phone Menu (CSS shows one of the two).
+    expect([...header.matchAll(/data-testid="theme-button"/g)]).toHaveLength(2);
+    expect(header).toContain("Switch to dark mode");
     const footer = html.slice(html.indexOf("<footer"));
     expect(footer).toContain("Built on Base");
     expect(footer).toContain('href="/terms"');
@@ -169,7 +171,7 @@ describe("layout rules for the widths between phone and desktop", () => {
   });
   it("turns the header into the menu below 900 px", () => {
     const block = css.match(/@media \(max-width: 899\.98px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
-    expect(block).toMatch(/\.tl-nav, \.tl-themes\s*\{[^}]*display:\s*none/);
+    expect(block).toMatch(/\.tl-nav\s*\{[^}]*display:\s*none/);
     expect(block).toMatch(/\.tl-menu\s*\{[^}]*display:\s*block/);
   });
   it("lets the form shrink with its plate", () => {

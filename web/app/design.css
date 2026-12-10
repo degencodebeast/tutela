@@ -68,20 +68,7 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tutela .light-only { display: none; } :root:not([data-theme="light"]) .tutela .dark-only { display: block; } }
 :root[data-theme="dark"] .tutela .light-only { display: none; }
 :root[data-theme="dark"] .tutela .dark-only { display: block; }
-.t-header .tl-themes { display: flex; gap: 3px; padding: 3px; background: var(--slot); border-radius: 10px; flex: none; }
-.t-header .tl-tk { min-height: 44px; padding: 0 10px; border-radius: 7px; font: inherit; font-size: 13px; cursor: pointer; background: transparent; color: #B1B7C3; border: 1.5px solid #5B616E; font-weight: 600; box-shadow: none; }
-.tutela .t-header .tl-tk:focus { outline: 3px solid #4684FF; outline-offset: 2px; }
-/* The pressed look follows the applied theme in CSS, so it is right before any script runs (the same rules as the start page switch). */
-.t-header .tl-tk-light { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .t-header .tl-tk-light { background: transparent; color: #B1B7C3; border-color: #5B616E; font-weight: 600; box-shadow: none; }
-  :root:not([data-theme="light"]) .t-header .tl-tk-dark { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
-}
-:root[data-theme="dark"] .t-header .tl-tk-light { background: transparent; color: #B1B7C3; border-color: #5B616E; font-weight: 600; box-shadow: none; }
-:root[data-theme="dark"] .t-header .tl-tk-dark { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
-:root[data-theme="light"] .t-header .tl-tk-light { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
-:root[data-theme="light"] .t-header .tl-tk-dark { background: transparent; color: #B1B7C3; border-color: #5B616E; font-weight: 600; box-shadow: none; }
-/* The wallet chip, the Base mark and the Light and Dark switch sit together at the right of the top row; the nav takes the second row. */
+/* The Base mark, the theme button and the wallet sit together at the right of the top row; the nav takes the second row. */
 .t-head-right { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
 /* The site wallet in the header (design: "Connect wallet", or the short address in mono beside the Base label). The chip opens a menu. */
 .t-head-wallet { position: relative; display: flex; }
@@ -122,14 +109,11 @@
   .t-head-right { gap: 6px; }
   .t-chip { font-size: 12px; padding: 0 6px; }
   .t-connect { font-size: 13px; padding: 0 10px; }
-  .t-header .tl-tk { padding: 0 8px; font-size: 12px; }
   .t-base { padding: 6px 8px; }
   .t-base-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (max-width: 399.98px) {
   .t-logo { font-size: 22px; }
-  .t-header .tl-tk { padding: 0 6px; font-size: 12px; }
-  .t-header .tl-themes { gap: 2px; }
   .t-chip { padding: 7px 4px; }
 }
 /* At 359 px and below the Base mark leaves the top row so the name, the wallet chip and the switch stay on one line. */
@@ -414,3 +398,21 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
   .t-entry-btns { grid-area: btns; }
 }
 @media (max-width: 479.98px) { .t-tabs { max-width: 100%; flex-wrap: wrap; } .t-tabs button { flex: 1 1 auto; padding: 0 10px; } .t-panel { min-width: 0; } }
+
+/* The theme button (one 44 px button, start page and app header): the moon in light mode, the sun in dark mode. The icon and the name
+   follow the applied theme in CSS, so both are right before any script runs. */
+.t-theme-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; flex: none; padding: 0; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); color: var(--ink); cursor: pointer; }
+.t-theme-btn:focus-visible { outline: 3px solid #4684FF; outline-offset: 2px; }
+.t-theme-btn .t-when-dark { display: none; }
+.t-theme-btn .t-when-light, .t-theme-btn .t-when-dark { line-height: 0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .t-theme-btn .t-when-light { display: none; } :root:not([data-theme="light"]) .t-theme-btn .t-when-dark { display: inline; } }
+:root[data-theme="dark"] .t-theme-btn .t-when-light { display: none; }
+:root[data-theme="dark"] .t-theme-btn .t-when-dark { display: inline; }
+/* While the wallet is checked the header holds the button's place, never its words. */
+.t-head-wallet { --wallet-w: 148px; }
+.t-connect { min-width: var(--wallet-w); justify-content: center; }
+.t-wallet-wait { display: inline-block; width: var(--wallet-w); height: 44px; border: 2px dashed var(--edge); border-radius: 8px; opacity: 0.5; }
+@media (max-width: 719.98px) { .t-head-wallet { --wallet-w: 128px; } }
+.t-addr-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 4px; }
+.t-copy { min-height: 44px; padding: 0 12px; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.t-copy:focus-visible { outline: 3px solid #4684FF; outline-offset: 2px; }

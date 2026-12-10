@@ -2,7 +2,6 @@
 .tutela.tl-root { --pad: 56px; --gap: 107px; --h2: 60px; --ppad: 32px; --pgap: 20px; --wpad: 22px; --blue: #0000FF; overflow-x: hidden; -webkit-text-size-adjust: 100%; }
 .tl-root :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .tutela.tl-root a:focus-visible, .tutela.tl-root button:focus-visible, .tutela.tl-root input:focus-visible, .tutela.tl-root summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
-.tutela.tl-root .tl-tk:focus-visible { outline-color: #4684FF; outline-offset: 2px; }
 .tl-wrap { width: 100%; max-width: 1328px; margin: 0 auto; padding: 0 var(--pad); }
 .tl-sec { padding-top: var(--gap); }
 .tl-h2 { margin: 0; font-size: var(--h2); line-height: 1; font-weight: 900; letter-spacing: -0.03em; max-width: 16ch; }
@@ -16,18 +15,6 @@
 .tutela .tl-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 15px; font-weight: 700; text-decoration: none; color: var(--ink2); }
 .tutela .tl-nav a:hover { color: var(--ink); }
 .tl-headR { margin-left: auto; display: flex; align-items: center; gap: 12px; }
-.tl-themes { display: flex; gap: 4px; padding: 3px; background: var(--slot); border-radius: 10px; }
-.tl-tk { min-height: 44px; padding: 0 12px; border-radius: 7px; font: inherit; font-size: 14px; cursor: pointer; background: transparent; color: #B1B7C3; border: 1.5px solid #5B616E; font-weight: 600; box-shadow: none; }
-/* The pressed look follows the applied theme in CSS, so it is right before any script runs. */
-.tl-tk-light { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .tl-tk-light { background: transparent; color: #B1B7C3; border-color: #5B616E; font-weight: 600; box-shadow: none; }
-  :root:not([data-theme="light"]) .tl-tk-dark { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
-}
-:root[data-theme="dark"] .tl-tk-light { background: transparent; color: #B1B7C3; border-color: #5B616E; font-weight: 600; box-shadow: none; }
-:root[data-theme="dark"] .tl-tk-dark { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
-:root[data-theme="light"] .tl-tk-light { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
-:root[data-theme="light"] .tl-tk-dark { background: transparent; color: #B1B7C3; border-color: #5B616E; font-weight: 600; box-shadow: none; }
 .tutela a.tl-btn2s, .tl-menu > summary { display: grid; place-items: center; height: 44px; padding: 0 16px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font: inherit; font-size: 15px; font-weight: 800; text-decoration: none; box-shadow: 0 4px 0 var(--shadow); white-space: nowrap; cursor: pointer; }
 .tl-menu { display: none; position: relative; }
 .tl-menu > summary { list-style: none; }
@@ -201,9 +188,9 @@
 
 /* The header becomes the Menu below 900 px: the full row does not fit before that. */
 @media (max-width: 899.98px) {
-  .tl-nav, .tl-themes { display: none; }
+  .tl-nav { display: none; }
+  .tl-menuP .t-theme-btn { margin-top: 6px; }
   .tl-menu { display: block; }
-  .tl-menuP .tl-themes { display: flex; margin-top: 6px; }
 }
 
 /* 720 to 1023 px: one column for the blocks that need the width, tighter spacing, the two-plate row kept. */
@@ -277,4 +264,11 @@
   .tl-field { flex-wrap: wrap; }
   .tl-field input, .tl-field .tl-btn1 { flex: 1 1 100%; }
   .tl-us { margin-left: 0; flex-basis: 100%; }
+}
+
+/* A phone: the theme button moves into the Menu, so the name, Open app and Menu fit on one row. Above that, the Menu has none. */
+.tl-menuP .t-theme-btn { display: none; }
+@media (max-width: 419.98px) {
+  .tl-headR > .t-theme-btn { display: none; }
+  .tl-menuP .t-theme-btn { display: inline-grid; }
 }

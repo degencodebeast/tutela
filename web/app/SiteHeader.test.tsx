@@ -46,26 +46,32 @@ describe("SiteHeader", () => {
     expect(links.find((l) => l.label === "Your loan")?.href).toBe(`/loan/${addr}`);
   });
 
-  it("puts the wallet control, then the Base mark, then the Light and Dark switch in one group, all before the nav", () => {
+  it("puts the Base mark, then the one theme button, then the wallet at the far right, all before the nav", () => {
     const html = renderToStaticMarkup(<SiteHeader current={null} />);
-    const slot = html.indexOf('data-testid="header-wallet"');
     const base = html.indexOf('class="t-base"');
-    const theme = html.indexOf('class="tl-themes"');
-    expect(slot).toBeGreaterThan(0);
-    expect(base).toBeGreaterThan(slot);
+    const theme = html.indexOf('data-testid="theme-button"');
+    const slot = html.indexOf('data-testid="header-wallet"');
+    expect(base).toBeGreaterThan(0);
     expect(theme).toBeGreaterThan(base);
-    expect(theme).toBeLessThan(html.indexOf("<nav"));
-    expect(html).toMatch(/>Light<\/button>/);
-    expect(html).toMatch(/>Dark<\/button>/);
-    expect(html).not.toContain("t-theme");
+    expect(slot).toBeGreaterThan(theme);
+    expect(slot).toBeLessThan(html.indexOf("<nav"));
+    expect(html).not.toMatch(/>Light<\/button>|>Dark<\/button>|tl-themes/);
+    // Both names are in the page; CSS shows the one for the applied theme.
+    expect(html).toContain("Switch to dark mode");
+    expect(html).toContain("Switch to light mode");
+  });
+  it("holds the wallet's place before the wallet is known, never with Connect wallet", () => {
+    const html = renderToStaticMarkup(<SiteHeader current={null} />);
+    expect(html).toContain('data-testid="wallet-wait"');
+    expect(html).not.toContain("Connect wallet");
   });
 });
 
 describe("header rules in design.css", () => {
   const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
   const rule = (sel: string) => css.split("\n").find((l) => l.startsWith(sel + " {")) ?? "";
-  it("makes each key of the Light and Dark switch at least 44 px tall", () => {
-    expect(rule(".t-header .tl-tk")).toMatch(/min-height: 44px/);
+  it("makes the theme button 44 by 44 px", () => {
+    expect(rule(".t-theme-btn")).toMatch(/width: 44px; height: 44px/);
   });
   it("lines the header, the page and the footer up on one 1328 px column", () => {
     expect(rule(".t-header")).toMatch(/max-width: 1328px; margin: 0 auto/);

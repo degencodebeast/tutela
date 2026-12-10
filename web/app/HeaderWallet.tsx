@@ -9,7 +9,8 @@ import { useSiteWallet } from "./useSiteWallet";
 
 /**
  * The wallet at the right of the header, on every page that has the header: "Connect wallet", or the short address, which opens a menu
- * with Copy address, Change wallet and Disconnect (and Switch to Base on another network, which the header names). A disconnect ends the
+ * with Copy address, Change wallet, Switch to Base (on another network only, which the header names) and Disconnect. While the wallet
+ * is checked it holds a placeholder of the button's width, never "Connect wallet". A disconnect ends the
  * connection on this site only: a transaction already sent keeps its lock and its notice on the loan page, and the page keeps looking for
  * its result. `connectedOnly`: a page with nothing to do with a wallet (the 404) shows the chip of a connected wallet, and no button.
  */
@@ -68,7 +69,11 @@ export function HeaderWallet({ connectedOnly = false }: { connectedOnly?: boolea
   const wrong = account !== null && snap.chainId !== null && snap.chainId !== SITE_CHAIN_ID;
   return (
     <div className="t-head-wallet" data-testid="header-wallet" data-ready={snap.ready} data-wrong={wrong}>
-      {!snap.ready || (account === null && connectedOnly) ? null : account === null ? (
+      {!snap.ready ? (
+        connectedOnly ? null : (
+          <span className="t-wallet-wait" data-testid="wallet-wait" aria-hidden="true" />
+        )
+      ) : account === null && connectedOnly ? null : account === null ? (
         <ConnectWallet className="t-connect" buttonRef={connect} picker />
       ) : (
         <div className="t-menu-box" ref={m.box}>
@@ -90,17 +95,17 @@ export function HeaderWallet({ connectedOnly = false }: { connectedOnly?: boolea
           </button>
           {m.open ? (
             <div className="t-menu" role="menu" aria-label="Wallet" ref={m.menu} onKeyDown={m.onKeyDown}>
-              {wrong ? (
-                <button type="button" role="menuitem" tabIndex={-1} onClick={onSwitch}>
-                  Switch to Base
-                </button>
-              ) : null}
               <button type="button" role="menuitem" tabIndex={-1} onClick={() => onCopy(account)}>
                 Copy address
               </button>
               <button type="button" role="menuitem" tabIndex={-1} onClick={onChange}>
                 Change wallet
               </button>
+              {wrong ? (
+                <button type="button" role="menuitem" tabIndex={-1} onClick={onSwitch}>
+                  Switch to Base
+                </button>
+              ) : null}
               <button type="button" role="menuitem" tabIndex={-1} onClick={onDisconnect}>
                 Disconnect
               </button>

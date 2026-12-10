@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { HeaderWallet } from "./HeaderWallet";
-import { ThemeSegments } from "./ThemeSegments";
+import { ThemeButton } from "./ThemeButton";
 
 export type NavPage = "health" | "loan" | "borrow" | "judge";
 
 /**
- * The page header from the design: the name, then the site wallet (Connect wallet, or the chip with its menu), the Base mark and the Light
- * and Dark switch on the top row,
+ * The page header from the design: the name, then the Base mark, the theme button and the site wallet at the far right (Connect wallet,
+ * or the chip with its menu) on the top row,
  * then the four pages. Your loan needs an address: a page that knows the loan's address links to it, and every other
  * page links to /loan, which asks for one.
  */
@@ -23,13 +23,13 @@ export function SiteHeader({ current = null, loanAddress, walletConnectedOnly = 
         Tutela
       </Link>
       <div className="t-head-right">
-        <HeaderWallet connectedOnly={walletConnectedOnly} />
         <span className="t-base">
           <img className="light-only" src="/assets/base-square-blue.png" alt="" width={14} height={14} />
           <img className="dark-only" src="/assets/base-square-white.png" alt="" width={14} height={14} />
           <span className="t-base-word">Base</span>
         </span>
-        <ThemeSegments />
+        <ThemeButton />
+        <HeaderWallet connectedOnly={walletConnectedOnly} />
       </div>
       <nav className="t-nav" aria-label="Pages">
         {items.map((i) => (

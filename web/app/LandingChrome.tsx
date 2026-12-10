@@ -1,7 +1,7 @@
 import { footerLinks, US_LINE } from "@/lib/landing";
-import { ThemeSegments } from "./ThemeSegments";
+import { ThemeButton } from "./ThemeButton";
 
-/** The start page header from the design: the name, the three page anchors, the theme buttons and Open app; on a phone a Menu. */
+/** The start page header from the design: the name, the three page anchors, the theme button and Open app; on a phone a Menu. */
 export function LandingHeader() {
   return (
     <header className="tl-wrap tl-head">
@@ -14,7 +14,7 @@ export function LandingHeader() {
         <a href="#verify">Verify</a>
       </nav>
       <div className="tl-headR">
-        <ThemeSegments />
+        <ThemeButton />
         <a className="tl-btn2s" href="/health">
           Open app
         </a>
@@ -24,7 +24,7 @@ export function LandingHeader() {
             <a href="#how">How it works</a>
             <a href="#check">Check a loan</a>
             <a href="#verify">Verify</a>
-            <ThemeSegments />
+            <ThemeButton />
           </div>
         </details>
       </div>
