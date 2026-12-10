@@ -4,9 +4,12 @@ pragma solidity 0.8.30;
 import {TutelaGuard} from "../../src/TutelaGuard.sol";
 
 /// The keeper's size search (backend/internal/keeper/keeper.go, size) for forge tests, step by step with the same
-/// sizes: the call at the budget left (`left`); on a size cause (Oversell, SaleShort) the largest passing size among
-/// half, a quarter, ... of `uncut`, the plan's repay, none under the minimum repay, and a refusal that is not a size cause ends the search; then 75%, 70%, 80% of that
-/// size (those not under the minimum repay; the largest size itself when none is), the first that passes.
+/// sizes: the call at the budget left (`left`); on a size cause (Oversell, SaleShort) a binary search for the largest
+/// passing size between the plan's repay (`uncut`, refused) and 0 (nothing passes yet): the middle of the two, held to
+/// the minimum repay, until they are one minimum repay apart or MAX_SIZE_TRIES calls have run, a refusal that is not a
+/// size cause ending the search; then 75%, 70%, 80% of that size (those not under the minimum repay; the largest size
+/// itself when none is), the first that passes. keeper.go also stops the search after a wall-time budget (a slow node);
+/// a table row cannot say time, so this mirror has none.
 /// `tryAt` is the simulated call: a protect on a copy of the fork state (DeployCaps.t.sol), or a row of the shared table
 /// (KeeperSizeTable.t.sol). scripts/keeper-mirror.test.sh runs this and keeper.go on that table and fails when they
 /// send different sizes: a change of one needs the same change in the other and in the table.
@@ -14,7 +17,10 @@ abstract contract KeeperSizeMirror {
     /// The keeper's cut shares (keeper.go DefaultSettings, CutPercents), in the order it tries them.
     uint256[3] internal KEEPER_CUT_PERCENTS = [uint256(75), 70, 80];
 
-    /// Returns the size the keeper sends (0: none), the largest passing halving size (0: none) and the simulated tries.
+    /// keeper.go MaxSizeTries: the most simulations of the search after the first call.
+    uint256 internal constant MAX_SIZE_TRIES = 20;
+
+    /// Returns the size the keeper sends (0: none), the largest passing size of the search (0: none) and the simulated tries.
     function _keeperSizeWith(
         uint256 left,
         uint256 uncut,
@@ -28,14 +34,19 @@ abstract contract KeeperSizeMirror {
         tries = 1;
         if (ok) return (left, 0, tries);
         if (!_isSizeCause(refusal)) return (0, 0, tries);
-        for (uint256 size = uncut / 2; size >= minRepay; size /= 2) {
-            (bool passes, bytes4 why) = tryAt(size);
+        uint256 refusedAt = uncut;
+        for (uint256 t; t < MAX_SIZE_TRIES && refusedAt > minRepay; ++t) {
+            if (refusedAt - largest <= minRepay) break;
+            uint256 mid = (refusedAt + largest) / 2;
+            if (mid < minRepay) mid = minRepay;
+            (bool passes, bytes4 why) = tryAt(mid);
             ++tries;
             if (passes) {
-                largest = size;
-                break;
+                largest = mid;
+                continue;
             }
             if (!_isSizeCause(why)) return (0, 0, tries);
+            refusedAt = mid;
         }
         if (largest == 0) return (0, 0, tries);
         uint256[] memory cands = new uint256[](KEEPER_CUT_PERCENTS.length + 1);

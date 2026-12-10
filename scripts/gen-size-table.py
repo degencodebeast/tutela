@@ -15,7 +15,7 @@ import json
 import os
 import sys
 
-SEARCH = "halving"  # the keeper's rule in this tree; scripts/keeper-mirror.test.sh and gen-size-table.test.sh use it
+SEARCH = "bisect"  # the keeper's rule in this tree; scripts/keeper-mirror.test.sh and gen-size-table.test.sh use it
 MAX_TRIES = 20
 CUTS = (75, 70, 80)
 MIN = 5_000_000

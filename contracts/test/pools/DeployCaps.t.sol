@@ -162,7 +162,7 @@ contract DeployCapsForkTest is FloorFork, KeeperSizeMirror {
         (send, largest, tries) = _keeperSizeWith(cap, uncut, guard.MIN_REPAY(), _tryProtect);
         assertGt(send, 0, "the keeper finds a size that fills");
         console.log("  uncut fills", send == cap);
-        console.log("  largest passing size among the halvings (0: the uncut filled)", largest);
+        console.log("  largest passing size of the search (0: the uncut filled)", largest);
         console.log("  size the keeper sends", send);
         console.log("  share of the deployed cap, ppm", send * 1e6 / cap);
         console.log("  simulated tries", tries);
