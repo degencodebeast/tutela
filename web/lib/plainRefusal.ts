@@ -13,7 +13,7 @@ export const REFUSAL_WORDS: Record<string, string> = {
   StockOff: "The owner turned off this stock, so protect cannot run for it.",
   RepayBelowMinimum: "The repay would be too small to run.",
   HealthNotRaised: "A protect now would not raise your health factor.",
-  HealthStaysUnderOne: "A guard limit makes the repay too small, so Aave would refuse the withdrawal that goes with it.",
+  HealthStaysUnderOne: "A guard limit keeps the repay too small: after the sale your loan would be under 1.00, so Aave would refuse and protect cannot run.",
   ReservePaused: "Aave paused this stock, so protect cannot run now.",
   FeedTooOld: "The price of this stock is too old, so protect cannot run now.",
   UnknownReserve: "This is not a stock the guard supports.",

@@ -36,7 +36,7 @@ describe("plain words for a guard refusal", () => {
   });
   it("says what the contract does for the two checks that run inside the call", () => {
     expect(plainRefusal("Oversell(stockIn=2, maxStockIn=1)")).toBe("The sale price would be under the guard's price floor, so protect cannot run now.");
-    expect(plainRefusal("HealthStaysUnderOne(limit=1, healthFactor=0.99)")).toBe("A guard limit makes the repay too small, so Aave would refuse the withdrawal that goes with it.");
+    expect(plainRefusal("HealthStaysUnderOne(limit=1, healthFactor=0.99)")).toBe("A guard limit keeps the repay too small: after the sale your loan would be under 1.00, so Aave would refuse and protect cannot run.");
   });
   it("a refusal that contradicts the rule shown is spotted", () => {
     expect(contradictsRule("RuleOff()", true)).toBe(true);
