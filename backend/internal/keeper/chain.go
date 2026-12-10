@@ -24,8 +24,9 @@ type RuleEvent struct {
 	Borrower common.Address
 	Revoked  bool
 	// Block and Index name the log (0: unknown). The keeper applies a log read again in the overlap once.
-	Block uint64
-	Index uint
+	Block     uint64
+	Index     uint
+	BlockHash common.Hash // a log after a reorg has the same block number and index but another block hash
 }
 
 // LoanRead is one watched loan as read in the block's single batched call. Active is the guard's rule flag.

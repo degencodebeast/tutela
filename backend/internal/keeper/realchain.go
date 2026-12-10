@@ -71,8 +71,8 @@ type RealChain struct {
 
 	logClients []*rpc.Client // optional log-only nodes (see SetLogClients)
 	logMu      sync.Mutex
-	logGood    int
-	logSpan    uint64 // the most blocks one log query asks for after a node refused a range (0: no limit of its own)
+	logTimeout time.Duration // bound of one log query on one node (0: DefaultLogTimeout)
+	spans      map[*rpc.Client]*spanState
 
 	pinMu  sync.Mutex // guards pin and pinned; never held across a request
 	pin    uint64     // the nonce of a clearly refused send: the next Send uses it while the latest nonce is <= it (see nextNonce)
@@ -181,22 +181,6 @@ func (c *RealChain) DeployBlock() uint64 { return c.cfg.DeployBlock }
 // request goes to the main nodes only. A failed log query falls back to the main nodes.
 func (c *RealChain) SetLogClients(clients []*rpc.Client) { c.logClients = clients }
 
-// doLogs runs a log read on each log node in turn, then on the main nodes. It never changes the active main node.
-func (c *RealChain) doLogs(ctx context.Context, fn func(context.Context, *ethclient.Client) error) error {
-	for _, cl := range c.logClients {
-		cctx, cancel := context.WithTimeout(ctx, c.opTimeout)
-		err := fn(cctx, ethclient.NewClient(cl))
-		cancel()
-		if err == nil {
-			return nil
-		}
-		if ctx.Err() != nil {
-			return rpcerr.Safe(err)
-		}
-	}
-	return c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) error { return fn(ctx, e) })
-}
-
 // CheckLogRange asks each node that can serve logs one eth_getLogs query of rng blocks ending at its head (a log node first, then the
 // main node, then the backup) and says in one line per node, named by role and never by address, whether it cannot serve that range.
 // It changes nothing and never stops the process.
@@ -220,6 +204,18 @@ func (c *RealChain) CheckLogRange(ctx context.Context, rng uint64, logf func(str
 	for _, n := range nodes {
 		cctx, cancel := context.WithTimeout(ctx, c.opTimeout)
 		e := ethclient.NewClient(n.cl)
+		if n.role == "log" { // a log node on another chain must not count as a working one
+			id, idErr := e.ChainID(cctx)
+			switch {
+			case idErr != nil:
+				logf("log range check: the log node did not answer the chain check: %v", rpcerr.Safe(idErr))
+			case id.Cmp(c.chainID) != 0:
+				logf("log range check: the log node is on another chain (%s, not %s); it is not used", id, c.chainID)
+				c.dropLogClient(n.cl)
+				cancel()
+				continue
+			}
+		}
 		head, err := e.BlockNumber(cctx)
 		if err == nil {
 			from := c.cfg.DeployBlock
@@ -243,6 +239,21 @@ func (c *RealChain) CheckLogRange(ctx context.Context, rng uint64, logf func(str
 	}
 }
 
+// ErrLogBehind: every node that could answer the log query is far behind the head the keeper reads.
+var ErrLogBehind = errors.New("every log node is behind the main head")
+
+func (c *RealChain) dropLogClient(cl *rpc.Client) {
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	kept := c.logClients[:0:0]
+	for _, x := range c.logClients {
+		if x != cl {
+			kept = append(kept, x)
+		}
+	}
+	c.logClients = kept
+}
+
 // rpcAnswer gives the lower-case text of a JSON-RPC answer from a node; ok is false for a transport failure or an HTTP error
 // status (a 429 is an HTTP status: it is a back-off, never a range refusal). The text is read here because rpcerr.Safe hides it.
 func rpcAnswer(err error) (string, bool) {
@@ -261,14 +272,26 @@ func pastHead(err error) bool {
 	return ok && (strings.Contains(msg, "beyond") || strings.Contains(msg, "head block") || strings.Contains(msg, "after last block") || strings.Contains(msg, "not yet"))
 }
 
-// rangeLimit says whether a node's answer means "that block range is too large": a JSON-RPC answer that names the size of the
-// range or the number of results. Nodes word it differently. A bare "range" is not enough ("extends beyond" also says range).
+// rangeLimit says whether a node's answer means "that block range is too large": a JSON-RPC answer that names the size of the range or
+// the number of results. A rate limit, a quota and a past-head answer are other kinds and never match.
 func rangeLimit(err error) bool {
 	msg, ok := rpcAnswer(err)
 	if !ok || pastHead(err) {
 		return false
 	}
-	for _, w := range []string{"maximum block range", "max block range", "block range too", "range too", "too large", "too many", "limit", "exceed", "more than", "response size", "10000", "10,000", "-32701"} {
+	for _, w := range []string{"rate", "quota", "too many requests", "throttl", "capacity", "request limit", "daily"} {
+		if strings.Contains(msg, w) {
+			return false
+		}
+	}
+	size := false
+	for _, w := range []string{"large", "exceed", "limit", "max", "too "} {
+		size = size || strings.Contains(msg, w)
+	}
+	if strings.Contains(msg, "range") && size {
+		return true
+	}
+	for _, w := range []string{"more than 10000", "more than 10,000", "response size", "too many results", "too many logs", "-32701"} {
 		if strings.Contains(msg, w) {
 			return true
 		}
@@ -276,43 +299,81 @@ func rangeLimit(err error) bool {
 	return false
 }
 
-func (c *RealChain) span() uint64 {
+// spanOf is the most blocks one log query asks of node cl (MaxUint64: no limit of its own). Each node has its own: a refusal by one
+// node never changes what another is asked.
+func (c *RealChain) spanOf(cl *rpc.Client) uint64 {
 	c.logMu.Lock()
 	defer c.logMu.Unlock()
-	if c.logSpan == 0 {
-		return math.MaxUint64
+	if st := c.spans[cl]; st != nil && st.span != 0 {
+		return st.span
 	}
-	return c.logSpan
+	return math.MaxUint64
 }
 
-// shrink keeps a smaller range after a refusal; good counts the full-size queries since, and growBack lets the range double again after
-// enough of them, so one refusal never fixes a small range for ever (the range recovers to the configured size).
-func (c *RealChain) shrink(n uint64) {
+// shrink keeps a smaller range for cl after a refusal; grow counts the full-size queries since and doubles the range after growAfter
+// of them, so one refusal never fixes a small range for ever (it recovers to the size the keeper asks for).
+func (c *RealChain) shrink(cl *rpc.Client, n uint64) {
 	c.logMu.Lock()
 	defer c.logMu.Unlock()
-	c.logSpan, c.logGood = max(n, 1), 0
+	if c.spans == nil {
+		c.spans = map[*rpc.Client]*spanState{}
+	}
+	c.spans[cl] = &spanState{span: max(n, 1)}
 }
 
 const growAfter = 50
 
-func (c *RealChain) grow(full uint64) {
+func (c *RealChain) grow(cl *rpc.Client, full uint64) {
 	c.logMu.Lock()
 	defer c.logMu.Unlock()
-	if c.logSpan == 0 || full < c.logSpan {
-		return // not a query at the limit
+	st := c.spans[cl]
+	if st == nil || st.span == 0 || full < st.span {
+		return // no limit of its own, or not a query at the limit
 	}
-	if c.logGood++; c.logGood >= growAfter {
-		c.logGood = 0
-		if c.logSpan >= 1<<20 {
-			c.logSpan = 0
+	if st.good++; st.good >= growAfter {
+		st.good = 0
+		if st.span >= 1<<20 {
+			st.span = 0
 		} else {
-			c.logSpan *= 2
+			st.span *= 2
 		}
 	}
 }
 
-// RuleEvents reads the guard's rule logs in [from, to] from one node: the end is clamped to the head of THAT node, and a node
-// that refuses a range as too large is asked again with half of it (the smaller size is kept for the next scans). covered is the
+type spanState struct {
+	span uint64 // 0: no limit
+	good int
+}
+
+const (
+	// DefaultLogTimeout bounds one log query on one node (a whole log read is bounded by twice this).
+	DefaultLogTimeout = 5 * time.Second
+	// maxCatchUpQueries: a node whose range would need more queries than this to reach the head is skipped for the read, not tried.
+	maxCatchUpQueries = 1000
+	// logLagBlocks: a node this far or more behind the end the keeper asks for is behind, not at its head.
+	logLagBlocks = 50
+)
+
+var errSmallRange = errors.New("a node's log range is too small for this catch-up")
+
+// logNodes lists the nodes a log read may use, in order: the log nodes, then the main nodes starting at the active one. It reads the
+// active index and never changes it: a main node that only refuses logs must not move the reads and the sends to the backup.
+func (c *RealChain) logNodes() []*rpc.Client {
+	c.logMu.Lock()
+	out := append([]*rpc.Client(nil), c.logClients...)
+	c.logMu.Unlock()
+	c.mu.Lock()
+	first := c.active
+	c.mu.Unlock()
+	for i := range c.clients {
+		out = append(out, c.clients[(first+i)%len(c.clients)])
+	}
+	return out
+}
+
+// RuleEvents reads the guard's rule logs in [from, to] from the first node that answers: the end is clamped to the head of THAT node;
+// a node that refuses a range as too large is asked again with half of it (kept for that node only); a node far behind the end asked
+// for, or one whose range is too small for the catch-up, is passed over. Each node, and the whole read, has a time bound. covered is the
 // last block read; below from means the node has nothing at or above from.
 func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEvent, uint64, error) {
 	if from < c.cfg.DeployBlock { // a second floor: no log query goes below the guard's deploy block
@@ -321,55 +382,95 @@ func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEven
 	if to < from {
 		return nil, from - 1, nil
 	}
-	set, revoked := c.cfg.GuardABI.Events["RuleSet"], c.cfg.GuardABI.Events["Revoked"]
-	var out []RuleEvent
-	covered := from - 1
-	err := c.doLogs(ctx, func(ctx context.Context, e *ethclient.Client) error {
-		out, covered = nil, from-1
-		head, err := e.BlockNumber(ctx) // the head of this very node
-		if err != nil {
-			return err
-		}
-		end := min(to, head)
-		lowered := false
-		for from <= end {
-			hi := end
-			if sp := c.span(); hi-from >= sp {
-				hi = from + sp - 1
-			}
-			logs, err := e.FilterLogs(ctx, ethereum.FilterQuery{
-				FromBlock: new(big.Int).SetUint64(from), ToBlock: new(big.Int).SetUint64(hi),
-				Addresses: []common.Address{c.cfg.Guard}, Topics: [][]common.Hash{{set.ID, revoked.ID}},
-			})
-			if err != nil {
-				if hi > from && rangeLimit(err) {
-					c.shrink((hi - from + 1) / 2)
-					continue
-				}
-				if pastHead(err) && !lowered && head > from+3 {
-					// The node says the end is beyond its head (a lag of a few blocks): lower the end once and ask again. Never an
-					// empty answer, and the cursor moves only to what is read.
-					lowered, end = true, head-3
-					continue
-				}
-				return err
-			}
-			c.grow(hi - from + 1)
-			for _, l := range logs {
-				if len(l.Topics) < 2 {
-					return errors.New("a rule log has no borrower topic")
-				}
-				out = append(out, RuleEvent{Borrower: common.BytesToAddress(l.Topics[1].Bytes()), Revoked: l.Topics[0] == revoked.ID, Block: l.BlockNumber, Index: l.Index})
-			}
-			covered = hi
-			return nil // one answered range per call: the keeper asks again from covered + 1
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, from - 1, err
+	bound := c.logTimeout
+	if bound == 0 {
+		bound = DefaultLogTimeout
 	}
-	return out, covered, nil
+	ctx, stop := context.WithTimeout(ctx, 2*bound)
+	defer stop()
+	var lastErr error
+	behind, small, tried := 0, 0, 0
+	for _, cl := range c.logNodes() {
+		if ctx.Err() != nil {
+			break
+		}
+		tried++
+		nctx, cancel := context.WithTimeout(ctx, bound)
+		out, covered, err := c.ruleEventsOn(nctx, cl, from, to)
+		cancel()
+		switch {
+		case err == nil:
+			return out, covered, nil
+		case errors.Is(err, ErrLogBehind):
+			behind++
+		case errors.Is(err, errSmallRange):
+			small++
+		default:
+			lastErr = err
+		}
+	}
+	switch {
+	case lastErr != nil:
+		return nil, from - 1, rpcerr.Safe(lastErr)
+	case behind > 0 && behind+small == tried:
+		return nil, from - 1, ErrLogBehind
+	case small > 0 && small == tried:
+		return nil, from - 1, errSmallRange
+	}
+	return nil, from - 1, errors.New("no node answered the log query")
+}
+
+// ruleEventsOn is one range read on one node.
+func (c *RealChain) ruleEventsOn(ctx context.Context, cl *rpc.Client, from, to uint64) ([]RuleEvent, uint64, error) {
+	e := ethclient.NewClient(cl)
+	set, revoked := c.cfg.GuardABI.Events["RuleSet"], c.cfg.GuardABI.Events["Revoked"]
+	head, err := e.BlockNumber(ctx) // the head of this very node
+	if err != nil {
+		return nil, 0, err
+	}
+	if to > head && to-head > logLagBlocks {
+		return nil, 0, ErrLogBehind
+	}
+	end := min(to, head)
+	if end < from {
+		return nil, from - 1, nil
+	}
+	if sp := c.spanOf(cl); sp != math.MaxUint64 && (head-from+1)/sp > maxCatchUpQueries {
+		return nil, 0, errSmallRange
+	}
+	lowered := false
+	for {
+		hi := end
+		if sp := c.spanOf(cl); hi-from >= sp {
+			hi = from + sp - 1
+		}
+		logs, err := e.FilterLogs(ctx, ethereum.FilterQuery{
+			FromBlock: new(big.Int).SetUint64(from), ToBlock: new(big.Int).SetUint64(hi),
+			Addresses: []common.Address{c.cfg.Guard}, Topics: [][]common.Hash{{set.ID, revoked.ID}},
+		})
+		if err != nil {
+			if hi > from && rangeLimit(err) {
+				c.shrink(cl, (hi-from+1)/2)
+				continue
+			}
+			if pastHead(err) && !lowered && head > from+3 {
+				// The node says the end is beyond its head (a lag of a few blocks): lower the end once and ask again. Never an
+				// empty answer, and the cursor moves only to what is read.
+				lowered, end = true, head-3
+				continue
+			}
+			return nil, 0, err
+		}
+		c.grow(cl, hi-from+1)
+		out := make([]RuleEvent, 0, len(logs))
+		for _, l := range logs {
+			if len(l.Topics) < 2 {
+				return nil, 0, errors.New("a rule log has no borrower topic")
+			}
+			out = append(out, RuleEvent{Borrower: common.BytesToAddress(l.Topics[1].Bytes()), Revoked: l.Topics[0] == revoked.ID, Block: l.BlockNumber, Index: l.Index, BlockHash: l.BlockHash})
+		}
+		return out, hi, nil // one answered range per call: the keeper asks again from covered + 1
+	}
 }
 
 // Loans reads the account data and the rule of every borrower with Multicall3: one eth_call for up to 200 loans.

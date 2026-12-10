@@ -105,9 +105,9 @@ type Keeper struct {
 
 	scanned      uint64 // the last block the rule scan covered
 	lastScan     time.Time
-	scanDone     bool // the scan has reached the log node's head once since the start: only then is the set of rules complete
-	seen         map[ruleKey]bool
-	scanFailing  bool // the last scan failed: one log line and one alert for the episode
+	scanDone     bool               // the scan has reached the log node's head once since the start: only then is the set of rules complete
+	seen         map[ruleKey]uint64 // the logs read in the overlap, with their block number (to forget them later)
+	scanFailing  bool               // the last scan failed: one log line and one alert for the episode
 	scanErr      error
 	scanSince    time.Time
 	scanRetryAt  time.Time
@@ -156,7 +156,7 @@ func New(chain Chain, set Settings, alerts Alerter, heartbeat Heartbeater, logf 
 		logf = func(string, ...any) {}
 	}
 	return &Keeper{chain: chain, set: set, alerts: alerts, heartbeat: heartbeat, logf: logf, now: time.Now,
-		watched: map[common.Address]bool{}, seen: map[ruleKey]bool{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
+		watched: map[common.Address]bool{}, seen: map[ruleKey]uint64{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
 }
 
 // Status reports the keeper's view of one loan.
@@ -313,7 +313,7 @@ func (k *Keeper) alert(ctx context.Context, a Alert) {
 
 // ruleKey names one log by its block and index, so a log read again in the overlap is applied once.
 type ruleKey struct {
-	block uint64
+	hash  common.Hash // the block hash: after a reorg another log can have the same block number and index
 	index uint
 }
 
@@ -372,12 +372,12 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 			return err
 		}
 		for _, e := range events {
-			if e.Block != 0 {
-				key := ruleKey{e.Block, e.Index}
-				if k.seen[key] {
+			if e.BlockHash != (common.Hash{}) {
+				key := ruleKey{e.BlockHash, e.Index}
+				if _, again := k.seen[key]; again {
 					continue
 				}
-				k.seen[key] = true
+				k.seen[key] = e.Block
 			}
 			// A log is a hint. A RuleSet adds a loan to read; a Revoked removes nothing here: the cycle's ruleOf read on the main
 			// node says whether the rule is on, and handle drops a loan whose rule is off. A hinted Revoked never drops a loan whose
@@ -411,8 +411,8 @@ func (k *Keeper) prune() {
 	if k.scanned > k.set.ScanOverlap {
 		low = k.scanned - k.set.ScanOverlap
 	}
-	for key := range k.seen {
-		if key.block < low {
+	for key, block := range k.seen {
+		if block < low {
 			delete(k.seen, key)
 		}
 	}
@@ -436,9 +436,13 @@ func (k *Keeper) scanFailed(ctx context.Context, err error) {
 	k.scanRetryAt = now.Add(k.scanBackoff)
 	if !k.scanAlerted && (!k.scanDone || now.Sub(k.scanSince) >= k.set.LogAlertAfter) {
 		k.scanAlerted = true
-		text := "The keeper cannot read the guard's rule logs. This is not \"no rules\": new rules are not seen. It protects the loans it already knows and keeps trying."
+		why := "cannot read the guard's rule logs"
+		if errors.Is(err, ErrLogBehind) {
+			why = "reads rule logs only from nodes that are behind the main node"
+		}
+		text := fmt.Sprintf("The keeper %s. This is not \"no rules\": new rules are not seen. It protects the %d loan(s) it already knows and keeps trying.", why, len(k.watched))
 		if !k.scanDone {
-			text = "The keeper cannot read the guard's rule logs and has no complete rule scan. This is not \"no rules\": it knows no loan yet and protects none. It keeps trying."
+			text = fmt.Sprintf("The keeper %s and has no complete rule scan. This is not \"no rules\": it may not know every loan. It protects the %d it has found and keeps trying.", why, len(k.watched))
 		}
 		k.alert(ctx, Alert{Kind: AlertLogsDown, Text: text})
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -201,10 +202,7 @@ func TestLogErrorKinds_rangeRefusalShrinks_pastHeadLowersTheEnd_429IsAnError(t *
 	if err != nil || covered != 97 {
 		t.Fatalf("covered %d err %v, want the end lowered to 97", covered, err)
 	}
-	chain.logMu.Lock()
-	span := chain.logSpan
-	chain.logMu.Unlock()
-	if span != 0 {
+	if span := chain.spanOf(chain.clients[0]); span != math.MaxUint64 {
 		t.Errorf("a past-head answer shrank the range to %d", span)
 	}
 	// Always past head: an error, the cursor stays.
@@ -221,10 +219,7 @@ func TestLogErrorKinds_rangeRefusalShrinks_pastHeadLowersTheEnd_429IsAnError(t *
 	if _, covered, err := chain.RuleEvents(context.Background(), 11, 100); err == nil || covered >= 11 {
 		t.Errorf("covered %d err %v after a failing node", covered, err)
 	}
-	chain.logMu.Lock()
-	span = chain.logSpan
-	chain.logMu.Unlock()
-	if span != 0 {
+	if span := chain.spanOf(chain.clients[0]); span != math.MaxUint64 {
 		t.Errorf("a failing node shrank the range to %d", span)
 	}
 	if rangeLimit(errors.New("x")) || pastHead(errors.New("x")) {
@@ -235,11 +230,12 @@ func TestLogErrorKinds_rangeRefusalShrinks_pastHeadLowersTheEnd_429IsAnError(t *
 // A shrunk range recovers to the configured size after enough full-size queries.
 func TestLogRange_recoversAfterARefusal(t *testing.T) {
 	chain, _ := stubChain(t)
-	chain.shrink(10)
+	cl := chain.clients[0]
+	chain.shrink(cl, 10)
 	for range growAfter * 20 {
-		chain.grow(chain.span())
+		chain.grow(cl, chain.spanOf(cl))
 	}
-	if chain.span() <= 1000 {
-		t.Errorf("range still %d after many good queries", chain.span())
+	if chain.spanOf(cl) <= 1000 {
+		t.Errorf("range still %d after many good queries", chain.spanOf(cl))
 	}
 }

@@ -121,6 +121,9 @@ func (f *fakeChain) RuleEvents(_ context.Context, from, to uint64) ([]RuleEvent,
 	for n := from; n <= to; n++ {
 		for i, e := range f.events[n] {
 			e.Block, e.Index = n, uint(i)
+			if e.BlockHash == (common.Hash{}) {
+				e.BlockHash = common.BigToHash(new(big.Int).SetUint64(n))
+			}
 			out = append(out, e)
 		}
 	}
