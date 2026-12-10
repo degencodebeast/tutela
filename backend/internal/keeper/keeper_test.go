@@ -683,3 +683,30 @@ func TestCutPath_timeBudgetStopsTheSearch_sendsTheBestPassingShare(t *testing.T)
 		t.Fatalf("sent %+v, want a passing share", r.f.sent)
 	}
 }
+
+// The time budget stops the search only once a size has passed: with none passing yet, the search goes on to its try bound.
+func TestCutPath_timeBudgetDoesNotStopTheSearchBeforeAnySizePasses(t *testing.T) {
+	r := newRig(t)
+	r.k.set.SearchBudget = 40 * time.Millisecond
+	b := addr(41)
+	r.f.under(b)
+	br := r.f.borrower[b]
+	br.BudgetLeft = usdc(50_000_000)
+	r.f.borrower[b] = br
+	r.f.preview = func(common.Address, bool, *big.Int) (Plan, loan.SimResult) {
+		return Plan{Repay: usdc(50_000_000), Tip: big.NewInt(800_000)}, loan.SimResult{OK: true}
+	}
+	boundary := usdc(100)
+	r.f.simulate = func(_ common.Address, _ bool, max *big.Int) loan.SimResult {
+		time.Sleep(15 * time.Millisecond)
+		if max.Cmp(boundary) > 0 {
+			return refuse("Oversell", "Oversell(stockIn=1, maxStockIn=0)")
+		}
+		return loan.SimResult{OK: true}
+	}
+	r.tick(2)
+	t.Logf("sims %d sent %d", len(r.f.sims), len(r.f.sent))
+	if len(r.f.sent) != 1 {
+		t.Fatalf("sent %d calls after %d sims; want one: no passing size yet, so the budget must not stop the search", len(r.f.sent), len(r.f.sims))
+	}
+}

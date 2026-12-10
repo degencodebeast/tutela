@@ -67,12 +67,15 @@ type Heartbeater interface {
 
 // Keeper holds the keeper's memory: the watched loans and each loan's state.
 type Keeper struct {
-	chain     Chain
-	set       Settings
-	alerts    Alerter
-	heartbeat Heartbeater
-	logf      func(format string, args ...any)
-	now       func() time.Time
+	// planned is set in a cycle once one loan has a protect ready: the cycle sends only that one, so it sizes no other loan.
+	planned      bool
+	plannedFirst common.Address // the loan that is sent first
+	chain        Chain
+	set          Settings
+	alerts       Alerter
+	heartbeat    Heartbeater
+	logf         func(format string, args ...any)
+	now          func() time.Time
 
 	scanned      uint64 // the last block the rule scan covered
 	started      bool
@@ -184,7 +187,10 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	}
 	var plans []*sendPlan
 	var par *Params
-	for _, lr := range loans {
+	// One protect goes out per cycle, the one with the lowest health factor. Taking the loans in that order, the first plan
+	// found is the one to send, so the size searches of the others (up to a minute each on a slow node) are not run now.
+	k.planned = false
+	for _, lr := range lowestHealthFirst(loans) {
 		p, err := k.handle(ctx, head, lr, &par)
 		if err != nil {
 			k.logf("loan %s: read failed, trying again next block: %v", lr.Borrower.Hex(), err)
@@ -192,13 +198,30 @@ func (k *Keeper) Tick(ctx context.Context) error {
 		}
 		if p != nil {
 			plans = append(plans, p)
+			if !k.planned {
+				k.planned, k.plannedFirst = true, p.borrower
+			}
 		}
 	}
 	k.sendFirst(ctx, head, plans)
+	k.planned = false
 	k.logDecisions(head, loans)
 	k.lastHead, k.started = head.Number, true
 	k.healthy(ctx)
 	return nil
+}
+
+// lowestHealthFirst is the loans by ascending health factor; a loan whose read failed goes last. The input is not changed.
+func lowestHealthFirst(loans []LoanRead) []LoanRead {
+	out := append([]LoanRead(nil), loans...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if !a.ReadOK || a.HealthFactor == nil || !b.ReadOK || b.HealthFactor == nil {
+			return a.ReadOK && a.HealthFactor != nil && !(b.ReadOK && b.HealthFactor != nil)
+		}
+		return a.HealthFactor.Cmp(b.HealthFactor) < 0
+	})
+	return out
 }
 
 func (k *Keeper) readFailed(ctx context.Context, what string, err error) error {
@@ -423,6 +446,11 @@ var sizeCauses = map[string]bool{"Oversell": true, "SaleShort": true}
 // minimum tip. Only if that fails for size does it search for the largest passing size by simulation (eth_call) alone;
 // Send and Replace come after size returns.
 func (k *Keeper) size(ctx context.Context, head Head, s *loanState, b common.Address, br BorrowerRead, p *Params, left *big.Int, windowEnd uint64) (*sendPlan, error) {
+	if k.planned {
+		k.decide(b, outUnknown, "not sized this block: waits behind loan %s (one protect in flight per keeper account)", k.plannedFirst.Hex())
+		k.logf("loan %s: waits behind loan %s (one protect in flight per keeper account); its size is searched after that protect", b.Hex(), k.plannedFirst.Hex())
+		return nil, nil
+	}
 	plan, res, err := k.chain.Preview(ctx, b, false, left)
 	if err != nil {
 		return nil, err

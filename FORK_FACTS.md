@@ -508,7 +508,7 @@ fee at its deploy value, 10 bps (the owner can only lower it). (Stand-in)
   so a cap set at a thin moment would be lost for good); `scripts/check-cut-path.sh` checks before signing that the
   keeper still finds a slice for MSFTc and TSLAc (docs/deploy-mainnet.md).
 - The shares in that table are steps of the earlier search (a power of one half, times 75%); that search was coarse, so
-  the size it sent could be well under the largest that would fill. Ticket 49 replaces it with a bisection (below).
+  the size it sent could be well under the largest that would fill. The keeper now bisects instead (below).
 - In a falling market these sizes, not the calm caps, are the honest size of one protect. MSFTc is thin under the push:
   about 6,656 USDC per protect, so a large MSFTc loan needs many protects, each within the window budget and cooldown.
 - A cut call earns only the 0.1% share with no minimum tip (README, Keeper and tip).
@@ -543,6 +543,9 @@ the same fork state and asserts that the bisection sends at least its size. (Sta
   NVDAc). Twenty-four simulations at the worst time would take about 80 s, over the 60 s TWAP window, so `keeper.go`
   also stops the bisection after a wall time of 20 s (`SearchBudget`) and sends the best passing share found. At the
   mean time the bound of 24 calls takes about 11 s. (Stand-in)
+- One protect goes out per cycle (the loan with the lowest health factor), so a cycle takes the loans in that order and
+  sizes only until the first protect is ready: the other loans wait behind it and are sized in a later block. A long
+  search on one loan cannot use up the cycle's time before the send (`TestCycle_manyCutPathLoans_oneCycleBound_stillSendsOne`).
 - The share sent is 75% of the bisected largest, so a small move of the pool between the simulation and the mined send
   does not oversell it (the 70 to 80% margin is unchanged).
 
