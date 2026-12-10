@@ -43,7 +43,7 @@ describe("normal waits are a wait, never stuck or an error", () => {
   const when = new Date(1795651425 * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
   it("a cooldown wait says when the guard can act again", () => {
     const b = bannerFor(view({ status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1795651425 } }));
-    expect(b?.text).toBe(`The guard is waiting. It brought your loan to its target a short time ago, so it rests until ${when}. It can act again then.`);
+    expect(b?.text).toBe(`The guard repaid debt on your loan. It can act again at ${when}.`);
     expect(b?.actions).toEqual([]);
     expect(b?.text).not.toMatch(/stuck|error|failed/i);
   });
@@ -70,24 +70,24 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   });
   it("stopped from your wallet offers Turn it on again", () => {
     const b = bannerFor(view({ status: { kind: "stopped" }, allowanceLeft: "0" }));
-    expect(b?.text).toBe("The guard is stopped: its allowance on Aave is 0. Turn it on again or leave it off.");
+    expect(b?.text).toBe("The guard is stopped: its guard limit on Aave is 0. Turn it on again or leave it off.");
     expect(b?.actions).toEqual(["turnOnAgain", "leaveOff"]);
   });
   it("approvals removed names the old trigger and target and the default allowance after", () => {
     const b = bannerFor(view({ status: { kind: "approvalsRemoved" }, approvals: { giver: false, taker: true } }));
     expect(b?.text).toBe(
-      "The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.15 and target 1.25 stay. Allowance after: 10 NVDAc.",
+      "The guard cannot act: its Aave permissions were removed. Turn the guard off and on again to restore them. Trigger 1.15 and target 1.25 stay. Guard limit after: 10 NVDAc.",
     );
     expect(b?.actions).toEqual(["offAndOn"]);
   });
-  it("not enough stock offers Supply more or Change guarded stock", () => {
+  it("not enough stock offers Deposit more or Change guarded stock", () => {
     const b = bannerFor(view({ status: { kind: "notEnoughStock" } }));
-    expect(b?.text).toBe("The guard cannot act: not enough NVDAc left for the next rescue. Supply more NVDAc or choose another guarded stock.");
+    expect(b?.text).toBe("The guard cannot act: not enough NVDAc left for the next protect. Deposit more NVDAc or choose another guarded stock.");
     expect(b?.actions).toEqual(["supplyMore", "changeStock"]);
   });
   it("allowance too low is the only status that offers Top up", () => {
     const b = bannerFor(view({ status: { kind: "allowanceTooLow" }, allowanceLeft: "500000000", minSlice: "2617949000" }));
-    expect(b?.text).toBe("The guard cannot act: its allowance (5 NVDAc) is below one minimum slice (26.17949 NVDAc). Top it up so it can act again.");
+    expect(b?.text).toBe("The guard cannot act: its guard limit (5 NVDAc) is below the smallest sale (26.17949 NVDAc). Raise it so it can act again.");
     expect(b?.actions).toEqual(["topUp"]);
     for (const kind of ["on", "off", "stopped", "approvalsRemoved", "notEnoughStock", "stockPaused", "pricesTooOld", "stuck"]) {
       expect(bannerFor(view({ status: { kind } }))?.actions ?? []).not.toContain("topUp");
@@ -140,7 +140,7 @@ describe("plateFor", () => {
     const k = (kind: string) => plateFor(view({ healthFactorWad: "1300000000000000000", status: { kind } }));
     expect(k("approvalsRemoved")).toEqual({ tone: "near", word: "Guard cannot act" });
     expect(k("notEnoughStock")).toEqual({ tone: "near", word: "Not enough stock" });
-    expect(k("allowanceTooLow")).toEqual({ tone: "near", word: "Allowance too low" });
+    expect(k("allowanceTooLow")).toEqual({ tone: "near", word: "Guard limit too low" });
     expect(k("stopped")).toEqual({ tone: "stopped", word: "Guard stopped" });
     expect(k("stockPaused")).toEqual({ tone: "stopped", word: "Stock paused" });
     expect(k("pricesTooOld")).toEqual({ tone: "stopped", word: "Prices too old" });
@@ -161,11 +161,11 @@ describe("allowance nearly used banner", () => {
   const need = 261_068_190n;
   it("says under 0.0001 for a guard limit that rounds to nothing, never 0", () => {
     const b = bannerFor(view({ allowanceLeft: "3000" }), need);
-    expect(b?.text).toContain("Allowance left: under 0.0001 NVDAc.");
+    expect(b?.text).toContain("Guard limit left: under 0.0001 NVDAc.");
   });
   it("shows when the guard is on and the allowance left is below the estimated stock one protect sells", () => {
     const b = bannerFor(view({ allowanceLeft: "150000000" }), need);
-    expect(b?.text).toBe("Allowance left: 1.5 NVDAc. One protect needs about 2.6107 NVDAc.");
+    expect(b?.text).toBe("Guard limit left: 1.5 NVDAc. One protect needs about 2.6107 NVDAc.");
     expect(b?.actions).toEqual(["topUpAllowance"]);
   });
   it("stays away when the allowance covers the estimate, when there is no estimate, or in another status", () => {
@@ -223,12 +223,12 @@ describe("cannotAct from the server: the page never reads the stuck reason text"
     expect(switchState(v)).toBe("neither");
     expect(guardWord(v)).toBe("Guard cannot act");
     expect(bannerFor(v)?.actions).toEqual(["topUp"]);
-    expect(bannerFor(v)?.text).toBe("The guard cannot act: the loan is below 1 and the allowance limits this protect. Top up the allowance.");
+    expect(bannerFor(v)?.text).toBe("The guard cannot act: the loan is below 1 and the guard limit is too low for this protect. Raise the guard limit.");
   });
   it("cannotAct stock offers Supply more", () => {
     const v = stuckWith("stock");
     expect(switchState(v)).toBe("neither");
-    expect(bannerFor(v)).toMatchObject({ actions: ["supplyMore"], text: "The guard cannot act: the loan is below 1 and the NVDAc supplied limits this protect. Supply more NVDAc." });
+    expect(bannerFor(v)).toMatchObject({ actions: ["supplyMore"], text: "The guard cannot act: the loan is below 1 and the NVDAc deposited limits this protect. Deposit more NVDAc." });
   });
   it("the reason text alone changes nothing; a missing or unknown field behaves as before", () => {
     for (const v of [stuckWith(undefined, "Loan is below 1. The allowance limits this protect, so it cannot bring the loan back; the guard cannot act."), stuckWith("bogus")]) {
@@ -415,7 +415,7 @@ describe("stock turned off for good", () => {
 
 describe("flow messages never contradict the guard state", () => {
   const kinds = ["setup", "topUp", "changeRule", "turnOff", "restart"] as const;
-  const texts = { setup: "The guard is on.", topUp: "The allowance is now 5 NVDAc.", changeRule: "The rule is now trigger 1.20, target 1.25.", turnOff: "The guard is off.", restart: "The guard is off. Review the form and turn it on again." };
+  const texts = { setup: "The guard is on.", topUp: "The guard limit is now 5 NVDAc.", changeRule: "The rule is now trigger 1.20, target 1.25.", turnOff: "The guard is off.", restart: "The guard is off. Review the form and turn it on again." };
   const reasons = REASONS.map(([r, c]) => [r, c] as const);
   for (const status of STATUSES) {
     for (const [reason, cannotAct] of reasons) {

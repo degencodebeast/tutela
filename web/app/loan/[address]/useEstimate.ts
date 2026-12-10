@@ -34,7 +34,7 @@ export function useEstimate(address: string, reserveId: number, trigger: number,
     };
   }, [address, reserveId, trigger, target, allowance, key, enabled]);
   // No valid allowance typed: nothing to ask. The limit line beside it says what is needed.
-  if (enabled && allowance === null) return { kind: "none", reason: "enter an allowance above 0 to see it" };
+  if (enabled && allowance === null) return { kind: "none", reason: "enter a guard limit above 0 to see it" };
   return read !== null && read.key === key ? read.state : { kind: "reading" };
 }
 

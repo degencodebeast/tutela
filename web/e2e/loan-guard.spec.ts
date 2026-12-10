@@ -117,11 +117,11 @@ test("the loan has no rule: Guard off, the trigger warning, and setup needs the 
   expect(await page.locator("#target").getAttribute("max")).toBe(String(maxTarget));
   // The sentence states the limit from the rule: trigger, the most stock sold (the allowance), target.
   await expect(page.getByTestId("rule-statement")).toHaveText(
-    "If your loan falls to 1.12, the guard repays part of your loan, sells at most 10 NVDAc, and returns you to about 1.25.",
+    "If your health factor drops to 1.12, the guard repays part of your loan, sells at most 10 NVDAc, and brings your health factor to about 1.25.",
   );
   await expect(page.getByText("limit", { exact: true })).toBeVisible();
   // Not connected: the start button says why it cannot run.
-  await expect(page.getByRole("button", { name: "Connect your wallet to turn the guard on" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Connect wallet to start" })).toBeDisabled();
   await connectWallet(page);
   await expect(page.getByRole("button", { name: "Turn guard on" })).toBeDisabled();
   await expect(page.getByText("Tick the box above to continue.")).toBeVisible();
@@ -149,8 +149,8 @@ test("setup takes two signatures and one transaction; an allowance under one sli
   await expect(page.getByTestId("plate-stock")).toHaveText("NVDAc", { timeout: 20_000 });
   await expect(page.getByTestId("plate-allowance")).toHaveText("0.01 NVDAc", { timeout: 20_000 });
   // Fork case 3: allowance below one minimum slice.
-  await expect(page.getByTestId("guard-plate")).toHaveText("Allowance too low", { timeout: 20_000 });
-  await expect(page.getByTestId("guard-banner")).toContainText("The guard cannot act: its allowance (0.01 NVDAc) is below one minimum slice (", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-plate")).toHaveText("Guard limit too low", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-banner")).toContainText("The guard cannot act: its guard limit (0.01 NVDAc) is below the smallest sale (", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByRole("button", { name: "On", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: "Off", exact: true })).toHaveAttribute("aria-pressed", "false");
@@ -164,10 +164,10 @@ test("setup takes two signatures and one transaction; an allowance under one sli
 test("top-up takes one signature and one transaction and the status becomes Guard on", async ({ page }) => {
   await openLoan(page);
   await connectWallet(page);
-  await page.getByTestId("guard-banner").getByRole("button", { name: "Top up" }).click();
+  await page.getByTestId("guard-banner").getByRole("button", { name: "Raise limit" }).click();
   await expect(page.locator("#topup")).toHaveValue("10");
-  await page.getByRole("region", { name: "Top up the allowance" }).getByRole("button", { name: "Top up" }).click();
-  await expect(page.getByTestId("guard-message")).toHaveText("The allowance is now 10 NVDAc.", { timeout: 20_000 });
+  await page.getByRole("region", { name: "Raise the guard limit" }).getByRole("button", { name: "Raise limit" }).click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard limit is now 10 NVDAc.", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard on", { timeout: 20_000 });
   await expect(page.getByTestId("guard-banner")).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByTestId("plate-allowance")).toHaveText("10 NVDAc", { timeout: 20_000 });
@@ -318,16 +318,16 @@ test("fork case 1: approvals removed shows its own status and Turn off and on ag
   await expect(page.getByTestId("guard-plate")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByTestId("guard-banner")).toContainText(
-    "The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Allowance after: 10 NVDAc.",
+    "The guard cannot act: its Aave permissions were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Guard limit after: 10 NVDAc.",
   );
-  await page.getByRole("button", { name: "Turn off and on again" }).click();
+  await page.getByRole("button", { name: "Restore guard" }).click();
   await page.getByRole("button", { name: "Turn guard off" }).click();
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is off. Review the form and turn it on again.", { timeout: 20_000 });
   // The old trigger and target are filled in and the allowance is back to the default.
   await expect(page.getByTestId("trigger-value")).toHaveText("1.20");
   await expect(page.getByTestId("target-value")).toHaveText("1.25");
   await expect(page.locator("#allowance")).toHaveValue("10");
-  await expect(page.getByText("Allowance resets to the default")).toBeVisible();
+  await expect(page.getByText("Guard limit resets to the default")).toBeVisible();
   await runSetup(page, null);
   await expect(page.getByTestId("guard-word")).toHaveText("Guard on", { timeout: 20_000 });
   await keepHashes(page);
@@ -340,9 +340,9 @@ test("fork case 1b: the Taker approval removed alone says the guard cannot act a
   await connectWallet(page);
   await expect(page.getByTestId("guard-plate")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByTestId("guard-banner")).toContainText(
-    "The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Allowance after: 10 NVDAc.",
+    "The guard cannot act: its Aave permissions were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Guard limit after: 10 NVDAc.",
   );
-  await page.getByRole("button", { name: "Turn off and on again" }).click();
+  await page.getByRole("button", { name: "Restore guard" }).click();
   await page.getByRole("button", { name: "Turn guard off" }).click();
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is off. Review the form and turn it on again.", { timeout: 20_000 });
   await runSetup(page, null);
@@ -350,7 +350,7 @@ test("fork case 1b: the Taker approval removed alone says the guard cannot act a
   await keepHashes(page);
 });
 
-test("fork case 2: stock below one minimum slice shows Not enough stock, with Supply more and Change guarded stock", async ({ page }) => {
+test("fork case 2: stock below one minimum slice shows Not enough stock, with Deposit more and Change guarded stock", async ({ page }) => {
   await prepareSecondStock();
   await openLoan(page);
   await connectWallet(page);
@@ -363,10 +363,10 @@ test("fork case 2: stock below one minimum slice shows Not enough stock, with Su
   await expect(page.getByTestId("guard-plate")).toHaveText("Not enough stock", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard cannot act", { timeout: 20_000 });
   const banner = page.getByTestId("guard-banner");
-  await expect(banner).toContainText("The guard cannot act: not enough AAPLc left for the next rescue. Supply more AAPLc or choose another guarded stock.", { timeout: 20_000 });
-  await expect(banner.getByRole("button", { name: "Supply more AAPLc" })).toBeVisible({ timeout: 20_000 });
+  await expect(banner).toContainText("The guard cannot act: not enough AAPLc left for the next protect. Deposit more AAPLc or choose another guarded stock.", { timeout: 20_000 });
+  await expect(banner.getByRole("button", { name: "Deposit more AAPLc" })).toBeVisible({ timeout: 20_000 });
   await expect(banner.getByRole("button", { name: "Change guarded stock" })).toBeVisible({ timeout: 20_000 });
-  await expect(banner.getByRole("button", { name: "Top up" })).toHaveCount(0, { timeout: 20_000 });
+  await expect(banner.getByRole("button", { name: "Raise limit" })).toHaveCount(0, { timeout: 20_000 });
   await keepHashes(page);
 });
 
@@ -508,7 +508,7 @@ test("error states: wallet rejected, transaction failed, wrong network", async (
   await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
   await expect(page.getByTestId("wrong-network")).toHaveText("Switch your wallet to Base.");
   await page.getByLabel(CONSENT).check();
-  await expect(page.getByRole("button", { name: "Connect your wallet to turn the guard on" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Connect wallet to start" })).toBeDisabled();
 });
 
 test("withdraw is blocked under 1.4 and allowed above; repay lifts the health factor", async ({ page }) => {

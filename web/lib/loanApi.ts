@@ -58,7 +58,7 @@ export type HistoryState = "complete" | "reading";
 
 export type LoanView =
   | { kind: "noLoan"; address: string; mode: string; history: HistoryState; liquidation: Liquidation | null; protectCheck: ProtectCheck }
-  /** No debt, stock still supplied: a loan repaid in full, before the withdraw. */
+  /** No debt, stock still deposited: a loan repaid in full, before the withdraw. */
   | { kind: "noDebt"; address: string; mode: string; history: HistoryState; receipts: Receipt[]; liquidation: Liquidation | null; protectCheck: ProtectCheck }
   | { kind: "loan"; address: string; mode: string; history: HistoryState; healthFactor: string; receipts: Receipt[]; liquidation: Liquidation | null; protectCheck: ProtectCheck };
 

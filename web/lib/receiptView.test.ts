@@ -34,16 +34,16 @@ describe("receiptRows", () => {
       Repaid: "439.64 USDC",
       "Stock withdrawn": "3.10 NVDAc",
       "Stock sold": "2.9954 NVDAc",
-      "Stock resupplied": "0.1046 NVDAc",
+      "Stock returned": "0.1046 NVDAc",
       "USDC received": "448.87 USDC",
-      "Oracle price": "150.25 USDC per NVDAc",
-      "TWAP price": "149.75 USDC per NVDAc",
-      "Floor price": "146.50 USDC per NVDAc",
+      "Aave price": "150.25 USDC per NVDAc",
+      "Average pool price": "149.75 USDC per NVDAc",
+      "Minimum sale price": "146.50 USDC per NVDAc",
       Fee: "0.44 USDC",
       Tip: "8.79 USDC",
       "Health factor before": "1.09",
       "Health factor after": "1.23",
-      Caller: "0x00000000000000000000000000000000000Ca11e",
+      "Run by": "0x00000000000000000000000000000000000Ca11e",
     });
   });
   it("has fifteen rows, one per field of spec 4.4", () => {
@@ -52,8 +52,8 @@ describe("receiptRows", () => {
   it("after a refused resupply (nothing resupplied), shows the unsold rest as sent to the borrower's wallet", () => {
     const fallback = receiptRows({ ...receipt, stockResupplied: 0n });
     expect(fallback).toHaveLength(16);
-    const at = fallback.findIndex((r) => r.label === "Stock resupplied");
-    expect(fallback[at]).toEqual({ label: "Stock resupplied", value: "0.00 NVDAc" });
+    const at = fallback.findIndex((r) => r.label === "Stock returned");
+    expect(fallback[at]).toEqual({ label: "Stock returned", value: "0.00 NVDAc" });
     expect(fallback[at + 1]).toEqual({ label: "Unsold stock sent to the borrower's wallet", value: "0.1046 NVDAc" });
   });
   it("after a donation (stock a stranger sent to the guard is resupplied too), shows no wallet row and nothing negative", () => {

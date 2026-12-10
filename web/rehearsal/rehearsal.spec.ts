@@ -173,7 +173,7 @@ test("2 health page to loan page; setup with the consent box and the estimate se
   await expect(page.getByTestId("guard-word")).toHaveText("Guard off", { timeout: 30_000 });
   await expect(page.getByTestId("trigger-warning")).toHaveCount(0);
   await expect(page.getByTestId("setup-estimate")).toHaveText(
-    /^Estimate: if your loan falls to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and returns you to about 1\.\d\d\. Aave's health math and a pool quote give this estimate; the real protect reads live prices\.$/,
+    /^Estimate: if your health factor drops to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and brings your health factor to about 1\.\d\d\. Aave's health math and a pool quote give this estimate; the real protect reads live prices\.$/,
     { timeout: 60_000 },
   );
   await connectWallet(page, l1);
@@ -289,7 +289,7 @@ test("6 repay and withdraw to zero debt, from the loan page", async ({ page }) =
   // The chain is the truth, and the page must say it too: the repay line stays, the page says "No debt", and the Withdraw tab is still there.
   await expect.poll(() => chain<{ borrowCount: string }>("account", "-borrower", l1).borrowCount, { timeout: 60_000, message: "the debt is repaid" }).toBe("0");
   await expect(page.getByTestId("money-message")).toContainText("Repay done", { timeout: 60_000 });
-  await expect(page.getByTestId("no-debt")).toHaveText("No debt. Your stock is still supplied: you can withdraw it in the Withdraw tab below.");
+  await expect(page.getByTestId("no-debt")).toHaveText("No debt. Your stock is still deposited: you can withdraw it in the Withdraw tab below.");
   await expect(page.getByTestId("health-factor")).toHaveText("No debt");
   await expect(page.locator("body")).not.toContainText("would revert");
   await expect(page.getByRole("tab", { name: "Withdraw" })).toBeVisible();

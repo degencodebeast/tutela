@@ -35,8 +35,14 @@ describe("SetupForm estimate", () => {
     const out = await form({ kind: "ok", symbol: "NVDAc", priceAtTrigger: "150.00", repayUsdc: "439.64", stockSold: "2.99540000", healthFactorAfter: "1.31" });
     expect(out).toContain("sells at most 7.5 NVDAc");
     expect(out).toContain('data-testid="setup-estimate"');
-    expect(out).toContain("Estimate: if your loan falls to 1.18, the guard sells up to 2.9954 NVDAc and returns you to about 1.31.");
+    expect(out).toContain("Estimate: if your health factor drops to 1.18, the guard sells up to 2.9954 NVDAc and brings your health factor to about 1.31.");
     expect(out).toContain(">estimate<");
+  });
+  it("names the limit the guard limit, with plain help", async () => {
+    const out = await form({ kind: "reading" });
+    expect(out).toContain(">Guard limit</label>");
+    expect(out).toContain("The most stock the guard may withdraw in total. You can raise it later.");
+    expect(out).not.toContain("Allowance");
   });
   it("says why there is no estimate", async () => {
     const out = await form({ kind: "none", reason: "this address has no loan" });

@@ -164,7 +164,7 @@ export function SetupForm({
           onChange={(next) => onDraft({ ...draft, ...next })}
         />
         <div className="t-field">
-          <label htmlFor="allowance">Allowance</label>
+          <label htmlFor="allowance">Guard limit</label>
           <div className="t-input">
             <input
               id="allowance"
@@ -179,7 +179,7 @@ export function SetupForm({
               Enter an amount above 0 with at most {stock?.decimals ?? 8} decimals.
             </span>
           ) : null}
-          <span className="help">The most guarded stock the guard may withdraw in total. You can top it up.</span>
+          <span className="help">The most stock the guard may withdraw in total. You can raise it later.</span>
         </div>
         {!rule.ok ? (
           <p className="t-warn" role="alert">

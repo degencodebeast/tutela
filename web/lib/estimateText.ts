@@ -37,13 +37,13 @@ function trimmed(decimal: string): string {
 export function estimateSentence(state: EstimateState, triggerHundredths: number): string {
   switch (state.kind) {
     case "reading":
-      return "Reading the estimate.";
+      return "Loading the estimate.";
     case "error":
       return "The estimate could not be read right now. Your limit above still holds.";
     case "none":
       return `No estimate: ${state.reason}.`;
     case "ok":
-      return `Estimate: if your loan falls to ${formatHundredths(triggerHundredths)}, the guard sells up to ${trimmed(state.stockSold)} ${state.symbol} and returns you to about ${state.healthFactorAfter}. Aave's health math and a pool quote give this estimate; the real protect reads live prices.`;
+      return `Estimate: if your health factor drops to ${formatHundredths(triggerHundredths)}, the guard sells up to ${trimmed(state.stockSold)} ${state.symbol} and brings your health factor to about ${state.healthFactorAfter}. It uses current Aave and pool prices; live prices may differ.`;
     default: {
       const _exhaustive: never = state;
       return _exhaustive;

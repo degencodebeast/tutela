@@ -100,11 +100,11 @@ describe("the rule line and the actions of a guard that is on", () => {
     hasLoan: true, debtUnits: 5_000_000n, healthFactor: "1.25", healthFactorWad: 1_250_000_000_000_000_000n, status: { kind: "on" },
     rule: { active: true, trigger: "1.15", target: "1.25", stockReserveId: 5, stockSymbol: "NVDAc" }, allowanceLeft: 1_000_000_000n,
   });
-  it("names the limit as the guard limit, and offers Top up guard limit and Repay or withdraw", async () => {
+  it("names the limit as the guard limit, and offers Raise guard limit and Repay or withdraw", async () => {
     const out = await html(<GuardPanel view={on} suffix="0x" limitsText="" feePercent="0.1" />);
     expect(out).toContain("Guard limit left");
     expect(out).not.toContain("Allowance left");
-    expect(out).toContain("Top up guard limit");
+    expect(out).toContain("Raise guard limit");
     expect(out).toContain("Repay or withdraw");
   });
 });
@@ -146,10 +146,10 @@ describe("the allowance nearly used banner", () => {
     allowanceLeft: 150_000_000n,
   });
   const ok = { kind: "ok", symbol: "NVDAc", priceAtTrigger: "172.50", repayUsdc: "461.95", stockSold: "2.61068190", healthFactorAfter: "1.25" };
-  it("shows the amounts and a Top up allowance button when the estimate is above the allowance", async () => {
+  it("shows the amounts and a Raise guard limit button when the estimate is above the allowance", async () => {
     estimateNow.value = ok;
     const out = await html(<GuardPanel view={on} suffix="0x" limitsText="" feePercent="0.1" />);
-    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*Allowance left: 1\.5 NVDAc\. One protect needs about 2\.6777 NVDAc\.[\s\S]*Top up allowance/);
+    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*Guard limit left: 1\.5 NVDAc\. One protect needs about 2\.6777 NVDAc\.[\s\S]*Raise guard limit/);
   });
   it("shows no banner when the allowance covers the estimate, or while the estimate is read", async () => {
     estimateNow.value = ok;

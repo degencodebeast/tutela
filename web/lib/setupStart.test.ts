@@ -8,7 +8,7 @@ describe("setupStart: the button that starts guard setup", () => {
     expect(setupStart({ hasLoan: true, holdings: 1, walletReady: true })).toEqual({ canStart: true, label: "Turn guard on" });
   });
   it("asks for the wallet first", () => {
-    expect(setupStart({ hasLoan: true, holdings: holdings.length, walletReady: false })).toEqual({ canStart: false, label: "Connect your wallet to turn the guard on" });
+    expect(setupStart({ hasLoan: true, holdings: holdings.length, walletReady: false })).toEqual({ canStart: false, label: "Connect wallet to start" });
   });
   it("is off with no debt, whatever the wallet: there is nothing for the guard to protect", () => {
     expect(setupStart({ hasLoan: false, holdings: 1, walletReady: true })).toEqual({ canStart: false, label: "No debt: the guard has nothing to protect" });

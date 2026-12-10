@@ -72,7 +72,7 @@ describe("the guard switch beside the banner and the plate", () => {
     expect(pressed(out)).toEqual({ on: "false", off: "false" });
     expect(word(out)).toBe("Guard cannot act");
     expect(out).toContain("The guard cannot act: the loan is below 1");
-    expect(out).toContain("Top up");
+    expect(out).toContain("Raise limit");
   });
   it("stuck without the field (an older server): On pressed as before", async () => {
     const out = await render("stuck", { stuckReason: "Loan is below 1. The allowance limits this protect, so it cannot bring the loan back; the guard cannot act." });

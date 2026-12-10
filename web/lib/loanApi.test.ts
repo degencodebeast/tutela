@@ -14,7 +14,7 @@ describe("isWaitRefusal", () => {
 
 describe("parseLoanView: a loan repaid in full", () => {
   const base = { address: "0x1111111111111111111111111111111111111111", mode: "fork", receipts: [], protectCheck: { wouldSucceed: false, revertReason: "RuleOff()" } };
-  it("no debt with stock still supplied is its own kind, noDebt", () => {
+  it("no debt with stock still deposited is its own kind, noDebt", () => {
     expect(parseLoanView({ ...base, hasLoan: false, hasCollateral: true, healthFactor: null }).kind).toBe("noDebt");
   });
   it("no debt and no stock stays noLoan, and a loan stays a loan", () => {

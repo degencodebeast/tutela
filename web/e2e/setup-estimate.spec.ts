@@ -12,9 +12,9 @@ test("the setup form shows the full estimate sentence, labelled estimate, and th
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
   const estimate = page.getByTestId("setup-estimate");
-  // Not "Reading the estimate.": the read has answered.
+  // Not "Loading the estimate.": the read has answered.
   await expect(estimate).toHaveText(
-    /^Estimate: if your loan falls to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and returns you to about 1\.\d\d\. Aave's health math and a pool quote give this estimate; the real protect reads live prices\.$/,
+    /^Estimate: if your health factor drops to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and brings your health factor to about 1\.\d\d\. Aave's health math and a pool quote give this estimate; the real protect reads live prices\.$/,
     { timeout: 30_000 },
   );
   await expect(page.getByText("estimate", { exact: true }).first()).toBeVisible();
@@ -29,7 +29,7 @@ test("the setup form shows the full estimate sentence, labelled estimate, and th
 
   // A smaller allowance that still holds a slice gives an estimate that cannot sell more than it.
   await page.locator("#allowance").fill("1");
-  await expect(estimate).toHaveText(/^Estimate: if your loan falls to 1\.15, the guard sells up to (0\.\d+|1\.00) NVDAc and returns you to about 1\.\d\d\./, { timeout: 30_000 });
+  await expect(estimate).toHaveText(/^Estimate: if your health factor drops to 1\.15, the guard sells up to (0\.\d+|1\.00) NVDAc and brings your health factor to about 1\.\d\d\./, { timeout: 30_000 });
   await page.screenshot({ path: "../logs/setup-estimate.png", fullPage: true });
 });
 
@@ -40,8 +40,8 @@ test("a protected loan shows every receipt field and says the fork transaction h
   await expect(receipt).toContainText("Receipt: protect by");
   await expect(receipt.getByTestId("receipt-field")).toHaveCount(15);
   for (const label of [
-    "Borrower", "Stock", "Repaid", "Stock withdrawn", "Stock sold", "Stock resupplied", "USDC received", "Oracle price", "TWAP price",
-    "Floor price", "Fee", "Tip", "Health factor before", "Health factor after", "Caller",
+    "Borrower", "Stock", "Repaid", "Stock withdrawn", "Stock sold", "Stock returned", "USDC received", "Aave price", "Average pool price",
+    "Minimum sale price", "Fee", "Tip", "Health factor before", "Health factor after", "Run by",
   ]) {
     await expect(receipt.getByTestId("receipt-field").filter({ has: page.getByText(label, { exact: true }) })).toHaveCount(1);
   }

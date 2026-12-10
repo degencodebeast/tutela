@@ -76,7 +76,7 @@ export function DrillReplay({
             <dd>{step.block}</dd>
             <dt>Health factor</dt>
             <dd>{step.healthFactor}</dd>
-            <dt>Oracle price</dt>
+            <dt>Aave price</dt>
             <dd>{step.oraclePrice} USD</dd>
           </dl>
           {step.note ? <p className="tv-small">{step.note}</p> : null}

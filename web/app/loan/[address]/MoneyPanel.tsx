@@ -182,7 +182,7 @@ export function MoneyPanel({
 
   const amountLabel = tab === "repay" ? "Amount to repay" : tab === "withdraw" ? "Amount to withdraw" : "Amount to deposit";
   const maxText = tab === "repay" ? formatUnits(view.debtUnits, USDC_DECIMALS) : stock ? formatUnits(stock.supplied, stock.decimals) : "";
-  const maxName = tab === "repay" ? "Repay the rest" : stock ? `All ${stock.symbol} supplied` : "Max";
+  const maxName = tab === "repay" ? "Repay the rest" : stock ? `All ${stock.symbol} deposited` : "Max";
 
   return (
     <section className="t-section" aria-label="Repay, withdraw and deposit">

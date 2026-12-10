@@ -110,11 +110,11 @@ export function Rail({ view }: { view: GuardView }) {
 const BANNER_LABELS: Record<BannerAction, (v: GuardView) => string> = {
   turnOnAgain: () => "Turn it on again",
   leaveOff: () => "Leave it off",
-  offAndOn: () => "Turn off and on again",
-  supplyMore: (v) => `Supply more ${v.rule.stockSymbol}`,
+  offAndOn: () => "Restore guard",
+  supplyMore: (v) => `Deposit more ${v.rule.stockSymbol}`,
   changeStock: () => "Change guarded stock",
-  topUp: () => "Top up",
-  topUpAllowance: () => "Top up allowance",
+  topUp: () => "Raise limit",
+  topUpAllowance: () => "Raise guard limit",
 };
 
 function initialDraft(view: GuardView): SetupDraft {
@@ -298,7 +298,7 @@ export function GuardPanel({
       case "setup":
         return done("setup", "The guard is on.");
       case "topUp":
-        return done("topUp", `The allowance is now ${end.allowance} ${rule.stockSymbol}.`);
+        return done("topUp", `The guard limit is now ${end.allowance} ${rule.stockSymbol}.`);
       case "changeRule":
         // The line with the guard's own amount waits for the page to read the guard again (the new trigger on the plate).
         setConfirmedRaise(end.raised ? end.trigger : null);
@@ -311,7 +311,7 @@ export function GuardPanel({
         const allowance = stock ? defaultAllowance(stock.supplied, stock.decimals) : "";
         setDraft({ reserveId, trigger: parseHundredths(trigger) ?? DEFAULT_TRIGGER, target: parseHundredths(target) ?? DEFAULT_TARGET, allowance, consent: false });
         done("restart", "The guard is off. Review the form and turn it on again.");
-        return setNotice(`Allowance resets to the default: all your ${symbol} supplied (${allowance || "0"}). Trigger ${trigger} and target ${target} are filled in.`);
+        return setNotice(`Guard limit resets to the default: all your ${symbol} deposited (${allowance || "0"}). Trigger ${trigger} and target ${target} are filled in.`);
       }
       default: {
         const _exhaustive: never = end;
@@ -770,7 +770,7 @@ export function GuardPanel({
               Change rule
             </button>
             <button type="button" className="t-key" disabled={!walletReady} onClick={openTopUp}>
-              Top up guard limit
+              Raise guard limit
             </button>
             <button type="button" className="t-key" onClick={() => openMoney(view.debtUnits > 0n ? "repay" : "withdraw")}>
               Repay or withdraw
@@ -898,11 +898,11 @@ function FlowPanel(props: {
     const valid = props.topUpUnits !== null;
     const stockDecimals = view.holdings.find((h) => h.reserveId === view.rule.stockReserveId)?.decimals ?? 8;
     return (
-      <section className="t-panel t-formplate" aria-label="Top up the allowance">
+      <section className="t-panel t-formplate" aria-label="Raise the guard limit">
         {screws}
         <div className="t-formcols">
           <div className="t-fields">
-            <p className="t-formtitle">Top up: one signature and one transaction.</p>
+            <p className="t-formtitle">Raise limit: one signature and one transaction.</p>
             <div className="t-field">
               <label htmlFor="topup">New guard limit</label>
               <div className="t-input">
@@ -912,7 +912,7 @@ function FlowPanel(props: {
                   All my {view.rule.stockSymbol}
                 </button>
               </div>
-              <span className="help">The most {view.rule.stockSymbol} the guard may withdraw in total. This replaces the allowance left.</span>
+              <span className="help">The most {view.rule.stockSymbol} the guard may withdraw in total. This replaces the guard limit left.</span>
             </div>
           </div>
           <div className="t-card t-result">
@@ -920,7 +920,7 @@ function FlowPanel(props: {
             <p className="note">Lets the Tutela guard withdraw up to {props.topUpText || "0"} {view.rule.stockSymbol} from your loan, only to repay it.</p>
             <div className="t-actions">
               <button type="button" className="t-cta-btn" disabled={!valid || !props.walletReady} onClick={actions.topUp}>
-                Top up
+                Raise limit
               </button>
               <button type="button" className="t-key" onClick={props.onBack}>
                 Cancel

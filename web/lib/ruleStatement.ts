@@ -5,6 +5,6 @@ import { formatHundredths } from "./ruleInput";
  * sells at most the allowance. A quote-based estimate of the amount comes with a later ticket.
  */
 export function ruleStatement(a: { trigger: number; target: number; allowance: string; symbol: string }): string {
-  const most = a.allowance === "" ? `your allowance of ${a.symbol}` : `${a.allowance} ${a.symbol}`;
-  return `If your loan falls to ${formatHundredths(a.trigger)}, the guard repays part of your loan, sells at most ${most}, and returns you to about ${formatHundredths(a.target)}.`;
+  const most = a.allowance === "" ? `your guard limit of ${a.symbol}` : `${a.allowance} ${a.symbol}`;
+  return `If your health factor drops to ${formatHundredths(a.trigger)}, the guard repays part of your loan, sells at most ${most}, and brings your health factor to about ${formatHundredths(a.target)}.`;
 }

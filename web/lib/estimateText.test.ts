@@ -20,7 +20,7 @@ describe("parseEstimateBody", () => {
 describe("estimateSentence", () => {
   const ok = parseEstimateBody(body);
   it("says estimate, the trigger, the most stock sold and the health factor it lands on, each in its own place", () => {
-    expect(estimateSentence(ok, 115)).toBe("Estimate: if your loan falls to 1.15, the guard sells up to 2.9954 NVDAc and returns you to about 1.49. Aave's health math and a pool quote give this estimate; the real protect reads live prices.");
+    expect(estimateSentence(ok, 115)).toBe("Estimate: if your health factor drops to 1.15, the guard sells up to 2.9954 NVDAc and brings your health factor to about 1.49. It uses current Aave and pool prices; live prices may differ.");
   });
   it("names the reason when there is no estimate", () => {
     expect(estimateSentence({ kind: "none", reason: "the loan stays above your trigger even if this stock falls to zero" }, 115)).toBe(
@@ -28,7 +28,7 @@ describe("estimateSentence", () => {
     );
   });
   it("says it is reading, and says it could not be read", () => {
-    expect(estimateSentence({ kind: "reading" }, 115)).toBe("Reading the estimate.");
+    expect(estimateSentence({ kind: "reading" }, 115)).toBe("Loading the estimate.");
     expect(estimateSentence({ kind: "error" }, 115)).toBe("The estimate could not be read right now. Your limit above still holds.");
   });
 });

@@ -212,7 +212,7 @@ export type Banner = { text: string; actions: BannerAction[] };
 function waitText(wait: Wait | null): string {
   if (wait === null) return "The guard is waiting.";
   const at = utcText(wait.endsAt);
-  if (wait.kind === "cooldown") return `The guard is waiting. It brought your loan to its target a short time ago, so it rests until ${at}. It can act again then.`;
+  if (wait.kind === "cooldown") return `The guard repaid debt on your loan. It can act again at ${at}.`;
   if (wait.budgetLeft < wait.minRepay) {
     return `The guard is waiting for the next window. This window's repay budget is used: ${usdcText(wait.budgetLeft)} USDC left, under the ${usdcText(wait.minRepay)} USDC minimum repay. It can act again at ${at}.`;
   }
@@ -228,7 +228,7 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
       // Nearly used: the allowance left is under the estimated stock one protect at the trigger sells (an estimate, so the text says "about").
       if (oneProtectUnits !== null && v.allowanceLeft < oneProtectUnits) {
         return {
-          text: `Allowance left: ${fewDecimals(v.allowanceLeft, decimals, "down")} ${stock}. One protect needs about ${fewDecimals(oneProtectUnits, decimals, "up")} ${stock}.`,
+          text: `Guard limit left: ${fewDecimals(v.allowanceLeft, decimals, "down")} ${stock}. One protect needs about ${fewDecimals(oneProtectUnits, decimals, "up")} ${stock}.`,
           actions: ["topUpAllowance"],
         };
       }
@@ -237,20 +237,20 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
     case "off":
       return null;
     case "stopped":
-      return { text: "The guard is stopped: its allowance on Aave is 0. Turn it on again or leave it off.", actions: ["turnOnAgain", "leaveOff"] };
+      return { text: "The guard is stopped: its guard limit on Aave is 0. Turn it on again or leave it off.", actions: ["turnOnAgain", "leaveOff"] };
     case "approvalsRemoved": {
       const after = `${defaultAllowance(v.supplied, v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8)} ${stock}`;
       return {
-        text: `The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger ${v.rule.trigger} and target ${v.rule.target} stay. Allowance after: ${after}.`,
+        text: `The guard cannot act: its Aave permissions were removed. Turn the guard off and on again to restore them. Trigger ${v.rule.trigger} and target ${v.rule.target} stay. Guard limit after: ${after}.`,
         actions: ["offAndOn"],
       };
     }
     case "notEnoughStock":
-      return { text: `The guard cannot act: not enough ${stock} left for the next rescue. Supply more ${stock} or choose another guarded stock.`, actions: ["supplyMore", "changeStock"] };
+      return { text: `The guard cannot act: not enough ${stock} left for the next protect. Deposit more ${stock} or choose another guarded stock.`, actions: ["supplyMore", "changeStock"] };
     case "allowanceTooLow": {
       const decimals = v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8;
       return {
-        text: `The guard cannot act: its allowance (${stockText(v.allowanceLeft, decimals)} ${stock}) is below one minimum slice (${stockText(v.minSlice, decimals)} ${stock}). Top it up so it can act again.`,
+        text: `The guard cannot act: its guard limit (${stockText(v.allowanceLeft, decimals)} ${stock}) is below the smallest sale (${stockText(v.minSlice, decimals)} ${stock}). Raise it so it can act again.`,
         actions: ["topUp"],
       };
     }
@@ -265,13 +265,13 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
       };
     case "stuck":
       if (v.cannotAct === "allowance") {
-        return { text: "The guard cannot act: the loan is below 1 and the allowance limits this protect. Top up the allowance.", actions: ["topUp"] };
+        return { text: "The guard cannot act: the loan is below 1 and the guard limit is too low for this protect. Raise the guard limit.", actions: ["topUp"] };
       }
       if (v.cannotAct === "stock") {
-        return { text: `The guard cannot act: the loan is below 1 and the ${stock} supplied limits this protect. Supply more ${stock}.`, actions: ["supplyMore"] };
+        return { text: `The guard cannot act: the loan is below 1 and the ${stock} deposited limits this protect. Deposit more ${stock}.`, actions: ["supplyMore"] };
       }
       if (v.cannotAct === "cap") {
-        return { text: "The guard cannot act: the loan is below 1 and the slice cap limits this protect. Repay part of the loan to bring it back above 1.", actions: [] };
+        return { text: "The guard cannot act: the loan is below 1 and the largest sale per protect is too small. Repay part of the loan to bring it back above 1.", actions: [] };
       }
       if (v.cannotAct === "stockOff") {
         return v.holdings.some((h) => h.reserveId !== v.rule.stockReserveId)
@@ -332,7 +332,7 @@ export function plateFor(v: GuardView, liquidated = false): Plate {
     case "notEnoughStock":
       return { tone: "near", word: "Not enough stock" };
     case "allowanceTooLow":
-      return { tone: "near", word: "Allowance too low" };
+      return { tone: "near", word: "Guard limit too low" };
     case "on":
     case "stuck":
     case "waiting":
@@ -426,14 +426,14 @@ export function turnOffPanelText(o: { restart: boolean; canAct: boolean }): { ti
     return {
       title: "Turn the guard off, then on again",
       text: "Step 1 of 2: turn the guard off with one signature and one transaction, then turn it on again.",
-      note: "You sign a permit that sets the guard's allowance to 0. Your Aave approvals stay. After that, the form opens with your trigger and target filled in, so you can turn the guard on again.",
+      note: "You sign a permission that sets the guard limit to 0. Your Aave permissions stay. After that, the form opens with your trigger and target filled in, so you can turn the guard on again.",
       cancel: "Cancel",
     };
   }
   return {
     title: "Turn guard off",
     text: "Turn guard off: one signature and one transaction.",
-    note: "You sign a permit that sets the guard's allowance to 0. Your Aave approvals stay, because other apps may use them.",
+    note: "You sign a permission that sets the guard limit to 0. Your Aave permissions stay, because other apps may use them.",
     cancel: o.canAct ? "Keep guard on" : "Cancel",
   };
 }
