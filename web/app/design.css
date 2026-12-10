@@ -349,3 +349,8 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
   .t-btns .t-second { flex: 1 1 100%; }
   .t-plate { padding-top: 30px; padding-bottom: 30px; }
 }
+.t-costs { width: 100%; }
+.t-ul { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; font-size: 15px; line-height: 1.45; }
+.t-ul li { display: flex; gap: 12px; align-items: baseline; }
+.t-ul li::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 2px; background: var(--ink); transform: translateY(-2px); }
+.t-fork + .t-plate { margin-top: 12px; }

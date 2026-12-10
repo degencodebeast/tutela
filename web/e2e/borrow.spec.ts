@@ -81,7 +81,7 @@ test("the borrow entry shows a connect prompt and no form; connecting opens the 
   await installWallet(page, account);
   await page.goto("/borrow");
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText("Connect your wallet to borrow.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Borrow USDC against your stock." })).toBeVisible();
   await expect(page.getByLabel("Deposit")).toHaveCount(0);
   await expect(page.getByLabel("Borrow", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Connect wallet" }).click();
