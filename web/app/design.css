@@ -182,7 +182,7 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-chips li.now { border: 2px solid var(--ink); background: var(--well); color: var(--ink); box-shadow: 0 3px 0 var(--shadow); }
 .t-cta-btn { height: 54px; padding: 0 26px; border: 2px solid var(--edge2); background: var(--tagBg); color: var(--tagInk); border-radius: 12px; font: inherit; font-size: 17px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); }
 .t-cta-btn:disabled, .t-key:disabled { background: transparent; color: var(--ink2); border: 2px dashed var(--ink2); box-shadow: none; cursor: not-allowed; }
-.t-fork { margin: 12px 0 0; padding: 8px 12px; background: var(--panel); color: var(--ink); border: 2px solid var(--edge); border-radius: 8px; font-size: 14px; font-weight: 700; }
+.t-fork { display: inline-block; margin: 12px 0 0; padding: 2px 8px; color: var(--ink2); border: 1px solid var(--ink2); border-radius: 4px; font-size: 12px; font-weight: 400; white-space: nowrap; }
 .t-key { height: 46px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); }
 .t-key.dark { background: var(--tagBg); color: var(--tagInk); border-color: var(--edge2); }
 .t-key.plain { box-shadow: none; }
@@ -310,3 +310,12 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-how li { padding: 12px 14px; background: var(--panel); border-radius: 10px; }
 .t-judge-table ul { margin: 0; padding-left: 18px; }
 .t-judge-kv tbody th { white-space: nowrap; overflow-wrap: normal; width: 1%; }
+
+/* Disabled buttons that set their own colors: the design's dashed ink2 outline, no fill, no shadow, no hover change. */
+.t-btn:disabled { background: transparent; color: var(--ink2); border: 2px dashed var(--ink2); box-shadow: none; cursor: not-allowed; }
+/* The switch sits on its own always-dark slot, so a disabled side keeps the switch ink (not ink2) and the pressed side keeps its white fill and edge. */
+.t-switch button:disabled { cursor: not-allowed; border-style: dashed; box-shadow: none; }
+.t-switch button[aria-pressed="true"]:disabled { border-style: solid; }
+/* The banner is amber in both schemes, where ink2 text fails in dark: its disabled button keeps the dashed no-fill look in the banner ink. */
+.t-banner button:disabled { background: transparent; color: var(--nearInk); border: 2px dashed var(--nearInk); box-shadow: none; cursor: not-allowed; }
+
