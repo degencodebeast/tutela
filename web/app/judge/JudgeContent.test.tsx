@@ -115,4 +115,10 @@ describe("JudgeContent", () => {
     expect(rule).toContain("box-shadow: 0 6px 0 var(--shadow)");
     expect(rule).toContain("padding: 6px var(--ppad)");
   });
+  it("shows the design focus ring on a focused plate", async () => {
+    const css = (await import("node:fs")).readFileSync(new URL("../design.css", import.meta.url), "utf8");
+    const rule = css.match(/\.t-judge-plate:focus-visible \{[^}]*\}/)?.[0] ?? "";
+    expect(rule).toContain("outline: 3px solid var(--focus)");
+    expect(rule).toContain("outline-offset: 2px");
+  });
 });
