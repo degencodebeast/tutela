@@ -60,3 +60,72 @@ one minimum slice) mark the loan and raise no alert.
 
 The mainnet shared config names no guard until the deploy step adds one. The keeper refuses to start without a guard
 address. That step also adds the deployment file to the image build context.
+
+## Stop the keeper
+
+Use this when the keeper must stop: a wrong setting, a key concern, an RPC fault. A stop is safe. It does not move funds,
+and no loan is left in a bad state.
+
+### 1. Stop the container
+
+`restart: unless-stopped` restarts a container that exits on its own. It does not restart one that you stopped by hand.
+Use `stop`, not `down` and not a plain kill:
+
+    docker compose -f backend/keeper.compose.yml stop -t 30 keeper
+
+- The compose file reads `KEEPER_KEY_HOST_FILE`. Set it to any value in the shell first, or compose refuses the command.
+- Docker sends SIGTERM first and SIGKILL after the timeout. The default timeout is 10 s. `-t 30` gives the keeper more time.
+- `docker compose ... down` removes the container. Use it only when you want a new container on the next start.
+- Check with `docker compose -f backend/keeper.compose.yml ps keeper`. The state must not be "running".
+
+### 2. What the keeper does on SIGTERM
+
+- The keeper ends its main loop. It finishes no more cycles after the signal.
+- Every node call in the cycle uses the same signal context. A call in progress is cut.
+- It does not wait for a receipt, it does not cancel a pending transaction, and it does not send a new one.
+- A protect that the node already holds stays in the node pool. It can still mine after the keeper is gone.
+- A send that was cut by the signal can leave an unclear answer: the node may or may not hold it. While the keeper runs,
+  it tracks such a send by its hash and nonce until it is resolved, and it sends nothing above that nonce. A stopped
+  keeper tracks nothing, so do the check in step 3.
+
+### 3. Check for a pending transaction
+
+Read the keeper account's nonce at two block tags. The address is in the keeper's first log line ("keeper account 0x...").
+Set `KEEPER_ADDRESS` and `NODE` (the node address) in your shell. Never write the node address in a command or a file.
+
+    cast nonce "$KEEPER_ADDRESS" --block latest --rpc-url "$NODE"
+    cast nonce "$KEEPER_ADDRESS" --block pending --rpc-url "$NODE"
+
+- Equal numbers: nothing is pending. The stop is complete.
+- Pending is higher: the account has a transaction in the node pool, or a send is unclear. Wait one or two minutes and read
+  again. The transaction either mines or the node drops it.
+- Do not sign anything by hand. The next keeper start clears every gap nonce (see step 4).
+
+### 4. Restart
+
+Start the keeper the same way as the first start (see Run). The keeper never starts in a stopped state: it begins a
+normal cycle at once.
+
+- At the start it reads its latest and pending nonces. If pending is higher, it sends a cancel (a zero-value transfer to
+  itself, with a higher fee) at each gap nonce and waits for them to mine. It protects nothing until they are clear.
+- It then reads the rules and the loans again and runs as before. No state is kept between runs.
+
+### 5. What a stop does not do
+
+A stop turns off this keeper and nothing else.
+
+- `protect` on the guard is permissionless. Anyone can call it for a borrower whose rule is on and whose health factor is
+  under the trigger. Another keeper, or a person, can still protect that loan, and the caller gets the tip.
+- A stopped keeper does not turn off a rule, and it does not change any contract setting.
+- The loans it watched are not protected by this keeper until it runs again. Tell the borrowers.
+
+### 6. Stops on the chain
+
+These need a signed transaction. They are not part of the container stop.
+
+- Borrower: `revoke(permit, permitSignature)` on the guard. The borrower calls it, and `permit` is a Taker withdraw permit
+  for amount 0, signed by the borrower. It sets the allowance to 0 and turns that borrower's rule off. After it, `protect`
+  reverts with `RuleOff` for that borrower. The borrower's Giver and Taker approvals stay, because other apps can use them.
+- Owner: `lowerSliceCap(reserveId, 0)` on the guard. Only the owner can call it, and it turns off one stock, so call it once
+  for each stock. After it, `protect` for that stock reverts with `StockOff`. A cap can only be lowered, never raised, so
+  this stop is permanent for that stock on this guard. To protect that stock again, deploy a new guard.
