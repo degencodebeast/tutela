@@ -2,26 +2,26 @@
 @font-face { font-family: 'Overpass'; src: url('/fonts/Overpass-var-latin.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: 'Overpass Mono'; src: url('/fonts/OverpassMono-var-latin.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }
 
-/* Design tokens from the design pass (light and dark colors, three layout widths). Values only. */
+/* Design tokens from the design pass (light and dark colors, three layout widths). Values only.
+   Each color holds its light and dark value in one light-dark() pair, so the two themes cannot drift. Which one applies comes
+   from color-scheme on the root: the device setting when the root has no data-theme, else the saved choice. */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 .tutela {
-  --bg: #FFFFFF; --panel: #DEE1E7; --plate: #FFFFFF; --well: #FFFFFF; --edge: #0A0B0D; --edge2: #0A0B0D;
-  --slot: #0A0B0D; --shadow: #B1B7C3; --keyShadow: #B1B7C3; --ink: #0A0B0D; --ink2: #5B616E; --line: #DEE1E7;
-  --line2: #B1B7C3; --tagBg: #0A0B0D; --tagInk: #FFFFFF; --blueText: #0000FF; --focus: #0A0B0D; --linkHover: #0000FF;
-  --danger: #C8102E; --dangerInk: #FFFFFF; --ok: #0A7B3E; --okInk: #FFFFFF; --stopped: #A0A6B1; --stoppedInk: #0A0B0D;
-  --near: #F5B946; --nearInk: #0A0B0D;
+  --bg: light-dark(#FFFFFF, #0A0B0D); --panel: light-dark(#DEE1E7, #1E2025); --plate: light-dark(#FFFFFF, #1E2025); --well: light-dark(#FFFFFF, #0A0B0D);
+  --edge: light-dark(#0A0B0D, #5B616E); --edge2: light-dark(#0A0B0D, #FFFFFF); --slot: light-dark(#0A0B0D, #000000);
+  --shadow: light-dark(#B1B7C3, #000000); --keyShadow: light-dark(#B1B7C3, #A0A6B1); --ink: light-dark(#0A0B0D, #FFFFFF);
+  --ink2: light-dark(#5B616E, #B1B7C3); --line: light-dark(#DEE1E7, #32353D); --line2: light-dark(#B1B7C3, #32353D);
+  --tagBg: light-dark(#0A0B0D, #FFFFFF); --tagInk: light-dark(#FFFFFF, #0A0B0D); --blueText: light-dark(#0000FF, #4684FF);
+  --focus: light-dark(#0A0B0D, #FFFFFF); --linkHover: light-dark(#0000FF, #4684FF);
+  --danger: light-dark(#C8102E, #FF8A8A); --dangerInk: light-dark(#FFFFFF, #0A0B0D); --ok: light-dark(#0A7B3E, #5BD98A); --okInk: light-dark(#FFFFFF, #0A0B0D);
+  --stopped: #A0A6B1; --stoppedInk: #0A0B0D; --near: #F5B946; --nearInk: #0A0B0D;
   --pad: 16px; --ppad: 18px; --pgap: 14px; --wpad: 14px; --hf: 84px; --stF: 15px; --cols: minmax(0, 1fr);
   --rowCols: minmax(0, 1fr); --wkCols: minmax(0, 1fr); --gap: 32px; --h3: 22px;
   --topCols: minmax(0, 1fr); --swW: 76px; --swH: 108px; --swJust: flex-start; --cols2: minmax(0, 1fr);
   --plateCols: repeat(2, minmax(0, 1fr)); --recCols: repeat(2, minmax(0, 1fr)); --vCols: minmax(0, 1fr);
   --h1: 28px; --rB: 30px; --rA: 44px; --rFieldCols: minmax(0, 1fr);
-}
-@media (prefers-color-scheme: dark) {
-  .tutela {
-    --bg: #0A0B0D; --panel: #1E2025; --plate: #1E2025; --well: #0A0B0D; --edge: #5B616E; --edge2: #FFFFFF;
-    --slot: #000000; --shadow: #000000; --keyShadow: #A0A6B1; --ink: #FFFFFF; --ink2: #B1B7C3; --line: #32353D;
-    --line2: #32353D; --tagBg: #FFFFFF; --tagInk: #0A0B0D; --blueText: #4684FF; --focus: #FFFFFF; --linkHover: #4684FF;
-    --danger: #FF8A8A; --dangerInk: #0A0B0D; --ok: #5BD98A; --okInk: #0A0B0D;
-  }
 }
 @media (min-width: 720px) {
   .tutela { --pad: 32px; --ppad: 24px; --pgap: 20px; --wpad: 20px; --hf: 132px; --stF: 18px; --cols: minmax(0, 1fr);
@@ -60,9 +60,15 @@
 .t-logo { font-weight: 900; font-size: 26px; letter-spacing: -0.01em; }
 .t-base { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; padding: 6px 12px; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); }
 .t-base img { display: block; }
-.t-base .dark-only { display: none; }
-@media (prefers-color-scheme: dark) { .t-base .light-only { display: none; } .t-base .dark-only { display: block; } }
-.t-nav { display: flex; gap: 4px; flex-basis: 100%; }
+.tutela .dark-only { display: none; }
+/* The light-only and dark-only pieces follow the same rule as the tokens: a saved choice wins, else the device setting. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tutela .light-only { display: none; } :root:not([data-theme="light"]) .tutela .dark-only { display: block; } }
+:root[data-theme="dark"] .tutela .light-only { display: none; }
+:root[data-theme="dark"] .tutela .dark-only { display: block; }
+.t-theme { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); color: var(--ink); cursor: pointer; }
+.t-theme svg { display: block; }
+/* The nav takes the whole second row except the room for the theme button at its right end (button 34 px plus the 24 px gap). */
+.t-nav { display: flex; gap: 4px; flex: 1 1 calc(100% - 58px); min-width: 0; }
 .t-nav a { display: grid; align-items: center; height: 44px; padding: 0 12px; border-bottom: 4px solid transparent; color: var(--ink2); font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .t-nav a[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
 .t-nav a:focus { outline-offset: -3px; }

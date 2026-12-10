@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ThemeToggle } from "./ThemeToggle";
 
 /** The page header from the design. Only pages that exist are in the nav. */
 export function SiteHeader({ current = "health" }: { current?: "health" | "judge" | null }) {
@@ -19,6 +20,7 @@ export function SiteHeader({ current = "health" }: { current?: "health" | "judge
           Verify
         </Link>
       </nav>
+      <ThemeToggle />
     </header>
   );
 }

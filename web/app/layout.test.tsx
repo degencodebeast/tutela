@@ -1,0 +1,38 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { themeInitScript } from "@/lib/theme";
+import RootLayout from "./layout";
+
+describe("root layout theme", () => {
+  const html = renderToStaticMarkup(<RootLayout>{<main />}</RootLayout>);
+  it("puts the theme script in the head, before the body, so it runs before the first paint", () => {
+    const head = html.indexOf("<head>");
+    const script = html.indexOf("<script");
+    expect(head).toBeGreaterThanOrEqual(0);
+    expect(script).toBeGreaterThan(head);
+    expect(script).toBeLessThan(html.indexOf("<body"));
+    expect(html).toContain(themeInitScript);
+    expect(html.slice(script, html.indexOf("</script>"))).not.toMatch(/\b(async|defer|src)=/);
+  });
+});
+
+describe("design.css theme rules", () => {
+  const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
+  it("keeps one copy of the dark token values (no dark block that repeats them)", () => {
+    expect(css).toMatch(/--blueText: light-dark\(#0000FF, #4684FF\)/);
+    expect(css).toMatch(/--bg: light-dark\(#FFFFFF, #0A0B0D\)/);
+    expect(css).not.toMatch(/@media \(prefers-color-scheme: dark\) \{\s*\.tutela \{/);
+  });
+  it("lets data-theme beat the device setting both ways", () => {
+    expect(css).toMatch(/:root\s*\{[^}]*color-scheme: light dark/);
+    expect(css).toMatch(/:root\[data-theme="light"\]\s*\{[^}]*color-scheme: light/);
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*color-scheme: dark/);
+  });
+  it("shows the light and dark images by the same rule", () => {
+    expect(css).toMatch(/:root:not\(\[data-theme="light"\]\)[^{]*\.dark-only/);
+    expect(css).toMatch(/:root\[data-theme="dark"\][^{]*\.dark-only/);
+    expect(css).toMatch(/:root\[data-theme="dark"\][^{]*\.light-only/);
+  });
+});
