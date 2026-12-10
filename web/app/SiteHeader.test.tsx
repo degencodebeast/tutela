@@ -91,3 +91,24 @@ describe("nav at 320 px", () => {
     expect(css).toMatch(/@media \(max-width: 359\.98px\) \{ \.t-nav a \{ padding: 0 8px; \} \}/);
   });
 });
+
+describe("phone rules come after the rules they change", () => {
+  const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
+  const mediaStart = css.indexOf("@media (max-width: 719.98px) { .t-header { padding-top: 8px");
+  const narrowStart = css.indexOf("@media (max-width: 479.98px) {");
+  const tinyStart = css.indexOf("@media (max-width: 359.98px)");
+  // Same selector, same specificity: the later rule wins, so no plain rule may follow the media rule that overrides it.
+  const lastPlain = (sel: string) => css.lastIndexOf(`\n${sel} {`);
+  it.each([
+    [".t-header", mediaStart],
+    [".t-header", narrowStart],
+    [".t-head-right", narrowStart],
+    [".t-chip", narrowStart],
+    [".t-base", narrowStart],
+    [".t-nav a", tinyStart],
+  ])("the plain %s rule is above the phone rule that overrides it", (sel, start) => {
+    expect(start).toBeGreaterThan(0);
+    expect(lastPlain(sel)).toBeGreaterThanOrEqual(0);
+    expect(lastPlain(sel)).toBeLessThan(start);
+  });
+});

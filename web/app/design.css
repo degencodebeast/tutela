@@ -69,6 +69,9 @@
 .t-theme svg { display: block; }
 /* The wallet chip, the Base mark and the theme button sit together at the right of the top row; the nav takes the second row. */
 .t-head-right { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+/* The wallet chip in the page header (design: short address, mono, beside the Base label). the page fills the slot with a portal. */
+.t-chip-slot { display: contents; }
+.t-chip { font-family: "Overpass Mono", ui-monospace, monospace; font-size: 13px; padding: 7px 10px; border: 2px solid var(--edge); border-radius: 8px; background: var(--panel); white-space: nowrap; }
 .t-nav { display: flex; gap: 4px; flex: 1 1 100%; min-width: 0; overflow-x: auto; }
 .t-nav a { display: grid; align-items: center; height: 44px; padding: 0 12px; border-bottom: 4px solid transparent; color: var(--ink2); font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .t-nav a[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
@@ -238,9 +241,6 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-after .next { font-size: var(--rA); font-weight: 900; line-height: 1; color: var(--blueText); }
 .t-money { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); align-items: start; }
 @media (min-width: 720px) { .t-money { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-/* The wallet chip in the page header (design: short address, mono, beside the Base label). the page fills the slot with a portal. */
-.t-chip-slot { display: contents; }
-.t-chip { font-family: "Overpass Mono", ui-monospace, monospace; font-size: 13px; padding: 7px 10px; border: 2px solid var(--edge); border-radius: 8px; background: var(--panel); white-space: nowrap; }
 .t-addr-short { display: none; }
 @media (max-width: 719.98px) { .t-addr-long { display: none; } .t-addr-short { display: inline; } }
 .t-wallet { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
