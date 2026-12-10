@@ -69,7 +69,7 @@
 .tl-chart { position: relative; }
 .tl-chart svg { display: block; width: 100%; overflow: visible; }
 .tl-dot { position: absolute; left: 65.5%; top: 69.3%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--well); border: 4px solid var(--ink); }
-.tl-trigL { position: absolute; right: 0; top: calc(69.3% - 24px); font-size: 12px; font-weight: 700; color: var(--ink2); }
+.tl-trigL { position: absolute; right: 0; top: calc(69.3% - 36px); max-width: 4.4em; text-align: right; line-height: 1.2; font-size: 12px; font-weight: 700; color: var(--ink2); }
 
 /* hero */
 .tl-hero { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5.4fr); gap: 72px; align-items: center; padding-top: 56px; }
@@ -91,7 +91,8 @@
 .tl-stack { display: grid; }
 .tl-stack > * { grid-area: 1/1; }
 .tl-n1, .tl-n2 { opacity: 0; }
-.tl-line { stroke-dasharray: 1; stroke-dashoffset: 0; }
+/* The line is drawn by a clip that opens from the left: a dash pattern would be measured in screen pixels under non-scaling-stroke and stop short of the end. */
+.tl-line { clip-path: inset(-6px -6px -6px -6px); }
 @media (prefers-reduced-motion: no-preference) {
   .tl-run .tl-line { animation: tlDraw 3.6s .4s both linear; }
   .tl-run .tl-n1 { animation: tlA 3.6s .4s both; }
@@ -101,7 +102,7 @@
   .tl-run .tl-dot { animation: tlPop 3.6s .4s both; }
   .tl-run .tl-stepped { animation: tlStep 3.6s .4s both; }
 }
-@keyframes tlDraw { 0% { stroke-dashoffset: 1; } 45% { stroke-dashoffset: .3; } 60%, 100% { stroke-dashoffset: 0; } }
+@keyframes tlDraw { 0% { clip-path: inset(-6px 100% -6px -6px); } 45% { clip-path: inset(-6px 30% -6px -6px); } 60%, 100% { clip-path: inset(-6px -6px -6px -6px); } }
 @keyframes tlA { 0%, 22% { opacity: 1; } 23%, 100% { opacity: 0; } }
 @keyframes tlB { 0%, 22% { opacity: 0; } 23%, 47% { opacity: 1; } 48%, 100% { opacity: 0; } }
 @keyframes tlC { 0%, 47% { opacity: 0; } 48%, 100% { opacity: 1; } }
