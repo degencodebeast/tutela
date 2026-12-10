@@ -112,9 +112,9 @@ describe("the README line on what the banner names under 1.0", () => {
     expect(line).not.toMatch(/where you can change it|set at deploy/);
     expect(line).toContain("the slice cap, which you cannot change (only the guard's owner can, with `lowerSliceCap`), so repay part of the loan");
   });
-  it("names the borrower's own fix for the allowance and the stock supplied, as the banner does", () => {
-    expect(line).toContain("the allowance, so top it up");
-    expect(line).toContain("the guarded stock supplied, so supply more");
+  it("names the borrower's own fix for the guard limit and the stock deposited, as the banner does", () => {
+    expect(line).toContain("the guard limit, so raise it");
+    expect(line).toContain("the guarded stock deposited, so deposit more");
     expect(guard).toContain("function topUp(");
   });
 });
