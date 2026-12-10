@@ -110,10 +110,12 @@ test("the screen is labelled, shows the cost box from Aave and the shared limits
   await expect(page.getByRole("button", { name: "Borrow", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Turn on the guard for this loan" })).toBeVisible();
+  await expect(page.getByTestId("deposit-help")).toContainText("Connect your wallet to see your NVDAc.");
+  await expect(page.getByTestId("deposit-help")).not.toContainText("unknown until");
   await connectWallet(page);
   const box = page.getByLabel(CONSENT);
   await expect(box).not.toBeChecked();
-  await expect(page.getByTestId("deposit-help")).toContainText("In your wallet: 10 NVDAc");
+  await expect(page.getByTestId("deposit-help")).toContainText("In your wallet: 10 NVDAc.");
 });
 
 test("a borrow under 1.4 is blocked with the reason, one above passes, and the health factor after matches the chain", async ({ page }) => {

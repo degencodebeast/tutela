@@ -200,19 +200,36 @@ test("an account the wallet already allowed is never connected without the user,
   await expect(page.getByTestId("entry-wallet")).toHaveCount(0);
 });
 
-test("/loan names the connected wallet, follows an account change, and opens a loan only when asked", async ({ page }) => {
+test("one connection: with the wallet the header shows, /loan goes straight to that wallet's loan, also when it connects there", async ({ page }) => {
   await installWallet(page, ALICE, { chain: BASE, remember: true });
-  await page.goto("/loan");
+  await page.goto("/health");
   await ready(page);
   await connectInHeader(page, ALICE);
-  const entry = page.getByTestId("entry-wallet");
-  await expect(entry).toContainText(ALICE.slice(-4), { ignoreCase: true });
-  await setWallet(page, { account: BOB });
-  await page.evaluate((b) => (window as unknown as { __wallet: { emit: (e: string, a: unknown) => void } }).__wallet.emit("accountsChanged", [b]), BOB);
-  await expect(entry).toContainText(BOB.slice(-4), { ignoreCase: true });
+  await page.goto("/loan");
+  await expect(page).toHaveURL(new RegExp(`/loan/${ALICE}$`, "i"), { timeout: 30_000 });
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
+  // A replace: Back does not return to /loan.
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/loan$/);
+
+  // Connected on /loan itself: the same jump.
+  await page.getByTestId("wallet-chip").click();
+  await page.getByRole("menuitem", { name: "Disconnect" }).click();
+  await page.goto("/loan");
+  await ready(page);
   await expect(page).toHaveURL(/\/loan$/);
-  await page.getByRole("button", { name: "Open the loan of this wallet" }).click();
-  await expect(page).toHaveURL(new RegExp(`/loan/${BOB}$`, "i"), { timeout: 30_000 });
+  await page.getByRole("main").getByRole("button", { name: "Connect wallet" }).click();
+  await expect(page).toHaveURL(new RegExp(`/loan/${ALICE}$`, "i"), { timeout: 30_000 });
+});
+
+test("/loan with an account the wallet allowed before but the user never chose here: the connect step, no jump", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await page.addInitScript(() => localStorage.setItem("__wallet:shared", "1"));
+  await page.goto("/loan");
+  await ready(page);
+  await expect(page.getByRole("heading", { name: "Connect your wallet to see your loan" })).toBeVisible();
+  await expect(page).toHaveURL(/\/loan$/);
+  expect((await wallet(page)).asked).not.toContain("eth_accounts");
 });
 
 test("wrong network at load: the header shows the chip and names the wrong network, and its menu switches to Base", async ({ page }) => {
