@@ -26,7 +26,7 @@ test("the Verify page is short and plain, links resolve, and the test run replay
   const allowed = [`https://basescan.org/address/${mainnet.guard}#code`, REAL_CASE.txUrl];
   expect(hrefs.filter((h) => h.includes("basescan.org") && !allowed.includes(h))).toEqual([]);
   for (const h of allowed) expect(hrefs, h).toContain(h);
-  await expect(page.getByText("Protect on Base: none recorded yet.")).toBeVisible();
+  await expect(page.getByText("Protect on Base: none recorded yet.")).toHaveCount(0);
   await expect(page.getByText("Technical checks")).toHaveCount(0);
   for (const href of hrefs.filter((h) => h.startsWith("/"))) {
     const res = await page.request.get(href);
@@ -37,14 +37,15 @@ test("the Verify page is short and plain, links resolve, and the test run replay
   // Replay the test run, one step at a time, to the receipt. The button is a real control: it opens the steps.
   await expect(page.getByText("Step 1 of 5")).toHaveCount(0);
   await page.getByRole("button", { name: "Replay the test run" }).click();
-  await expect(page.getByText("recorded on a copy of Base (not real money) at block 62,300,000", { exact: true })).toBeVisible();
+  // It plays on its own; the check pauses it, then steps by hand.
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByText("Recorded on a copy of Base. No real money.", { exact: true })).toBeVisible();
   await expect(page.getByText("Step 1 of 5")).toBeVisible();
-  await expect(page.locator("#drill-steps")).toBeFocused();
   for (let i = 2; i <= 5; i++) {
     await page.getByRole("button", { name: "Next step" }).click();
     await expect(page.getByText(`Step ${i} of 5`)).toBeVisible();
   }
-  await expect(page.getByText("Health factor after", { exact: true })).toBeVisible();
+  await expect(page.getByText("Health factor after", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Next step" })).toBeDisabled();
   await page.screenshot({ path: "../logs/judge-page.png", fullPage: true });
 });
@@ -131,6 +132,7 @@ for (const width of [320, 390, 720, 768, 1024, 1440]) {
     test("every step fits, from step 1 to the receipt", async ({ page }) => {
       await page.goto("/judge");
       await page.getByRole("button", { name: "Replay the test run" }).click();
+      await page.getByRole("button", { name: "Pause" }).click();
       for (let i = 1; i <= 5; i++) {
         await expect(page.getByText(`Step ${i} of 5`)).toBeVisible();
         await fits(page, `step ${i}`);
@@ -142,7 +144,7 @@ for (const width of [320, 390, 720, 768, 1024, 1440]) {
     test("the receipt link from the start page opens the replay at step 5, and it fits", async ({ page }) => {
       await page.goto("/judge?drill=receipt#drill");
       await expect(page.getByText("Step 5 of 5")).toBeVisible();
-      await expect(page.getByText("Health factor after", { exact: true })).toBeVisible();
+      await expect(page.getByText("Health factor after", { exact: true }).first()).toBeVisible();
       await expect(page.getByRole("button", { name: "Start again" })).toBeEnabled();
       await fits(page, "receipt link");
     });
@@ -154,7 +156,8 @@ test.describe("reduced motion", () => {
   test("the replay still works and nothing animates", async ({ page }) => {
     await page.goto("/judge");
     await page.getByRole("button", { name: "Replay the test run" }).click();
-    await expect(page.getByText("Step 1 of 5")).toBeVisible();
+    // Reduced motion: the final state at once, and nothing plays.
+    await expect(page.getByText("Step 5 of 5")).toBeVisible();
     const running = await page.evaluate(() => document.getAnimations().length);
     expect(running).toBe(0);
   });

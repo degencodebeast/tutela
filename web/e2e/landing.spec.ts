@@ -83,15 +83,24 @@ for (const width of [320, 1440]) {
         await start.focus();
         await page.keyboard.press("Enter");
         await expect(section.locator("#drill-steps")).toBeFocused();
-        await expect(section.getByText("recorded on a copy of Base (not real money) at block 62,300,000", { exact: true })).toBeVisible();
+        await expect(section.getByText("Recorded on a copy of Base. No real money.", { exact: true })).toBeVisible();
+        // Reduced motion: the final state shows at once. Start again goes back to step 1 and stays there.
+        await expect(section.getByText("Step 5 of 5")).toBeVisible();
+        // The receipt's "See a full receipt" comes first in the tab order, then the keys.
+        await page.keyboard.press("Tab");
+        await expect(section.getByText("See a full receipt")).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(section.getByRole("button", { name: "Start again" })).toBeFocused();
+        await page.keyboard.press("Enter");
         await expect(section.getByText("Step 1 of 5")).toBeVisible();
+        await expect(section.locator("#drill-steps")).toBeFocused();
         await page.keyboard.press("Tab");
         await expect(section.getByRole("button", { name: "Next step" })).toBeFocused();
         for (let i = 2; i <= 5; i++) {
           await page.keyboard.press("Enter");
           await expect(section.getByText(`Step ${i} of 5`)).toBeVisible();
         }
-        await expect(section.getByText("Health factor after", { exact: true })).toBeVisible();
+        await expect(section.getByText("Health factor after", { exact: true }).first()).toBeVisible();
         await expect(section.getByRole("button", { name: "Next step" })).toBeDisabled();
         await expect(section.locator("#drill-steps")).toBeFocused();
         const edges = await section.evaluate((el, w) => {

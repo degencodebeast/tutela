@@ -81,9 +81,9 @@ describe("the Verify page", () => {
     expect(out).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Replay the test run<\/button>/);
     expect(out).not.toContain("Step 1 of 5");
   });
-  it("says the mainnet protect has not happened yet, in plain words, with no transaction link", async () => {
+  it("shows no line about a mainnet protect that has not happened (the proof table says it), and no transaction link", async () => {
     const out = await page();
-    expect(out).toContain("Protect on Base: none recorded yet.");
+    expect(out).not.toMatch(/Protect on Base: none recorded yet|Mainnet protect: not yet|None is recorded in this repository/);
     expect(out).not.toContain("no protect has run");
     expect([...out.matchAll(/basescan\.org\/tx\/[0-9a-fx]+/g)].map((m) => `https://${m[0]}`), "only the real liquidation transaction").toEqual([REAL_CASE.txUrl]);
   });

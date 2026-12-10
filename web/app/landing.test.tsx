@@ -272,7 +272,7 @@ describe("the replay on the start page", () => {
     expect(sec).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Replay the test run<\/button>/);
     expect(text(sec)).toContain("The test run is a recording of one price fall of 15% on a copy of Base, with the guard on.");
     expect(sec).not.toContain("Step 1 of");
-    expect(text(sec)).toContain("Protect on Base: none recorded yet.");
+    expect(text(sec)).not.toMatch(/none recorded yet|Mainnet protect/);
   });
   it("needs no wallet and no form, and calls no chain", async () => {
     const sec = await section();
@@ -282,7 +282,8 @@ describe("the replay on the start page", () => {
     const { drillView } = await import("@/lib/drillView");
     const { readJudgeSources } = await import("@/lib/judgeSources");
     const view = drillView(await readJudgeSources());
-    expect(view.label).toBe("recorded on a copy of Base (not real money) at block 62,300,000");
+    expect(view.label).toBe("Recorded on a copy of Base. No real money.");
+    expect(view.forkBlock).toBe("62,300,000");
     expect(view.steps).toHaveLength(5);
   });
   it("the old Verify-section link keeps its target but no longer repeats the button's name", async () => {
