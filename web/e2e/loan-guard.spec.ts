@@ -446,6 +446,11 @@ test("a turn-off whose receipt cannot be read is not a failure, and a read of th
   await expect(page.getByTestId("guard-word")).toHaveText("Guard state not known");
   await expect(page.getByRole("button", { name: "Keep guard on" })).toHaveCount(0);
   await expect(page.getByTestId("flow-text")).toHaveCount(0);
+  // Nothing more can be sent until the result is known; a check that cannot read the guard keeps it so.
+  await expect(page.getByRole("button", { name: "Turn guard off" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Change rule" })).toBeDisabled();
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(page.getByTestId("result-locked")).toHaveText("This page could not read again, so it stays locked. Check again later.");
   await page.unroute("**/api/guard/**");
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.", { timeout: 20_000 });
   await expect(page.getByTestId("result-unknown")).toHaveCount(0);

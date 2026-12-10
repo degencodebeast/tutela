@@ -7,11 +7,22 @@ import type { GuardView } from "@/lib/guardView";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { afterKey, confirmBeforeSend, gateAfter, type After, type AfterKey, type AfterRead } from "@/lib/afterGate";
 import { parseAllowance } from "@/lib/ruleInput";
+import { isRecord, parseSentTx, UNLOCKED_TEXT } from "@/lib/sentTx";
 import { UnknownResult } from "../../UnknownResult";
+import { useKept } from "../../useKept";
 
 export type MoneyTab = "repay" | "withdraw" | "supply";
 
 const USDC_DECIMALS = 6;
+
+/** A sent transaction of this form whose result is not known yet, when it was sent, and what to say when it went through. */
+type MoneySent = { sent: SentTx; at: number; title: string; done: string };
+
+function parseMoneySent(v: unknown): MoneySent | null {
+  if (!isRecord(v) || typeof v.at !== "number" || typeof v.title !== "string" || typeof v.done !== "string") return null;
+  const sent = parseSentTx(v.sent);
+  return sent && { sent, at: v.at, title: v.title, done: v.done };
+}
 
 const TITLES: Record<MoneyTab, string> = { repay: "Repay", withdraw: "Withdraw", supply: "Supply" };
 
@@ -62,6 +73,7 @@ export function MoneyPanel({
   tab,
   onTab,
   onChanged,
+  readNow,
 }: {
   view: GuardView;
   wallet: Wallet | null;
@@ -69,6 +81,8 @@ export function MoneyPanel({
   tab: MoneyTab;
   onTab: (t: MoneyTab) => void;
   onChanged: () => void;
+  /** Reads the loan again; null when that failed. */
+  readNow: () => Promise<GuardView | null>;
 }) {
   const stocks = view.holdings.length > 0 ? view.holdings : [];
   const [reserveId, setReserveId] = useState<number>(view.rule.active ? view.rule.stockReserveId : (stocks[0]?.reserveId ?? 0));
@@ -76,8 +90,8 @@ export function MoneyPanel({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
-  // A sent transaction whose result is not known yet. Nothing more can be sent here until it is: a second send could run twice.
-  const [unknown, setUnknown] = useState<{ sent: SentTx; title: string; done: string } | null>(null);
+  // A sent transaction whose result is not known yet. Nothing more can be sent here until it is: a second send could run twice. It outlives this page.
+  const [unknown, setUnknown] = useKept("money-sent", view, parseMoneySent);
 
   const stock = stocks.find((s) => s.reserveId === reserveId);
   const decimals = tab === "repay" ? USDC_DECIMALS : (stock?.decimals ?? 8);
@@ -97,6 +111,8 @@ export function MoneyPanel({
   async function submit() {
     if (!wallet || units === null) return;
     const doneText = `${TITLES[tab]} done: ${amount} ${symbol}.`;
+    const keep = (sent: SentTx | null) => setUnknown(sent && { sent, at: Date.now(), title: TITLES[tab], done: doneText });
+    const sender: Wallet = { ...wallet, onSent: keep };
     setBusy(true);
     setMessage(null);
     try {
@@ -111,11 +127,11 @@ export function MoneyPanel({
       if (tab === "repay") {
         const balance = await usdcBalance(wallet);
         if (balance < units) throw new Error(`Your wallet holds ${formatUnits(balance, USDC_DECIMALS)} USDC, less than this repay`);
-        await sendRepay(wallet, units);
+        await sendRepay(sender, units);
       } else if (tab === "withdraw") {
-        await sendWithdraw(wallet, reserveId, units);
+        await sendWithdraw(sender, reserveId, units);
       } else if (stock) {
-        await sendSupply(wallet, stock, units);
+        await sendSupply(sender, stock, units);
       }
       setMessage({ tone: "ok", text: doneText });
       setAmount("");
@@ -123,7 +139,7 @@ export function MoneyPanel({
     } catch (err) {
       const f = describeFailure(err);
       if (f.kind === "unknown") {
-        setUnknown({ sent: f.sent, title: TITLES[tab], done: doneText });
+        keep(f.sent);
         onChanged();
       } else {
         setMessage({ tone: "error", text: f.text });
@@ -133,12 +149,17 @@ export function MoneyPanel({
     }
   }
 
-  function onKnown(u: { sent: SentTx; title: string; done: string }, result: "success" | "failed") {
+  function onKnown(u: MoneySent, result: "success" | "failed") {
     setUnknown(null);
     if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
     if (u.sent.step === "approval") return setMessage({ tone: "ok", text: `The approval went through. Press ${u.title} to go on.` });
     setMessage({ tone: "ok", text: u.done });
     onChanged();
+  }
+
+  function onUnlock() {
+    setUnknown(null);
+    setMessage({ tone: "ok", text: UNLOCKED_TEXT });
   }
 
   return (
@@ -221,12 +242,15 @@ export function MoneyPanel({
               </p>
             ) : null}
           </div>
-          {unknown ? (
+          {unknown && !busy ? (
             <UnknownResult
               sent={unknown.sent}
+              at={unknown.at}
               mode={view.mode}
-              what={unknown.sent.step === "approval" ? `The approval for the ${unknown.title.toLowerCase()} was sent.` : `The ${unknown.title.toLowerCase()} was sent.`}
+              what={unknown.sent.step === "approval" ? `The approval for the ${unknown.title.toLowerCase()}` : `The ${unknown.title.toLowerCase()}`}
               onKnown={(result) => onKnown(unknown, result)}
+              readAgain={async () => ((await readNow()) === null ? "failed" : "read")}
+              onUnlock={onUnlock}
             />
           ) : null}
           {message ? (

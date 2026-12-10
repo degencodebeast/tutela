@@ -88,7 +88,8 @@ export async function installWallet(page: Page, account: string) {
               }
               if (state.failNext) {
                 state.failNext = false;
-                throw Object.assign(new Error("The wallet could not send the transaction."), { code: -32000 });
+                // A refusal before the send. After any other error the page cannot know whether it was sent.
+                throw Object.assign(new Error("insufficient funds for gas * price + value"), { code: -32000 });
               }
               // Anvil's estimate on a copy of Base can come out short for the spoke's calls, so send a fixed limit.
               const tx = { gas: "0x2dc6c0", ...(p[0] as object) };

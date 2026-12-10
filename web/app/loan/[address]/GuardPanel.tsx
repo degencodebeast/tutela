@@ -15,9 +15,10 @@ import {
   SENT_FAILED_TEXT,
   signManagers,
   signPermit,
-  type SentTx,
   type SignedManagers,
   type SignedPermit,
+  type SentTx,
+  type Wallet,
 } from "@/lib/flows";
 import { railPercent } from "@/lib/health";
 import { amountText } from "@/lib/receiptView";
@@ -46,7 +47,10 @@ import { UnknownResult } from "../../UnknownResult";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 import { afterSetRuleText, raiseEffectText, restToWalletText, stressReachesTrigger, stressStillReachesText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
 import { PauseWarning } from "./PauseWarning";
-import { guardTrust, type GuardChange } from "@/lib/guardLive";
+import { changeIsOver, guardTrust } from "@/lib/guardLive";
+import { parseGuardChange, parseGuardSent, switchesGuard, type GuardFlowEnd, type GuardSent } from "@/lib/guardSent";
+import { UNLOCKED_TEXT } from "@/lib/sentTx";
+import { useKept } from "../../useKept";
 import { useLiveGuard } from "./useLiveGuard";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { setupStart } from "@/lib/setupStart";
@@ -60,16 +64,13 @@ type Step = { kind: "idle" } | { kind: "flow"; flow: Flow; phase: Phase; detail?
 
 const IDLE: Step = { kind: "idle" };
 
-/** What the notice says was sent, per flow. */
+/** What the notice calls the transaction, per flow. */
 const SENT_WORDS: Record<Flow, string> = {
-  setup: "The transaction that turns the guard on was sent.",
-  turnOff: "The turn-off was sent.",
-  topUp: "The top-up was sent.",
-  changeRule: "The rule change was sent.",
+  setup: "The transaction that turns the guard on",
+  turnOff: "The turn-off",
+  topUp: "The top-up",
+  changeRule: "The rule change",
 };
-
-/** A sent transaction of this panel whose result is not known yet. `succeed` is what the flow does when it went through. */
-type Unknown = { flow: Flow; sent: SentTx; at: number; succeed: () => void };
 
 function decimalPercent(decimal: string): number {
   return Math.min(100, Math.max(0, ((Number(decimal) - 1) / 0.6) * 100));
@@ -160,16 +161,20 @@ export function GuardPanel({
   protect?: { line: React.ReactNode; runs: boolean } | null;
 }) {
   const router = useRouter();
-  const { read, readSoon } = useLiveGuard(firstView, readAt);
+  const { read, readSoon, readNow } = useLiveGuard(firstView, readAt);
   const view = read.view;
   // The last transaction of this panel that turns the guard on or off. A read from before it never counts for the guard's state.
-  const [change, setChange] = useState<GuardChange | null>(null);
-  const [unknown, setUnknown] = useState<Unknown | null>(null);
+  const [change, setChange] = useKept("guard-change", firstView, parseGuardChange);
+  // A sent transaction whose result is not known yet. Both outlive this page, and nothing more can be sent here until the result is known.
+  const [unknown, setUnknown] = useKept("guard-sent", firstView, parseGuardSent);
   // True once the page is interactive; the page tests wait for it before they click.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
   const walletConn = useWalletConnection(view, suffix);
-  const { walletReady, wallet } = walletConn;
+  // Nothing of the guard can be sent while the result of a sent transaction is not known: a second one could run too.
+  const locked = unknown !== null;
+  const walletReady = walletConn.walletReady && !locked;
+  const wallet = locked ? null : walletConn.wallet;
   const [step, setStep] = useState<Step>(IDLE);
   const [message, setMessage] = useState<{ kind: FlowKind; text: string } | null>(null);
   const [draft, setDraft] = useState<SetupDraft>(() => initialDraft(view));
@@ -204,49 +209,123 @@ export function GuardPanel({
     router.refresh();
   }, [router, readSoon]);
 
-  /** `succeed` is given where a transaction was sent: it runs when a result that is not known now turns out well. */
-  function fail(flow: Flow, err: unknown, succeed?: () => void) {
+  /** The wallet for one send. From the hash to the result the transaction is kept, so it outlives the page. `sent` says whether there was a hash. */
+  function sending(w: Wallet, end: GuardFlowEnd): { wallet: Wallet; sent: boolean } {
+    const send = {
+      sent: false,
+      wallet: {
+        ...w,
+        onSent: (sent: SentTx | null) => {
+          send.sent = true;
+          if (sent) return keep(end, sent);
+          setUnknown((now) => (now?.end.flow === end.flow ? null : now));
+        },
+      },
+    };
+    return send;
+  }
+
+  /** Keeps a sent transaction. One that turns the guard on or off is never replaced by one that does not. */
+  function keep(end: GuardFlowEnd, sent: SentTx) {
+    setUnknown((now) => (now !== null && switchesGuard(now.end.flow) && !switchesGuard(end.flow) ? now : { end, sent, at: Date.now() }));
+    changed(end.flow);
+  }
+
+  /** Closes the step of this flow. A step of another flow, that the user opened since, stays. */
+  const close = (flow: Flow) => setStep((now) => (now.kind === "flow" && now.flow !== flow ? now : IDLE));
+
+  /** `send` and `end` are given where a transaction may have been sent. */
+  function fail(flow: Flow, err: unknown, send?: { sent: boolean }, end?: GuardFlowEnd) {
     const f = describeFailure(err);
     if (f.kind === "unknown") {
-      if (!succeed) throw new Error("a transaction was sent where none is expected");
-      setStep(IDLE);
+      if (!end) throw new Error("a transaction was sent where none is expected");
+      close(flow);
       setMessage(null);
-      setUnknown({ flow, sent: f.sent, at: Date.now(), succeed });
-      changed(flow);
+      keep(end, f.sent);
       return readSoon();
     }
+    // It was sent and did not run: the guard's state did not change.
+    if (send?.sent && switchesGuard(flow)) setChange(null);
     setStep({ kind: "flow", flow, phase: f.kind, detail: f.text });
   }
 
-  /** A transaction went through: from here only a read that comes after it says whether the guard is on. */
+  /** A transaction that went through, or may: from here only a read that comes after it says whether the guard is on. */
   function changed(kind: FlowKind | Flow) {
     if (kind === "setup") setChange({ wantsActive: true, at: Date.now() });
     if (kind === "turnOff" || kind === "restart") setChange({ wantsActive: false, at: Date.now() });
   }
 
-  /** After a transaction that went through. It never touches the step: a result that comes late must not close what the user opened since. */
+  /** After a transaction that went through. It never touches the step, nor the notice of another transaction. */
   function done(kind: FlowKind, text: string) {
-    setUnknown(null);
     setMessage({ kind, text });
     setNotice(null);
     changed(kind);
     refresh();
   }
 
-  function onKnown(u: Unknown, result: "success" | "failed") {
+  /** What a flow does when its transaction went through: now, or later when its result becomes known. */
+  function succeed(end: GuardFlowEnd) {
+    switch (end.flow) {
+      case "setup":
+        return done("setup", "The guard is on.");
+      case "topUp":
+        return done("topUp", `The allowance is now ${end.allowance} ${rule.stockSymbol}.`);
+      case "changeRule":
+        // The line with the guard's own amount waits for the page to read the guard again (the new trigger on the plate).
+        setConfirmedRaise(end.raised ? end.trigger : null);
+        return done("changeRule", `The rule is now trigger ${(end.trigger / 100).toFixed(2)}, target ${(end.target / 100).toFixed(2)}.`);
+      case "turnOff": {
+        afterOff.current = null;
+        if (end.restart === null) return done("turnOff", "The guard is off.");
+        const { reserveId, symbol, trigger, target } = end.restart;
+        const stock = view.holdings.find((h) => h.reserveId === reserveId);
+        const allowance = stock ? defaultAllowance(stock.supplied, stock.decimals) : "";
+        setDraft({ reserveId, trigger: parseHundredths(trigger) ?? DEFAULT_TRIGGER, target: parseHundredths(target) ?? DEFAULT_TARGET, allowance, consent: false });
+        done("restart", "The guard is off. Review the form and turn it on again.");
+        return setNotice(`Allowance resets to the default: all your ${symbol} supplied (${allowance || "0"}). Trigger ${trigger} and target ${target} are filled in.`);
+      }
+      default: {
+        const _exhaustive: never = end;
+        return _exhaustive;
+      }
+    }
+  }
+
+  function onKnown(u: GuardSent, result: "success" | "failed") {
     setUnknown(null);
-    if (result === "success") return u.succeed();
-    setChange(null);
+    if (result === "success") return succeed(u.end);
+    if (switchesGuard(u.end.flow)) setChange(null);
     setMessage({ kind: "failed", text: SENT_FAILED_TEXT });
     readSoon();
   }
 
+  /** A guard read that shows what this transaction was for. */
+  const shows = (u: GuardSent, v: GuardView) => switchesGuard(u.end.flow) && v.rule.active === (u.end.flow === "setup");
+
   // A read that started after the transaction and shows what it was for makes its result known, also when no receipt can be read.
   useEffect(() => {
-    if (unknown === null || change === null || read.kind !== "now" || read.startedAt <= unknown.at) return;
-    if ((unknown.flow === "setup" || unknown.flow === "turnOff") && view.rule.active === change.wantsActive) onKnown(unknown, "success");
+    if (unknown !== null && read.kind === "now" && read.startedAt > unknown.at && shows(unknown, read.view)) onKnown(unknown, "success");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [read, unknown, change]);
+  }, [read, unknown]);
+
+  // A read long after the transaction: the page that comes back later does not need it any more.
+  useEffect(() => {
+    if (change !== null && unknown === null && changeIsOver(read, change)) setChange(null);
+  }, [read, change, unknown, setChange]);
+
+  /** The user asks again about a transaction whose result is not known. */
+  async function readAgain(u: GuardSent): Promise<"known" | "read" | "failed"> {
+    const now = await readNow();
+    if (now === null) return "failed";
+    if (!shows(u, now)) return "read";
+    onKnown(u, "success");
+    return "known";
+  }
+
+  function onUnlock() {
+    setUnknown(null);
+    setMessage({ kind: "unlocked", text: UNLOCKED_TEXT });
+  }
 
   // ---- setup -------------------------------------------------------------------------------------------------
   async function startSetup() {
@@ -294,43 +373,33 @@ export function GuardPanel({
   async function sendSetupTx() {
     const { managers, permit } = signed.current;
     if (!wallet || !managers || !permit) return;
-    const succeed = () => done("setup", "The guard is on.");
+    const end = { flow: "setup" } as const;
+    const send = sending(wallet, end);
     setStep({ kind: "flow", flow: "setup", phase: "working" });
     try {
-      await sendSetup(wallet, { managers, permit, trigger: toWad(draft.trigger), target: toWad(draft.target) });
-      setStep(IDLE);
-      succeed();
+      await sendSetup(send.wallet, { managers, permit, trigger: toWad(draft.trigger), target: toWad(draft.target) });
+      close("setup");
+      succeed(end);
     } catch (err) {
-      fail("setup", err, succeed);
+      fail("setup", err, send, end);
     }
   }
 
   // ---- turn guard off (one signature, one transaction) ---------------------------------------------------------
   async function turnOff() {
     if (!wallet) return;
-    const restart = afterOff.current === "restart";
-    const succeed = () => {
-      afterOff.current = null;
-      if (!restart) return done("turnOff", "The guard is off.");
-      const stock = view.holdings.find((h) => h.reserveId === rule.stockReserveId);
-      const allowance = stock ? defaultAllowance(stock.supplied, stock.decimals) : "";
-      setDraft({
-        reserveId: rule.stockReserveId,
-        trigger: parseHundredths(rule.trigger) ?? DEFAULT_TRIGGER,
-        target: parseHundredths(rule.target) ?? DEFAULT_TARGET,
-        allowance,
-        consent: false,
-      });
-      done("restart", "The guard is off. Review the form and turn it on again.");
-      setNotice(`Allowance resets to the default: all your ${rule.stockSymbol} supplied (${allowance || "0"}). Trigger ${rule.trigger} and target ${rule.target} are filled in.`);
+    const end: GuardFlowEnd = {
+      flow: "turnOff",
+      restart: afterOff.current === "restart" ? { reserveId: rule.stockReserveId, symbol: rule.stockSymbol, trigger: rule.trigger, target: rule.target } : null,
     };
+    const send = sending(wallet, end);
     setStep({ kind: "flow", flow: "turnOff", phase: "working" });
     try {
-      await sendRevoke(wallet, await signPermit(wallet, rule.stockReserveId, 0n));
-      setStep(IDLE);
-      succeed();
+      await sendRevoke(send.wallet, await signPermit(wallet, rule.stockReserveId, 0n));
+      close("turnOff");
+      succeed(end);
     } catch (err) {
-      fail("turnOff", err, succeed);
+      fail("turnOff", err, send, end);
     }
   }
 
@@ -348,19 +417,21 @@ export function GuardPanel({
 
   async function topUp() {
     if (!wallet || topUpUnits === null) return;
-    const succeed = () => done("topUp", `The allowance is now ${topUpText} ${rule.stockSymbol}.`);
+    const end = { flow: "topUp", allowance: topUpText } as const;
+    const send = sending(wallet, end);
     setStep({ kind: "flow", flow: "topUp", phase: "working" });
     try {
-      await sendTopUp(wallet, await signPermit(wallet, rule.stockReserveId, topUpUnits));
-      setStep(IDLE);
-      succeed();
+      await sendTopUp(send.wallet, await signPermit(wallet, rule.stockReserveId, topUpUnits));
+      close("topUp");
+      succeed(end);
     } catch (err) {
-      fail("topUp", err, succeed);
+      fail("topUp", err, send, end);
     }
   }
 
   // ---- change rule (one transaction, no signature) ------------------------------------------------------------
   function openChangeRule() {
+    if (locked) return;
     setFromRaise(false);
     setConfirmedRaise(null);
     setRuleDraft({ trigger: parseHundredths(rule.trigger) ?? DEFAULT_TRIGGER, target: parseHundredths(rule.target) ?? DEFAULT_TARGET });
@@ -369,6 +440,7 @@ export function GuardPanel({
 
   // The warning's button opens the same change-rule form with the prefilled values; the borrower can edit both.
   function openRaiseTrigger(trigger: number, target: number) {
+    if (locked) return;
     setFromRaise(true);
     setConfirmedRaise(null);
     setRuleDraft({ trigger, target });
@@ -377,18 +449,15 @@ export function GuardPanel({
 
   async function changeRule() {
     if (!wallet) return;
-    const succeed = () => {
-      // The line with the guard's own amount waits for the page to read the guard again (the new trigger on the plate).
-      setConfirmedRaise(fromRaise ? ruleDraft.trigger : null);
-      done("changeRule", `The rule is now trigger ${(ruleDraft.trigger / 100).toFixed(2)}, target ${(ruleDraft.target / 100).toFixed(2)}.`);
-    };
+    const end = { flow: "changeRule", ...ruleDraft, raised: fromRaise } as const;
+    const send = sending(wallet, end);
     setStep({ kind: "flow", flow: "changeRule", phase: "working" });
     try {
-      await sendSetRule(wallet, toWad(ruleDraft.trigger), toWad(ruleDraft.target));
-      setStep(IDLE);
-      succeed();
+      await sendSetRule(send.wallet, toWad(ruleDraft.trigger), toWad(ruleDraft.target));
+      close("changeRule");
+      succeed(end);
     } catch (err) {
-      fail("changeRule", err, succeed);
+      fail("changeRule", err, send, end);
     }
   }
 
@@ -401,6 +470,7 @@ export function GuardPanel({
 
   /** A press of a switch side: a fix, a turn-off (plain or the two-step restore), or nothing. */
   function onSwitchPress(side: "on" | "off") {
+    if (locked) return;
     const press = gs[side];
     if (press.kind === "turnOff") {
       afterOff.current = press.restart ? "restart" : null;
@@ -410,6 +480,7 @@ export function GuardPanel({
   }
 
   function onBannerAction(a: BannerAction) {
+    if (locked && a !== "leaveOff" && a !== "supplyMore") return;
     switch (a) {
       case "turnOnAgain":
       case "topUp":
@@ -455,6 +526,8 @@ export function GuardPanel({
 
   const afterRaise = afterSetRuleText(view.protectPreview, { symbol: rule.stockSymbol, decimals: stockDecimals });
   const restToWallet = restToWalletText(view.protectPreview, rule.stockSymbol);
+
+  const start = setupStart({ hasLoan: view.hasLoan, holdings: view.holdings.length, walletReady: walletConn.walletReady });
 
   const connectBar = <WalletBar w={walletConn} address={view.address} />;
 
@@ -551,7 +624,17 @@ export function GuardPanel({
         </p>
       ) : null}
 
-      {unknown ? <UnknownResult sent={unknown.sent} mode={view.mode} what={SENT_WORDS[unknown.flow]} onKnown={(result) => onKnown(unknown, result)} /> : null}
+      {unknown && !(flow?.phase === "working" && flow.flow === unknown.end.flow) ? (
+        <UnknownResult
+          sent={unknown.sent}
+          at={unknown.at}
+          mode={view.mode}
+          what={SENT_WORDS[unknown.end.flow]}
+          onKnown={(result) => onKnown(unknown, result)}
+          readAgain={() => readAgain(unknown)}
+          onUnlock={onUnlock}
+        />
+      ) : null}
 
       {shownMessage ? (
         <p className="t-alert" role="status" data-testid="guard-message">
@@ -588,7 +671,7 @@ export function GuardPanel({
           walletReady={walletReady}
           limitsText={limitsText}
           restart={afterOff.current === "restart"}
-          canAct={gs.canAct && unknown === null && flow.phase !== "failed"}
+          canAct={gs.canAct && !locked && flow.phase !== "failed"}
           actions={{ startSetup, signFirst, signSecond, sendSetupTx, turnOff, topUp, changeRule }}
           stressNote={
             fromRaise && warning?.stress && stressReachesTrigger(ruleDraft.target, rule.trigger, warning.stress.percent)
@@ -612,8 +695,8 @@ export function GuardPanel({
           bounds={view.bounds}
           draft={draft}
           healthFactor={view.healthFactor}
-          canStart={setupStart({ hasLoan: view.hasLoan, holdings: view.holdings.length, walletReady }).canStart}
-          startLabel={setupStart({ hasLoan: view.hasLoan, holdings: view.holdings.length, walletReady }).label}
+          canStart={start.canStart && !locked}
+          startLabel={start.label}
           limitsText={limitsText}
           estimate={estimate}
           notice={notice ?? (view.holdings.length === 0 ? "This loan has no stock collateral for the guard to sell." : null)}
@@ -663,7 +746,7 @@ export function GuardPanel({
       )}
 
       <div ref={moneyRef} tabIndex={-1}>
-        <MoneyPanel view={view} wallet={wallet} walletReady={walletReady} tab={moneyTab} onTab={setMoneyTab} onChanged={refresh} />
+        <MoneyPanel view={view} wallet={walletConn.wallet} walletReady={walletConn.walletReady} tab={moneyTab} onTab={setMoneyTab} onChanged={refresh} readNow={readNow} />
       </div>
       {protect && gs.known && (gs.showPlan || !protect.runs) && stateKey(view) === stateKey(firstView) ? protect.line : null}
     </>

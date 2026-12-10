@@ -44,6 +44,11 @@ export function guardTrust(read: GuardRead, change: GuardChange | null): GuardTr
   return read.kind === "now" && tooOld(read.startedAt) ? "old" : read.kind;
 }
 
+/** A read that came long enough after the transaction: from here the read alone decides, whatever it shows. */
+export function changeIsOver(read: GuardRead, change: GuardChange): boolean {
+  return read.kind === "now" && read.startedAt >= change.at + SETTLED_MS;
+}
+
 export type GuardLive = {
   /** The tab was shown, hidden, or may have woken up: a visible tab reads again unless it just did. */
   setVisible: (visible: boolean) => void;

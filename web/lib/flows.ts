@@ -6,6 +6,18 @@ import {
   createWalletClient,
   custom,
   defineChain,
+  ExecutionRevertedError,
+  FeeCapTooHighError,
+  FeeCapTooLowError,
+  InsufficientFundsError,
+  IntrinsicGasTooHighError,
+  IntrinsicGasTooLowError,
+  MethodNotFoundRpcError,
+  MethodNotSupportedRpcError,
+  TipAboveFeeCapError,
+  TransactionTypeNotSupportedError,
+  UnauthorizedProviderError,
+  UnsupportedProviderMethodError,
   encodeFunctionData,
   getAddress,
   hexToBigInt,
@@ -29,6 +41,8 @@ export type Wallet = {
   account: Address;
   view: GuardView;
   suffix: Hex;
+  /** Hears of each transaction when the wallet gives its hash, and null when its result is known. The page keeps it, so it outlives the page. */
+  onSent?: (sent: SentTx | null) => void;
   /** Seconds since the epoch on this computer; tests replace it. */
   nowSeconds?: () => number;
 };
@@ -120,10 +134,13 @@ export function reasonOf(err: unknown): string {
   return "unknown error";
 }
 
-/** A transaction that the wallet sent. `step`: the token approval before a write, or the write itself. `provider` is the wallet that sent it. */
-export type SentTx = { hash: Hex; provider: Eip1193; step: "approval" | "main" };
+/**
+ * A transaction that the wallet sent, or (no hash) that it may have sent: it answered with an error. `step`: the token approval before a
+ * write, or the write itself.
+ */
+export type SentTx = { step: "approval" | "main" } & ({ hash: Hex } | { hash: null; reason: string });
 
-/** The wallet sent the transaction, but its receipt could not be read. It may be on the chain, now or later: this is not a failure. */
+/** The wallet sent the transaction, or may have sent it, but its receipt could not be read. It may be on the chain, now or later: this is not a failure. */
 export class ResultUnknownError extends Error {
   constructor(readonly sent: SentTx) {
     super("The result of the transaction is not known yet.");
@@ -134,9 +151,10 @@ export class ResultUnknownError extends Error {
 export type SentResult = "success" | "failed" | "unknown";
 
 /** The result of a sent transaction, read now. "unknown" while there is no receipt, or when it cannot be read. */
-export async function receiptResult(sent: SentTx): Promise<SentResult> {
+export async function receiptResult(provider: Eip1193 | null, sent: SentTx): Promise<SentResult> {
+  if (provider === null || sent.hash === null) return "unknown";
   try {
-    const pub = createPublicClient({ transport: custom(sent.provider) });
+    const pub = createPublicClient({ transport: custom(provider) });
     const receipt = await pub.getTransactionReceipt({ hash: sent.hash });
     return receipt.status === "success" ? "success" : "failed";
   } catch {
@@ -238,17 +256,62 @@ export async function signPermit(w: Wallet, reserveId: number, amount: bigint): 
 
 // ---- writes. Every write carries the Builder Code suffix (dataSuffix), and waits for a successful receipt ------
 
-async function send(w: Wallet, to: Address, data: Hex): Promise<Hex> {
-  const { pub, wallet } = clients(w);
+/** Wallet errors that come before a send, so nothing was sent. After any other error the transaction may be on its way. */
+const BEFORE_SEND: readonly (abstract new (...args: never[]) => Error)[] = [
+  ExecutionRevertedError, FeeCapTooHighError, FeeCapTooLowError, InsufficientFundsError, IntrinsicGasTooHighError, IntrinsicGasTooLowError,
+  MethodNotFoundRpcError, MethodNotSupportedRpcError, TipAboveFeeCapError, TransactionTypeNotSupportedError, UnauthorizedProviderError,
+  UnsupportedProviderMethodError,
+];
+
+function refusedBeforeSend(err: unknown): boolean {
+  return isRejection(err) || (err instanceof BaseError && err.walk((e) => BEFORE_SEND.some((kind) => e instanceof kind)) !== null);
+}
+
+/**
+ * The wallet, and whether it was asked to send. It is asked once: after an error viem may ask again with `wallet_sendTransaction`, and that
+ * is let through only when the wallet does not know the first method.
+ */
+function askedToSend(provider: Eip1193): { provider: Eip1193; asked: () => boolean } {
+  let asked = false;
+  let unknownMethod = false;
+  return {
+    asked: () => asked,
+    provider: {
+      async request(a) {
+        if (a.method === "wallet_sendTransaction" && !unknownMethod) throw Object.assign(new Error("not asked again"), { code: -32601 });
+        if (a.method === "eth_sendTransaction" || a.method === "wallet_sendTransaction") asked = true;
+        try {
+          return await provider.request(a);
+        } catch (err) {
+          const code = (err as { code?: unknown } | null)?.code;
+          if (a.method === "eth_sendTransaction") unknownMethod = code === -32601 || code === -32004;
+          throw err;
+        }
+      },
+    },
+  };
+}
+
+async function send(w: Wallet, to: Address, data: Hex, txStep: SentTx["step"] = "main"): Promise<Hex> {
+  const { provider, asked } = askedToSend(w.provider);
+  const { pub, wallet } = clients({ ...w, provider });
   await assertReady(w);
-  const hash = await wallet.sendTransaction({ account: w.account, chain: expectedChain(w), to, data, dataSuffix: w.suffix });
+  let hash: Hex;
+  try {
+    hash = await wallet.sendTransaction({ account: w.account, chain: expectedChain(w), to, data, dataSuffix: w.suffix });
+  } catch (err) {
+    if (!asked() || refusedBeforeSend(err)) throw err;
+    throw new ResultUnknownError({ hash: null, reason: reasonOf(err), step: txStep });
+  }
+  w.onSent?.({ hash, step: txStep });
   let replaced = false;
   let receipt;
   try {
     receipt = await pub.waitForTransactionReceipt({ hash, timeout: RECEIPT_WAIT_MS, onReplaced: (r) => (replaced = r.reason !== "repriced") });
   } catch {
-    throw new ResultUnknownError({ hash, provider: w.provider, step: "main" });
+    throw new ResultUnknownError({ hash, step: txStep });
   }
+  w.onSent?.(null);
   // viem gives the receipt of the transaction that took this one's place (a cancel in the wallet): that is not this write.
   if (replaced) throw new Error("Another transaction from your wallet took its place, so it did not run");
   if (receipt.status !== "success") throw new Error("The transaction failed on the chain.");
@@ -285,11 +348,7 @@ async function withApproval(w: Wallet, token: Address, amount: bigint, call: () 
   const { pub } = clients(w);
   const allowed = await pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [w.account, w.view.spoke] });
   if (allowed < amount) {
-    try {
-      await send(w, token, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [w.view.spoke, amount] }));
-    } catch (err) {
-      throw err instanceof ResultUnknownError ? new ResultUnknownError({ ...err.sent, step: "approval" }) : err;
-    }
+    await send(w, token, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [w.view.spoke, amount] }), "approval");
   }
   return call();
 }

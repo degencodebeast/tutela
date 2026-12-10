@@ -19,7 +19,7 @@ vi.mock("@/lib/flows", () => ({
 
 const { BorrowPanel } = await import("./BorrowPanel");
 
-const view = { address: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65", holdings: [], healthFactor: null, hasLoan: false } as unknown as GuardView;
+const view = { address: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65", chainId: 8453, holdings: [], healthFactor: null, hasLoan: false } as unknown as GuardView;
 const stocks = [{ reserveId: 5, symbol: "NVDAc", decimals: 8, underlying: "0x0000000000000000000000000000000000000005" }] as unknown as StockReserve[];
 
 describe("BorrowPanel and the health factor after read", () => {
@@ -29,6 +29,8 @@ describe("BorrowPanel and the health factor after read", () => {
     fetchMock.mockReset().mockImplementation(async () => new Response(JSON.stringify({ now: "1.50", after: "1.50", allowed: true })));
     vi.stubGlobal("fetch", fetchMock);
     sendBorrow.mockReset();
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -100,7 +102,7 @@ describe("BorrowPanel and the health factor after read", () => {
   });
 
   it("a borrow whose result is not known is not a failure, cannot be sent twice, and is done when its receipt says so", async () => {
-    sendBorrow.mockRejectedValue({ failure: { kind: "unknown", text: "", sent: { hash: "0xab", provider: {}, step: "main" } } });
+    sendBorrow.mockRejectedValue({ failure: { kind: "unknown", text: "", sent: { hash: "0xab", step: "main" } } });
     const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
     (find(panel.tree(), (p) => p.id === "borrow-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
     await panel.settle();
@@ -114,11 +116,32 @@ describe("BorrowPanel and the health factor after read", () => {
     await cta().onClick();
     await panel.settle();
     const notice = find(panel.tree(), (p) => p.sent !== undefined).props as unknown as { what: string; onKnown: (r: "success" | "failed") => void };
-    expect(notice.what).toBe("The borrow was sent.");
+    expect(notice.what).toBe("The borrow");
     expect(() => message()).toThrow();
     expect(cta().disabled).toBe(true);
     notice.onKnown("success");
     await panel.settle();
     expect(message()).toMatchObject({ role: "status", children: "Borrowed 1 USDC." });
+  });
+  it("the lock outlives the page (a link, then Back)", async () => {
+    sendBorrow.mockRejectedValue({ failure: { kind: "unknown", text: "", sent: { hash: "0xab", step: "main" } } });
+    const props = { view, suffix: "0x" as const, stocks, costRows: [], limitsText: "", feePercent: "0" };
+    const panel = mount(BorrowPanel, props);
+    (find(panel.tree(), (p) => p.id === "borrow-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
+    await panel.settle();
+    vi.advanceTimersByTime(300);
+    await panel.settle();
+    (find(panel.tree(), (p) => p.type === "checkbox").props as { onChange: (e: unknown) => void }).onChange({ target: { checked: true } });
+    await panel.settle();
+    await (find(panel.tree(), (p) => p.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
+    await panel.settle();
+    panel.unmount();
+    const back = mount(BorrowPanel, props);
+    await back.settle();
+    const notice = () => find(back.tree(), (p) => p.sent !== undefined).props as unknown as { what: string; onUnlock: () => void };
+    expect(notice().what).toBe("The borrow");
+    notice().onUnlock();
+    await back.settle();
+    expect(() => notice()).toThrow();
   });
 });

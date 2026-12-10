@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseGuardView } from "@/lib/guardView";
+import { writeKept } from "@/lib/kept";
 import { find, mount } from "../../hookHarness";
 
 vi.mock("react", async (importOriginal) => (await import("../../hookHarness")).reactWithRuntime(await importOriginal<object>()));
@@ -10,13 +11,14 @@ vi.mock("../../WalletConnection", () => ({ useWalletConnection: () => ({ wallet:
 vi.mock("./useEstimate", () => ({ useEstimate: () => ({ kind: "reading" }), useActiveEstimate: () => ({ kind: "reading" }) }));
 const sendRevoke = vi.fn();
 const sendSetup = vi.fn();
+const sendSetRule = vi.fn();
 vi.mock("@/lib/flows", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   signPermit: async () => ({}),
   signManagers: async () => ({}),
   checkWallet: async () => ({ ok: true }),
   sendRevoke: (...a: unknown[]) => sendRevoke(...a),
-  sendSetRule: async () => "0x1",
+  sendSetRule: (...a: unknown[]) => sendSetRule(...a),
   sendSetup: (...a: unknown[]) => sendSetup(...a),
 }));
 
@@ -53,6 +55,7 @@ beforeEach(() => {
   refresh.mockReset();
   sendRevoke.mockReset().mockResolvedValue("0x1");
   sendSetup.mockReset().mockResolvedValue("0x1");
+  sendSetRule.mockReset().mockResolvedValue("0x1");
   vi.stubGlobal("document", {
     get visibilityState() {
       return visibility;
@@ -61,21 +64,29 @@ beforeEach(() => {
     removeEventListener: () => (onVisibility = () => {}),
     getElementById: () => null,
   });
+  const kept = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
   vi.stubGlobal("window", { addEventListener: (e: string, f: () => void) => (signs[e] = f), removeEventListener: (e: string) => delete signs[e] });
   vi.stubGlobal("fetch", vi.fn((url: string) => {
-    expect(url).toBe(`/api/guard/${body().address}`);
+    expect(url).toMatch(/^\/api\/guard\/0x[0-9a-fA-F]{40}$/);
     if (answer === "hang") return new Promise(() => {});
     return Promise.resolve(answer === "fail" ? new Response("{}", { status: 503 }) : new Response(JSON.stringify(answer)));
   }));
 });
 afterEach(() => {
+  for (const p of panels.splice(0)) p.unmount();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 type Panel = ReturnType<typeof mount>;
+const panels: Panel[] = [];
 /** A page that the browser shows before it read the guard itself. */
-const arrive = (first = body(), more: object = {}): Panel => mount(GuardPanel, { ...more, view: parseGuardView(first), readAt: T0, suffix: "0x", limitsText: "", feePercent: "0.1" });
+const arrive = (first = body(), more: object = {}): Panel => {
+  const p = mount(GuardPanel, { ...more, view: parseGuardView(first), readAt: T0, suffix: "0x", limitsText: "", feePercent: "0.1" });
+  panels.push(p);
+  return p;
+};
 /** An open page whose own first read says the same as the page that it came with. */
 async function open(first = body(), more: object = {}): Promise<Panel> {
   const now = answer;
@@ -109,6 +120,7 @@ function testId(p: Panel, id: string): string | null {
 }
 const pressed = (p: Panel, label: string) => find(p.tree(), (x) => x["aria-pressed"] !== undefined && x.children === label).props["aria-pressed"];
 const button = (p: Panel, label: string) => find(p.tree(), (x) => typeof x.onClick === "function" && x.children === label).props as { onClick: () => void };
+const disabled = (p: Panel, label: string) => find(p.tree(), (x) => typeof x.onClick === "function" && x.children === label).props.disabled;
 const flowPanel = (p: Panel) => find(p.tree(), (x) => x.actions !== undefined).props as unknown as { actions: Record<string, () => Promise<void>>; canAct: boolean; flow: { phase: string } };
 async function turnOff(p: Panel) {
   button(p, "Turn guard off").onClick();
@@ -256,8 +268,8 @@ describe("after a turn-off", () => {
 
 describe("a transaction that was sent but whose result is not known", () => {
   const HASH = `0x${"ab".repeat(32)}` as const;
-  const unknown = () => new ResultUnknownError({ hash: HASH, provider: { request: async () => null }, step: "main" });
-  const notice = (p: Panel) => find(p.tree(), (x) => x.sent !== undefined).props as unknown as { sent: { hash: string }; what: string; onKnown: (r: "success" | "failed") => void };
+  const unknown = () => new ResultUnknownError({ hash: HASH, step: "main" });
+  const notice = (p: Panel) => find(p.tree(), (x) => x.sent !== undefined).props as unknown as { sent: { hash: string }; what: string; onKnown: (r: "success" | "failed") => void; onUnlock: () => void; readAgain: () => Promise<string> };
   const hasNotice = (p: Panel) => {
     try {
       return notice(p) !== undefined;
@@ -270,7 +282,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     sendRevoke.mockRejectedValue(unknown());
     const p = await open();
     await turnOff(p);
-    expect(notice(p)).toMatchObject({ sent: { hash: HASH }, what: "The turn-off was sent." });
+    expect(notice(p)).toMatchObject({ sent: { hash: HASH }, what: "The turn-off" });
     expect(testId(p, "guard-word")).toBe("Guard state not known");
     expect(() => flowPanel(p)).toThrow();
     const before = reads();
@@ -283,16 +295,77 @@ describe("a transaction that was sent but whose result is not known", () => {
     expect(testId(p, "guard-word")).toBe("Guard off");
     expect(testId(p, "guard-message")).toBe("The guard is off.");
   });
-  it("turn-off: pressing Turn guard off again never offers Keep guard on", async () => {
+  it("turn-off: nothing more can be sent, also when a later read still shows the guard on", async () => {
     sendRevoke.mockRejectedValue(unknown());
     const p = await open();
     await turnOff(p);
-    await pass(p, 90_000); // a later read still shows the guard on
+    await pass(p, 90_000);
     expect(testId(p, "guard-word")).toBe("Guard on");
     expect(hasNotice(p)).toBe(true);
-    button(p, "Turn guard off").onClick();
+    for (const label of ["Turn guard off", "Change rule", "On", "Off"]) {
+      expect(disabled(p, label)).toBe(true);
+      button(p, label).onClick();
+      await p.settle();
+      expect(() => flowPanel(p)).toThrow();
+    }
+    expect(sendRevoke).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ["a banner's top-up", { status: { kind: "stopped" } }, "Turn it on again"],
+    ["a banner's turn-off", { status: { kind: "approvalsRemoved" } }, "Turn off and on again"],
+  ])("turn-off: %s is locked too", async (_, over, label) => {
+    sendRevoke.mockRejectedValue(unknown());
+    const p = await open();
+    await turnOff(p);
+    answer = body(over);
+    await pass(p, 90_000);
+    expect(disabled(p, label)).toBe(true);
+    button(p, label).onClick();
     await p.settle();
-    expect(flowPanel(p).canAct).toBe(false);
+    expect(() => flowPanel(p)).toThrow();
+  });
+  it("turn-off: checked again with no result, the page unlocks and says so", async () => {
+    sendRevoke.mockRejectedValue(unknown());
+    const p = await open();
+    await turnOff(p);
+    await pass(p, 90_000);
+    expect(await notice(p).readAgain()).toBe("read");
+    notice(p).onUnlock();
+    await p.settle();
+    expect(hasNotice(p)).toBe(false);
+    expect(disabled(p, "Turn guard off")).toBe(false);
+    expect(testId(p, "guard-message")).toBe("This page read again and found no result for that transaction. You can send again. If the first one still runs later, both run.");
+  });
+  it("turn-off: checked again, a read that shows the guard off is the result; a read that fails is not", async () => {
+    sendRevoke.mockRejectedValue(unknown());
+    const p = await open();
+    answer = "fail";
+    await turnOff(p);
+    expect(await notice(p).readAgain()).toBe("failed");
+    answer = body(OFF);
+    expect(await notice(p).readAgain()).toBe("known");
+    await p.settle();
+    expect(hasNotice(p)).toBe(false);
+    expect(testId(p, "guard-message")).toBe("The guard is off.");
+  });
+  it("a Change rule that ends well never takes the turn-off's notice away", async () => {
+    let ruleDone: (h: string) => void = () => {};
+    sendSetRule.mockReturnValue(new Promise((r) => (ruleDone = r)));
+    sendRevoke.mockRejectedValue(unknown());
+    const p = await open();
+    button(p, "Change rule").onClick();
+    await p.settle();
+    void flowPanel(p).actions.changeRule!();
+    await p.settle();
+    button(p, "Off").onClick();
+    await p.settle();
+    void flowPanel(p).actions.turnOff!();
+    await pass(p, 0);
+    expect(hasNotice(p)).toBe(true);
+    ruleDone("0x1");
+    await pass(p, 0);
+    expect(notice(p)).toMatchObject({ what: "The turn-off" });
+    expect(disabled(p, "Off")).toBe(true);
   });
   it("turn-off: the receipt says that it went through", async () => {
     sendRevoke.mockRejectedValue(unknown());
@@ -313,16 +386,6 @@ describe("a transaction that was sent but whose result is not known", () => {
     expect(testId(p, "guard-message")).toBe("The transaction failed on the chain. Nothing changed.");
     expect(testId(p, "guard-word")).toBe("Guard on");
   });
-  it("a result that arrives later never closes a step that the user opened since", async () => {
-    sendRevoke.mockRejectedValue(unknown());
-    const p = await open();
-    await turnOff(p);
-    button(p, "Change rule").onClick();
-    await p.settle();
-    notice(p).onKnown("failed");
-    await p.settle();
-    expect(flowPanel(p).flow.phase).toBe("form");
-  });
   it("setup: not a failure, and a read that shows the guard on makes it known", async () => {
     const off = body({ ...OFF, rule: { ...OFF.rule, trigger: "1.15", target: "1.25" } });
     answer = off;
@@ -335,13 +398,103 @@ describe("a transaction that was sent but whose result is not known", () => {
       await flowPanel(p).actions[step]!();
       await p.settle();
     }
-    expect(notice(p).what).toBe("The transaction that turns the guard on was sent.");
+    expect(notice(p).what).toBe("The transaction that turns the guard on");
+    const locked = find(p.tree(), (x) => x.onStart !== undefined).props as unknown as { onStart: () => Promise<void>; canStart: boolean };
+    expect(locked.canStart).toBe(false);
+    await locked.onStart();
+    await p.settle();
+    expect(() => flowPanel(p)).toThrow();
     expect(testId(p, "guard-word")).toBe("Guard state not known");
     answer = body();
     await pass(p, 6_000);
     expect(hasNotice(p)).toBe(false);
     expect(testId(p, "guard-word")).toBe("Guard on");
     expect(testId(p, "guard-message")).toBe("The guard is on.");
+  });
+  describe("outlives the page (Health, then Back)", () => {
+    /** Leaves the page and comes back: the browser shows the old page again. */
+    async function back(p: Panel, first = body()) {
+      p.unmount();
+      const q = arrive(first);
+      await pass(q, 0);
+      return q;
+    }
+    it("an unknown turn-off: the notice and the lock stay, and Guard on never stands alone", async () => {
+      sendRevoke.mockRejectedValue(unknown());
+      const p = await open();
+      await turnOff(p);
+      const q = await back(p);
+      expect(notice(q)).toMatchObject({ sent: { hash: HASH }, what: "The turn-off" });
+      expect(testId(q, "guard-word")).toBe("Guard state not known");
+      expect(disabled(q, "Turn guard off")).toBe(true);
+      answer = body(OFF);
+      await pass(q, 61_000);
+      expect(hasNotice(q)).toBe(false);
+      expect(testId(q, "guard-word")).toBe("Guard off");
+      expect(testId(q, "guard-message")).toBe("The guard is off.");
+      const again = await back(q, body(OFF));
+      expect(hasNotice(again)).toBe(false);
+    });
+    it("a turn-off that went through: a node that is behind does not bring Guard on back", async () => {
+      const p = await open();
+      await turnOff(p);
+      const q = await back(p);
+      expect(testId(q, "guard-word")).toBe("Guard state not known");
+      await pass(q, 70_000);
+      expect(testId(q, "guard-word")).toBe("Guard on"); // a minute later the chain itself says so
+      expect(hasNotice(q)).toBe(false);
+    });
+    it("a turn-off that is still on its way, and its result that comes to the page that was left", async () => {
+      let mined: () => void = () => {};
+      sendRevoke.mockImplementation(async (w: { onSent: (s: unknown) => void }) => {
+        w.onSent({ hash: HASH, step: "main" });
+        await new Promise<void>((r) => (mined = r));
+        w.onSent(null);
+        return HASH;
+      });
+      const p = await open();
+      await turnOff(p);
+      expect(hasNotice(p)).toBe(false); // this page still waits for the receipt, and says so in its step
+      expect(testId(p, "guard-word")).toBe("Guard state not known");
+      const q = await back(p);
+      expect(notice(q)).toMatchObject({ sent: { hash: HASH } });
+      mined();
+      await pass(q, 0);
+      expect(hasNotice(q)).toBe(false);
+      expect(testId(q, "guard-word")).toBe("Guard state not known");
+    });
+    it("a turn-off that fails on the chain leaves nothing behind", async () => {
+      sendRevoke.mockImplementation(async (w: { onSent: (s: unknown) => void }) => {
+        w.onSent({ hash: HASH, step: "main" });
+        w.onSent(null);
+        throw new Error("The transaction failed on the chain.");
+      });
+      const p = await open();
+      await turnOff(p);
+      expect(flowPanel(p).flow.phase).toBe("failed");
+      await pass(p, 6_000);
+      expect(testId(p, "guard-word")).toBe("Guard on");
+      expect(hasNotice(p)).toBe(false);
+    });
+    it("a loan on another chain, or another loan, does not see it", async () => {
+      sendRevoke.mockRejectedValue(unknown());
+      const p = await open();
+      await turnOff(p);
+      expect(hasNotice(await back(p, body({ chainId: 1 })))).toBe(false);
+      expect(hasNotice(await back(p, body({ address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" })))).toBe(false);
+    });
+    it("a browser that blocks storage keeps it while the tab is open", async () => {
+      vi.stubGlobal("sessionStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); }, removeItem: () => { throw new Error("blocked"); } });
+      sendRevoke.mockRejectedValue(unknown());
+      const p = await open();
+      await turnOff(p);
+      const q = await back(p);
+      expect(hasNotice(q)).toBe(true);
+      notice(q).onUnlock();
+      await q.settle();
+      expect(hasNotice(q)).toBe(false);
+      writeKept(`tutela:guard-change:8453:${body().address.toLowerCase()}`, null); // the next test starts with nothing
+    });
   });
   it("after a failed turn-off the cancel button does not say Keep guard on", async () => {
     sendRevoke.mockRejectedValue(new Error("the wallet broke"));

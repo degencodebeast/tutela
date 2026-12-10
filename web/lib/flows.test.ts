@@ -50,6 +50,8 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
     // The user cancelled the sent transaction in the wallet: an empty one with the same nonce was mined in its place.
     cancelled: false,
     status: "0x1" as Hex,
+    // What the wallet answers to a send, in place of a hash.
+    sendError: null as unknown,
     collateral: opts.usingAsCollateral ?? false,
   };
   const word = (n: bigint): Hex => toHex(n, { size: 32 });
@@ -83,6 +85,7 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
             live.rejectSwitch = false;
             throw Object.assign(new Error("User rejected the request."), { code: 4001 });
           }
+          if (live.sendError) throw live.sendError;
           sent.push(p[0] as Sent);
           if (data.startsWith(SUPPLY_SELECTOR)) live.supplied += BigInt(`0x${data.slice(10 + 64, 10 + 128)}`);
           if (data.startsWith(SWITCH_SELECTOR)) live.collateral = true;
@@ -378,7 +381,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     live.receiptError = true;
     const f = await unknown(wallet, () => sendWithdraw(wallet, 5, 1n));
     expect(sent).toHaveLength(1);
-    expect(f.sent).toEqual({ hash: toHex(1n, { size: 32 }), provider: wallet.provider, step: "main" });
+    expect(f.sent).toEqual({ hash: toHex(1n, { size: 32 }), step: "main" });
     expect(f.text).not.toMatch(/fail|nothing/i);
   });
   it("an approval with no known result stops there, and says that it was the approval", async () => {
@@ -390,13 +393,61 @@ describe("a transaction that was sent but whose result is not known", () => {
   });
   it("is looked up later: success, failed, or still unknown", async () => {
     const { wallet, live } = fakeWallet();
-    const tx = { hash: toHex(1n, { size: 32 }), provider: wallet.provider, step: "main" as const };
+    const tx = { hash: toHex(1n, { size: 32 }), step: "main" as const };
     live.receiptError = true;
-    expect(await receiptResult(tx)).toBe("unknown");
+    expect(await receiptResult(wallet.provider, tx)).toBe("unknown");
     live.receiptError = false;
-    expect(await receiptResult(tx)).toBe("success");
+    expect(await receiptResult(wallet.provider, tx)).toBe("success");
     live.status = "0x0";
-    expect(await receiptResult(tx)).toBe("failed");
+    expect(await receiptResult(wallet.provider, tx)).toBe("failed");
+    expect(await receiptResult(null, tx)).toBe("unknown");
+    expect(await receiptResult(wallet.provider, { hash: null, reason: "x", step: "main" })).toBe("unknown");
+  });
+  it.each([
+    ["a node error", -32000, "The wallet could not send the transaction."],
+    ["an internal error", -32603, "Internal JSON-RPC error."],
+    ["a lost connection", 4900, "The provider is disconnected."],
+    ["an error with no code", undefined, "timeout"],
+    ["a used nonce", -32000, "nonce too low"],
+  ])("a wallet that answers the send with %s may have sent it: not known, never failed", async (_, code, message) => {
+    const { wallet, live } = fakeWallet();
+    live.sendError = Object.assign(new Error(message), { code });
+    const asked: string[] = [];
+    const provider: Eip1193 = { request: (a) => (asked.push(a.method), wallet.provider.request(a)) };
+    const f = describeFailure(await sendWithdraw({ ...wallet, provider }, 5, 1n).catch((e: unknown) => e));
+    // A second request could send it twice, so it is asked once.
+    expect(asked.filter((m) => m.endsWith("_sendTransaction"))).toEqual(["eth_sendTransaction"]);
+    expect(f).toMatchObject({ kind: "unknown", sent: { hash: null, step: "main", reason: expect.any(String) } });
+  });
+  it.each([
+    ["a missing permission", 4100, "The requested account has not been authorized."],
+    ["a check that says it would revert", 3, "execution reverted"],
+    ["too little ETH for gas", -32000, "insufficient funds for gas * price + value"],
+  ])("a wallet that refuses before it sends (%s) is a failure", async (_, code, message) => {
+    const { wallet, live } = fakeWallet();
+    live.sendError = Object.assign(new Error(message), { code });
+    expect(describeFailure(await sendWithdraw(wallet, 5, 1n).catch((e: unknown) => e)).kind).toBe("failed");
+  });
+  it("a rejection of the send in the wallet changed nothing", async () => {
+    const { wallet, live } = fakeWallet();
+    live.sendError = Object.assign(new Error("no"), { code: 4001 });
+    expect(describeFailure(await sendWithdraw(wallet, 5, 1n).catch((e: unknown) => e)).kind).toBe("rejected");
+  });
+  it("says each transaction when it is sent, and when its result is known, so that the page can keep it", async () => {
+    const { wallet, live } = fakeWallet({ usdcAllowance: 0n });
+    const heard: unknown[] = [];
+    const listening = { ...wallet, onSent: (s: unknown) => heard.push(s) };
+    await sendRepay(listening, 100n);
+    const hash = (n: bigint) => toHex(n, { size: 32 });
+    expect(heard).toEqual([{ hash: hash(1n), step: "approval" }, null, { hash: hash(2n), step: "main" }, null]);
+    heard.length = 0;
+    live.status = "0x0";
+    await sendWithdraw(listening, 5, 1n).catch(() => {});
+    expect(heard.at(-1)).toBeNull();
+    heard.length = 0;
+    live.sendError = new Error("timeout");
+    await sendWithdraw(listening, 5, 1n).catch(() => {});
+    expect(heard).toEqual([]);
   });
   it("a transaction that the user cancelled in the wallet never counts as done", async () => {
     const { wallet, live } = fakeWallet();
