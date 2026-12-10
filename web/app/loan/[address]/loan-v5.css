@@ -57,3 +57,22 @@
 .t-loan .t-rec details { margin-top: 10px; }
 .t-loan .t-rec summary { cursor: pointer; font-weight: 700; min-height: 32px; }
 .t-loan .t-rec details > p { margin: 8px 0; }
+
+/* Top up and change rule: a plate with the fields on the left and the result card (with its buttons) on the right. */
+.t-loan .t-formplate { margin-top: 28px; }
+.t-loan .t-formcols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); align-items: start; }
+@media (min-width: 900px) { .t-loan .t-formcols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.t-loan .t-formplate .t-fields { gap: 22px; min-width: 0; }
+.t-loan .t-formtitle { margin: 0; font-size: 15px; color: var(--ink2); }
+.t-loan .t-formplate .t-input { max-width: none; width: 100%; height: 56px; padding: 0 8px 0 18px; border-width: 3px; }
+.t-loan .t-formplate .t-input input { font-size: 22px; }
+.t-loan .t-formplate .t-input span { flex: none; font-family: "Overpass Mono", ui-monospace, monospace; font-weight: 400; color: var(--ink2); }
+.t-loan .t-result { background: var(--well); border: 3px solid var(--edge); border-radius: 14px; box-shadow: none; padding: var(--wpad); min-width: 0; }
+.t-loan .t-result > strong { font-size: 14px; font-weight: 800; }
+.t-loan .t-result .statement, .t-loan .t-result p { overflow-wrap: anywhere; }
+.t-loan .t-result .t-cta-btn:not(:disabled) { background: #0000FF; color: #FFFFFF; }
+.t-loan .t-result .t-actions > * { flex: 1 1 auto; min-width: 0; }
+.t-loan .t-formplate .t-field input[type="range"] { max-width: 100%; }
+.t-loan .t-formplate .t-fields, .t-loan .t-moneyplate .t-fields { grid-template-columns: minmax(0, 1fr); }
+.t-loan .t-formplate .t-field, .t-loan .t-moneyplate .t-field { min-width: 0; }
+.t-loan .t-formplate .t-input input { width: 100%; }

@@ -180,7 +180,7 @@ test("top-up takes one signature and one transaction and the status becomes Guar
 test("change rule is one transaction with no signature; Top up is not offered while the allowance is fine", async ({ page }) => {
   await openLoan(page);
   await connectWallet(page);
-  await expect(page.getByRole("button", { name: "Top up" })).toHaveCount(0);
+  await expect(page.getByTestId("guard-banner")).toHaveCount(0);
   await page.getByRole("button", { name: "Change rule" }).click();
   await setRange(page, "#trigger", 1.2);
   await page.getByRole("region", { name: "Change the rule" }).getByRole("button", { name: "Change rule" }).click();
@@ -514,7 +514,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   });
   const withdrawButton = page.getByRole("button", { name: "Withdraw stock" });
   await page.getByRole("tab", { name: "Withdraw" }).click();
-  await page.getByRole("region", { name: "Repay, withdraw and supply" }).getByRole("radio", { name: "NVDAc" }).click();
+  await page.getByRole("region", { name: "Repay, withdraw and deposit" }).getByRole("radio", { name: "NVDAc" }).click();
   await page.locator("#money-amount").fill("0.001");
   await expect(withdrawButton).toBeDisabled({ timeout: 500 });
   await expect(page.getByTestId("money-reason")).toHaveText("Reading the health factor after.");
@@ -531,12 +531,12 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await page.getByRole("tab", { name: "Repay" }).click();
   await page.locator("#money-amount").fill("900");
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–");
-  await page.getByRole("button", { name: "Repay", exact: true }).click();
+  await page.getByRole("button", { name: /^Repay [\d.]+ USDC$/ }).click();
   await expect(page.getByTestId("money-message")).toHaveText("Repay done: 900 USDC.", { timeout: 20_000 });
   await expect.poll(async () => Number(await page.getByTestId("health-factor").innerText()), { timeout: 20_000 }).toBeGreaterThan(1.4);
 
   await page.getByRole("tab", { name: "Withdraw" }).click();
-  await page.getByRole("region", { name: "Repay, withdraw and supply" }).getByRole("radio", { name: "NVDAc" }).click();
+  await page.getByRole("region", { name: "Repay, withdraw and deposit" }).getByRole("radio", { name: "NVDAc" }).click();
   await page.locator("#money-amount").fill("1");
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–");
   await expect(page.getByTestId("withdraw-blocked")).toHaveCount(0);
@@ -570,9 +570,9 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   delayMs = 0;
   await page.getByRole("tab", { name: "Repay" }).click();
   await page.locator("#money-amount").fill("10");
-  await expect(page.getByRole("button", { name: "Repay", exact: true })).toBeEnabled({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: /^Repay [\d.]+ USDC$/ })).toBeEnabled({ timeout: 15_000 });
   await setWallet(page, { chainAfterSend: "0x1" });
-  await page.getByRole("button", { name: "Repay", exact: true }).click();
+  await page.getByRole("button", { name: /^Repay [\d.]+ USDC$/ }).click();
   await expect(page.getByTestId("money-message")).toHaveText("Switch your wallet to Base. Nothing was sent.", { timeout: 15_000 });
   expect((await wallet(page)).hashes).toHaveLength(sentBefore + 1);
   await expect(page.getByTestId("money-message")).not.toContainText("Repay done");

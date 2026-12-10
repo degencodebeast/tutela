@@ -285,18 +285,18 @@ test("6 repay and withdraw to zero debt, from the loan page", async ({ page }) =
   const exact = Number(await page.locator("#money-amount").inputValue());
   await page.locator("#money-amount").fill((exact + 0.01).toFixed(6));
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–", { timeout: 30_000 });
-  await page.getByRole("button", { name: "Repay", exact: true }).click();
+  await page.getByRole("button", { name: /^Repay [\d.]+ USDC$/ }).click();
   // The chain is the truth, and the page must say it too: the repay line stays, the page says "No debt", and the Withdraw tab is still there.
   await expect.poll(() => chain<{ borrowCount: string }>("account", "-borrower", l1).borrowCount, { timeout: 60_000, message: "the debt is repaid" }).toBe("0");
   await expect(page.getByTestId("money-message")).toContainText("Repay done", { timeout: 60_000 });
-  await expect(page.getByTestId("no-debt")).toHaveText("No debt. Your stock is still supplied: you can withdraw it below.");
+  await expect(page.getByTestId("no-debt")).toHaveText("No debt. Your stock is still supplied: you can withdraw it in the Withdraw tab below.");
   await expect(page.getByTestId("health-factor")).toHaveText("No debt");
   await expect(page.locator("body")).not.toContainText("would revert");
   await expect(page.getByRole("tab", { name: "Withdraw" })).toBeVisible();
   await page.screenshot({ path: path.join(LOGS, "rehearsal-after-repay.png"), fullPage: true });
 
   await page.getByRole("tab", { name: "Withdraw" }).click({ timeout: 30_000 });
-  await page.getByRole("region", { name: "Repay, withdraw and supply" }).getByRole("radio", { name: "NVDAc" }).click();
+  await page.getByRole("region", { name: "Repay, withdraw and deposit" }).getByRole("radio", { name: "NVDAc" }).click();
   await page.getByRole("button", { name: /^All NVDAc supplied/ }).click();
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–", { timeout: 30_000 });
   await page.getByRole("button", { name: "Withdraw stock" }).click();

@@ -887,27 +887,48 @@ function FlowPanel(props: {
     }
   }
 
+  const screws = (
+    <>
+      <span className="screw tl" aria-hidden="true" />
+      <span className="screw tr" aria-hidden="true" />
+      <span className="screw bl" aria-hidden="true" />
+      <span className="screw br" aria-hidden="true" />
+    </>
+  );
+
   if (flow.flow === "topUp" && flow.phase === "form") {
     const valid = props.topUpUnits !== null;
+    const stockDecimals = view.holdings.find((h) => h.reserveId === view.rule.stockReserveId)?.decimals ?? 8;
     return (
-      <section className="t-card t-steps" aria-label="Top up the allowance">
-        <p>Top up: one signature and one transaction.</p>
-        <div className="t-field">
-          <label htmlFor="topup">New allowance</label>
-          <div className="t-input">
-            <input id="topup" inputMode="decimal" value={props.topUpText} onChange={(e) => props.onTopUpText(e.target.value)} />
-            <span>{view.rule.stockSymbol}</span>
+      <section className="t-panel t-formplate" aria-label="Top up the allowance">
+        {screws}
+        <div className="t-formcols">
+          <div className="t-fields">
+            <p className="t-formtitle">Top up: one signature and one transaction.</p>
+            <div className="t-field">
+              <label htmlFor="topup">New guard limit</label>
+              <div className="t-input">
+                <input id="topup" inputMode="decimal" value={props.topUpText} onChange={(e) => props.onTopUpText(e.target.value)} />
+                <span>{view.rule.stockSymbol}</span>
+                <button type="button" className="t-max" onClick={() => props.onTopUpText(defaultAllowance(view.supplied, stockDecimals))}>
+                  All my {view.rule.stockSymbol}
+                </button>
+              </div>
+              <span className="help">The most {view.rule.stockSymbol} the guard may withdraw in total. This replaces the allowance left.</span>
+            </div>
           </div>
-          <span className="help">The most {view.rule.stockSymbol} the guard may withdraw in total. This replaces the allowance left.</span>
-        </div>
-        <p className="note">Lets the Tutela guard withdraw up to {props.topUpText || "0"} {view.rule.stockSymbol} from your loan, only to repay it.</p>
-        <div className="t-actions">
-          <button type="button" className="t-cta-btn" disabled={!valid || !props.walletReady} onClick={actions.topUp}>
-            Top up
-          </button>
-          <button type="button" className="t-key" onClick={props.onBack}>
-            Cancel
-          </button>
+          <div className="t-card t-result">
+            <strong>After this change</strong>
+            <p className="note">Lets the Tutela guard withdraw up to {props.topUpText || "0"} {view.rule.stockSymbol} from your loan, only to repay it.</p>
+            <div className="t-actions">
+              <button type="button" className="t-cta-btn" disabled={!valid || !props.walletReady} onClick={actions.topUp}>
+                Top up
+              </button>
+              <button type="button" className="t-key" onClick={props.onBack}>
+                Cancel
+              </button>
+            </div>
+          </div>
         </div>
       </section>
     );
@@ -916,41 +937,47 @@ function FlowPanel(props: {
   if (flow.flow === "changeRule" && flow.phase === "form") {
     const check = checkRule(props.ruleDraft.trigger, props.ruleDraft.target, view.bounds);
     return (
-      <section className="t-card t-steps" aria-label="Change the rule">
-        <p>Change rule: one transaction, no signature.</p>
-        <div className="t-fields">
-          <RuleFields
-            trigger={props.ruleDraft.trigger}
-            target={props.ruleDraft.target}
-            healthFactor={view.healthFactor}
-            bounds={view.bounds}
-            disabled={false}
-            onChange={props.onRuleDraft}
-          />
-        </div>
-        <RuleStatement
-          trigger={props.ruleDraft.trigger}
-          target={props.ruleDraft.target}
-          allowance={formatUnits(view.allowanceLeft, view.holdings.find((h) => h.reserveId === view.rule.stockReserveId)?.decimals ?? 8)}
-          symbol={view.rule.stockSymbol}
-        />
-        {props.effect !== null && check.ok ? (
-          <p className="note" data-testid="raise-effect">
-            {props.effect}
-          </p>
-        ) : null}
-        {props.effect !== null && check.ok && props.stressNote !== null ? (
-          <p className="note" data-testid="raise-stress-note">
-            {props.stressNote}
-          </p>
-        ) : null}
-        <div className="t-actions">
-          <button type="button" className="t-cta-btn" disabled={!check.ok || !props.walletReady} onClick={actions.changeRule}>
-            Change rule
-          </button>
-          <button type="button" className="t-key" onClick={props.onBack}>
-            Cancel
-          </button>
+      <section className="t-panel t-formplate" aria-label="Change the rule">
+        {screws}
+        <div className="t-formcols">
+          <div className="t-fields">
+            <p className="t-formtitle">Change rule: one transaction, no signature.</p>
+            <RuleFields
+              trigger={props.ruleDraft.trigger}
+              target={props.ruleDraft.target}
+              healthFactor={view.healthFactor}
+              bounds={view.bounds}
+              disabled={false}
+              onChange={props.onRuleDraft}
+            />
+          </div>
+          <div className="t-card t-result">
+            <strong>What this rule does</strong>
+            <RuleStatement
+              trigger={props.ruleDraft.trigger}
+              target={props.ruleDraft.target}
+              allowance={formatUnits(view.allowanceLeft, view.holdings.find((h) => h.reserveId === view.rule.stockReserveId)?.decimals ?? 8)}
+              symbol={view.rule.stockSymbol}
+            />
+            {props.effect !== null && check.ok ? (
+              <p className="note" data-testid="raise-effect">
+                {props.effect}
+              </p>
+            ) : null}
+            {props.effect !== null && check.ok && props.stressNote !== null ? (
+              <p className="note" data-testid="raise-stress-note">
+                {props.stressNote}
+              </p>
+            ) : null}
+            <div className="t-actions">
+              <button type="button" className="t-cta-btn" disabled={!check.ok || !props.walletReady} onClick={actions.changeRule}>
+                Change rule
+              </button>
+              <button type="button" className="t-key" onClick={props.onBack}>
+                Cancel
+              </button>
+            </div>
+          </div>
         </div>
       </section>
     );
