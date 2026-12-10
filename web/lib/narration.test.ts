@@ -1,7 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ForkLabel } from "../app/ForkLabel";
 import { figure, type FigureKind } from "./demoFigures";
 
 // The demo narration timeline (docs/demo/narration.json) is checked against its sources, never against a copy:
@@ -147,11 +149,11 @@ describe("narration timeline", () => {
     for (const b of timeline.beats.filter((x) => x.mode === "fork")) expect(hasWholeLabel(specTexts, b.label), `beat ${b.n} label "${b.label}" is one whole text in demo.spec.ts`).toBe(true);
   });
 
-  it("uses the fork tag the shared config holds, and the page shows that tag", () => {
+  it("uses the fork tag the shared config holds, and the page shows that tag", async () => {
     const cfg = JSON.parse(read("config", "tutela.json"));
     expect(timeline.forkTag).toBe(cfg.fork.label);
-    // The page shows the tag once, from the shared config (the fork label line) and from the guard read; no panel repeats it as text.
-    expect(pageSource).toContain("config.forkLabel");
+    // The fork label line renders the tag the shared config holds.
+    expect(renderToStaticMarkup(await ForkLabel())).toContain(cfg.fork.label);
     expect(specSource).toContain(timeline.forkTag);
     expect(timeline.forkBlock).toBe(cfg.fork.blockNumber);
     expect(timeline.forkBlock).toBe(drill.pinnedForkBlock);

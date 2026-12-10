@@ -1,0 +1,35 @@
+import { renderToReadableStream } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+const FORK = "Replay on a copy of Base";
+const ADDRESS = "0x0000000000000000000000000000000000000114";
+const liquidation = {
+  txHash: `0x${"cd".repeat(32)}`, blockNumber: 62300200, liquidator: "0x2222222222222222222222222222222222222222", stockSymbol: "NVDAc", stockDecimals: 8,
+  debtRepaid: 900_000_000n, collateralSeized: 520_000_000n,
+};
+
+vi.mock("next/navigation", () => ({ notFound: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/sharedConfig", () => ({
+  readSharedConfig: async () => ({ mode: "fork", forkLabel: FORK, guardDeployed: true, builderCode: { value: "0x", isTestValue: true } }),
+}));
+vi.mock("@/lib/guardApi", () => ({ fetchGuard: async () => ({ kind: "error", message: "unused" }) }));
+vi.mock("@/lib/weekendApi", () => ({ fetchWeekendWarning: async () => null }));
+vi.mock("@/lib/loanApi", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchLoan: async () => ({
+    kind: "ok",
+    view: { kind: "noLoan", address: ADDRESS, mode: "fork", liquidation, protectCheck: { kind: "wouldRevert", reason: "RuleOff()" } },
+  }),
+}));
+
+const { default: LoanPage } = await import("./page");
+
+describe("the loan page for an address with no loan and no stock", () => {
+  it("shows the fork label once, above the liquidated panel", async () => {
+    const stream = await renderToReadableStream(await LoanPage({ params: Promise.resolve({ address: ADDRESS }) }));
+    await stream.allReady;
+    const out = await new Response(stream).text();
+    expect(out.split(FORK).length - 1).toBe(1);
+    expect(out.indexOf(FORK)).toBeLessThan(out.indexOf('data-testid="liquidated"'));
+  });
+});

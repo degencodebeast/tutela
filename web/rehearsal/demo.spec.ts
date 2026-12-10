@@ -149,7 +149,8 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   await expect(panel.getByTestId("liquidated-tx")).toHaveText(lq.txHash);
   await expect(panel.getByTestId("liquidated-debt")).toHaveText(`${amountText(BigInt(lq.debtRepaid), 6, 6)} USDC`);
   await expect(panel.getByTestId("liquidated-stock")).toHaveText(`${amountText(BigInt(lq.stockSeized), 8, 6)} NVDAc`);
-  await expect(panel).toContainText("Replay on a copy of Base");
+  // The fork label is on the page once (the health card carries it); the panel does not repeat it.
+  await expect(page.getByText("Replay on a copy of Base")).toHaveCount(1);
   // The health card says Liquidated in place of the Healthy badge, and the panel is on the first screen, under the health card.
   await expect(page.getByTestId("guard-plate")).toHaveText("Liquidated");
   await expect(page.getByText("Healthy", { exact: true })).toHaveCount(0);
