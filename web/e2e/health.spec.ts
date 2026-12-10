@@ -17,7 +17,7 @@ test("an address typed on the health page shows health factor, liquidation price
   // way, the whole step runs again.
   await expect(async () => {
     if (healthUrl.test(page.url())) return;
-    const field = page.getByLabel("Wallet address");
+    const field = page.getByRole("textbox", { name: "Wallet address" });
     await field.fill(stagedBorrower);
     await expect(field).toHaveValue(stagedBorrower, { timeout: 2000 });
     await page.getByRole("button", { name: "Check loan" }).click();
@@ -108,7 +108,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 test("every control shows a 3 px focus ring", async ({ page }) => {
   await page.goto(`/health/${stagedBorrower}`);
-  for (const target of [page.getByLabel("Wallet address"), page.getByRole("button", { name: "Check loan" }), page.getByRole("link", { name: "Protect this loan" })]) {
+  for (const target of [page.getByRole("textbox", { name: "Wallet address" }), page.getByRole("button", { name: "Check loan" }), page.getByRole("link", { name: "Protect this loan" })]) {
     // focus() waits only for the element to be attached, so wait for it to be shown first, then check that it holds focus. A failure then says which step broke.
     await expect(target).toBeVisible();
     await target.focus();

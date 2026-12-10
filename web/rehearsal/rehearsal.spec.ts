@@ -143,7 +143,7 @@ test("2 health page to loan page; setup with the consent box and the estimate se
   await page.goto("/health");
   await expect(async () => {
     if (healthUrl.test(page.url())) return;
-    const field = page.getByLabel("Wallet address");
+    const field = page.getByRole("textbox", { name: "Wallet address" });
     await field.fill(l1);
     await expect(field).toHaveValue(l1, { timeout: 2000 });
     await page.getByRole("button", { name: "Check loan" }).click();
