@@ -558,13 +558,13 @@ export function GuardPanel({
         </p>
       ) : null}
 
-      {gs.known && confirmedRaise !== null && rule.trigger === (confirmedRaise / 100).toFixed(2) && afterRaise ? (
+      {gs.showPlan && confirmedRaise !== null && rule.trigger === (confirmedRaise / 100).toFixed(2) && afterRaise ? (
         <p className="t-alert" role="status" data-testid="after-setrule">
           {afterRaise}
         </p>
       ) : null}
 
-      {gs.known && restToWallet ? (
+      {gs.showPlan && restToWallet ? (
         <p className="t-alert" role="status" data-testid="rest-to-wallet">
           {restToWallet}
         </p>
@@ -664,7 +664,7 @@ export function GuardPanel({
       <div ref={moneyRef} tabIndex={-1}>
         <MoneyPanel view={view} wallet={wallet} walletReady={walletReady} tab={moneyTab} onTab={setMoneyTab} onChanged={refresh} />
       </div>
-      {protect && gs.known && (gs.canAct || !protect.runs) && stateKey(view) === stateKey(firstView) ? protect.line : null}
+      {protect && gs.known && (gs.showPlan || !protect.runs) && stateKey(view) === stateKey(firstView) ? protect.line : null}
     </>
   );
 }

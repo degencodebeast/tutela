@@ -16,6 +16,7 @@ vi.mock("@/lib/flows", async (importOriginal) => ({
   signManagers: async () => ({}),
   checkWallet: async () => ({ ok: true }),
   sendRevoke: (...a: unknown[]) => sendRevoke(...a),
+  sendSetRule: async () => "0x1",
   sendSetup: (...a: unknown[]) => sendSetup(...a),
 }));
 
@@ -70,7 +71,7 @@ afterEach(() => {
 });
 
 type Panel = ReturnType<typeof mount>;
-const open = (first = body()): Panel => mount(GuardPanel, { view: parseGuardView(first), readAt: T0, suffix: "0x", limitsText: "", feePercent: "0.1" });
+const open = (first = body(), more: object = {}): Panel => mount(GuardPanel, { ...more, view: parseGuardView(first), readAt: T0, suffix: "0x", limitsText: "", feePercent: "0.1" });
 /** Lets `ms` pass, then everything that is already answered arrive. */
 async function pass(p: Panel, ms: number) {
   await vi.advanceTimersByTimeAsync(ms);
@@ -287,5 +288,42 @@ describe("a transaction that was sent but whose result is not known", () => {
     await turnOff(p);
     expect(flowPanel(p).flow.phase).toBe("failed");
     expect(flowPanel(p).canAct).toBe(false);
+  });
+});
+
+describe("what protect would do now is never shown beside a guard that cannot act", () => {
+  const plan = { protectPreview: { repay: "100000000", slice: "60000000", restToWallet: true } };
+  const broken = { status: { kind: "approvalsRemoved" }, approvals: { giver: false, taker: true } };
+  it("the frozen stock line", async () => {
+    expect(testId(open(body(plan)), "rest-to-wallet")).toContain("Protect still repays");
+    const p = open(body({ ...plan, ...broken }));
+    expect(testId(p, "guard-word")).toBe("Guard cannot act");
+    expect(testId(p, "rest-to-wallet")).toBeNull();
+    expect(text(p.tree())).not.toContain("Protect still repays");
+  });
+  it.each([["the guard acts", {}, true], ["the guard cannot act", broken, false]] as const)("the line after a raised trigger, when %s", async (_, over, shown) => {
+    const warning = {
+      paused: false, asOf: "2026-11-26T17:00:00Z", pauseStart: "2026-11-27T01:00:00Z", pauseEnd: "2026-11-30T01:00:00Z",
+      healthFactorNow: "1.30", healthFactorAtEstimate: null, stress: { percent: "20", window: "w", healthFactorStressed: "1.04" },
+    };
+    const p = open(body(), { warning });
+    (find(p.tree(), (x) => typeof x.onRaise === "function").props as unknown as { onRaise: (t: number, g: number) => void }).onRaise(135, 145);
+    await p.settle();
+    answer = body({ ...plan, ...over, rule: { active: true, trigger: "1.35", target: "1.45", stockReserveId: 5, stockSymbol: "NVDAc" } });
+    void flowPanel(p).actions.changeRule!();
+    await pass(p, 6_000);
+    expect(testId(p, "guard-word")).toBe(shown ? "Guard on" : "Guard cannot act");
+    expect(testId(p, "after-setrule") !== null).toBe(shown);
+  });
+  it.each([["runs", true], ["refuses", false]] as const)("the page server's protect check (%s)", async (_, runs) => {
+    const protect = { line: "Protect line", runs };
+    expect(text(open(body(), { protect }).tree())).toContain("Protect line");
+    // A refusal fits a guard that cannot act; "would run" does not.
+    expect(text(open(body(broken), { protect }).tree()).includes("Protect line")).toBe(!runs);
+    // The state changed after the page server asked: its answer is old.
+    const p = open(body(), { protect });
+    answer = body(OFF);
+    await pass(p, 61_000);
+    expect(text(p.tree())).not.toContain("Protect line");
   });
 });
