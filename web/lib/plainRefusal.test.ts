@@ -35,8 +35,8 @@ describe("plain words for a guard refusal", () => {
     expect(plainInside("custom error 'Foo()'")).toBe("custom error 'Foo()'");
   });
   it("says what the contract does for the two checks that run inside the call", () => {
-    expect(plainRefusal("Oversell(stockIn=2, maxStockIn=1)")).toBe("The pool asks for more stock than the guard's price floor allows, so protect cannot run now.");
-    expect(plainRefusal("HealthStaysUnderOne(limit=1, healthFactor=0.99)")).toBe("Even with Aave's worst-case rounding a protect would leave your loan under 1.00, so it cannot run.");
+    expect(plainRefusal("Oversell(stockIn=2, maxStockIn=1)")).toBe("The sale price would be under the guard's price floor, so protect cannot run now.");
+    expect(plainRefusal("HealthStaysUnderOne(limit=1, healthFactor=0.99)")).toBe("A guard limit makes the repay too small, so Aave would refuse the withdrawal that goes with it.");
   });
   it("a refusal that contradicts the rule shown is spotted", () => {
     expect(contradictsRule("RuleOff()", true)).toBe(true);
