@@ -59,6 +59,8 @@
 
 .t-header { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; width: 100%; max-width: 1328px; margin: 0 auto; padding: 14px var(--pad) 0; }
 .t-logo { font-weight: 900; font-size: 26px; letter-spacing: -0.01em; }
+.tutela a.t-logo { color: var(--ink); text-decoration: none; }
+.tutela a.t-logo:hover { color: var(--linkHover); }
 .t-base { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; padding: 6px 12px; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); }
 .t-base img { display: block; }
 .tutela .dark-only { display: none; }

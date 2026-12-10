@@ -17,7 +17,9 @@ export function SiteHeader({ current = null, loanAddress }: { current?: NavPage 
   ];
   return (
     <header className="t-header">
-      <span className="t-logo">Tutela</span>
+      <Link className="t-logo" href="/">
+        Tutela
+      </Link>
       <div className="t-head-right">
         <span id="account-chip-slot" className="t-chip-slot" />
         <span className="t-base">

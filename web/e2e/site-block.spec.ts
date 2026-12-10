@@ -17,7 +17,7 @@ test.describe("a US visitor", () => {
   const headers: Record<string, string> = onHost ? { [HEADER]: "US" } : {};
 
   test("gets the region page on a page route", async ({ request }) => {
-    for (const p of ["/", loan, "/borrow", borrow]) {
+    for (const p of ["/", loan, "/loan", "/borrow", borrow]) {
       const res = await request.get(p, { headers });
       expect(res.status()).toBe(451);
       expect(await res.text()).toContain(blockedText);

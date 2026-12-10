@@ -5,9 +5,13 @@ import { describe, expect, it } from "vitest";
 import { SiteHeader } from "./SiteHeader";
 
 const navLinks = (html: string) =>
-  [...html.matchAll(/<a ([^>]*)>([^<]*)<\/a>/g)].map((m) => ({ href: /href="([^"]*)"/.exec(m[1] ?? "")?.[1], current: (m[1] ?? "").includes('aria-current="page"'), label: m[2] }));
+  [...(/<nav[\s\S]*<\/nav>/.exec(html)?.[0] ?? "").matchAll(/<a ([^>]*)>([^<]*)<\/a>/g)].map((m) => ({ href: /href="([^"]*)"/.exec(m[1] ?? "")?.[1], current: (m[1] ?? "").includes('aria-current="page"'), label: m[2] }));
 
 describe("SiteHeader", () => {
+  it("makes the name a link to the start page", () => {
+    expect(renderToStaticMarkup(<SiteHeader current={null} />)).toMatch(/<a [^>]*href="\/"[^>]*>Tutela<\/a>/);
+  });
+
   it("has a slot where a page puts the wallet chip", () => {
     expect(renderToStaticMarkup(<SiteHeader current={null} />)).toContain('id="account-chip-slot"');
   });

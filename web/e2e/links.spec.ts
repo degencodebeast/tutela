@@ -1,0 +1,49 @@
+import { expect } from "@playwright/test";
+import { test } from "./capture";
+
+// Every internal link on every page reaches its own page: the request answers 200 with no redirect, and a click-through
+// ends on the link's own path (never on / for a link that is not /). The live fault: Your loan answered 307 to /.
+// No wallet and no loan address are used, so only the pages that need neither are crawled.
+const pages = ["/", "/health", "/loan", "/borrow", "/judge", "/terms", "/region"];
+
+for (const start of pages) {
+  test(`every internal link on ${start} reaches its own page`, async ({ page, request }) => {
+    await page.goto(start);
+    const hrefs = await page.evaluate(() =>
+      Array.from(new Set(Array.from(document.querySelectorAll("a[href]")).map((a) => (a as HTMLAnchorElement).href).filter((h) => new URL(h).origin === location.origin))),
+    );
+    expect(hrefs.length).toBeGreaterThan(0);
+    for (const href of hrefs) {
+      const res = await request.get(href, { maxRedirects: 0 });
+      expect(res.status(), `${href} linked from ${start}`).toBe(200);
+      const wanted = new URL(href);
+      await page.goto(href);
+      const landed = new URL(page.url());
+      expect(`${landed.pathname}${landed.search}`, `${href} linked from ${start} lands on its own page`).toBe(`${wanted.pathname}${wanted.search}`);
+    }
+  });
+}
+
+test("the logo is a link to the start page on every page", async ({ page }) => {
+  for (const start of pages) {
+    await page.goto(start);
+    const logo = page.locator('a[href="/"]', { hasText: /^Tutela$/ }).first();
+    await expect(logo, `logo link on ${start}`).toBeVisible();
+  }
+});
+
+test("the logo on the region and Terms pages is a plain anchor and the pages run no script", async ({ request }) => {
+  for (const p of ["/region", "/terms"]) {
+    const html = await (await request.get(p)).text();
+    expect(html).toMatch(/<a class="logo" href="\/">Tutela<\/a>/);
+    expect(html).not.toMatch(/<script/i);
+  }
+});
+
+test("Your loan with no wallet shows the wallet prompt and stays on /loan", async ({ page }) => {
+  await page.goto("/loan");
+  await expect(page.getByRole("heading", { name: "Connect your wallet to see your loan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Check a loan without a wallet" })).toHaveAttribute("href", "/health");
+  expect(new URL(page.url()).pathname).toBe("/loan");
+});

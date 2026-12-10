@@ -11,6 +11,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:Overpass,system-
 header,main{display:block;width:100%;max-width:1328px;margin:0 auto;padding-left:16px;padding-right:16px}
 header{padding-top:8px}
 .mark{display:inline-flex;align-items:center;min-height:44px;font-weight:900;font-size:26px;letter-spacing:-0.01em}
+a.mark{color:var(--ink);text-decoration:none}
 main{padding-top:14px;padding-bottom:48px;display:grid;gap:32px;align-content:start}
 .text{max-width:760px}
 h1{font-size:28px;font-weight:900;line-height:1.1;letter-spacing:-0.01em;margin:0 0 16px}
@@ -46,7 +47,7 @@ function document(title: string, body: string): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${title}</title><style>${CSS}</style></head>
-<body><header><span class="mark">Tutela</span></header><main>${body}</main></body></html>`;
+<body><header><a class="mark" href="/">Tutela</a></header><main>${body}</main></body></html>`;
 }
 
 const REGION_TITLE = "Tutela is not available in your region";

@@ -32,6 +32,11 @@ describe("the region page", () => {
     expect(html).not.toContain("We could not confirm your location");
     expect(html).not.toMatch(/United States|you are in/i);
   });
+  it("links the name to the start page with a plain anchor", () => {
+    for (const html of [regionPageHtml("closed", NONE), termsPageHtml(terms)]) {
+      expect(html).toMatch(/<a [^>]*href="\/"[^>]*>Tutela<\/a>/);
+    }
+  });
   it("has no script, no form and no outside request", () => {
     for (const html of [regionPageHtml("closed", NONE), regionPageHtml("unconfirmed", NONE), regionPageHtml("region-unconfirmed", NONE), termsPageHtml(terms)]) {
       expect(html).not.toMatch(/<script|<form|<button|<img|<link|<iframe|src=|url\(/i);
@@ -127,10 +132,10 @@ describe("the Terms page", () => {
     expect(html).toContain("at most 0.1% of the repay");
     expect(html).toContain("at most 2% of the repay");
   });
-  it("links only to the region page and the Basescan address it is given", () => {
-    expect(links(termsPageHtml(terms)).sort()).toEqual(["/region", "https://basescan.org"]);
+  it("links only to the start page, the region page and the Basescan address it is given", () => {
+    expect(links(termsPageHtml(terms)).sort()).toEqual(["/", "/region", "https://basescan.org"]);
     const url = "https://basescan.org/address/0x1111111111111111111111111111111111111111";
-    expect(links(termsPageHtml({ ...terms, basescanUrl: url })).sort()).toEqual(["/region", url]);
+    expect(links(termsPageHtml({ ...terms, basescanUrl: url })).sort()).toEqual(["/", "/region", url]);
   });
 });
 
