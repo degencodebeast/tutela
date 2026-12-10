@@ -2,18 +2,27 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { EntryWallet } from "../EntryWallet";
+import { useEffect, useRef, useState } from "react";
+import { ConnectWallet } from "../ConnectWallet";
+import { useSiteWallet } from "../useSiteWallet";
 
 /**
- * The Your loan front door when the address is not known. It names the connected wallet and opens /loan/<its address> (a replace, so
- * Back does not return here) only when the user asks: a wallet may share an account the user did not mean, such as a guard owner's. It
- * follows an account change in the wallet at once. The page never guesses an address.
+ * The Your loan front door when the address is not known. With the site's connection (a wallet the user chose here, the same one the
+ * header shows) it goes straight to /loan/<that wallet>, with a replace so Back does not return here. An account the wallet merely
+ * allowed before, never chosen on this site, is not a connection: the page shows the connect step. It never guesses an address.
  */
 export function LoanEntry() {
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
+  const { snap } = useSiteWallet();
+  const account = snap.ready ? snap.account : null;
+  const went = useRef<string | null>(null);
   useEffect(() => setHydrated(true), []);
+  useEffect(() => {
+    if (account === null || went.current === account) return;
+    went.current = account;
+    router.replace(`/loan/${account}`);
+  }, [account, router]);
 
   return (
     <section className="t-panel t-msg t-msg-stack" aria-label="Connect to see your loan" data-hydrated={hydrated}>
@@ -22,7 +31,7 @@ export function LoanEntry() {
         <p style={{ margin: 0 }}>The page opens the loan of the wallet you connect. You can also check a loan without a wallet.</p>
       </div>
       <div className="t-msg-actions">
-        <EntryWallet connectClass="t-cta-btn" goLabel="Open the loan of this wallet" go={(account) => router.replace(`/loan/${account}`)} />
+        <ConnectWallet className="t-cta-btn" />
         <Link className="t-link-btn" href="/health">
           Check a loan without a wallet
         </Link>
