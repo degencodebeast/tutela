@@ -50,7 +50,7 @@
       "n": 3,
       "name": "protect",
       "mode": "fork",
-      "label": "Receipt: protect by",
+      "label": "Receipt: protect run by",
       "startSeconds": 50,
       "recorded": [
         {
@@ -296,7 +296,7 @@
       "n": 7,
       "name": "mainnet-receipt",
       "mode": "mainnet",
-      "label": "Receipt: protect by",
+      "label": "Receipt: protect run by",
       "startSeconds": 157,
       "recorded": [],
       "pending": "Fill the spoken line and the transaction after the first real mainnet protect. Until then this beat shows no number.",

@@ -19,7 +19,7 @@ function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: strin
       <details>
         <summary>All fields</summary>
         <p>
-          Receipt: protect by {receipt.caller}, health factor after {receipt.healthFactor}, block {receipt.blockNumber}, transaction <code>{receipt.txHash}</code>
+          Receipt: protect run by {receipt.caller}, health factor after {receipt.healthFactor}, block {receipt.blockNumber}, transaction <code>{receipt.txHash}</code>
         </p>
         {link !== null ? (
           <a href={link} target="_blank" rel="noreferrer" data-testid="receipt-basescan">

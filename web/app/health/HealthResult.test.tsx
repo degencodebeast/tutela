@@ -29,7 +29,7 @@ describe("the health result", () => {
     expect(withStock).not.toContain("survives");
   });
   it("keeps the line about sharing only your own loan and shows no Share button before the browser is known to share", () => {
-    expect(html).toContain("Share only your own loan.");
+    expect(html).not.toContain("Share only your own loan.");
     expect(html).not.toMatch(/<button[^>]*>Share</);
   });
 });

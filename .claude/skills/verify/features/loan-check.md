@@ -15,7 +15,7 @@ The form sends a GET to `/loan?address=<address>`, and `web/app/loan/page.tsx` r
 
 ## Driving it with Playwright
 
-`web/e2e/walking-path.spec.ts`, first and second test. Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Wallet address`, button `Check a loan`, `data-testid` `health-factor` and `receipt`. Proof: URL ends with the address, health factor `1.10`, no receipt for that loan; then for the protected loan (`STAGED_PROTECTED`) receipt text `Receipt: protect by` with a health factor after above the 1.15 trigger and a transaction hash, screenshot at `logs/verify/page-path.png`.
+`web/e2e/walking-path.spec.ts`, first and second test. Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Wallet address`, button `Check a loan`, `data-testid` `health-factor` and `receipt`. Proof: URL ends with the address, health factor `1.10`, no receipt for that loan; then for the protected loan (`STAGED_PROTECTED`) receipt text `Receipt: protect run by` with a health factor after above the 1.15 trigger and a transaction hash, screenshot at `logs/verify/page-path.png`.
 
 ## Gotchas
 

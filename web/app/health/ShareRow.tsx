@@ -20,11 +20,13 @@ export function ShareRow() {
   return (
     <div className="t-share">
       {can ? (
-        <button type="button" className="t-key" onClick={onShare}>
-          Share
-        </button>
+        <>
+          <button type="button" className="t-key" onClick={onShare}>
+            Share
+          </button>
+          <span className="t-note">Share only your own loan.</span>
+        </>
       ) : null}
-      <span className="t-note">Share only your own loan.</span>
       {note ? (
         <span className="t-note" role="status" data-testid="share-note">
           {note}

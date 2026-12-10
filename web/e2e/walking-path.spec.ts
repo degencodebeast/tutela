@@ -36,7 +36,7 @@ test("a loan the keeper protected once on the real guard shows its receipt", asy
   await page.goto(`/loan/${protectedBorrower}`);
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   const receipt = page.getByTestId("receipt").first();
-  await expect(receipt).toContainText("Receipt: protect by");
+  await expect(receipt).toContainText("Receipt: protect run by");
   await expect(receipt).not.toContainText("Stub");
   await expectReceiptHealthFactorAboveTrigger(receipt);
   await expect(receipt).toContainText(/0x[0-9a-fA-F]{64}/);

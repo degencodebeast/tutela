@@ -37,7 +37,7 @@ test("a protected loan shows every receipt field and says the fork transaction h
   await page.goto(`/loan/${protectedLoan}`);
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   const receipt = page.getByTestId("receipt").first();
-  await expect(receipt).toContainText("Receipt: protect by");
+  await expect(receipt).toContainText("Receipt: protect run by");
   await expect(receipt.getByTestId("receipt-field")).toHaveCount(15);
   for (const label of [
     "Borrower", "Stock", "Repaid", "Stock withdrawn", "Stock sold", "Stock returned", "USDC received", "Aave price", "Average pool price",

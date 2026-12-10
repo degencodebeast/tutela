@@ -20,7 +20,7 @@ const receipt: Receipt = {
 describe("Receipts", () => {
   it("keeps the first line and shows all fifteen fields", async () => {
     const out = await html(<Receipts receipts={[receipt]} history="complete" mode="fork" address={receipt.borrower} />);
-    expect(out).toContain("Receipt: protect by");
+    expect(out).toContain("Receipt: protect run by");
     expect(out).toContain("health factor after");
     expect(out.match(/data-testid="receipt-field"/g)).toHaveLength(15);
     expect(out).toContain("2.9954 NVDAc");
@@ -54,7 +54,7 @@ describe("Receipts", () => {
   });
   it("shows a receipt that was found before the history is complete, with the reading note", async () => {
     const out = await html(<Receipts receipts={[receipt]} history="reading" mode="fork" address={receipt.borrower} />);
-    expect(out).toContain("Receipt: protect by");
+    expect(out).toContain("Receipt: protect run by");
     expect(out).toContain("Still reading past activity");
     expect(out).not.toContain("No receipts found");
   });

@@ -119,11 +119,11 @@ describe("narration timeline", () => {
     const sample = `// Liquidated, Guard on
       export const A = "Guard on and more";
       export const B = "Guard on";
-      export const C = () => (<h2>Receipt: protect by {x}, block {y}</h2>);
+      export const C = () => (<h2>Receipt: protect run by {x}, block {y}</h2>);
       export const D = () => (<small>Liquidation price</small>);`;
     const texts = new Set(renderedTexts(sample));
     expect(hasWholeLabel(texts, "Guard on")).toBe(true);
-    expect(hasWholeLabel(texts, "Receipt: protect by")).toBe(true);
+    expect(hasWholeLabel(texts, "Receipt: protect run by")).toBe(true);
     expect(hasWholeLabel(texts, "Liquidation price")).toBe(true);
     expect(hasWholeLabel(texts, "Liquidated"), "a label in a comment is not found").toBe(false);
     expect(hasWholeLabel(texts, "Guard"), "a part of a longer text is not found").toBe(false);

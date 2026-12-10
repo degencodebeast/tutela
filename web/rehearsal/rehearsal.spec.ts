@@ -221,7 +221,7 @@ test("4 the fall: price falls, time jumps past the TWAP window, the real keeper 
   await page.goto(`/loan/${l1}`);
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   const receipt = page.getByTestId("receipt").first();
-  await expect(receipt).toContainText("Receipt: protect by", { timeout: 60_000 });
+  await expect(receipt).toContainText("Receipt: protect run by", { timeout: 60_000 });
   const shown = /0x[0-9a-fA-F]{64}/.exec((await receipt.textContent()) ?? "")?.[0] ?? "";
   expect(shown.toLowerCase(), "the page shows the keeper's transaction hash").toBe(l1Hash.toLowerCase());
   await expect(receipt).toContainText(keeperAddress);

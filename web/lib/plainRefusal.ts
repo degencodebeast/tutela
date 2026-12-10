@@ -24,7 +24,7 @@ export const REFUSAL_WORDS: Record<string, string> = {
   FeedTooOld: "The price of this stock is too old, so protect cannot run now.",
   UnknownReserve: "This is not a stock the guard supports.",
   NotAStock: "This is not a stock the guard supports.",
-  Oversell: "The pool price is outside the allowed range, so protect cannot run now.",
+  Oversell: "The sale would go under the minimum sale price, so protect cannot run now.",
   SaleShort: "The sale would raise too little, so protect cannot run now.",
   FeeAtCeiling: "The pool fee for this stock is too high, so protect cannot run now.",
   WrongPool: "The pool for this stock is not the one the guard expects, so protect cannot run.",
