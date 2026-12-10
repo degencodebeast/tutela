@@ -26,11 +26,11 @@ Caps at mainnet deploy: [FORK_FACTS.md](https://github.com/degencodebeast/tutela
 
 Aave's stock feeds pause when the market is closed. From the Friday close until the oldest feed passes 25 hours (usually on Saturday), protect can run with the floor as the only guard. After that, protect is refused until the reopen. Nothing here claims weekend protection beyond that.
 
-The 25-hour feed age limit is the named setting `MaxFeedAge` in [backend/internal/weekend/feed.go](https://github.com/degencodebeast/tutela/blob/main/backend/internal/weekend/feed.go). Past it, the page shows "no weekend estimate for this stock". Source: [FORK_FACTS.md](https://github.com/degencodebeast/tutela/blob/main/FORK_FACTS.md), the feed age limit row.
+The protect limit is `MAX_FEED_AGE`, 25 hours, in [contracts/src/CollateralChecks.sol](https://github.com/degencodebeast/tutela/blob/main/contracts/src/CollateralChecks.sol). A feed older than that makes protect revert with `FeedTooOld`. The page has its own check for its weekend estimate (`MaxFeedAge` in [backend/internal/weekend/feed.go](https://github.com/degencodebeast/tutela/blob/main/backend/internal/weekend/feed.go)). Past that, the page shows "no weekend estimate for this stock". That page check is not the guard's.
 
 ## The dust rule
 
-If a repay would leave less than the minimum repay (5 USDC) of debt, the guard repays the whole debt instead. It does this only when the whole debt fits the slice cap, the allowance and the wallet balance. Aave has no minimum debt that conflicts with this rule.
+If a repay would leave less than the minimum repay (5 USDC) of debt, the guard repays the whole debt instead. It does this only when the whole debt fits the slice cap, the allowance and the stock supplied in the loan. Aave has no minimum debt that conflicts with this rule.
 
 A loan with less than one minimum slice of the guarded stock (5 USDC of repay) counts as guard off. Protect refuses with `RepayBelowMinimum`.
 

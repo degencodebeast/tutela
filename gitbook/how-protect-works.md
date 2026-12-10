@@ -8,7 +8,7 @@ A protect is one call. A loan must be under its trigger for the call to run. Any
 2. The guard repays part of the loan on Aave with that USDC.
 3. The guard withdraws a slice of the guarded stock from the loan. The slice size is set at the floor price.
 4. The guard sells only the stock it needs, on one fixed Aerodrome pool for that stock. The sale is an exact-output swap. The swap itself enforces the floor.
-5. The guard repays the flash loan from the sale. The repay includes the fee and the tip.
+5. The guard repays the flash loan from the sale. The flash loan is the repay amount only. The fee goes to the fee recipient and the tip goes to the caller, both as separate USDC transfers after the flash loan ends (`protect` in [contracts/src/TutelaGuard.sol](https://github.com/degencodebeast/tutela/blob/main/contracts/src/TutelaGuard.sol), lines 402 to 404).
 6. The guard supplies the unsold stock back into the loan, through Aave's Giver position manager.
 7. The guard emits a receipt. It shows every amount, price and health factor before and after.
 

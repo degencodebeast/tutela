@@ -9,13 +9,13 @@ Source: [GLOSSARY.md](https://github.com/degencodebeast/tutela/blob/main/GLOSSAR
 - The keeper watches every loan with an active rule. Before each send it simulates protect.
 - It runs as one container with one program. `restart: unless-stopped` restarts it if it exits on its own.
 - It signs from a key file with mode 0400. The key is never an environment value, a log line or an error.
-- It has at most one protect in flight. With several loans under their trigger, the lowest health factor goes first.
+- It keeps one protect in flight per keeper account. With several loans under their trigger, the lowest health factor goes first.
 - A protect with no receipt after 10 blocks (the default) is sent again at the same nonce with a higher fee. If the loan has recovered, the keeper cancels that nonce instead.
 - It raises alerts: `protect-stuck`, `rpc-down` and `low-gas`. It pings an outside monitor after each healthy cycle.
 
 Settings are environment values: `TUTELA_KEEPER_RPC_URL` (required), `KEEPER_KEY_FILE` (required), `TUTELA_KEEPER_BACKUP_RPC_URL`, `TUTELA_KEEPER_HEARTBEAT_URL`, `TUTELA_KEEPER_ALERT_URL` and `TUTELA_KEEPER_LOW_GAS_WEI`.
 
-Some RPC providers answer each request from a different backend. Two rare cases follow, and the usual cost is one wasted send. The guard checks every protect against its own limits. Details: [docs/keeper-deploy-note.md](https://github.com/degencodebeast/tutela/blob/main/docs/keeper-deploy-note.md), "Load-balanced RPC providers".
+Some RPC providers answer each request from a different backend. Then two protects can be in flight. Two rare cases follow: a restart that skips the gap cancel, and a later send at the next nonce after a dropped one. The guard checks every protect against its own limits. A second send is either refused, which costs gas only, or it is a valid extra protect inside the same limits as any protect. Details: [docs/keeper-deploy-note.md](https://github.com/degencodebeast/tutela/blob/main/docs/keeper-deploy-note.md), "Load-balanced RPC providers".
 
 ## How to stop it
 

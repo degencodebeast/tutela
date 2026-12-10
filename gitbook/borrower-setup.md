@@ -4,7 +4,7 @@ A borrower sets up one rule for one loan. The rule lives in the guard contract.
 
 ## The rule
 
-A rule has four parts: a trigger, a target, a guarded stock, and an on or off state.
+A rule has a trigger, a target, a guarded stock, and an on or off state. The guard also reads an allowance cap, which the borrower grants through Aave.
 
 | Part | Bound |
 | --- | --- |
