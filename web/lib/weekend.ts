@@ -74,9 +74,12 @@ function parseGuard(raw: Record<string, unknown>): WeekendGuard | null {
   return { canAct: raw.guardCanAct, stopsAt: str(raw, "guardStopsAt"), resumesAt: strOrNull(raw, "pauseEnd") };
 }
 
-/** The guard line under the paused line: the design's two states. */
+/**
+ * The guard line under the paused line. The server knows only the age of the prices, not the rule, the allowance or
+ * the stock's reserve state, so the fresh state says what the prices allow and names what else the guard needs.
+ */
 export function guardLine(g: WeekendGuard): string {
-  if (g.canAct) return `The guard can still act. It stops at ${etText(g.stopsAt)}, when the oldest price is 25 hours old.`;
+  if (g.canAct) return `Aave's prices are fresh enough for the guard until ${etText(g.stopsAt)}, when the oldest price is 25 hours old.`;
   return g.resumesAt === null ? "The guard cannot act now." : `The guard cannot act until ${etText(g.resumesAt)}.`;
 }
 

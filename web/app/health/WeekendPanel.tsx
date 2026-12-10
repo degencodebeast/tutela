@@ -65,6 +65,11 @@ export function WeekendPanel({ result }: { result: WeekendResult }) {
               {guardLine(view.guard)}
             </p>
           ) : null}
+          {view.guard !== null && view.guard.canAct ? (
+            <p className="t-wk-line" data-testid="weekend-guard-needs">
+              The guard also needs a rule that is on, an allowance, and a stock that Aave has not paused.
+            </p>
+          ) : null}
           <div className="t-wk-labels">
             {WEEKEND_LABELS.map((label) => (
               <span className="t-wk-label" key={label}>

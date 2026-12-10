@@ -39,9 +39,11 @@ describe("WeekendPanel", () => {
     expect(out).toContain("in your loan");
     expect(out).toContain('href="#margin-line"');
   });
-  it("says the guard can still act and when it stops, and keeps the word paused", async () => {
+  it("says the prices are fresh enough for the guard until the stop time, and names what else the guard needs", async () => {
     const out = await html(<WeekendPanel result={closed} />);
-    expect(out).toContain("The guard can still act. It stops at Saturday 21:00 ET, when the oldest price is 25 hours old.");
+    expect(out).toContain("Aave&#x27;s prices are fresh enough for the guard until Saturday 21:00 ET, when the oldest price is 25 hours old.");
+    expect(out).toContain("The guard also needs a rule that is on, an allowance, and a stock that Aave has not paused.");
+    expect(out).not.toContain("The guard can still act");
     expect(out).toContain("stock prices are paused");
   });
   it("says the guard cannot act until the reopen when the oldest price is over 25 hours old", async () => {
@@ -49,7 +51,7 @@ describe("WeekendPanel", () => {
     const guard = { canAct: false, stopsAt: "2026-12-06T02:00:00Z", resumesAt: "2026-12-07T01:00:00Z" };
     const out = await html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, guard } }} />);
     expect(out).toContain("The guard cannot act until Sunday 20:00 ET.");
-    expect(out).not.toContain("The guard can still act");
+    expect(out).not.toContain("fresh enough");
     expect(out).toContain("stock prices are paused");
   });
   it("shows no guard line when the server sends none", async () => {
