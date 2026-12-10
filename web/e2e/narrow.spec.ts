@@ -8,6 +8,10 @@ import { test } from "./capture";
 const guardLoan = process.env.STAGED_GUARD_BORROWER ?? "";
 const protectedLoan = process.env.STAGED_PROTECTED ?? "";
 const borrowAccount = process.env.STAGED_BORROW_ACCOUNT ?? "";
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+// Without the staged addresses the URLs fall back to /loan and /borrow and the test wallet has no account, so a run
+// outside scripts/page-path.sh fails here with the reason, not later on a missing health factor.
+const staged = (name: string, value: string) => expect(value, `${name} is not set: run this spec through scripts/page-path.sh`).toMatch(ADDRESS);
 
 async function widths(page: Page): Promise<{ scrollWidth: number; clientWidth: number; widest: string }> {
   return page.evaluate(() => {
@@ -37,6 +41,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     test.use({ viewport: { width: 390, height: 844 }, colorScheme });
 
     test("the guard setup, before and after the wallet connects", async ({ page }) => {
+      staged("STAGED_GUARD_BORROWER", guardLoan);
       const { installWallet } = await import("./wallet");
       await installWallet(page, guardLoan);
       await page.goto(`/loan/${guardLoan}`);
@@ -53,6 +58,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
 
     test("the loan page with a receipt", async ({ page }) => {
+      staged("STAGED_PROTECTED", protectedLoan);
       await page.goto(`/loan/${protectedLoan}`);
       await expect(page.getByTestId("receipt").first()).toBeVisible();
       await expectNoSidewaysScroll(page);
@@ -60,6 +66,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
 
     test("the borrow screen, before and after the wallet connects", async ({ page }) => {
+      staged("STAGED_BORROW_ACCOUNT", borrowAccount);
       const { installWallet } = await import("./wallet");
       await installWallet(page, borrowAccount);
       await page.goto(`/borrow/${borrowAccount}`);

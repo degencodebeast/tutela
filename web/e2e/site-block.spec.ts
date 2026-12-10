@@ -67,7 +67,8 @@ test.describe("a US visitor", () => {
     await page.setExtraHTTPHeaders(headers);
     await page.goto("/");
     await expect(page.getByRole("heading", { name: blockedText })).toBeVisible();
-    await page.getByRole("link", { name: "Terms" }).click();
+    // The region page footer carries a Terms link too, like every page: click the one in the page text.
+    await page.getByRole("main").getByRole("link", { name: "Terms" }).click();
     await expect(page).toHaveURL(/\/terms$/);
     await page.screenshot({ path: "../logs/terms-page.png", fullPage: true });
     await page.goBack();
