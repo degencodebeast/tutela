@@ -50,6 +50,8 @@ for (const width of [390, 1440]) {
       test("no word of a table label is split across lines", async ({ page }, testInfo) => {
         await page.goto("/judge");
         await expect(page.getByRole("heading", { name: "Verify it yourself" })).toBeVisible();
+        // Measure with the real font: a fallback font has other word widths and other line breaks.
+        await page.evaluate(() => document.fonts.ready);
         const result = await page.evaluate(() => {
           const split: string[] = [];
           let firstColumnMin = Infinity;
@@ -60,6 +62,9 @@ for (const width of [390, 1440]) {
               const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
               for (let n = walker.nextNode(); n; n = walker.nextNode()) {
                 if ((n.parentElement as HTMLElement).closest("code")) continue;
+                // A link whose text is a file path or a name with a dot (a repository file) may break inside the path, like code.
+                const link = (n.parentElement as HTMLElement).closest("a");
+                if (link && /[/.]/.test(link.textContent ?? "")) continue;
                 const text = n.textContent ?? "";
                 // A hyphen is a place where a browser may break a line, so the words of a hyphenated name are checked apart.
                 for (const m of text.matchAll(/[^\s-]+/g)) {
