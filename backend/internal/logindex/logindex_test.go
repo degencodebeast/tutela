@@ -1,0 +1,342 @@
+package logindex_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
+
+	"tutela/backend/internal/logindex"
+)
+
+const deploy = uint64(1000)
+
+var borrowerA = common.HexToHash("0xa11ce")
+
+// fakeNode is a chain in memory. It answers a log query from its logs by block number only (the index's own filter is
+// not what these tests are about). Like a load-balanced node it answers a range above its own head with an empty list.
+type fakeNode struct {
+	mu        sync.Mutex
+	head      uint64
+	logs      []types.Log
+	maxRange  uint64 // 0: no limit; above it the node refuses with a "range too large" message
+	failFrom  uint64 // a query that reaches this block fails (0: never)
+	headErr   error
+	queries   [][2]uint64
+	blockCall int
+}
+
+func (n *fakeNode) BlockNumber(context.Context) (uint64, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.blockCall++
+	return n.head, n.headErr
+}
+
+func (n *fakeNode) FilterLogs(_ context.Context, q ethereum.FilterQuery) ([]types.Log, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	from, to := q.FromBlock.Uint64(), q.ToBlock.Uint64()
+	n.queries = append(n.queries, [2]uint64{from, to})
+	if n.maxRange != 0 && to-from+1 > n.maxRange {
+		return nil, errors.New("query exceeds max block range 5000")
+	}
+	if n.failFrom != 0 && to >= n.failFrom {
+		return nil, errors.New("upstream unavailable https://secret-node.example/v2/KEY123")
+	}
+	var out []types.Log
+	for _, l := range n.logs {
+		if l.BlockNumber >= from && l.BlockNumber <= to && l.BlockNumber <= n.head {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+func (n *fakeNode) set(f func(*fakeNode)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	f(n)
+}
+
+func (n *fakeNode) spans() [][2]uint64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return append([][2]uint64(nil), n.queries...)
+}
+
+func logAt(block uint64, index uint, tx byte) types.Log {
+	return types.Log{BlockNumber: block, Index: index, TxHash: common.Hash{tx}, Topics: []common.Hash{{1}, borrowerA}}
+}
+
+func keyOf(l types.Log) (common.Hash, bool) { return l.Topics[1], true }
+
+func newIndex(t *testing.T, nodes []logindex.Node, tune func(*logindex.Config)) *logindex.Index {
+	t.Helper()
+	cfg := logindex.Config{
+		Nodes: nodes, From: deploy, Key: keyOf, Range: 10_000, Poll: time.Millisecond, MaxBackoff: 5 * time.Millisecond,
+		StaleAfter: time.Minute, Now: time.Now,
+	}
+	if tune != nil {
+		tune(&cfg)
+	}
+	return logindex.New(cfg)
+}
+
+// A chain a million blocks past the deploy block is read in bounded, contiguous ranges from the deploy block, and a log far
+// from the start is found.
+func TestSync_readsAMillionBlocksInBoundedContiguousRanges(t *testing.T) {
+	node := &fakeNode{head: deploy + 1_000_000, logs: []types.Log{logAt(deploy+3, 0, 1), logAt(deploy+999_990, 2, 2)}}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	next := deploy
+	for i, s := range node.spans() {
+		if s[0] != next || s[1]-s[0]+1 > 10_000 {
+			t.Fatalf("query %d is %d..%d, want a start at %d and at most 10000 blocks", i, s[0], s[1], next)
+		}
+		next = s[1] + 1
+	}
+	if next != node.head+1 {
+		t.Fatalf("queries end at %d, want the head %d", next-1, node.head)
+	}
+	if got := idx.For(borrowerA); len(got) != 2 || got[0].TxHash != (common.Hash{1}) || got[1].TxHash != (common.Hash{2}) {
+		t.Fatalf("logs %v, want both, oldest first", got)
+	}
+	if st := idx.Status(); !st.Complete || st.Next != node.head+1 {
+		t.Fatalf("status %+v, want complete with the next block after the head", st)
+	}
+}
+
+// A node that refuses ranges above its limit: the range shrinks, the fill goes on, no block is skipped.
+func TestSync_shrinksTheRangeWhenTheNodeRefusesIt(t *testing.T) {
+	node := &fakeNode{head: deploy + 30_000, maxRange: 5_000, logs: []types.Log{logAt(deploy+29_999, 0, 7)}}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !idx.Status().Complete || len(idx.For(borrowerA)) != 1 {
+		t.Fatalf("status %+v logs %d, want complete with the log", idx.Status(), len(idx.For(borrowerA)))
+	}
+	var covered uint64
+	for _, s := range node.spans() {
+		if s[1]-s[0]+1 <= 5_000 {
+			covered += s[1] - s[0] + 1
+		}
+	}
+	if covered != 30_001 {
+		t.Fatalf("accepted queries cover %d blocks, want 30001 with no gap", covered)
+	}
+}
+
+// A failed range never moves the cursor past it. The page is not complete; the next sync resumes there and loses nothing.
+// The error text never holds the node's own words (they can carry the address).
+func TestSync_aFailedRangeKeepsTheCursor_andTheNextSyncResumes(t *testing.T) {
+	node := &fakeNode{head: deploy + 30_000, failFrom: deploy + 20_000, logs: []types.Log{logAt(deploy+25_000, 0, 9), logAt(deploy+5, 0, 8)}}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	err := idx.Sync(context.Background())
+	if err == nil {
+		t.Fatal("a failed range must be an error")
+	}
+	if strings.Contains(err.Error(), "secret-node") || strings.Contains(err.Error(), "KEY123") {
+		t.Fatalf("error holds the node's text: %v", err)
+	}
+	st := idx.Status()
+	if st.Complete || st.Next != deploy+20_000 {
+		t.Fatalf("status %+v, want incomplete with the next block at the failed range %d", st, deploy+20_000)
+	}
+	if got := idx.For(borrowerA); len(got) != 1 || got[0].BlockNumber != deploy+5 {
+		t.Fatalf("a log found before the failure must show: %v", got)
+	}
+	node.set(func(n *fakeNode) { n.failFrom = 0 })
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := idx.For(borrowerA); len(got) != 2 || !idx.Status().Complete {
+		t.Fatalf("after the node came back: %d logs, status %+v", len(got), idx.Status())
+	}
+}
+
+// A node whose head lags: the index reads no block above that head (the node would answer empty), keeps a safety margin,
+// and finds the log once the head moves past it.
+func TestSync_clampsToTheAnsweringNodesHead_withAMargin(t *testing.T) {
+	node := &fakeNode{head: deploy + 100, logs: []types.Log{logAt(deploy+150, 0, 5)}}
+	idx := newIndex(t, []logindex.Node{node}, func(c *logindex.Config) { c.Margin = 10 })
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range node.spans() {
+		if s[1] > deploy+90 {
+			t.Fatalf("a query reaches %d; head is %d and the margin 10", s[1], deploy+100)
+		}
+	}
+	if len(idx.For(borrowerA)) != 0 {
+		t.Fatal("the log is above the head")
+	}
+	node.set(func(n *fakeNode) { n.head = deploy + 200 })
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(idx.For(borrowerA)) != 1 {
+		t.Fatal("the log was skipped after the head moved past it")
+	}
+}
+
+// The overlap is read again each sync: a log seen twice is kept once, and a log that a reorg removed is dropped.
+func TestSync_overlapDedupes_andDropsAReorgedLog(t *testing.T) {
+	node := &fakeNode{head: deploy + 100, logs: []types.Log{logAt(deploy+98, 0, 1), logAt(deploy+99, 0, 2)}}
+	idx := newIndex(t, []logindex.Node{node}, func(c *logindex.Config) { c.Overlap = 20 })
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	node.set(func(n *fakeNode) { n.head = deploy + 110; n.logs = n.logs[:1] }) // the second log was reorged away
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := idx.For(borrowerA)
+	if len(got) != 1 || got[0].TxHash != (common.Hash{1}) {
+		t.Fatalf("logs %v, want only the first, once", got)
+	}
+	spans := node.spans()
+	if last := spans[len(spans)-1]; last[0] > deploy+101-20 {
+		t.Fatalf("the second sync starts at %d, want it to re-read the overlap", last[0])
+	}
+}
+
+// A log the node marks removed is never stored.
+func TestSync_ignoresRemovedLogs(t *testing.T) {
+	l := logAt(deploy+5, 0, 3)
+	l.Removed = true
+	idx := newIndex(t, []logindex.Node{&fakeNode{head: deploy + 10, logs: []types.Log{l}}}, nil)
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(idx.For(borrowerA)) != 0 {
+		t.Fatal("a removed log was stored")
+	}
+}
+
+// A fork that restarts has a head below the cursor. With no overlap (the fork setting) the index drops the logs of the
+// chain that is gone and reads again; it says "not complete" meanwhile and never keeps a ghost.
+func TestSync_aChainThatWentBackDropsItsGhostLogs(t *testing.T) {
+	node := &fakeNode{head: deploy + 50, logs: []types.Log{logAt(deploy+40, 0, 1)}}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(idx.For(borrowerA)) != 1 {
+		t.Fatal("setup: the log must be indexed")
+	}
+	node.set(func(n *fakeNode) { n.head = deploy + 10; n.logs = nil }) // restart: a shorter chain, the log is gone
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := idx.For(borrowerA); len(got) != 0 {
+		t.Fatalf("a ghost log stayed: %v", got)
+	}
+	node.set(func(n *fakeNode) { n.head = deploy + 20; n.logs = []types.Log{logAt(deploy+15, 0, 6)} })
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := idx.For(borrowerA); len(got) != 1 || got[0].TxHash != (common.Hash{6}) || !idx.Status().Complete {
+		t.Fatalf("new chain: logs %v status %+v", got, idx.Status())
+	}
+}
+
+// A head that stands still is a success: the index stays complete as long as the node answers.
+func TestStatus_aStandingHeadStaysComplete_andOldSuccessIsStale(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	node := &fakeNode{head: deploy + 5}
+	idx := newIndex(t, []logindex.Node{node}, func(c *logindex.Config) {
+		c.StaleAfter = 30 * time.Second
+		c.Now = func() time.Time { return now }
+	})
+	if idx.Status().Complete {
+		t.Fatal("an index that never read is not complete")
+	}
+	for i := 0; i < 3; i++ {
+		if err := idx.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(10 * time.Second)
+	}
+	if !idx.Status().Complete {
+		t.Fatal("a standing head with fresh successes must stay complete")
+	}
+	now = now.Add(time.Minute)
+	if st := idx.Status(); st.Complete || st.LastSuccess.IsZero() {
+		t.Fatalf("status %+v, want stale: not complete, with a last success", st)
+	}
+}
+
+// The first node is the log node; when it fails the next node answers, and its own head is the one that clamps.
+func TestSync_fallsBackToTheNextNode(t *testing.T) {
+	bad := &fakeNode{head: deploy + 100, headErr: errors.New("down")}
+	good := &fakeNode{head: deploy + 40, logs: []types.Log{logAt(deploy+30, 0, 4), logAt(deploy+60, 0, 5)}}
+	idx := newIndex(t, []logindex.Node{bad, good}, nil)
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := idx.For(borrowerA); len(got) != 1 || got[0].BlockNumber != deploy+30 {
+		t.Fatalf("logs %v, want the one below the fallback node's head", got)
+	}
+	if len(bad.spans()) != 0 {
+		t.Fatal("the failed node was asked for logs")
+	}
+}
+
+// Run fills in the background with its own context, serves readers at the same time (go test -race), and ends when the
+// context ends.
+func TestRun_fillsInTheBackground_andStopsOnCancel(t *testing.T) {
+	node := &fakeNode{head: deploy + 50_000, logs: []types.Log{logAt(deploy+49_000, 0, 3)}}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { idx.Run(ctx); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for !idx.Status().Complete {
+		_ = idx.For(borrowerA)
+		if time.Now().After(deadline) {
+			t.Fatal("the index did not fill")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	node.set(func(n *fakeNode) { n.head += 10; n.logs = append(n.logs, logAt(deploy+50_005, 0, 4)) })
+	for len(idx.For(borrowerA)) != 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("a new log did not show")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not end on cancel")
+	}
+}
+
+// While the node fails, Run backs off: it does not query in a tight loop.
+func TestRun_backsOffOnErrors(t *testing.T) {
+	node := &fakeNode{head: deploy + 10, headErr: errors.New("down")}
+	idx := newIndex(t, []logindex.Node{node}, func(c *logindex.Config) { c.Poll = 20 * time.Millisecond; c.MaxBackoff = 200 * time.Millisecond })
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	idx.Run(ctx)
+	node.mu.Lock()
+	calls := node.blockCall
+	node.mu.Unlock()
+	if calls > 8 {
+		t.Fatalf("%d calls in 300 ms with every call failing: no backoff", calls)
+	}
+	if calls < 2 {
+		t.Fatalf("%d calls: Run must retry", calls)
+	}
+}

@@ -1,5 +1,5 @@
 // Package redact is the last layer before a log line or printed error leaves the process: it removes the
-// RPC address that the process reads (TUTELA_SERVER_RPC_URL, TUTELA_KEEPER_RPC_URL or TUTELA_RPC_URL). The first layer is rpcerr.Safe.
+// RPC address that the process reads (TUTELA_SERVER_RPC_URL, TUTELA_KEEPER_RPC_URL, TUTELA_LOG_RPC_URL or TUTELA_RPC_URL). The first layer is rpcerr.Safe.
 package redact
 
 import (
@@ -15,7 +15,7 @@ import (
 // variable it reads without naming it.
 func EnvWriter(w io.Writer) io.Writer {
 	var urls []string
-	for _, name := range []string{"TUTELA_SERVER_RPC_URL", "TUTELA_KEEPER_RPC_URL", "TUTELA_RPC_URL", "TUTELA_KEEPER_BACKUP_RPC_URL", "TUTELA_KEEPER_HEARTBEAT_URL", "TUTELA_KEEPER_ALERT_URL"} {
+	for _, name := range []string{"TUTELA_SERVER_RPC_URL", "TUTELA_KEEPER_RPC_URL", "TUTELA_RPC_URL", "TUTELA_KEEPER_BACKUP_RPC_URL", "TUTELA_KEEPER_HEARTBEAT_URL", "TUTELA_KEEPER_ALERT_URL", "TUTELA_LOG_RPC_URL"} {
 		if v := os.Getenv(name); v != "" {
 			urls = append(urls, v)
 		}

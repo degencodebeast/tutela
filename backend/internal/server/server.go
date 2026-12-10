@@ -32,8 +32,11 @@ type loanResponse struct {
 	HealthFactor  *string       `json:"healthFactor"`
 	Receipts      []receiptJSON `json:"receipts"`
 	// Liquidation is the latest liquidation call against the address (debt in USDC units, stock in the stock's own units), or null.
-	Liquidation  *liquidationJSON `json:"liquidation"`
-	ProtectCheck checkJSON        `json:"protectCheck"`
+	Liquidation *liquidationJSON `json:"liquidation"`
+	// History is "complete" when the server has read all past activity up to the chain head, or "reading" while it has not (or the
+	// last read failed). While it is "reading", an empty receipts list or a null liquidation means "not known yet", never "none".
+	History      string    `json:"history"`
+	ProtectCheck checkJSON `json:"protectCheck"`
 }
 
 type liquidationJSON struct {
@@ -140,6 +143,7 @@ func toResponse(cfg config.Config, borrower common.Address, v loan.View) loanRes
 		HasLoan:       v.HasLoan,
 		HasCollateral: v.HasCollateral,
 		Receipts:      []receiptJSON{},
+		History:       historyState(v.HistoryComplete),
 		ProtectCheck:  checkJSON{WouldSucceed: v.ProtectCheck.WouldSucceed, RevertReason: v.ProtectCheck.RevertReason},
 	}
 	if cfg.Mode == config.ModeFork {
@@ -180,6 +184,13 @@ func toResponse(cfg config.Config, borrower common.Address, v loan.View) loanRes
 		})
 	}
 	return resp
+}
+
+func historyState(complete bool) string {
+	if complete {
+		return "complete"
+	}
+	return "reading"
 }
 
 // writeNotDeployed is the answer of every guard route while no guard is deployed. It is never a 500.

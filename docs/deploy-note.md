@@ -30,6 +30,11 @@ Set these when you run it (never in the image, never in a file in the repository
 - `TUTELA_API_TOKEN`
 - `TUTELA_API_TOKEN_PREVIOUS` (only while the token rotates; the server accepts both)
 
+Optional settings for the log index (see "Past activity" below):
+
+- `TUTELA_LOG_RPC_URL`: an RPC address used first for `eth_getLogs` only, with the main node as the fallback. Never used for any other read. It can carry a provider key: set it only at run time, never in a file. Unset: the main node answers log queries.
+- `TUTELA_LOG_RANGE`: the widest log query in blocks. Default 10000. It must be a whole number above 0, or the server refuses to start. A node that refuses a range as too large gets a smaller one, and the server goes on.
+
 The page host needs the same `TUTELA_CONFIG` value, plus `TUTELA_API_URL` and the same `TUTELA_API_TOKEN` (never `TUTELA_API_TOKEN_PREVIOUS`; the page sends only the current token).
 The page (Vercel) reads no file at run time: the build imports `config/tutela.json`, `config/tutela.mainnet.json` and
 `docs/guard-limits.json` from the repository root, so a missing file stops `next build`. In the Vercel project, set Root
@@ -49,6 +54,18 @@ Every page that reads the config is rendered per request, so run time decides. S
   chain data is not current. `/livez` stays `ok`.
 - The first successful start logs one line, `start check: ...`, with the category of each check. It records which form
   `anvil_nodeInfo` returned. Read it once on the real RPC before you deploy.
+
+## Past activity (receipts and liquidations)
+
+Base makes a block every 0.2 s (432,000 a day). The server does not scan the chain for each page read. One background loop per process
+reads the guard's Receipt logs and the spoke's LiquidationCall logs for every borrower, from the deploy block to the head, in bounded
+ranges, and keeps them in memory. A loan page reads that index and makes no log query.
+
+- The loan answer has `history`: `complete` when the index reached the head (less 3 blocks) in a pass that worked in the last 30 s, `reading` otherwise. While it is `reading`, the page says it is still reading past activity. It never says "No receipts yet", and it never implies "not liquidated". A receipt or liquidation found before the fill ends still shows.
+- A log failure never takes down the health factor or the guard status. The server logs one line (no address) and retries with a growing wait, up to 30 s.
+- Each query is clamped to the head of the same node that answers it. The newest 3 blocks wait for the next pass, and the last 64 blocks are read again each pass, so a reorg is seen. A fork reads to the head with no margin, polls each 0.25 s, and a head that falls back (a restarted fork) drops the old logs.
+- A receipt reaches the page about 3 s after its block on Base (3 blocks plus one 2 s poll), and about 0.3 s on a fork. A page that is still `reading` asks for a fresh read every 3 s.
+- Memory: one entry per Receipt or LiquidationCall of all borrowers. It is small and grows with use. A restart reads again from the deploy block (about 4 queries today, 1 more for each 10000 new blocks).
 
 ## Image checks before any push
 

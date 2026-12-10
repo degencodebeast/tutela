@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/ethereum/go-ethereum/rpc"
 
 	"tutela/backend/internal/config"
+	"tutela/backend/internal/logindex"
 	"tutela/backend/internal/rpcerr"
 )
 
@@ -54,8 +56,11 @@ type View struct {
 	HealthFactor  *big.Int // WAD; nil when the address has no loan
 	Receipts      []Receipt
 	// Liquidation is the latest liquidation call against the address, or nil. It is read for every address and changes no other field.
-	Liquidation  *Liquidation
-	ProtectCheck ProtectCheck
+	Liquidation *Liquidation
+	// HistoryComplete says the log index has read every block to the head, recently. While it is false, an empty Receipts
+	// or a nil Liquidation means "not read yet", never "none". The zero value is the safe one.
+	HistoryComplete bool
+	ProtectCheck    ProtectCheck
 }
 
 // Receipt is one Receipt event of the guard, every field of spec 4.4. HealthFactor is the health factor after the
@@ -92,8 +97,9 @@ type ProtectCheck struct {
 }
 
 type Reader struct {
-	eth *ethclient.Client
-	cfg config.Config
+	eth     *ethclient.Client
+	cfg     config.Config
+	history *logindex.Index // set once by EnableHistory before the reader serves; nil: no history
 }
 
 func NewReader(client *rpc.Client, cfg config.Config) *Reader {
@@ -135,13 +141,17 @@ func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error
 	if v.HasLoan {
 		v.HealthFactor = data.HealthFactor
 	}
-	if v.Receipts, err = r.Receipts(ctx, borrower); err != nil {
-		return View{}, fmt.Errorf("receipts: %w", rpcerr.Safe(err))
+	// Receipts and liquidations come from the log index: no log query runs here, and a log problem never fails the read.
+	receipts, liquidations, complete, histErr := r.historyOf(borrower)
+	if histErr != nil {
+		log.Printf("history decode failed: %v", histErr)
 	}
+	v.HistoryComplete = complete
+	v.Receipts = receipts
 	if err = r.fillStockDecimals(ctx, v.Receipts); err != nil {
 		return View{}, fmt.Errorf("receipt stock: %w", rpcerr.Safe(err))
 	}
-	if v.Liquidation, err = r.latestLiquidation(ctx, borrower); err != nil {
+	if v.Liquidation, err = r.latestLiquidation(ctx, liquidations); err != nil {
 		return View{}, fmt.Errorf("liquidations: %w", rpcerr.Safe(err))
 	}
 	if v.ProtectCheck, err = r.simulateProtect(ctx, borrower); err != nil {
@@ -150,11 +160,10 @@ func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error
 	return v, nil
 }
 
-// latestLiquidation is the newest liquidation call against the borrower with the stock's decimals filled, or nil.
-func (r *Reader) latestLiquidation(ctx context.Context, borrower common.Address) (*Liquidation, error) {
-	list, err := r.Liquidations(ctx, borrower)
-	if err != nil || len(list) == 0 {
-		return nil, err
+// latestLiquidation is the newest of the liquidation calls (oldest first) with the stock's decimals filled, or nil.
+func (r *Reader) latestLiquidation(ctx context.Context, list []Liquidation) (*Liquidation, error) {
+	if len(list) == 0 {
+		return nil, nil
 	}
 	l := list[len(list)-1]
 	res, err := readReserve(ctx, r.eth, r.cfg.Spoke, l.CollateralReserveID)
@@ -206,26 +215,12 @@ func ReadAccountData(ctx context.Context, eth *ethclient.Client, spoke, user com
 	return *abi.ConvertType(values[0], new(AccountData)).(*AccountData), nil
 }
 
-// receiptAmountFields are the non-indexed fields of the Receipt event the page shows.
-var receiptAmountFields = []string{
-	"repay", "stockWithdrawn", "stockSold", "stockResupplied", "usdcReceived", "oraclePrice", "twapPrice", "floorPrice",
-	"fee", "tip", "healthFactorBefore", "healthFactorAfter",
-}
-
-// Receipts lists the guard's Receipt events for the borrower, from the deploy block, in bounded block ranges.
+// Receipts lists the guard's Receipt events for the borrower, from the deploy block, in bounded block ranges. It makes
+// one log query per range: the rehearsal and the tests use it. The page never does; Read uses the log index.
 func (r *Reader) Receipts(ctx context.Context, borrower common.Address) ([]Receipt, error) {
-	event, ok := r.cfg.GuardABI.Events["Receipt"]
-	if !ok {
-		return nil, errors.New("the guard ABI has no Receipt event")
-	}
-	index := map[string]int{}
-	for i, in := range event.Inputs.NonIndexed() {
-		index[in.Name] = i
-	}
-	for _, name := range receiptAmountFields {
-		if _, ok := index[name]; !ok {
-			return nil, fmt.Errorf("the Receipt event has no %s", name)
-		}
+	decoder, err := newReceiptDecoder(r.cfg.GuardABI)
+	if err != nil {
+		return nil, err
 	}
 	head, err := r.eth.BlockNumber(ctx)
 	if err != nil {
@@ -238,42 +233,17 @@ func (r *Reader) Receipts(ctx context.Context, borrower common.Address) ([]Recei
 			FromBlock: new(big.Int).SetUint64(from),
 			ToBlock:   new(big.Int).SetUint64(to),
 			Addresses: []common.Address{r.cfg.Guard},
-			Topics:    [][]common.Hash{{event.ID}, {common.BytesToHash(borrower.Bytes())}},
+			Topics:    [][]common.Hash{{decoder.event.ID}, {common.BytesToHash(borrower.Bytes())}},
 		})
 		if err != nil {
 			return nil, rpcerr.Safe(err)
 		}
 		for _, l := range logs {
-			// Topics: event id, borrower, stock, caller (the indexed fields in the event's order).
-			if len(l.Topics) != 4 {
-				return nil, fmt.Errorf("receipt log has %d topics, want 4", len(l.Topics))
-			}
-			values, err := event.Inputs.NonIndexed().Unpack(l.Data)
+			rc, err := decoder.decode(l)
 			if err != nil {
 				return nil, err
 			}
-			amount := func(name string) *big.Int { return values[index[name]].(*big.Int) }
-			stock := new(big.Int).SetBytes(l.Topics[2].Bytes())
-			out = append(out, Receipt{
-				TxHash:             l.TxHash,
-				BlockNumber:        l.BlockNumber,
-				Caller:             common.BytesToAddress(l.Topics[3].Bytes()),
-				HealthFactor:       amount("healthFactorAfter"),
-				Borrower:           common.BytesToAddress(l.Topics[1].Bytes()),
-				StockReserveID:     int(stock.Int64()),
-				StockSymbol:        ReserveSymbol(int(stock.Int64())),
-				Repay:              amount("repay"),
-				StockWithdrawn:     amount("stockWithdrawn"),
-				StockSold:          amount("stockSold"),
-				StockResupplied:    amount("stockResupplied"),
-				UsdcReceived:       amount("usdcReceived"),
-				OraclePrice:        amount("oraclePrice"),
-				TwapPrice:          amount("twapPrice"),
-				FloorPrice:         amount("floorPrice"),
-				Fee:                amount("fee"),
-				Tip:                amount("tip"),
-				HealthFactorBefore: amount("healthFactorBefore"),
-			})
+			out = append(out, rc)
 		}
 	}
 	return out, nil

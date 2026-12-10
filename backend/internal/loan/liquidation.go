@@ -8,6 +8,7 @@ import (
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 
 	"tutela/backend/internal/rpcerr"
@@ -57,25 +58,34 @@ func (r *Reader) Liquidations(ctx context.Context, borrower common.Address) ([]L
 			return nil, rpcerr.Safe(err)
 		}
 		for _, l := range logs {
-			if len(l.Topics) != 4 {
-				return nil, fmt.Errorf("liquidation log has %d topics, want 4", len(l.Topics))
+			lq, err := decodeLiquidation(l)
+			if err != nil {
+				return nil, err
 			}
-			if len(l.Data) != 32*liquidationWords {
-				return nil, errors.New("liquidation log has an unexpected size")
-			}
-			word := func(i int) *big.Int { return new(big.Int).SetBytes(l.Data[32*i : 32*(i+1)]) }
-			collateral := int(new(big.Int).SetBytes(l.Topics[1].Bytes()).Int64())
-			out = append(out, Liquidation{
-				TxHash:              l.TxHash,
-				BlockNumber:         l.BlockNumber,
-				Liquidator:          common.BytesToAddress(l.Data[12:32]),
-				CollateralReserveID: collateral,
-				DebtReserveID:       int(new(big.Int).SetBytes(l.Topics[2].Bytes()).Int64()),
-				StockSymbol:         ReserveSymbol(collateral),
-				DebtRepaid:          word(2),
-				CollateralSeized:    word(7),
-			})
+			out = append(out, lq)
 		}
 	}
 	return out, nil
+}
+
+// decodeLiquidation turns a LiquidationCall log of the spoke into a Liquidation.
+func decodeLiquidation(l types.Log) (Liquidation, error) {
+	if len(l.Topics) != 4 {
+		return Liquidation{}, fmt.Errorf("liquidation log has %d topics, want 4", len(l.Topics))
+	}
+	if len(l.Data) != 32*liquidationWords {
+		return Liquidation{}, errors.New("liquidation log has an unexpected size")
+	}
+	word := func(i int) *big.Int { return new(big.Int).SetBytes(l.Data[32*i : 32*(i+1)]) }
+	collateral := int(new(big.Int).SetBytes(l.Topics[1].Bytes()).Int64())
+	return Liquidation{
+		TxHash:              l.TxHash,
+		BlockNumber:         l.BlockNumber,
+		Liquidator:          common.BytesToAddress(l.Data[12:32]),
+		CollateralReserveID: collateral,
+		DebtReserveID:       int(new(big.Int).SetBytes(l.Topics[2].Bytes()).Int64()),
+		StockSymbol:         ReserveSymbol(collateral),
+		DebtRepaid:          word(2),
+		CollateralSeized:    word(7),
+	}, nil
 }

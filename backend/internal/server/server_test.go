@@ -100,7 +100,11 @@ func TestLoanRoute_afterKeeperProtect_listsTheGuardsReceipt(t *testing.T) {
 		t.Fatalf("keeper: %v", err)
 	}
 
-	_, body := get(t, server.New(cfg, loan.NewReader(client, cfg)), "/api/loan/"+borrower.Hex())
+	reader := loan.NewReader(client, cfg)
+	if err := reader.EnableHistory(loan.HistoryOptions{}).Sync(ctx); err != nil { // the page reads receipts from the log index
+		t.Fatalf("log index: %v", err)
+	}
+	_, body := get(t, server.New(cfg, reader), "/api/loan/"+borrower.Hex())
 	r := decode(t, body)
 	if len(r.Receipts) != 1 {
 		t.Fatalf("receipts %d, want 1: %s", len(r.Receipts), body)

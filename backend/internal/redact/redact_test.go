@@ -79,3 +79,18 @@ func TestEnvWriter_hidesBothWhenBothSet(t *testing.T) {
 		}
 	}
 }
+
+// The optional log-only node address (TUTELA_LOG_RPC_URL) never reaches a log line either.
+func TestEnvWriter_hidesTheLogRPCAddress(t *testing.T) {
+	for _, n := range []string{"TUTELA_SERVER_RPC_URL", "TUTELA_KEEPER_RPC_URL", "TUTELA_RPC_URL"} {
+		t.Setenv(n, "")
+	}
+	t.Setenv("TUTELA_LOG_RPC_URL", "https://logs-node.example/v2/LOGKEY9")
+	var out bytes.Buffer
+	_, _ = redact.EnvWriter(&out).Write([]byte("Post https://logs-node.example/v2/LOGKEY9: dial tcp: lookup logs-node.example\n"))
+	for _, s := range []string{"logs-node", "logkey9"} {
+		if strings.Contains(strings.ToLower(out.String()), s) {
+			t.Errorf("output keeps %q: %s", s, out.String())
+		}
+	}
+}

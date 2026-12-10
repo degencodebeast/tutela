@@ -82,6 +82,20 @@ func main() {
 		}
 	}
 	reader := loan.NewReader(client, cfg)
+	if cfg.GuardDeployed() {
+		// The log index reads the guard's and the spoke's logs in the background, with the process's own context (never a
+		// request's). A loan page reads the index and makes no log query.
+		rangeBlocks, err := logRange()
+		if err != nil {
+			log.Fatalf("start failed: %v", err)
+		}
+		logNode, err := dialLogNode(ctx)
+		if err != nil {
+			log.Fatalf("start failed: %v", err)
+		}
+		history := reader.EnableHistory(loan.HistoryOptions{LogNode: logNode, Range: rangeBlocks, Logf: log.Printf})
+		go history.Run(ctx)
+	}
 	addr := listenAddr()
 	if cfg.GuardDeployed() {
 		log.Printf("server on %s, mode %s, guard %s", addr, cfg.Mode, cfg.Guard.Hex())
