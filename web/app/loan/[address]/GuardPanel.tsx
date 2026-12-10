@@ -27,12 +27,10 @@ import {
   flowMessage,
   type FlowKind,
   turnOffPanelText,
-  plateFor,
   ruleThresholds,
   stateKey,
   type BannerAction,
   type GuardView,
-  type Plate,
 } from "@/lib/guardView";
 import {
   checkRule,
@@ -542,11 +540,10 @@ export function GuardPanel({
   // ---- view ---------------------------------------------------------------------------------------------------
   const on = rule.active;
   const trust = guardTrust(read, change);
-  const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals), trust, read.startedAt);
-  // The loan lost its debt while the tab was open: the page cannot say why (a repay, or a liquidation), so it never says "Healthy".
+  // The loan lost its debt while the tab was open: the plate says "No debt", and a line asks for a reload.
   const debtGone = firstView.hasLoan && !view.hasLoan;
-  const plate: Plate = !gs.known ? { tone: "stopped", word: trust === "checking" ? "Checking" : "Not current" } : debtGone ? { tone: "stopped", word: "No debt" } : plateFor(view, liquidated);
-  const { banner, word } = gs;
+  const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals), trust, read.startedAt, { debtGone, liquidated });
+  const { banner, word, plate } = gs;
   const shownMessage = message ? flowMessage(message.kind, message.text, gs, rule.active) : null;
   const flow = step.kind === "flow" ? step : null;
 

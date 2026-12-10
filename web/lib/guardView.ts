@@ -457,7 +457,12 @@ export type GuardState = {
   cancel: string;
   /** What protect would do now may be shown. Never beside a guard that cannot act or whose state is not known. */
   showPlan: boolean;
+  /** The word beside the health factor. */
+  plate: Plate;
 };
+
+/** What the page knows about the loan beyond the read: it lost its debt while the page was open, or a liquidation was found. */
+export type LoanFacts = { debtGone?: boolean; liquidated?: boolean };
 
 /** The banner while the guard's state is not known. None for the moment in which a page that just opened makes its first read. `readAt` is when the last good read started (milliseconds). */
 function unknownBanner(trust: Exclude<GuardTrust, "now">, readAt: number): Banner | null {
@@ -469,7 +474,7 @@ function unknownBanner(trust: Exclude<GuardTrust, "now">, readAt: number): Banne
   return { text, actions: [] };
 }
 
-export function guardState(v: GuardView, oneProtectUnits: bigint | null = null, trust: GuardTrust = "now", readAt = 0): GuardState {
+export function guardState(v: GuardView, oneProtectUnits: bigint | null = null, trust: GuardTrust = "now", readAt = 0, loan: LoanFacts = {}): GuardState {
   if (trust !== "now") {
     return {
       known: false,
@@ -482,6 +487,7 @@ export function guardState(v: GuardView, oneProtectUnits: bigint | null = null, 
       onDisabled: true,
       cancel: turnOffPanelText({ restart: false, canAct: false }).cancel,
       showPlan: false,
+      plate: { tone: "stopped", word: trust === "checking" ? "Checking" : "Not current" },
     };
   }
   const banner = bannerFor(v, oneProtectUnits);
@@ -498,6 +504,8 @@ export function guardState(v: GuardView, oneProtectUnits: bigint | null = null, 
     onDisabled: sw !== "on" && on.kind === "none",
     cancel: turnOffPanelText({ restart: false, canAct: sw === "on" }).cancel,
     showPlan: sw === "on",
+    // The loan lost its debt while the tab was open: the page cannot say why (a repay, or a liquidation), so it never says "Healthy".
+    plate: loan.debtGone ? { tone: "stopped", word: "No debt" } : plateFor(v, loan.liquidated),
   };
 }
 

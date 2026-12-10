@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { bannerFor, parseGuardView, type GuardView } from "./guardView";
 
@@ -279,6 +281,10 @@ describe("the turn-off panel words", () => {
 
 const stateOf = (v: GuardView) => guardState(v);
 
+const abiFile = JSON.parse(readFileSync(path.resolve(__dirname, "../../config/abi/TutelaGuard.json"), "utf8")) as { abi?: { type: string; name: string }[] } | { type: string; name: string }[];
+const NOT_STUCK = ["HealthAboveTrigger", "RuleOff", "WindowBudgetUsed", "InCooldown"];
+const GUARD_ERRORS = (Array.isArray(abiFile) ? abiFile : (abiFile.abi ?? [])).filter((x) => x.type === "error").map((x) => x.name);
+
 // Every reason the server's stuckReason can give, with the cannotAct value the server sends with it (literals, not computed).
 const REASONS: [string | null, string | null][] = [
   [null, null],
@@ -293,10 +299,19 @@ const REASONS: [string | null, string | null][] = [
   ["Loan is below 1. The slice cap limits this protect, so it cannot bring the loan back; the guard cannot act.", "cap"],
   ["Loan is below 1. The allowance limits this protect, so it cannot bring the loan back; the guard cannot act.", "allowance"],
   ["Loan is below 1. The guarded stock supplied limits this protect, so it cannot bring the loan back; the guard cannot act.", "stock"],
-  ["StockOff(reserveId=5)", "stockOff"],
+  // Every error of the contract ABI, as the server decodes it, less the four that the server never gives as a stuck reason (its
+  // notMarketCauses); only StockOff comes with a cannotAct value.
+  ...GUARD_ERRORS.filter((n) => !NOT_STUCK.includes(n)).map((n): [string, string | null] => [`${n}(a=1)`, n === "StockOff" ? "stockOff" : null]),
   ["HealthStaysUnderOne(limit=9, healthFactor=0.97)", null],
-  ["PriceBelowFloor()", null],
 ];
+
+describe("the state table's reasons", () => {
+  it("come from the contract ABI: it has errors, and StockOff is one", () => {
+    expect(GUARD_ERRORS.length).toBeGreaterThan(20);
+    expect(GUARD_ERRORS).toContain("StockOff");
+    expect(GUARD_ERRORS).toContain("HealthStaysUnderOne");
+  });
+});
 const STATUSES = ["off", "stopped", "approvalsRemoved", "notEnoughStock", "allowanceTooLow", "stockPaused", "pricesTooOld", "waiting", "stuck", "on"];
 
 describe("no state contradicts itself: switch, word, banner, On, cancel", () => {
@@ -340,6 +355,26 @@ describe("no state contradicts itself: switch, word, banner, On, cancel", () => 
     if (s.on.kind === "turnOff" && s.on.restart) expect(v.status.kind).toBe("approvalsRemoved");
     // Off is one action, never a restore.
     expect(s.off).toEqual(s.sw === "off" ? { kind: "none" } : { kind: "turnOff", restart: false });
+    // The plate never says the guard is stopped or cannot act beside a pressed On, nor that it acts where the word does not.
+    if (s.sw === "on") expect(["Guard stopped", "Guard cannot act"]).not.toContain(s.plate.word);
+    if (s.plate.word === "Guard cannot act") expect(s.word).toBe("Guard cannot act");
+    if (s.plate.word === "Guard stopped") expect(s.word).toBe("Guard stopped");
+  });
+});
+
+describe("the plate is part of the guard state", () => {
+  const v = view({ status: { kind: "on" } });
+  it("says the state is not known when the switch does", () => {
+    expect(guardState(v, null, "checking").plate).toEqual({ tone: "stopped", word: "Checking" });
+    expect(guardState(v, null, "old").plate).toEqual({ tone: "stopped", word: "Not current" });
+    expect(guardState(v, null, "beforeChange").plate).toEqual({ tone: "stopped", word: "Not current" });
+  });
+  it("says No debt when the loan lost its debt while the page was open, and Liquidation found after a liquidation", () => {
+    expect(guardState(v, null, "now", 0, { debtGone: true }).plate).toEqual({ tone: "stopped", word: "No debt" });
+    expect(guardState(view({ healthFactorWad: null }), null, "now", 0, { liquidated: true }).plate).toEqual({ tone: "stopped", word: "Liquidation found" });
+  });
+  it("is the loan's own plate otherwise", () => {
+    expect(guardState(view({ status: { kind: "notEnoughStock" } })).plate).toEqual({ tone: "near", word: "Not enough stock" });
   });
 });
 
