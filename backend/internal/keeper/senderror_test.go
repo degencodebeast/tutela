@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -83,8 +84,8 @@ func TestSend_aClearRefusal_isNotTracked(t *testing.T) {
 		{-32000, "replacement transaction underpriced"},
 		{-32000, "transaction gas price below minimum: gas tip cap 1, minimum needed 2"},
 		{-32000, "intrinsic gas too low: gas 1, minimum needed 21000"},
-		{-32000, "max fee per gas less than block base fee: maxFeePerGas: 1, baseFee: 2"}, // and the node does not hold the hash
-		{-32000, "nonce too low: next nonce 8, tx nonce 7"},                               // and no receipt for the hash
+		{-32000, "max fee per gas less than block base fee: maxFeePerGas: 1, baseFee: 2"},
+		{-32000, "nonce too low: next nonce 8, tx nonce 7"}, // and no receipt for the hash
 	} {
 		t.Run(answer.msg, func(t *testing.T) {
 			chain, n := stubChain(t)
@@ -152,9 +153,10 @@ func TestBackup_anInternalErrorOnTheFirstNode_isNotSentAgainOnTheBackup(t *testi
 	}
 }
 
-// "max fee per gas less than block base fee" is a refusal only when the node does not hold the signed hash: a node that
-// answers it and still holds the transaction (or cannot say) gives an UnconfirmedSend, never a send at the next nonce.
-func TestSend_feeCapUnderTheBaseFee_butTheNodeHoldsTheHash_orCannotSay_isUnconfirmed(t *testing.T) {
+// "max fee per gas less than block base fee" is a clear refusal with no lookup, even from a node that holds the transaction or
+// cannot say: the next send plans fresh fees at the SAME nonce (the pin), so a node that kept it costs a replacement, never a
+// protect at the next nonce.
+func TestSend_feeCapUnderTheBaseFee_isARefusal_evenIfTheNodeHoldsTheHash_theNextSendKeepsTheNonce(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		lookup func(n *stubNode) func([]json.RawMessage) any
@@ -167,15 +169,26 @@ func TestSend_feeCapUnderTheBaseFee_butTheNodeHoldsTheHash_orCannotSay_isUnconfi
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			chain, n := stubChain(t)
+			latest, pending := uint64(stubGuardNonce), uint64(stubGuardNonce)
+			n := nonceNode(t, &latest, &pending)
+			refuse := true
 			n.on("eth_sendRawTransaction", func([]json.RawMessage) any {
-				return rpcFail{-32000, "max fee per gas less than block base fee: maxFeePerGas: 1, baseFee: 2"}
+				if refuse {
+					pending++ // the node kept it
+					return rpcFail{-32000, "max fee per gas less than block base fee: maxFeePerGas: 1, baseFee: 2"}
+				}
+				return "0x" + strings.Repeat("ab", 32)
 			})
 			n.on("eth_getTransactionByHash", c.lookup(n))
+			chain := chainOn(t, n)
 			sent, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
 			var u *UnconfirmedSend
-			if !errors.As(err, &u) || sent.Hash != decodeRaw(t, n.raw[0]).Hash() || sent.Nonce != stubGuardNonce {
-				t.Fatalf("sent %s nonce %d err %v, want an UnconfirmedSend with the signed hash", sent.Hash, sent.Nonce, err)
+			if err == nil || errors.As(err, &u) || sent.Hash != (common.Hash{}) {
+				t.Fatalf("sent %+v err %v: want a clear refusal, nothing tracked", sent, err)
+			}
+			refuse = false
+			if s, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1)); err != nil || s.Nonce != stubGuardNonce {
+				t.Fatalf("next send nonce %d err %v: want the refused nonce %d, not the pending count %d", s.Nonce, err, stubGuardNonce, pending)
 			}
 		})
 	}
