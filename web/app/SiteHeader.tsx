@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { ThemeToggle } from "./ThemeToggle";
+import { ThemeSegments } from "./ThemeSegments";
 
 export type NavPage = "health" | "loan" | "borrow" | "judge";
 
 /**
- * The page header from the design: the name, then the wallet chip, the Base mark and the theme button on the top row,
+ * The page header from the design: the name, then the wallet chip, the Base mark and the Light and Dark switch on the top row,
  * then the four pages. Your loan needs an address: a page that knows the loan's address links to it, and every other
  * page links to /loan, which asks for one.
  */
@@ -25,7 +25,7 @@ export function SiteHeader({ current = null, loanAddress }: { current?: NavPage 
           <img className="dark-only" src="/assets/base-square-white.png" alt="" width={14} height={14} />
           <span className="t-base-word">Base</span>
         </span>
-        <ThemeToggle />
+        <ThemeSegments />
       </div>
       <nav className="t-nav" aria-label="Pages">
         {items.map((i) => (

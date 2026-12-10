@@ -56,7 +56,7 @@
 .tutela a:focus, .tutela button:focus, .tutela input:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
 .tutela .mono { font-family: "Overpass Mono", ui-monospace, monospace; }
 
-.t-header { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; padding: 14px var(--pad) 0; }
+.t-header { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; width: 100%; max-width: 1328px; margin: 0 auto; padding: 14px var(--pad) 0; }
 .t-logo { font-weight: 900; font-size: 26px; letter-spacing: -0.01em; }
 .t-base { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; padding: 6px 12px; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); }
 .t-base img { display: block; }
@@ -65,29 +65,42 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tutela .light-only { display: none; } :root:not([data-theme="light"]) .tutela .dark-only { display: block; } }
 :root[data-theme="dark"] .tutela .light-only { display: none; }
 :root[data-theme="dark"] .tutela .dark-only { display: block; }
-.t-theme { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); color: var(--ink); cursor: pointer; }
-.t-theme svg { display: block; }
-/* The wallet chip, the Base mark and the theme button sit together at the right of the top row; the nav takes the second row. */
+.t-header .tl-themes { display: flex; gap: 3px; padding: 3px; background: var(--slot); border-radius: 10px; flex: none; }
+.t-header .tl-tk { min-height: 44px; padding: 0 10px; border-radius: 7px; font: inherit; font-size: 13px; cursor: pointer; background: transparent; color: #B1B7C3; border: 1.5px solid #5B616E; font-weight: 600; box-shadow: none; }
+.tutela .t-header .tl-tk:focus { outline: 3px solid #4684FF; outline-offset: 2px; }
+/* The pressed look follows the applied theme in CSS, so it is right before any script runs (the same rules as the start page switch). */
+.t-header .tl-tk-light { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .t-header .tl-tk-light { background: transparent; color: #B1B7C3; border-color: #5B616E; font-weight: 600; box-shadow: none; }
+  :root:not([data-theme="light"]) .t-header .tl-tk-dark { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
+}
+:root[data-theme="dark"] .t-header .tl-tk-light { background: transparent; color: #B1B7C3; border-color: #5B616E; font-weight: 600; box-shadow: none; }
+:root[data-theme="dark"] .t-header .tl-tk-dark { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
+:root[data-theme="light"] .t-header .tl-tk-light { background: #FFFFFF; color: #0A0B0D; border-color: #FFFFFF; font-weight: 800; box-shadow: 0 3px 0 var(--keyShadow); }
+:root[data-theme="light"] .t-header .tl-tk-dark { background: transparent; color: #B1B7C3; border-color: #5B616E; font-weight: 600; box-shadow: none; }
+/* The wallet chip, the Base mark and the Light and Dark switch sit together at the right of the top row; the nav takes the second row. */
 .t-head-right { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
 /* The wallet chip in the page header (design: short address, mono, beside the Base label). the page fills the slot with a portal. */
 .t-chip-slot { display: contents; }
 .t-chip { font-family: "Overpass Mono", ui-monospace, monospace; font-size: 13px; padding: 7px 10px; border: 2px solid var(--edge); border-radius: 8px; background: var(--panel); white-space: nowrap; }
-.t-nav { display: flex; gap: 4px; flex: 1 1 100%; min-width: 0; overflow-x: auto; }
+.t-nav { display: flex; gap: 4px; flex: 1 1 100%; min-width: 0; margin-left: -12px; overflow-x: auto; }
 .t-nav a { display: grid; align-items: center; height: 44px; padding: 0 12px; border-bottom: 4px solid transparent; color: var(--ink2); font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .t-nav a[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
 .t-nav a:focus { outline-offset: -3px; }
-/* Below 720 px the 44 px theme button makes the top row taller than the design; trim the header so the loan pages keep their first-screen fit. */
+/* Below 720 px the 44 px Light and Dark keys make the top row taller than the design; trim the header so the loan pages keep their first-screen fit. */
 @media (max-width: 719.98px) { .t-header { padding-top: 8px; row-gap: 0; } }
 /* Below 480 px the header row is tight: smaller gaps and chip, and the Base word is kept for screen readers only (the mark stays). */
 @media (max-width: 479.98px) {
   .t-header { column-gap: 8px; }
   .t-head-right { gap: 6px; }
   .t-chip { font-size: 12px; padding: 7px 6px; }
+  .t-header .tl-tk { padding: 0 8px; font-size: 12px; }
   .t-base { padding: 6px 8px; }
   .t-base-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (max-width: 359.98px) { .t-nav a { padding: 0 8px; } }
-.t-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 64px; padding: 18px var(--pad); border-top: 2px solid var(--edge); font-size: 13px; color: var(--ink2); }
+.t-footer { margin-top: 64px; border-top: 2px solid var(--edge); font-size: 13px; color: var(--ink2); }
+.t-footer-in { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; width: 100%; max-width: 1328px; margin: 0 auto; padding: 18px var(--pad); }
 .t-footer-base { display: flex; align-items: center; gap: 8px; }
 .t-footer img { display: block; }
 
@@ -219,7 +232,7 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
   /* The bar covers the end of the page and the controls under it: keep room for it there, and scroll focused fields clear of it. */
   .t-main:has(.t-pin) { --pinH: 112px; padding-bottom: calc(var(--pinH) + 16px); }
   html:has(.t-pin) { scroll-padding-bottom: calc(112px + 16px); }
-  .tutela:has(.t-pin) .t-footer { padding-bottom: calc(18px + 112px); }
+  .tutela:has(.t-pin) .t-footer-in { padding-bottom: calc(18px + 112px); }
 }
 .t-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .t-steps { margin-top: var(--secTop, 28px); max-width: 720px; gap: var(--stepGap, 18px); }

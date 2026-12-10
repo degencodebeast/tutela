@@ -42,23 +42,33 @@ describe("SiteHeader", () => {
     expect(links.find((l) => l.label === "Your loan")?.href).toBe(`/loan/${addr}`);
   });
 
-  it("puts the wallet chip slot, then the Base mark, then the theme button in one group, all before the nav", () => {
+  it("puts the wallet chip slot, then the Base mark, then the Light and Dark switch in one group, all before the nav", () => {
     const html = renderToStaticMarkup(<SiteHeader current={null} />);
     const slot = html.indexOf('id="account-chip-slot"');
     const base = html.indexOf('class="t-base"');
-    const theme = html.indexOf('class="t-theme"');
+    const theme = html.indexOf('class="tl-themes"');
     expect(slot).toBeGreaterThan(0);
     expect(base).toBeGreaterThan(slot);
     expect(theme).toBeGreaterThan(base);
     expect(theme).toBeLessThan(html.indexOf("<nav"));
+    expect(html).toMatch(/>Light<\/button>/);
+    expect(html).toMatch(/>Dark<\/button>/);
+    expect(html).not.toContain("t-theme");
   });
 });
 
 describe("header rules in design.css", () => {
   const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
   const rule = (sel: string) => css.split("\n").find((l) => l.startsWith(sel + " {")) ?? "";
-  it("makes the theme button at least 44 px square", () => {
-    expect(rule(".t-theme")).toMatch(/width: 4[4-9]px; height: 4[4-9]px/);
+  it("makes each key of the Light and Dark switch at least 44 px tall", () => {
+    expect(rule(".t-header .tl-tk")).toMatch(/min-height: 44px/);
+  });
+  it("lines the header, the page and the footer up on one 1328 px column", () => {
+    expect(rule(".t-header")).toMatch(/max-width: 1328px; margin: 0 auto/);
+    expect(rule(".t-footer-in")).toMatch(/max-width: 1328px; margin: 0 auto/);
+  });
+  it("starts the first menu item at the logo edge", () => {
+    expect(rule(".t-nav")).toMatch(/margin-left: -12px/);
   });
   it("trims the header below 720 px so the taller top row does not push the page down", () => {
     expect(css).toMatch(/\(max-width: 719\.98px\) \{ \.t-header \{ padding-top: 8px; row-gap: 0; \} \}/);

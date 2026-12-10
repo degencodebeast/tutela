@@ -6,7 +6,7 @@ import { appliedTheme, THEME_KEY, type Theme } from "@/lib/theme";
 const readApplied = (): Theme => appliedTheme(document.documentElement, window.matchMedia("(prefers-color-scheme: dark)").matches);
 
 /**
- * The start page's Light and Dark buttons. They do what the header's theme button does: set data-theme on the root and save
+ * The start page's Light and Dark buttons. They are the theme switch of the start page and of every app page header: set data-theme on the root and save
  * the choice. Which one looks pressed comes from CSS (the same rule that shows the Base logo), so it is right before any
  * script runs; aria-pressed follows once the page knows the theme.
  */

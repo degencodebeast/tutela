@@ -22,6 +22,9 @@ describe("PageFrame", () => {
     expect(footer).toContain("base-square-blue.png");
     expect(footer).toContain("base-square-white.png");
   });
+  it("keeps the footer text in a column that lines up with the page", () => {
+    expect(html).toContain('<div class="t-footer-in">');
+  });
   it("adds a page class to the wrapper", () => {
     expect(renderToStaticMarkup(<PageFrame current={null} className="t-loan" />)).toContain('class="tutela t-loan"');
   });
