@@ -47,6 +47,17 @@ The Official Rules (section 7) say a panel scores "the criteria included on the 
 | --- | --- |
 | Basescan | [Guard 0x4542E059B49391e515977D17F1E1E17bEcF8E493](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) |
 
+### Loan test proof
+
+One test loan, made by the builder on Base mainnet. Each step gets its Basescan link after the live test. Every row is labelled "builder test" and is never counted as user traction. This table and the Verify page both read [docs/loan-test-proof.json](docs/loan-test-proof.json); a test keeps them equal.
+
+| Step | What it shows | Basescan | Label |
+| --- | --- | --- | --- |
+| Buy | The builder buys a stock token with USDC on Base. | not yet | builder test |
+| Deposit and borrow | The builder supplies the stock token to Aave as collateral and borrows USDC. | not yet | builder test |
+| Guard on | The builder sets the Rule and the Allowance cap, so the Guard may act. | not yet | builder test |
+| Rescue (a Protect) | A Protect runs on that Loan, and its receipt shows the repay and the Health factor after. | not yet | builder test |
+
 ### For agents
 
 [llms.txt](llms.txt) points an agent to this README, the verify commands and the judge page.

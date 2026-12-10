@@ -28,10 +28,18 @@ describe("the Verify page", () => {
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
+  it("shows the loan test proof after the replay and before the owner section, every row not yet and labelled builder test", async () => {
+    const out = await page();
+    const at = ["Replay the test run", "Loan test proof", "What the owner can and can"].map((h) => out.indexOf(h));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(out.match(/Basescan: not yet/g)?.length).toBe(4);
+    expect(out).toContain("builder test");
+  });
   it("has no table and none of the build-log words", async () => {
     const out = await page();
     expect(out).not.toContain("<table");
-    for (const word of ["Seam", "forge", "bytecode", "keccak", "FORK_FACTS", "builder test", "allowance", "supply"]) expect(out).not.toContain(word);
+    for (const word of ["Seam", "forge", "bytecode", "keccak", "FORK_FACTS", "allowance", "supply"]) expect(out).not.toContain(word);
   });
   it("shows four numbered steps and the one link to the contract on Basescan", async () => {
     const out = await page();
@@ -101,7 +109,7 @@ describe("the Verify page", () => {
     for (const line of [...view.ownerCan, ...view.ownerCannot, ...view.limits.map((l) => l.text)]) expect(out, line).toContain(esc(line));
     expect(out).toContain("The owner can</h3>");
     expect(out).toContain("The owner can’t</h3>");
-    expect(out.match(/<dt>/g)?.length, "four known limits and six real case fields").toBe(4 + realCaseFields().length);
+    expect(out.slice(out.indexOf("Known limits")).match(/<dt>/g)?.length).toBe(4);
   });
   it("hides the technical checks block while the repository address is empty, so no dead link ships", async () => {
     const out = await page(null);

@@ -3,6 +3,8 @@ import type { Outcome } from "@/lib/guardCompare";
 import type { VerifyView } from "@/lib/verifyView";
 import { REPLAY_ESTIMATE, realCaseFields, realCaseLink, realCaseSentences } from "@/lib/realCase";
 import { DrillReplay } from "./DrillReplay";
+import { LoanTestProof } from "./LoanTestProof";
+import { loanTestProofView } from "@/lib/loanTestProof";
 import "./verify.css";
 
 const Screws = () => (
@@ -104,6 +106,7 @@ export function JudgeContent({ view, drill, technicalHref, startAtReceipt = fals
         </a>
       </section>
       <DrillReplay view={drill} startAtReceipt={startAtReceipt} />
+      <LoanTestProof view={loanTestProofView()} />
       <section className="tv-sec" aria-labelledby="v5">
         <h2 id="v5" className="tv-h2">
           What the owner can and can&rsquo;t do

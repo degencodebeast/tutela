@@ -1,0 +1,15 @@
+/* The loan test proof on the Verify page: same plate rows as "Known limits" (verify.css), with a label and a Basescan link per row. */
+.tv-proof { margin: 0; background: var(--plate); border: 2px solid var(--edge); border-radius: 18px; box-shadow: 0 6px 0 var(--shadow); padding: 6px var(--ppad); }
+.tv-proof > div { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 6px 32px; padding: 18px 0; border-top: 1px solid var(--line); }
+.tv-proof > div:first-child { border-top: 0; }
+.tv-proof dt { font-size: 17px; font-weight: 800; }
+.tv-proof dd { margin: 0; display: grid; gap: 10px; justify-items: start; font-size: 17px; line-height: 1.5; min-width: 0; }
+.tv-proof-tx { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; font-size: 15px; }
+.tv-proof-tx a, .tv-proof-tx span { overflow-wrap: anywhere; }
+.tv-proof-tx a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.tv-proof a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 719.98px) {
+  .tv-proof > div { display: block; }
+  .tv-proof dt { margin-bottom: 6px; }
+  .tv-proof dd { font-size: 16px; }
+}
