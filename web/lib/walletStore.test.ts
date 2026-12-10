@@ -481,3 +481,53 @@ describe("a remembered wallet that never answers", () => {
     expect(store.getSnapshot()).toMatchObject({ ready: true, account: null });
   });
 });
+
+describe("a remembered wallet that answers after the time limit", () => {
+  function setup() {
+    const storage = memoryStorage();
+    storage.set("tutela:wallet", JSON.stringify({ rdns: "io.metamask" }));
+    let answer: (v: unknown) => void = () => {};
+    const provider = {
+      request: ({ method }: { method: string }) => {
+        if (method === "eth_accounts") return new Promise((r) => (answer = r));
+        if (method === "eth_chainId") return Promise.resolve("0x2105");
+        return Promise.reject(Object.assign(new Error("no"), { code: 4200 }));
+      },
+    };
+    const store = createWalletStore({ target: new EventTarget(), injected: () => null, storage, offered: true, pick: () => {}, resumeMs: 50 });
+    store.start();
+    store.offer([{ info: { uuid: "privy:io.metamask", name: "MetaMask", rdns: "io.metamask", icon: "" }, provider: provider as never }]);
+    store.settle();
+    return { store, storage, answer: (v: unknown) => answer(v) };
+  }
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("a late answer still connects the remembered wallet", async () => {
+    const s = setup();
+    await wait(100);
+    expect(s.store.getSnapshot()).toMatchObject({ ready: true, account: null });
+    s.answer([ALICE]);
+    await wait(10);
+    expect(s.store.getSnapshot().account?.toLowerCase()).toBe(ALICE);
+  });
+
+  it("Disconnect during the wait: a late answer changes nothing, and the site keeps off", async () => {
+    const s = setup();
+    await s.store.disconnect();
+    await wait(100);
+    s.answer([ALICE]);
+    await wait(10);
+    expect(s.store.getSnapshot()).toMatchObject({ ready: true, account: null });
+    expect(s.storage.get("tutela:wallet")).toBe("off");
+  });
+
+  it("Disconnect after the limit, then a late answer: nothing connects, and the site keeps off", async () => {
+    const s = setup();
+    await wait(100);
+    await s.store.disconnect();
+    s.answer([ALICE]);
+    await wait(10);
+    expect(s.store.getSnapshot().account).toBeNull();
+    expect(s.storage.get("tutela:wallet")).toBe("off");
+  });
+});
