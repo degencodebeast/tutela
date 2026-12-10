@@ -142,9 +142,9 @@ describe("the Terms page", () => {
 describe("the layout of the region page and the Terms page", () => {
   const region = regionPageHtml("closed", NONE);
   const termsHtml = termsPageHtml(terms);
-  it("shows the site name in a header that is not a link, on both pages", () => {
+  it("shows the site name in the header as a plain link to the start page, on both pages", () => {
     for (const html of [region, termsHtml]) {
-      expect(html).toMatch(/<header[^>]*><span class="mark">Tutela<\/span><\/header>/);
+      expect(html).toMatch(/<header[^>]*><a class="mark" href="\/">Tutela<\/a><\/header>/);
     }
   });
   it("lines the header and the page up on one 1328 px column", () => {
