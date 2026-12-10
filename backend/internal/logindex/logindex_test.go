@@ -746,3 +746,25 @@ func TestSync_aSlowNodeFarBehindFailsOverToTheNextNode_withOneLogLine(t *testing
 		t.Fatalf("log lines %q, want exactly one about the node that failed", lines)
 	}
 }
+
+// L10: a node that keeps failing logs once, on the change, and once more when it works again.
+func TestSync_aFailingNodeLogsOnChangeOnly(t *testing.T) {
+	bad := &fakeNode{head: deploy + 100, headErr: errors.New("down")}
+	mainNode := &fakeNode{head: deploy + 100}
+	var lines []string
+	idx := newIndex(t, []logindex.Node{bad, mainNode}, func(c *logindex.Config) {
+		c.Cooldown = 0
+		c.Logf = func(f string, a ...any) { lines = append(lines, fmt.Sprintf(f, a...)) }
+	})
+	for k := 0; k < 20; k++ {
+		_ = idx.Sync(context.Background())
+	}
+	if len(lines) != 1 {
+		t.Fatalf("%d lines for 20 passes of one failure: %q", len(lines), lines)
+	}
+	bad.set(func(n *fakeNode) { n.headErr = nil })
+	_ = idx.Sync(context.Background())
+	if len(lines) != 2 || !strings.Contains(lines[1], "works again") {
+		t.Fatalf("lines %q, want a recovery line", lines)
+	}
+}

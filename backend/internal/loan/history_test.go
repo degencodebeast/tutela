@@ -515,8 +515,8 @@ func TestHistoryStaleAfter(t *testing.T) {
 		poll time.Duration
 		want time.Duration
 	}{
-		{config.ModeMainnet, 2 * time.Second, 10 * time.Second},
-		{config.ModeFork, 250 * time.Millisecond, 3 * time.Second},
+		{config.ModeMainnet, 2 * time.Second, 20 * time.Second},
+		{config.ModeFork, 250 * time.Millisecond, 10 * time.Second},
 		{config.ModeMainnet, time.Minute, 3 * time.Minute},
 		{config.ModeFork, 5 * time.Second, 15 * time.Second},
 	} {

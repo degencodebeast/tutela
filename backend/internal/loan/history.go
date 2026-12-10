@@ -42,8 +42,8 @@ const (
 	HistoryOverlap      = 64
 	HistoryPoll         = 2 * time.Second
 	ForkHistoryPoll     = 250 * time.Millisecond
-	baseStaleAfter      = 10 * time.Second
-	forkStaleAfter      = 3 * time.Second
+	baseStaleAfter      = 20 * time.Second
+	forkStaleAfter      = 10 * time.Second
 	HistoryMaxBackoff   = 30 * time.Second
 )
 
@@ -231,7 +231,7 @@ func (r *Reader) verdictOf(ctx context.Context, l types.Log) logindex.Verdict {
 	return logindex.VerdictMismatch
 }
 
-// HistoryStaleAfter is how old the last good pass may be and the history still be called complete: 10 s on Base, 3 s on a fork, and never
+// HistoryStaleAfter is how old the last good pass may be and the history still be called complete: 20 s on Base, 10 s on a fork, and never
 // under three polls (an allowed slow poll must not keep it incomplete for good).
 func HistoryStaleAfter(mode config.Mode, poll time.Duration) time.Duration {
 	d := baseStaleAfter

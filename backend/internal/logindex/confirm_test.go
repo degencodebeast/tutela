@@ -195,3 +195,91 @@ func TestConfirm_noConfirmerTrustsTheLogs(t *testing.T) {
 		t.Fatal("trusted log missing")
 	}
 }
+
+// M9: re-reads that keep missing a confirmed log must not skip its 30 s wait: ten passes in one second ask the main node once.
+func TestConfirm_aLostLogIsRecheckedOnlyEvery30Seconds(t *testing.T) {
+	node := &fakeNode{head: deploy + 100, logs: []types.Log{logAt(deploy+90, 0, 1)}}
+	f, c := &fakeConfirm{verdicts: map[common.Hash]logindex.Verdict{{1}: logindex.VerdictMatch}}, &clock{time.Unix(1_000_000, 0)}
+	idx := confirmIndex(t, node, f, c, func(cfg *logindex.Config) { cfg.Overlap = 50 })
+	_ = idx.Sync(context.Background())
+	node.set(func(n *fakeNode) { n.logs = nil })
+	f.say(1, logindex.VerdictMismatch)
+	before := f.count()
+	for k := 0; k < 10; k++ {
+		node.set(func(n *fakeNode) { n.head++ })
+		c.now = c.now.Add(100 * time.Millisecond)
+		_ = idx.Sync(context.Background())
+	}
+	if asked := f.count() - before; asked > 1 {
+		t.Fatalf("%d checks in one second: the 30 s wait was skipped", asked)
+	}
+	if len(idx.For(borrowerA)) != 1 {
+		t.Fatal("a shown log went after one mismatch")
+	}
+}
+
+// A log the main node once confirmed and later lost may come back from a re-read: it is not rejected for good.
+func TestConfirm_aDroppedConfirmedLogCanComeBack(t *testing.T) {
+	node := &fakeNode{head: deploy + 100, logs: []types.Log{logAt(deploy+90, 0, 1)}}
+	f, c := &fakeConfirm{verdicts: map[common.Hash]logindex.Verdict{{1}: logindex.VerdictMatch}}, &clock{time.Unix(1_000_000, 0)}
+	idx := confirmIndex(t, node, f, c, func(cfg *logindex.Config) { cfg.Overlap = 50 })
+	_ = idx.Sync(context.Background())
+	node.set(func(n *fakeNode) { n.logs = nil })
+	f.say(1, logindex.VerdictMismatch)
+	for k := 0; k < 5; k++ {
+		node.set(func(n *fakeNode) { n.head++ })
+		c.now = c.now.Add(time.Minute)
+		_ = idx.Sync(context.Background())
+	}
+	if len(idx.For(borrowerA)) != 0 {
+		t.Fatal("setup: the log must be dropped")
+	}
+	node.set(func(n *fakeNode) { n.logs = []types.Log{logAt(deploy+90, 0, 1)}; n.head++ })
+	f.say(1, logindex.VerdictMatch)
+	c.now = c.now.Add(time.Minute)
+	_ = idx.Sync(context.Background())
+	c.now = c.now.Add(time.Minute)
+	_ = idx.Sync(context.Background())
+	if len(idx.For(borrowerA)) != 1 {
+		t.Fatal("a log the main node confirms again must show again")
+	}
+}
+
+// L8: the whole confirmation step is bounded, whatever the number of hung checks.
+func TestConfirm_theWholeStepIsBounded(t *testing.T) {
+	var logs []types.Log
+	for k := 0; k < 20; k++ {
+		logs = append(logs, logAt(deploy+uint64(k)+1, 0, byte(k+1)))
+	}
+	node := &fakeNode{head: deploy + 100, logs: logs}
+	f, c := &fakeConfirm{verdicts: map[common.Hash]logindex.Verdict{}, hang: true}, &clock{time.Unix(1_000_000, 0)}
+	idx := confirmIndex(t, node, f, c, func(cfg *logindex.Config) { cfg.ConfirmBudget = 60 * time.Millisecond })
+	started := time.Now()
+	_ = idx.Sync(context.Background())
+	if time.Since(started) > 2*time.Second {
+		t.Fatal("20 hung checks held the pass")
+	}
+}
+
+// An invented flood clears by itself: its logs go after their mismatches and the index is complete again.
+func TestConfirm_anInventedFloodClearsByItself(t *testing.T) {
+	var logs []types.Log
+	f := &fakeConfirm{verdicts: map[common.Hash]logindex.Verdict{}}
+	for k := 0; k < 300; k++ {
+		tx := common.Hash{byte(k), byte(k >> 8), 7}
+		l := logAt(deploy+uint64(k)+1, 0, 0)
+		l.TxHash = tx
+		logs = append(logs, l)
+		f.verdicts[tx] = logindex.VerdictMismatch
+	}
+	node := &fakeNode{head: deploy + 1_000, logs: logs}
+	c := &clock{time.Unix(1_000_000, 0)}
+	idx := confirmIndex(t, node, f, c, func(cfg *logindex.Config) { cfg.MaxUnconfirmed = 200 })
+	for k := 0; k < 200 && !(idx.Status().Complete && idx.Pending(borrowerA) == 0); k++ {
+		_ = idx.Sync(context.Background())
+		c.now = c.now.Add(31 * time.Second)
+	}
+	if idx.Pending(borrowerA) != 0 || !idx.Status().Complete || len(idx.For(borrowerA)) != 0 {
+		t.Fatalf("flood did not clear: pending %d status %+v", idx.Pending(borrowerA), idx.Status())
+	}
+}

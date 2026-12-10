@@ -79,6 +79,8 @@ type Config struct {
 	Confirm        func(ctx context.Context, l types.Log) Verdict
 	ConfirmPerPass int
 	ConfirmTimeout time.Duration
+	// ConfirmBudget bounds the whole confirmation step of one pass (default 5 s); what is left waits for the next pass.
+	ConfirmBudget  time.Duration
 	RecheckEvery   time.Duration
 	MaxMismatch    int
 	MaxUnconfirmed int
@@ -116,6 +118,8 @@ type nodeState struct {
 	skipUntil time.Time
 	// tiny: a proven range refusal left the range far too small; the node is skipped until skipUntil, then its range is restored.
 	tiny bool
+	// lastFail is the last failure that was logged for this node; a line is written only when it changes.
+	lastFail string
 }
 
 const goodQueriesToGrow = 10
@@ -212,6 +216,9 @@ func New(cfg Config) *Index {
 	}
 	if cfg.ConfirmTimeout <= 0 {
 		cfg.ConfirmTimeout = 5 * time.Second
+	}
+	if cfg.ConfirmBudget <= 0 {
+		cfg.ConfirmBudget = 5 * time.Second
 	}
 	if cfg.RecheckEvery <= 0 {
 		cfg.RecheckEvery = 30 * time.Second
@@ -335,7 +342,6 @@ func (i *Index) Sync(ctx context.Context) error {
 	defer i.syncMu.Unlock()
 	defer i.confirmStep(ctx)
 	var err error
-	var failed string // the first log node that failed this pass, for one log line when a later node answers
 	for k, ns := range i.nodes {
 		if ns.tiny {
 			if i.cfg.Now().Before(ns.skipUntil) {
@@ -348,13 +354,15 @@ func (i *Index) Sync(ctx context.Context) error {
 			continue
 		}
 		if err = i.syncOn(ctx, ns); err == nil {
-			if failed != "" {
-				i.cfg.Logf("log index: %s, so the %s node answered", failed, ns.name)
+			if ns.lastFail != "" {
+				i.cfg.Logf("log index: the %s node works again", ns.name)
+				ns.lastFail = ""
 			}
 			return nil
 		}
-		if k < len(i.nodes)-1 && failed == "" {
-			failed = fmt.Sprintf("the %s node failed (%v)", ns.name, err)
+		if msg := err.Error(); ctx.Err() == nil && msg != ns.lastFail {
+			i.cfg.Logf("log index: the %s node failed: %v", ns.name, err) // on a change only, never once per pass
+			ns.lastFail = msg
 		}
 		if ctx.Err() != nil {
 			break
@@ -508,7 +516,9 @@ func (i *Index) commit(from, to uint64, fresh []types.Log) {
 	}
 	for _, e := range inWindow {
 		if e.confirmed && i.cfg.Confirm != nil {
-			e.lost, e.next = true, time.Time{}
+			if !e.lost {
+				e.lost, e.next = true, time.Time{} // first time lost: ask the main node now; later re-reads keep its wait
+			}
 			kept = append(kept, e)
 		}
 	}
@@ -567,6 +577,8 @@ func (i *Index) confirmStep(ctx context.Context) {
 		due = append(due[:front:front], due[len(due)-(i.cfg.ConfirmPerPass-front):]...)
 	}
 	i.mu.Unlock()
+	ctx, stop := context.WithTimeout(ctx, i.cfg.ConfirmBudget)
+	defer stop()
 	for _, e := range due {
 		if ctx.Err() != nil {
 			return
@@ -580,7 +592,9 @@ func (i *Index) confirmStep(ctx context.Context) {
 			e.confirmed, e.lost, e.bad = true, false, 0
 		case VerdictMismatch:
 			if e.bad++; e.bad >= i.cfg.MaxMismatch {
-				i.rejected[idOf(e.log)] = true
+				if !e.confirmed {
+					i.rejected[idOf(e.log)] = true // a log the main node once confirmed may come back; one it never had does not
+				}
 				i.removeLocked(map[*entry]bool{e: true})
 				i.cfg.Logf("log index: a log from a log node does not match the main node: dropped (block %d)", e.log.BlockNumber)
 			} else {
