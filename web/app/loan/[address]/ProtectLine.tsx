@@ -1,3 +1,4 @@
+import { plainRefusal } from "@/lib/plainRefusal";
 import { isWaitRefusal, type LoanView, type ProtectCheck } from "@/lib/loanApi";
 
 function ProtectCheckLine({ check }: { check: ProtectCheck }) {
@@ -8,7 +9,7 @@ function ProtectCheckLine({ check }: { check: ProtectCheck }) {
       if (isWaitRefusal(check.reason)) return <p className="t-nl" data-testid="protect-waits">Protect would wait: the guard is resting. Its status above says until when.</p>;
       return (
         <p className="t-nl">
-          Protect would revert: <code data-testid="revert-reason">{check.reason}</code>
+          Protect would not run now. <span data-testid="revert-reason">{plainRefusal(check.reason)}</span>
         </p>
       );
     default: {

@@ -77,7 +77,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
             warning={warning}
             liquidated={result.view.liquidation !== null && result.view.kind !== "loan"}
             afterHealth={placement === "afterHealth" ? liquidatedPanel : null}
-            protect={{ line: <ProtectLine view={result.view} />, runs: result.view.kind === "loan" && result.view.protectCheck.kind === "wouldSucceed" }}
+            protect={{ line: <ProtectLine view={result.view} />, runs: result.view.kind === "loan" && result.view.protectCheck.kind === "wouldSucceed", refusal: result.view.protectCheck.kind === "wouldRevert" ? result.view.protectCheck.reason : null }}
           />
         )}
       </KeepLast>

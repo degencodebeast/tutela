@@ -109,6 +109,23 @@ describe("the rule line and the actions of a guard that is on", () => {
   });
 });
 
+describe("a protect line from an older read", () => {
+  const live = view({
+    hasLoan: true, debtUnits: 5_000_000n, healthFactor: "1.25", healthFactorWad: 1_250_000_000_000_000_000n, status: { kind: "on" },
+    rule: { active: true, trigger: "1.15", target: "1.25", stockReserveId: 5, stockSymbol: "NVDAc" },
+  });
+  const line = <p data-testid="the-line">Protect would not run now.</p>;
+  it("never says the guard is off beside a guard that is on", async () => {
+    const out = await html(<GuardPanel view={live} suffix="0x" limitsText="" feePercent="0.1" protect={{ line, runs: false, refusal: "RuleOff()" }} />);
+    expect(out).toContain("Guard on");
+    expect(out).not.toContain("the-line");
+  });
+  it("keeps a refusal that fits the rule", async () => {
+    const out = await html(<GuardPanel view={live} suffix="0x" limitsText="" feePercent="0.1" protect={{ line, runs: false, refusal: "HealthAboveTrigger(a=1)" }} />);
+    expect(out).toContain("the-line");
+  });
+});
+
 describe("the protect stuck page", () => {
   const stuck = view({
     hasLoan: true, healthFactor: "1.25", healthFactorWad: 1_252_900_000_000_000_000n, status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)",
@@ -118,7 +135,7 @@ describe("the protect stuck page", () => {
     const out = await html(<GuardPanel view={stuck} suffix="0x" limitsText="" feePercent="0.1" />);
     expect(out).toMatch(/data-testid="guard-plate"[^>]*>(?:<[^>]*>)*Healthy/);
     expect(out).not.toContain("Protect stuck");
-    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*could not: RepayBelowMinimum\(repay=1\)/);
+    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*could not\. The repay would be too small to run\./);
   });
 });
 

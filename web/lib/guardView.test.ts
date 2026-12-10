@@ -94,7 +94,7 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   it("market causes have a banner and no action", () => {
     expect(bannerFor(view({ status: { kind: "stockPaused", stock: "NVDAc" } }))).toMatchObject({ text: "Aave paused NVDAc. The guard is waiting.", actions: [] });
     expect(bannerFor(view({ status: { kind: "pricesTooOld", stock: "NVDAc" } }))?.text).toBe("The guard is waiting: the price of NVDAc is over 25 hours old, so it waits for a fresh price. On weekends this lasts until the Sunday 20:00 ET reopen.");
-    expect(bannerFor(view({ status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)" }))?.text).toContain("RepayBelowMinimum(repay=1)");
+    expect(bannerFor(view({ status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)" }))?.text).toContain("The repay would be too small to run.");
   });
 });
 

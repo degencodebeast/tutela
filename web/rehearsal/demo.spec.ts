@@ -146,6 +146,7 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   // The page says the loan was liquidated, with the values of the spoke's own log (read from the transaction, not from the page's path).
   const panel = page.getByTestId("liquidated");
   await expect(panel).toBeVisible({ timeout: 60_000 });
+  await expect(panel.getByRole("heading", { name: "Liquidated", exact: true })).toBeVisible();
   await expect(panel.getByTestId("liquidated-tx")).toHaveText(lq.txHash);
   // The page adds the restored premium (ray, rounded up to a USDC unit) to the debt repaid.
   const ray = 10n ** 27n;

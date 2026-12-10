@@ -1,4 +1,5 @@
 import type { Address } from "viem";
+import { plainRefusal } from "./plainRefusal";
 import type { GuardTrust } from "./guardLive";
 import { boundsFromWad, defaultAllowance, type RuleBounds } from "./ruleInput";
 
@@ -285,7 +286,7 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
       if (v.cannotAct === "waits") {
         return { text: "The guard is waiting: the loan is below 1 and this protect's repay is limited for now. It tries again.", actions: [] };
       }
-      return { text: `The guard tried to protect this loan and could not: ${v.stuckReason ?? "unknown reason"}. It will try again.`, actions: [] };
+      return { text: `The guard tried to protect this loan and could not. ${plainRefusal(v.stuckReason ?? "")} It will try again.`, actions: [] };
     default: {
       const _exhaustive: never = v.status.kind;
       return _exhaustive;

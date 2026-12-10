@@ -24,8 +24,9 @@ describe("ProtectLine", () => {
   it("for a loan still shows what protect would do", async () => {
     const view: LoanView = { kind: "loan", address: "0x1", mode: "fork", history: "complete", healthFactor: "1.10", receipts: [], liquidation: null, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
-    expect(out).toContain("Protect would revert");
-    expect(out).toContain("RuleOff()");
+    expect(out).toContain("Protect would not run now.");
+    expect(out).toContain("The guard is off for this loan, so protect cannot run.");
+    expect(out).not.toContain("RuleOff");
     expect(out).not.toContain('data-testid="no-debt"');
   });
   it("after a partial liquidation and the owner's own repay does not say a liquidator closed the loan", async () => {

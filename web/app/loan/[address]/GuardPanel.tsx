@@ -50,6 +50,7 @@ import { PauseWarning } from "./PauseWarning";
 import { ageOf, changeFromNow, changeIsOver, guardTrust } from "@/lib/guardLive";
 import { parseGuardChange, parseGuardSent, switchesGuard, type GuardFlowEnd, type GuardSent } from "@/lib/guardSent";
 import { newSendId, NO_ANSWER, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, untilStopped } from "@/lib/sentTx";
+import { contradictsRule } from "@/lib/plainRefusal";
 import { useKept } from "../../useKept";
 import { useLiveGuard } from "./useLiveGuard";
 import "./loan-v5.css";
@@ -162,7 +163,7 @@ export function GuardPanel({
   /** Shown right under the health card (the Liquidated panel), above the forms. */
   afterHealth?: React.ReactNode;
   /** What a protect would do, as the page server read it with `view`. `runs`: it says that protect would run now. */
-  protect?: { line: React.ReactNode; runs: boolean } | null;
+  protect?: { line: React.ReactNode; runs: boolean; refusal?: string | null } | null;
 }) {
   const router = useRouter();
   const { read, readSoon, readNow } = useLiveGuard(firstView, readAt);
@@ -787,7 +788,7 @@ export function GuardPanel({
       <div ref={moneyRef} tabIndex={-1}>
         <MoneyPanel view={view} wallet={walletConn.wallet} walletReady={walletConn.walletReady} tab={moneyTab} onTab={setMoneyTab} onChanged={refresh} readNow={readNow} />
       </div>
-      {protect && gs.known && (gs.showPlan || !protect.runs) && stateKey(view) === stateKey(firstView) ? protect.line : null}
+      {protect && gs.known && !(protect.refusal && contradictsRule(protect.refusal, rule.active)) && (gs.showPlan || !protect.runs) && stateKey(view) === stateKey(firstView) ? protect.line : null}
     </>
   );
 }
