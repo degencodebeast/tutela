@@ -1,8 +1,8 @@
 import recorded from "../../docs/drill/drill.json";
-import { guardCompare, type Outcome } from "./guardCompare";
 import { railPercent } from "./health";
 import { mainnetLinks, type MainnetValues } from "./judgeLinks";
 import type { Receipt } from "./loanApi";
+import { plainRefusal } from "./plainRefusal";
 import { amountText, receiptRows } from "./receiptView";
 
 export type DrillStatus = { key: "healthy" | "near" | "under"; word: string };
@@ -33,8 +33,6 @@ export type DrillView = {
   receipt: { label: string; value: string }[];
   receiptHf: { before: string; after: string };
   fullReceipt: { label: string; value: string }[];
-  /** A second recorded run (docs/demo/runs.json), not the drill: two falls on two copies of one loan. Shown apart from the replay. */
-  secondRun: { withoutGuard: Outcome; withGuard: Outcome; block: string; date: string };
   mainnetReceipt: { hash: string; href: string } | null;
 };
 
@@ -46,6 +44,14 @@ const TITLES: Record<string, string> = {
   settled: "Price settled",
   protected: "Tutela steps in",
 };
+
+/** A recorded note that ends in a raw refusal ("check: Name(arg=value)") is shown through the plain refusal words. Any other note is shown as recorded. */
+function plainNote(note: string): string {
+  const m = /^(.*?): ([A-Za-z]\w*\(.*\))$/.exec(note);
+  if (m === null) return note;
+  const head = (m[1] ?? "").charAt(0).toUpperCase() + (m[1] ?? "").slice(1);
+  return `${head}. ${plainRefusal(m[2] ?? "")}`;
+}
 
 const WAD = 10n ** 18n;
 const wadOf = (decimal: string): bigint => {
@@ -77,7 +83,7 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
       blockText: s.block.toLocaleString("en-US"),
       healthFactor: amountText(hf, 18, 4),
       oraclePrice: amountText(BigInt(s.oraclePrice), 8, 2),
-      note: note ?? null,
+      note: note === undefined || note === null ? null : plainNote(note),
       status,
       railPercent: railPercent(hf),
       // The first step is recorded with "guard off"; the rule is set on the page at the second, which turns the guard on.
@@ -93,7 +99,6 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
   const usdc = (v: string) => `${amountText(BigInt(v), 6, 2)} USDC`;
   const hfBefore = amountText(BigInt(r.healthFactorBefore), 18, 4);
   const hfAfter = amountText(BigInt(r.healthFactorAfter), 18, 4);
-  const second = guardCompare();
   const full: Receipt = {
     txHash: drill.protect.txHash,
     blockNumber: drill.protect.blockNumber,
@@ -129,7 +134,6 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
     ],
     receiptHf: { before: hfBefore, after: hfAfter },
     fullReceipt: receiptRows(full),
-    secondRun: { withoutGuard: second.withoutGuard, withGuard: second.withGuard, block: second.block.toLocaleString("en-US"), date: second.date },
     mainnetReceipt: mainnetLinks(values).receipt,
   };
 }

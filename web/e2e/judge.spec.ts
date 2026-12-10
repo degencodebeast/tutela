@@ -14,11 +14,11 @@ test("the Verify page is short and plain, links resolve, and the test run replay
   await expect(page.locator("main li.tv-step")).toHaveCount(4);
   await expect(page.locator("main table")).toHaveCount(0);
 
-  // The two cases come from one recorded run (the second recorded run under the replay shows the same two numbers, hence first()).
-  await expect(page.getByText("0.93", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("Liquidated", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("1.06", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("Still open", { exact: true }).first()).toBeVisible();
+  // The two cases come from one recorded run.
+  await expect(page.getByText("0.93", { exact: true })).toBeVisible();
+  await expect(page.getByText("Liquidated", { exact: true })).toBeVisible();
+  await expect(page.getByText("1.06", { exact: true })).toBeVisible();
+  await expect(page.getByText("Still open", { exact: true })).toBeVisible();
   await expect(page.getByText("Replay on a copy of Base", { exact: true })).toHaveCount(2);
 
   // Basescan links: the deployed guard's source and the real case's liquidation, and no other. No protect transaction link (the mainnet protect has not run). The GitHub block is hidden while the repository is private.

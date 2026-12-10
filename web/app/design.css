@@ -210,6 +210,8 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-switch button { display: grid; place-items: center; min-height: 44px; border-radius: 8px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; background: transparent; color: #B1B7C3; border: 1.5px solid #5B616E; }
 .t-switch button[aria-pressed="true"] { background: #FFFFFF; color: #0A0B0D; border: 2px solid #0A0B0D; font-weight: 800; box-shadow: 0 4px 0 var(--keyShadow); }
 .tutela .t-switch button:focus { outline: 3px solid #4684FF; outline-offset: 2px; }
+.t-switch .key { display: grid; place-items: center; min-height: 44px; border-radius: 8px; font-size: 15px; font-weight: 700; background: transparent; color: #B1B7C3; border: 1.5px solid #5B616E; }
+.t-switch .key[data-on="true"] { background: #FFFFFF; color: #0A0B0D; border: 2px solid #0A0B0D; font-weight: 800; box-shadow: 0 4px 0 var(--keyShadow); }
 .t-offtag { font-size: 18px; font-weight: 800; padding: 10px 16px; border: 2px dashed var(--ink2); border-radius: 10px; }
 .t-word { font-size: 20px; font-weight: 800; }
 .t-banner { margin-top: var(--banTop, 20px); display: flex; gap: var(--banGap, 12px); align-items: center; flex-wrap: wrap; padding: 14px 16px; background: var(--near); color: var(--nearInk); border: 2px solid #0A0B0D; border-radius: 12px; }

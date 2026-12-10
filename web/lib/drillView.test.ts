@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import drill from "../../docs/drill/drill.json";
-import runs from "../../docs/demo/runs.json";
 import { drillView } from "./drillView";
 
 const repo = path.join(import.meta.dirname, "..", "..");
@@ -107,17 +106,18 @@ describe("drill replay view", () => {
     const tx = "0x" + "ef".repeat(32);
     expect(drillView({ protectTx: tx }).mainnetReceipt).toEqual({ hash: tx, href: `https://basescan.org/tx/${tx}` });
   });
-  it("gives the second recorded run's two health factors from runs.json, never from the drill", () => {
-    const run = runs.sources["stage-2026-12-09-2304"];
-    const second = drillView({}).secondRun;
-    expect(second.withoutGuard).toEqual({ hf: "0.93", liquidated: true });
-    expect(second.withGuard).toEqual({ hf: "1.06", liquidated: false });
-    expect(second.block).toBe(run.block.toLocaleString("en-US"));
-    expect(second.date).toBe(run.date);
-    expect(run.raw.noGuardHfAfterSecondFall.startsWith("9392")).toBe(true);
-    expect(run.raw.guardHfAfterSecondFall.startsWith("1068")).toBe(true);
-    const shown = JSON.stringify(drillView({}).steps);
+  it("never shows 0.93 or 1.06 inside the replay: they belong to another recorded run", () => {
+    const v = drillView({});
+    const shown = JSON.stringify({ ...v, mainnetReceipt: null });
     expect(shown).not.toContain("0.93");
     expect(shown).not.toContain("1.06");
+    expect(Object.keys(v)).not.toContain("secondRun");
+  });
+  it("says the refused check of the 'settled' step in plain words, never the raw error", () => {
+    const v = drillView({});
+    expect(drill.steps[3]?.note).toContain("FeeAtCeiling(reserveId=5, feePpm=44900)");
+    expect(v.steps[3]?.note).toBe("Protect check right after the fall. The pool fee for this stock is too high, so protect cannot run now.");
+    expect(JSON.stringify(v)).not.toMatch(/FeeAtCeiling|feePpm|reserveId/);
+    expect(v.steps[0]?.note).toBe("loan above its trigger, guard off");
   });
 });

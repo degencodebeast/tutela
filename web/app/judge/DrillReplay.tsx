@@ -72,29 +72,13 @@ function PriceChart({ points, at }: { points: DrillView["chart"]["points"]; at: 
 /** A picture of the On and Off keys at the recorded state. It is not a control. */
 function GuardSwitch({ on }: { on: boolean }) {
   return (
-    <div className="tv-sw" role="img" aria-label={`Guard switch: ${on ? "on" : "off"}`}>
-      <span className={on ? "tv-key tv-key-on" : "tv-key"}>On</span>
-      <span className={on ? "tv-key" : "tv-key tv-key-on"}>Off</span>
-    </div>
-  );
-}
-
-function SecondCase({ name, outcome, blue }: { name: string; outcome: { hf: string; liquidated: boolean }; blue: boolean }) {
-  const [cls, icon, word] = outcome.liquidated ? ["tv-st-under", "tv-i-under", "Liquidated"] : ["tv-st-ok", "tv-i-ok", "Still open"];
-  return (
-    <div className="tv-plate tv-case">
-      <Screws />
-      <strong>{name}</strong>
-      <div className="tv-well">
-        <span className="tv-lbl">Health factor</span>
-        <div className="tv-hfRow">
-          <span className={blue ? "tv-hf tv-blue" : "tv-hf"}>{outcome.hf}</span>
-          <span className={`tv-st ${cls}`}>
-            <span aria-hidden="true" className={icon} />
-            {word}
-          </span>
-        </div>
-      </div>
+    <div className="t-switch" role="img" aria-label={`Guard switch: ${on ? "on" : "off"}`}>
+      <span className="key" data-on={on ? "true" : "false"}>
+        On
+      </span>
+      <span className="key" data-on={on ? "false" : "true"}>
+        Off
+      </span>
     </div>
   );
 }
@@ -218,8 +202,8 @@ export function DrillReplay({
               <PriceChart points={view.chart.points} at={at} />
             </div>
             <div className="tv-well tv-wGuard">
-              <span className="tv-lbl">Guard switch</span>
               <GuardSwitch on={step.guard === "on"} />
+              <strong className="tv-gword">{`Guard ${step.guard}`}</strong>
             </div>
           </div>
           {step.note ? <p className="tv-small">{step.note}</p> : null}
@@ -298,15 +282,6 @@ export function DrillReplay({
           {`Showing ${at + 1} of ${view.steps.length}, ${step.title}. Health factor ${step.healthFactor}, ${step.status.word}.`}
         </p>
       ) : null}
-      <div className="tv-second">
-        <h3 className="tv-h3">Same fall, two copies of one loan</h3>
-        <p className="tv-p">A second recorded run: two 15% falls on two copies of one loan, one with Tutela and one without.</p>
-        <div className="tv-two">
-          <SecondCase name="Without Tutela" outcome={view.secondRun.withoutGuard} blue={false} />
-          <SecondCase name="With Tutela" outcome={view.secondRun.withGuard} blue />
-        </div>
-        <small className="tv-small">{`Recorded ${view.secondRun.date} at block ${view.secondRun.block} on a copy of Base. No real money.`}</small>
-      </div>
       {view.mainnetReceipt ? (
         <p className="tv-small">
           Protect on Base (builder test): <a href={view.mainnetReceipt.href}>{view.mainnetReceipt.hash}</a>

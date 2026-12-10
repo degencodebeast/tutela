@@ -4,8 +4,6 @@
 .tv-sec { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .tv-h1 { margin: 0; font-size: var(--h1); font-weight: 900; letter-spacing: -0.01em; line-height: 1.1; }
 .tv-h2 { margin: 0; font-size: var(--h3); font-weight: 900; line-height: 1.15; }
-.tv-h3 { margin: 0; font-size: 20px; font-weight: 900; line-height: 1.2; }
-.tv-second { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 24px; }
 .tv-p { margin: 0; font-size: 17px; line-height: 1.55; max-width: 62ch; }
 .tv-small { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink2); overflow-wrap: anywhere; }
 .tv-small a { overflow-wrap: anywhere; }
@@ -74,10 +72,8 @@
 .tv-chartIn svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .tv-pdot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--well); border: 3px solid var(--ink); box-sizing: border-box; }
 .tv-pdot-now { width: 18px; height: 18px; margin: -9px 0 0 -9px; background: var(--blue); border-color: var(--edge2); }
+.tv-gword { font-size: 20px; font-weight: 800; }
 .tv-wGuard { display: flex; align-items: center; gap: 14px; }
-.tv-sw { flex: none; display: grid; grid-template-rows: 1fr 1fr; gap: 5px; width: 76px; padding: 5px; background: var(--slot); border-radius: 12px; }
-.tv-key { display: grid; place-items: center; min-height: 36px; border-radius: 8px; font-size: 15px; font-weight: 700; color: #FFFFFF; opacity: 0.7; border: 1.5px solid #FFFFFF; }
-.tv-key-on { opacity: 1; background: #FFFFFF; color: #0A0B0D; border: 2px solid #0A0B0D; font-weight: 800; box-shadow: 0 4px 0 var(--keyShadow); }
 .tv-steps2 .t-rcard { max-width: none; margin-top: 0; }
 .tv-full { border-top: 1px solid var(--line); padding-top: 8px; }
 .tv-full summary { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 700; cursor: pointer; }

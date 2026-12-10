@@ -103,37 +103,39 @@ describe("DrillReplay", () => {
   it("keeps the recorded note of a step in small print", async () => {
     const out = await html(<DrillReplay view={drillView({})} initiallyOpen />);
     expect(out).toContain("loan above its trigger, guard off");
+    expect(out).not.toMatch(/FeeAtCeiling|feePpm/);
   });
 });
 
-describe("the second recorded run", () => {
-  const block = async (node: ReactNode) => {
-    const out = await html(node);
-    const at = out.indexOf("Same fall, two copies of one loan");
-    return { out, at, sec: at < 0 ? "" : out.slice(out.lastIndexOf("<div", at)) };
-  };
-  it("is its own block after the replay, with its heading and plain line, closed or open", async () => {
+describe("the replay and the other recorded run", () => {
+  it("never shows 0.93, 1.06 or a second-run block: the with and without cards are their own section on each page", async () => {
     for (const props of [{}, { initiallyOpen: true }, { startAtReceipt: true }]) {
-      const { out, at, sec } = await block(<DrillReplay view={drillView({})} {...props} />);
-      expect(at).toBeGreaterThan(out.indexOf('id="drill"'));
-      expect(text(sec)).toContain("A second recorded run: two 15% falls on two copies of one loan, one with Tutela and one without.");
-      expect(out.indexOf("Same fall, two copies of one loan")).toBeGreaterThan(out.lastIndexOf('id="drill-steps"'));
+      const out = await html(<DrillReplay view={drillView({})} {...props} />);
+      expect(out).not.toMatch(/0\.93|1\.06|Same fall, two copies|second recorded run/i);
     }
   });
-  it("shows 0.93 Liquidated and 1.06 Still open from runs.json, with its own date and block in small print", async () => {
-    const { sec } = await block(<DrillReplay view={drillView({})} startAtReceipt />);
-    expect(text(sec)).toContain("Without Tutela");
-    expect(text(sec)).toContain("0.93");
-    expect(text(sec)).toContain("Liquidated");
-    expect(text(sec)).toContain("With Tutela");
-    expect(text(sec)).toContain("1.06");
-    expect(text(sec)).toContain("Still open");
-    expect(sec).toMatch(/<small[^>]*class="tv-small"[^>]*>Recorded 2026-12-09 at block 62,300,000 on a copy of Base\. No real money\.<\/small>/);
+});
+
+describe("the guard switch", () => {
+  it("says the state in a word beside the switch: Guard off at step 1, Guard on at the receipt", async () => {
+    const first = await html(<DrillReplay view={drillView({})} initiallyOpen />);
+    expect(first).toMatch(/<strong[^>]*class="tv-gword"[^>]*>Guard off<\/strong>/);
+    const last = await html(<DrillReplay view={drillView({})} startAtReceipt />);
+    expect(last).toMatch(/<strong[^>]*class="tv-gword"[^>]*>Guard on<\/strong>/);
   });
-  it("is not inside the replay's step group, so it is never its ending", async () => {
-    const out = await html(<DrillReplay view={drillView({})} startAtReceipt />);
-    expect(out.indexOf("Same fall, two copies")).toBeGreaterThan(out.indexOf("aria-live"));
-    expect(out.indexOf("aria-live")).toBeGreaterThan(out.indexOf("Start again"));
+  it("marks the selected key, the one that is on, with the v5 switch's selected style in both themes", async () => {
+    const off = await html(<DrillReplay view={drillView({})} initiallyOpen />);
+    expect(off).toMatch(/class="t-switch"[^>]*role="img"|role="img"[^>]*class="t-switch"/);
+    expect(off).toMatch(/data-on="false"[^>]*>On<\/span><span[^>]*data-on="true"[^>]*>Off</);
+    const on = await html(<DrillReplay view={drillView({})} startAtReceipt />);
+    expect(on).toMatch(/data-on="true"[^>]*>On<\/span><span[^>]*data-on="false"[^>]*>Off</);
+  });
+  it("styles the key like the loan page's switch: white and dark ink when selected, grey on the dark slot when not", () => {
+    const css = readFileSync(`${__dirname}/../design.css`, "utf8");
+    expect(css).toMatch(/\.t-switch \.key\[data-on="true"\][^}]*background: #FFFFFF[^}]*color: #0A0B0D/);
+    const rest = css.match(/\.t-switch \.key \{[^}]*\}/)?.[0] ?? "";
+    expect(rest).toContain("color: #B1B7C3");
+    expect(rest).toContain("background: transparent");
   });
 });
 
