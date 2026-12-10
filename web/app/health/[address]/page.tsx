@@ -32,7 +32,7 @@ async function Gaps({ held }: { held: string[] }) {
 }
 
 async function Body({ address }: { address: string }) {
-  if (!isAddress(address)) return <Message text="That is not a Base address. It starts with 0x and has 40 more characters." />;
+  if (!isAddress(address)) return <Message text="That is not a Base wallet address. It starts with 0x and has 40 more characters." />;
   const result = await fetchHealth(address);
   if (result.kind === "error") return <Message text={result.message} retryHref={`/health/${address}`} />;
   const config = await readSharedConfig();

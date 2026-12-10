@@ -17,7 +17,7 @@ test("an address typed on the health page shows health factor, liquidation price
   // way, the whole step runs again.
   await expect(async () => {
     if (healthUrl.test(page.url())) return;
-    const field = page.getByLabel("Base address");
+    const field = page.getByLabel("Wallet address");
     await field.fill(stagedBorrower);
     await expect(field).toHaveValue(stagedBorrower, { timeout: 2000 });
     await page.getByRole("button", { name: "Check loan" }).click();
@@ -51,7 +51,7 @@ test("a link with the address loads that loan, and no page lists loans", async (
   }
   // A word where an address belongs is a plain message, never a list.
   await page.goto("/health/list");
-  await expect(page.getByText("That is not a Base address.")).toBeVisible();
+  await expect(page.getByText("That is not a Base wallet address.")).toBeVisible();
   await expect(page.getByTestId("stock-row")).toHaveCount(0);
 });
 
@@ -70,7 +70,7 @@ test("an address with no loan says so", async ({ page }) => {
 
 test("text that is not an address gets a plain message", async ({ page }) => {
   await page.goto("/health/not-an-address");
-  await expect(page.getByText("That is not a Base address.")).toBeVisible();
+  await expect(page.getByText("That is not a Base wallet address.")).toBeVisible();
 });
 
 test("the response page never carries the RPC address or the API token", async ({ page }) => {
@@ -108,7 +108,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 test("every control shows a 3 px focus ring", async ({ page }) => {
   await page.goto(`/health/${stagedBorrower}`);
-  for (const target of [page.getByLabel("Base address"), page.getByRole("button", { name: "Check loan" }), page.getByRole("link", { name: "Protect this loan" })]) {
+  for (const target of [page.getByLabel("Wallet address"), page.getByRole("button", { name: "Check loan" }), page.getByRole("link", { name: "Protect this loan" })]) {
     // focus() waits only for the element to be attached, so wait for it to be shown first, then check that it holds focus. A failure then says which step broke.
     await expect(target).toBeVisible();
     await target.focus();

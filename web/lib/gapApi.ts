@@ -27,9 +27,9 @@ export function parseGaps(raw: unknown): GapData {
 export async function fetchGaps(): Promise<GapResult> {
   try {
     const res = await apiRequestPlain("gap");
-    if (!res.ok) return { kind: "error", message: "The gap history is not available right now." };
+    if (!res.ok) return { kind: "error", message: "The overnight move history is not available right now." };
     return { kind: "ok", data: parseGaps(await res.json()) };
   } catch {
-    return { kind: "error", message: "The gap history is not available right now." };
+    return { kind: "error", message: "The overnight move history is not available right now." };
   }
 }

@@ -21,6 +21,13 @@ describe("the health result", () => {
     expect(html).toContain(`title="${address}"`);
     expect(html).not.toMatch(/>0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65</);
   });
+  it("says what a fall of all stock together does, with no promise of survival", () => {
+    const withStock = renderToStaticMarkup(
+      <HealthResult loan={{ ...loan, stocks: [{ symbol: "NVDAc", amount: "5", priceUsd: "200.00", valueUsd: "1000.00", liquidation: { kind: "none" } }] }} dataLabel={null} guardDeployed />,
+    );
+    expect(withStock).toContain("Your loan can be liquidated if all your stock falls <strong>12.5%</strong> together.");
+    expect(withStock).not.toContain("survives");
+  });
   it("keeps the line about sharing only your own loan and shows no Share button before the browser is known to share", () => {
     expect(html).toContain("Share only your own loan.");
     expect(html).not.toMatch(/<button[^>]*>Share</);

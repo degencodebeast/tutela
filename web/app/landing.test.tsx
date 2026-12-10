@@ -30,7 +30,7 @@ describe("start page content", () => {
     const html = await page();
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(text(html)).toContain("A circuit breaker for your stock loan.");
-    for (const h of ["The same price fall, twice.", "How it works", "Every protect leaves a receipt.", "You stay in control.", "Stocks it works with", "What it can’t do", "Check it yourself.", "Paste a Base address."]) {
+    for (const h of ["The same price fall, twice.", "How it works", "Every protect leaves a receipt.", "You stay in control.", "Stocks it works with", "What it can’t do", "Check it yourself.", "Paste a Base wallet address."]) {
       expect(html, h).toMatch(new RegExp(`<h2[^>]*>${h}</h2>`));
     }
   });

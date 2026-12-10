@@ -150,7 +150,7 @@ export function HealthResult({
           ))}
           {loan.stocks.length > 0 ? (
             <p className="t-margin" id="margin-line" data-testid="margin-line">
-              Your loan survives a fall of <strong>{loan.marginPercent}%</strong> if all your stock collateral falls together.
+              Your loan can be liquidated if all your stock falls <strong>{loan.marginPercent}%</strong> together.
             </p>
           ) : null}
         </div>

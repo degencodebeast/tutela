@@ -52,7 +52,7 @@ test("the weekend panel lists all 8 stocks with both labels, the paused price, t
   // The existing margin line stays the only margin line; the panel links to it.
   await expect(panel.getByTestId("weekend-margin-link")).toHaveAttribute("href", "#margin-line");
   await expect(page.getByTestId("margin-line")).toHaveAttribute("id", "margin-line");
-  await expect(page.getByText("Your loan survives a fall of")).toHaveCount(1);
+  await expect(page.getByText("Your loan can be liquidated if all your stock falls")).toHaveCount(1);
   await page.screenshot({ path: "../logs/weekend-page.png", fullPage: true });
 });
 

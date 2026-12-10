@@ -64,7 +64,7 @@ export function parseBorrowInfo(raw: unknown): BorrowInfo {
 export async function fetchBorrowInfo(address: Address): Promise<BorrowInfoResult> {
   try {
     const res = await apiRequest("borrow", address);
-    if (res.status === 503) return { kind: "error", message: "The chain data is not current right now. Try again in a minute." };
+    if (res.status === 503) return { kind: "error", message: "Could not load live loan data. Try again in a minute." };
     if (!res.ok) return { kind: "error", message: `The server could not read the borrow rate (status ${res.status}).` };
     return { kind: "ok", info: parseBorrowInfo(await res.json()) };
   } catch {

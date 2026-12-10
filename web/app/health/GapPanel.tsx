@@ -4,10 +4,10 @@ import type { GapData } from "@/lib/gapApi";
 export function GapPanel({ data, held }: { data: GapData | null; held: string[] }) {
   const earliest = data && data.gaps.length > 0 ? data.gaps.map((g) => g.historyFrom).sort()[0] ?? "" : "";
   return (
-    <section className="t-panel" aria-label="Worst overnight gap">
-      <h2 className="t-gap-title">Worst overnight gap since Sep 1</h2>
+    <section className="t-panel" aria-label="Biggest overnight price move">
+      <h2 className="t-gap-title">Biggest overnight price move since Sep 1</h2>
       {data === null ? (
-        <p role="status">The gap history is not available right now.</p>
+        <p role="status">The overnight move history is not available right now.</p>
       ) : (
         <div className="t-rows">
           {data.gaps.map((g) => {
@@ -16,7 +16,7 @@ export function GapPanel({ data, held }: { data: GapData | null; held: string[] 
               <div className="t-row" key={g.symbol} data-testid="gap-row" data-held={isHeld ? "true" : undefined}>
                 <strong className="t-sym">{g.symbol}</strong>
                 <div className="t-cell">
-                  <small>Gap</small>
+                  <small>Move</small>
                   <span data-testid="gap-percent">
                     {`${g.percent}% ${g.direction}`}
                   </span>
@@ -36,7 +36,7 @@ export function GapPanel({ data, held }: { data: GapData | null; held: string[] 
           })}
         </div>
       )}
-      {data === null ? null : <p className="t-note">{`${data.window}. A weekend or holiday counts as one gap. A past gap does not cap a future one.`}</p>}
+      {data === null ? null : <p className="t-note">{`${data.window}. A weekend or holiday counts as one overnight move. Past moves do not limit future ones.`}</p>}
     </section>
   );
 }

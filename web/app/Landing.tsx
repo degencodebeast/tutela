@@ -430,7 +430,7 @@ function LastCall({ action }: { action: string }) {
       <div className="tl-plate tl-last">
         {SCREWS}
         <h2 id="h-check" className="tl-h2">
-          Paste a Base address.
+          Paste a Base wallet address.
         </h2>
         <form className="tl-form" action={action} method="get">
           <label className="tl-lbl" htmlFor="address">

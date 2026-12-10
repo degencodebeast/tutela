@@ -30,10 +30,10 @@ describe("GapPanel", () => {
     expect(html).toContain("$201.50");
     expect(html).toContain("$187.14");
   });
-  it("names the window and source and says a past gap does not cap a future one", async () => {
+  it("names the window and source and says past moves do not limit future ones", async () => {
     const html = await render(<GapPanel data={{ window: WINDOW, gaps }} held={[]} />);
     expect(html).toContain(WINDOW);
-    expect(html).toContain("A past gap does not cap a future one.");
+    expect(html).toContain("Past moves do not limit future ones.");
   });
   it("marks only the held stocks", async () => {
     const html = await render(<GapPanel data={{ window: WINDOW, gaps }} held={["TSLAc"]} />);
@@ -42,7 +42,7 @@ describe("GapPanel", () => {
   });
   it("shows a plain message when the gaps could not be read", async () => {
     const html = await render(<GapPanel data={null} held={[]} />);
-    expect(html).toContain("The gap history is not available right now.");
+    expect(html).toContain("The overnight move history is not available right now.");
     expect(html).not.toContain("gap-row");
     expect(html).not.toContain("Date");
   });

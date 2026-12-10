@@ -16,7 +16,7 @@ describe("fetchHealth", () => {
   it("says the chain data is not current when the server answers 503 Not ready, never old data", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "Not ready" }), { status: 503 }));
     const result = await fetchHealth(address);
-    expect(result).toEqual({ kind: "error", message: "The chain data is not current right now. Try again in a minute." });
+    expect(result).toEqual({ kind: "error", message: "Could not load live loan data. Try again in a minute." });
   });
 
   it("keeps the generic message for other failures", async () => {

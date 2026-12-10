@@ -10,15 +10,15 @@
 - The overnight gap panel below the health result: all 8 stocks, worst gap and date. It has its own file: [Overnight gap](overnight-gap.md).
 - A "Protect this loan" link to `/loan/<address>`. It shows only when a guard is deployed (`HealthResult.tsx`). The fork always has one.
 - The address is shown short (`0x15d3...6A65`, full on hover). `Share` shows only where the browser can share or copy a link, and posts nothing; beside it, "Share only your own loan."
-- No loan: "This address has no loan on the Aave V4 stock market on Base." with a link `Borrow against your stock` when a guard is deployed. Bad input: "That is not a Base address." plus the rule that it starts with 0x and has 40 more characters (`web/app/health/[address]/page.tsx`).
+- No loan: "This address has no loan on the Aave V4 stock market on Base." with a link `Borrow against your stock` when a guard is deployed. Bad input: "That is not a Base wallet address." plus the rule that it starts with 0x and has 40 more characters (`web/app/health/[address]/page.tsx`).
 
 ## How to get to it (user POV)
 
-Open `/health`, type a loan address in `Base address`, press `Check loan`. No wallet is needed.
+Open `/health`, type a loan address in `Wallet address`, press `Check loan`. No wallet is needed.
 
 ## Driving it with Playwright
 
-`web/e2e/health.spec.ts` (read project). The weekend panel is on this page too, but its spec, setup and handles are in [weekend-line.md](weekend-line.md). Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Base address`, button `Check loan`, link `Protect this loan`, `data-testid` `health-factor`, `status`, `stock-row`, `liquidation-price`, `margin-line`, `collateral` and `debt`. Proof: health factor `1.10`, status `Under trigger`, one NVDAc row, margin line about `9.5%` (in the staged range), screenshot at `logs/verify/health-page.png`. The same file checks the 390 px fold rule (light and dark) and the focus ring.
+`web/e2e/health.spec.ts` (read project). The weekend panel is on this page too, but its spec, setup and handles are in [weekend-line.md](weekend-line.md). Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Wallet address`, button `Check loan`, link `Protect this loan`, `data-testid` `health-factor`, `status`, `stock-row`, `liquidation-price`, `margin-line`, `collateral` and `debt`. Proof: health factor `1.10`, status `Under trigger`, one NVDAc row, margin line about `9.5%` (in the staged range), screenshot at `logs/verify/health-page.png`. The same file checks the 390 px fold rule (light and dark) and the focus ring.
 
 ## Gotchas
 

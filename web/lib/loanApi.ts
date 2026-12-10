@@ -159,7 +159,7 @@ export function parseLoanView(raw: unknown): LoanView {
 export async function fetchLoan(address: Address): Promise<LoanResult> {
   try {
     const res = await apiRequest("loan", address);
-    if (res.status === 503) return { kind: "error", message: "The chain data is not current right now. Try again in a minute." };
+    if (res.status === 503) return { kind: "error", message: "Could not load live loan data. Try again in a minute." };
     if (!res.ok) return { kind: "error", message: `The server could not read this loan (status ${res.status}).` };
     return { kind: "ok", view: parseLoanView(await res.json()) };
   } catch {

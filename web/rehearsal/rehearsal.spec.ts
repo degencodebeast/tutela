@@ -143,7 +143,7 @@ test("2 health page to loan page; setup with the consent box and the estimate se
   await page.goto("/health");
   await expect(async () => {
     if (healthUrl.test(page.url())) return;
-    const field = page.getByLabel("Base address");
+    const field = page.getByLabel("Wallet address");
     await field.fill(l1);
     await expect(field).toHaveValue(l1, { timeout: 2000 });
     await page.getByRole("button", { name: "Check loan" }).click();
@@ -160,7 +160,7 @@ test("2 health page to loan page; setup with the consent box and the estimate se
     await expect(weekend.getByTestId("weekend-row")).toHaveCount(8);
     await expect(weekend.getByText("estimate from perps, not a stock trade", { exact: true })).toBeVisible();
   }
-  const gap = page.getByRole("region", { name: "Worst overnight gap" });
+  const gap = page.getByRole("region", { name: "Biggest overnight price move" });
   await expect(gap.getByTestId("gap-row")).toHaveCount(8);
   await page.screenshot({ path: path.join(LOGS, "rehearsal-health-page.png"), fullPage: true });
   await page.getByRole("link", { name: "Protect this loan" }).click();

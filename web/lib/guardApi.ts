@@ -19,7 +19,7 @@ export function isSetupFault(err: unknown): boolean {
 export async function fetchGuard(address: Address): Promise<GuardResult> {
   try {
     const res = await apiRequest("guard", address);
-    if (res.status === 503) return { kind: "error", message: "The chain data is not current right now. Try again in a minute." };
+    if (res.status === 503) return { kind: "error", message: "Could not load live loan data. Try again in a minute." };
     if (!res.ok) return { kind: "error", message: `The server could not read the guard (status ${res.status}).` };
     return { kind: "ok", view: parseGuardView(await res.json()) };
   } catch (err) {

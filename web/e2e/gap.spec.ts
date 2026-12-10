@@ -17,7 +17,7 @@ const result = JSON.parse(readFileSync(path.join(__dirname, "../../backend/inter
 test("the gap panel lists all 8 stocks with their worst gap, date and prices from the committed result", async ({ page }) => {
   expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
   await page.goto(`/health/${stagedBorrower}`);
-  const panel = page.getByRole("region", { name: "Worst overnight gap" });
+  const panel = page.getByRole("region", { name: "Biggest overnight price move" });
   await expect(panel).toBeVisible();
   const rows = panel.getByTestId("gap-row");
   await expect(rows).toHaveCount(8);
@@ -40,7 +40,7 @@ test("the gap panel lists all 8 stocks with their worst gap, date and prices fro
 
 test("an address with no loan still sees the gap panel, with no stock marked", async ({ page }) => {
   await page.goto("/health/" + noLoan);
-  const panel = page.getByRole("region", { name: "Worst overnight gap" });
+  const panel = page.getByRole("region", { name: "Biggest overnight price move" });
   await expect(panel.getByTestId("gap-row")).toHaveCount(8);
   await expect(panel.locator('[data-held="true"]')).toHaveCount(0);
 });

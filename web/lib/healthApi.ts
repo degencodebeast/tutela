@@ -8,7 +8,7 @@ export type HealthResult = { kind: "ok"; view: HealthView } | { kind: "error"; m
 export async function fetchHealth(address: Address): Promise<HealthResult> {
   try {
     const res = await apiRequest("health", address);
-    if (res.status === 503) return { kind: "error", message: "The chain data is not current right now. Try again in a minute." };
+    if (res.status === 503) return { kind: "error", message: "Could not load live loan data. Try again in a minute." };
     if (!res.ok) return { kind: "error", message: "The loan could not be read. Check the address or try again." };
     return { kind: "ok", view: parseHealthView(await res.json()) };
   } catch {
