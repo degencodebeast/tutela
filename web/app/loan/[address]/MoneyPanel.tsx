@@ -180,6 +180,7 @@ export function MoneyPanel({
             type="button"
             role="tab"
             aria-selected={tab === t}
+            disabled={t === "repay" && view.debtUnits === 0n}
             onClick={() => {
               onTab(t);
               setAmount("");

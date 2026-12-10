@@ -191,11 +191,14 @@ export function GuardPanel({
   const [fromRaise, setFromRaise] = useState(false);
   // The trigger (hundredths) that the warning's button set, until the next flow starts.
   const [confirmedRaise, setConfirmedRaise] = useState<number | null>(null);
-  const [moneyTab, setMoneyTab] = useState<MoneyTab>("repay");
+  const [pickedTab, setMoneyTab] = useState<MoneyTab>("repay");
   const signed = useRef<{ managers?: SignedManagers; permit?: SignedPermit }>({});
   const stopWaiting = useRef<() => void>(() => {});
   const afterOff = useRef<"restart" | null>(null);
   const moneyRef = useRef<HTMLDivElement>(null);
+
+  // With no debt there is nothing to repay: the money panel stays on Withdraw.
+  const moneyTab: MoneyTab = view.debtUnits === 0n && pickedTab === "repay" ? "withdraw" : pickedTab;
 
   const rule = view.rule;
   const stockHolding = view.holdings.find((h) => h.reserveId === rule.stockReserveId);
@@ -767,9 +770,11 @@ export function GuardPanel({
             <button type="button" className="t-key" disabled={!walletReady} onClick={openChangeRule}>
               Change rule
             </button>
-            <button type="button" className="t-key" onClick={() => openMoney("repay")}>
-              Repay the rest
-            </button>
+            {view.debtUnits > 0n ? (
+              <button type="button" className="t-key" onClick={() => openMoney("repay")}>
+                Repay the rest
+              </button>
+            ) : null}
             <button type="button" className="t-key" onClick={() => openMoney("withdraw")}>
               Withdraw stock
             </button>

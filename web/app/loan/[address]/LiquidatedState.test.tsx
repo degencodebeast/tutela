@@ -73,6 +73,24 @@ describe("the liquidated loan page", () => {
   });
 });
 
+describe("the money panel of a loan with no debt", () => {
+  const tabs = (out: string) => [...out.matchAll(/<button[^>]*role="tab"[^>]*>(?:Repay|Withdraw|Supply)<\/button>/g)].map((m) => m[0]);
+  it("opens on Withdraw and offers no active Repay", async () => {
+    const out = await html(page(view({})));
+    const [repay, withdraw] = tabs(out);
+    expect(withdraw).toContain('aria-selected="true"');
+    expect(repay).toContain('aria-selected="false"');
+    expect(repay).toContain("disabled");
+    expect(out).not.toContain("Repay the rest");
+  });
+  it("keeps Repay open and first for a loan with debt", async () => {
+    const out = await html(page(view({ hasLoan: true, debtUnits: 5_000_000n, healthFactor: "1.30", healthFactorWad: 1_300_000_000_000_000_000n })));
+    const [repay] = tabs(out);
+    expect(repay).toContain('aria-selected="true"');
+    expect(repay).not.toContain("disabled");
+  });
+});
+
 describe("the protect stuck page", () => {
   const stuck = view({
     hasLoan: true, healthFactor: "1.25", healthFactorWad: 1_252_900_000_000_000_000n, status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)",
