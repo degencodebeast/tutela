@@ -1,4 +1,4 @@
-# Health page
+# Loan health page (/health)
 
 ## Sub-features
 

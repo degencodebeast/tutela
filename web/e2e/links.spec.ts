@@ -43,7 +43,18 @@ test("the logo on the region and Terms pages is a plain anchor and the pages run
 test("Your loan with no wallet shows the wallet prompt and stays on /loan", async ({ page }) => {
   await page.goto("/loan");
   await expect(page.getByRole("heading", { name: "Connect your wallet to see your loan" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button", { name: "Connect wallet" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Check a loan without a wallet" })).toHaveAttribute("href", "/health");
   expect(new URL(page.url()).pathname).toBe("/loan");
+});
+
+test("the page nav: Your loan, Borrow, Verify, Loan health, and Loan health opens /health", async ({ page }) => {
+  await page.goto("/health");
+  const nav = page.getByRole("navigation", { name: "Pages" });
+  await expect(nav.getByRole("link")).toHaveText(["Your loan", "Borrow", "Verify", "Loan health"]);
+  await expect(nav.getByRole("link", { name: "Loan health" })).toHaveAttribute("aria-current", "page");
+  await nav.getByRole("link", { name: "Borrow" }).click();
+  await expect(page).toHaveURL(/\/borrow$/);
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Loan health" }).click();
+  await expect(page).toHaveURL(/\/health$/);
 });

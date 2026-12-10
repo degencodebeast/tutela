@@ -101,3 +101,17 @@ for (const width of [320, 360, 390]) {
     });
   }
 }
+
+// The four page links fit their row at every narrow width: nothing scrolls or is cut off.
+for (const width of [320, 360, 390]) {
+  test(`the page nav fits at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto("/health");
+    const m = await page.getByRole("navigation", { name: "Pages" }).evaluate((nav) => {
+      const links = Array.from(nav.querySelectorAll("a")).map((a) => Math.round(a.getBoundingClientRect().right));
+      return { scroll: nav.scrollWidth, client: nav.clientWidth, lastRight: Math.max(...links), width: window.innerWidth };
+    });
+    expect(m.scroll, JSON.stringify(m)).toBeLessThanOrEqual(m.client);
+    expect(m.lastRight, JSON.stringify(m)).toBeLessThanOrEqual(m.width);
+  });
+}
