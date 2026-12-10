@@ -39,3 +39,51 @@ test("the judge page shows every README row, each label, and links that resolve"
   await expect(page.getByRole("button", { name: "Next step" })).toBeDisabled();
   await page.screenshot({ path: "../logs/judge-page.png", fullPage: true });
 });
+
+// Labels in the judge page tables wrap only between words. A word of plain text (a header, a row label, a short cell word) must sit on one
+// line; code and long hash-like strings may break anywhere. The page must not scroll sideways (a table may scroll inside its own plate).
+for (const width of [390, 1440]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test.describe(`${width} px, ${colorScheme}`, () => {
+      test.use({ viewport: { width, height: 900 }, colorScheme });
+
+      test("no word of a table label is split across lines", async ({ page }, testInfo) => {
+        await page.goto("/judge");
+        await expect(page.getByRole("heading", { name: "Verify it yourself" })).toBeVisible();
+        const result = await page.evaluate(() => {
+          const split: string[] = [];
+          let firstColumnMin = Infinity;
+          const tables = Array.from(document.querySelectorAll("table"));
+          for (const [ti, table] of tables.entries()) {
+            for (const cell of Array.from(table.querySelectorAll("th, td"))) {
+              if (cell.matches("th")) firstColumnMin = Math.min(firstColumnMin, cell.getBoundingClientRect().width);
+              const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+              for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                if ((n.parentElement as HTMLElement).closest("code")) continue;
+                const text = n.textContent ?? "";
+                // A hyphen is a place where a browser may break a line, so the words of a hyphenated name are checked apart.
+                for (const m of text.matchAll(/[^\s-]+/g)) {
+                  // A hash, address or path is allowed to break anywhere.
+                  if (m[0].length > 24) continue;
+                  const range = document.createRange();
+                  range.setStart(n, m.index ?? 0);
+                  range.setEnd(n, (m.index ?? 0) + m[0].length);
+                  const lines = new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top)));
+                  if (lines.size > 1) split.push(`table ${ti}: "${m[0]}" on ${lines.size} lines`);
+                }
+              }
+            }
+          }
+          const root = document.documentElement;
+          return { split, tableCount: tables.length, firstColumnMin, scrollWidth: root.scrollWidth, clientWidth: root.clientWidth };
+        });
+        testInfo.annotations.push({ type: "narrowest label cell (px)", description: String(Math.round(result.firstColumnMin)) });
+        console.log(`${width} ${colorScheme}: ${result.tableCount} tables, narrowest th ${Math.round(result.firstColumnMin)} px`);
+        expect(result.tableCount, "every judge table is checked").toBeGreaterThanOrEqual(6);
+        expect(result.split, "words split across lines").toEqual([]);
+        expect(result.scrollWidth, "the page scrolls sideways").toBeLessThanOrEqual(result.clientWidth);
+        await page.screenshot({ path: `../logs/judge-${width}-${colorScheme}.png`, fullPage: true });
+      });
+    });
+  }
+}
