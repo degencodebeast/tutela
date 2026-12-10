@@ -126,6 +126,8 @@
 .t-panel > .screw { position: absolute; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--edge); background: var(--well); }
 .screw.tl { left: 10px; top: 10px; } .screw.tr { right: 10px; top: 10px; } .screw.bl { left: 10px; bottom: 10px; } .screw.br { right: 10px; bottom: 10px; }
 .t-msg { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.t-msg-stack { flex-direction: column; align-items: flex-start; gap: 20px; }
+.t-msg-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .t-msg p { margin: 0; font-size: 18px; font-weight: 700; flex: 1; min-width: 220px; }
 .t-liq { align-content: start; gap: 8px; }
 .t-liq h2 { margin: 0; font-size: var(--h3); font-weight: 800; }

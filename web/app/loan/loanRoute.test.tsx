@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 const redirect = vi.hoisted(() => vi.fn((to: string) => {
   throw new Error(`REDIRECT ${to}`);
 }));
-vi.mock("next/navigation", () => ({ redirect, useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ redirect, useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 const deployed = vi.hoisted(() => ({ value: true }));
 vi.mock("@/lib/sharedConfig", () => ({ readSharedConfig: async () => ({ guardDeployed: deployed.value }) }));
 
