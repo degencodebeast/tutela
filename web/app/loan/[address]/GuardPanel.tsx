@@ -18,6 +18,7 @@ import {
   type SignedPermit,
 } from "@/lib/flows";
 import { railPercent } from "@/lib/health";
+import { amountText } from "@/lib/receiptView";
 import {
   bannerFor,
   guardWord,
@@ -376,7 +377,7 @@ export function GuardPanel({
                 {plate.word}
               </span>
             </div>
-            <span className="t-sub">Your loan. Liquidation at 1.00.</span>
+            <span className="t-sub">{`Your loan. Liquidation at 1.00.${view.debtUnits > 0n ? ` Debt ${amountText(view.debtUnits, 6, 2)} USDC.` : ""}`}</span>
           </div>
           <div className="t-switchbox">
             {on ? (
