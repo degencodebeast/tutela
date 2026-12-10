@@ -106,6 +106,37 @@ describe("DrillReplay", () => {
   });
 });
 
+describe("the second recorded run", () => {
+  const block = async (node: ReactNode) => {
+    const out = await html(node);
+    const at = out.indexOf("Same fall, two copies of one loan");
+    return { out, at, sec: at < 0 ? "" : out.slice(out.lastIndexOf("<div", at)) };
+  };
+  it("is its own block after the replay, with its heading and plain line, closed or open", async () => {
+    for (const props of [{}, { initiallyOpen: true }, { startAtReceipt: true }]) {
+      const { out, at, sec } = await block(<DrillReplay view={drillView({})} {...props} />);
+      expect(at).toBeGreaterThan(out.indexOf('id="drill"'));
+      expect(text(sec)).toContain("A second recorded run: two 15% falls on two copies of one loan, one with Tutela and one without.");
+      expect(out.indexOf("Same fall, two copies of one loan")).toBeGreaterThan(out.lastIndexOf('id="drill-steps"'));
+    }
+  });
+  it("shows 0.93 Liquidated and 1.06 Still open from runs.json, with its own date and block in small print", async () => {
+    const { sec } = await block(<DrillReplay view={drillView({})} startAtReceipt />);
+    expect(text(sec)).toContain("Without Tutela");
+    expect(text(sec)).toContain("0.93");
+    expect(text(sec)).toContain("Liquidated");
+    expect(text(sec)).toContain("With Tutela");
+    expect(text(sec)).toContain("1.06");
+    expect(text(sec)).toContain("Still open");
+    expect(sec).toMatch(/<small[^>]*class="tv-small"[^>]*>Recorded 2026-12-09 at block 62,300,000 on a copy of Base\. No real money\.<\/small>/);
+  });
+  it("is not inside the replay's step group, so it is never its ending", async () => {
+    const out = await html(<DrillReplay view={drillView({})} startAtReceipt />);
+    expect(out.indexOf("Same fall, two copies")).toBeGreaterThan(out.indexOf("aria-live"));
+    expect(out.indexOf("aria-live")).toBeGreaterThan(out.indexOf("Start again"));
+  });
+});
+
 describe("DrillReplay on another page", () => {
   it("takes the section and heading classes of its page, and keeps the same words", async () => {
     const out = await html(<DrillReplay view={drillView({})} sectionClassName="tl-wrap tl-sec tv-sec" headingClassName="tl-h2" />);

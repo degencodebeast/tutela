@@ -1,4 +1,5 @@
 import recorded from "../../docs/drill/drill.json";
+import { guardCompare, type Outcome } from "./guardCompare";
 import { railPercent } from "./health";
 import { mainnetLinks, type MainnetValues } from "./judgeLinks";
 import type { Receipt } from "./loanApi";
@@ -32,6 +33,8 @@ export type DrillView = {
   receipt: { label: string; value: string }[];
   receiptHf: { before: string; after: string };
   fullReceipt: { label: string; value: string }[];
+  /** A second recorded run (docs/demo/runs.json), not the drill: two falls on two copies of one loan. Shown apart from the replay. */
+  secondRun: { withoutGuard: Outcome; withGuard: Outcome; block: string; date: string };
   mainnetReceipt: { hash: string; href: string } | null;
 };
 
@@ -90,6 +93,7 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
   const usdc = (v: string) => `${amountText(BigInt(v), 6, 2)} USDC`;
   const hfBefore = amountText(BigInt(r.healthFactorBefore), 18, 4);
   const hfAfter = amountText(BigInt(r.healthFactorAfter), 18, 4);
+  const second = guardCompare();
   const full: Receipt = {
     txHash: drill.protect.txHash,
     blockNumber: drill.protect.blockNumber,
@@ -125,6 +129,7 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
     ],
     receiptHf: { before: hfBefore, after: hfAfter },
     fullReceipt: receiptRows(full),
+    secondRun: { withoutGuard: second.withoutGuard, withGuard: second.withGuard, block: second.block.toLocaleString("en-US"), date: second.date },
     mainnetReceipt: mainnetLinks(values).receipt,
   };
 }

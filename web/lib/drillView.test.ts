@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import drill from "../../docs/drill/drill.json";
+import runs from "../../docs/demo/runs.json";
 import { drillView } from "./drillView";
 
 const repo = path.join(import.meta.dirname, "..", "..");
@@ -105,5 +106,18 @@ describe("drill replay view", () => {
     expect(drillView({}).mainnetReceipt).toBeNull();
     const tx = "0x" + "ef".repeat(32);
     expect(drillView({ protectTx: tx }).mainnetReceipt).toEqual({ hash: tx, href: `https://basescan.org/tx/${tx}` });
+  });
+  it("gives the second recorded run's two health factors from runs.json, never from the drill", () => {
+    const run = runs.sources["stage-2026-12-09-2304"];
+    const second = drillView({}).secondRun;
+    expect(second.withoutGuard).toEqual({ hf: "0.93", liquidated: true });
+    expect(second.withGuard).toEqual({ hf: "1.06", liquidated: false });
+    expect(second.block).toBe(run.block.toLocaleString("en-US"));
+    expect(second.date).toBe(run.date);
+    expect(run.raw.noGuardHfAfterSecondFall.startsWith("9392")).toBe(true);
+    expect(run.raw.guardHfAfterSecondFall.startsWith("1068")).toBe(true);
+    const shown = JSON.stringify(drillView({}).steps);
+    expect(shown).not.toContain("0.93");
+    expect(shown).not.toContain("1.06");
   });
 });

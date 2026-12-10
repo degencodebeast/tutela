@@ -4,6 +4,8 @@
 .tv-sec { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .tv-h1 { margin: 0; font-size: var(--h1); font-weight: 900; letter-spacing: -0.01em; line-height: 1.1; }
 .tv-h2 { margin: 0; font-size: var(--h3); font-weight: 900; line-height: 1.15; }
+.tv-h3 { margin: 0; font-size: 20px; font-weight: 900; line-height: 1.2; }
+.tv-second { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 24px; }
 .tv-p { margin: 0; font-size: 17px; line-height: 1.55; max-width: 62ch; }
 .tv-small { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink2); overflow-wrap: anywhere; }
 .tv-small a { overflow-wrap: anywhere; }

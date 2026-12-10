@@ -79,6 +79,26 @@ function GuardSwitch({ on }: { on: boolean }) {
   );
 }
 
+function SecondCase({ name, outcome, blue }: { name: string; outcome: { hf: string; liquidated: boolean }; blue: boolean }) {
+  const [cls, icon, word] = outcome.liquidated ? ["tv-st-under", "tv-i-under", "Liquidated"] : ["tv-st-ok", "tv-i-ok", "Still open"];
+  return (
+    <div className="tv-plate tv-case">
+      <Screws />
+      <strong>{name}</strong>
+      <div className="tv-well">
+        <span className="tv-lbl">Health factor</span>
+        <div className="tv-hfRow">
+          <span className={blue ? "tv-hf tv-blue" : "tv-hf"}>{outcome.hf}</span>
+          <span className={`tv-st ${cls}`}>
+            <span aria-hidden="true" className={icon} />
+            {word}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The test run: a recording of the same price fall on a copy of Base, stepped one screen at a time. The button opens the replay and it
  * plays on its own, one step about every 1.5 seconds. It reads the recording only; it sends nothing and calls no chain.
@@ -278,6 +298,15 @@ export function DrillReplay({
           {`Showing ${at + 1} of ${view.steps.length}, ${step.title}. Health factor ${step.healthFactor}, ${step.status.word}.`}
         </p>
       ) : null}
+      <div className="tv-second">
+        <h3 className="tv-h3">Same fall, two copies of one loan</h3>
+        <p className="tv-p">A second recorded run: two 15% falls on two copies of one loan, one with Tutela and one without.</p>
+        <div className="tv-two">
+          <SecondCase name="Without Tutela" outcome={view.secondRun.withoutGuard} blue={false} />
+          <SecondCase name="With Tutela" outcome={view.secondRun.withGuard} blue />
+        </div>
+        <small className="tv-small">{`Recorded ${view.secondRun.date} at block ${view.secondRun.block} on a copy of Base. No real money.`}</small>
+      </div>
       {view.mainnetReceipt ? (
         <p className="tv-small">
           Protect on Base (builder test): <a href={view.mainnetReceipt.href}>{view.mainnetReceipt.hash}</a>
