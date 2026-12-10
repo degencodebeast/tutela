@@ -80,6 +80,10 @@
 .screw.tl { left: 10px; top: 10px; } .screw.tr { right: 10px; top: 10px; } .screw.bl { left: 10px; bottom: 10px; } .screw.br { right: 10px; bottom: 10px; }
 .t-msg { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .t-msg p { margin: 0; font-size: 18px; font-weight: 700; flex: 1; min-width: 220px; }
+.t-liq { align-content: start; gap: 8px; }
+.t-liq h2 { margin: 0; font-size: var(--h3); font-weight: 800; }
+.t-liq p { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.45; }
+.t-liq code { font-family: "Overpass Mono", ui-monospace, monospace; font-size: 13px; overflow-wrap: anywhere; }
 .t-link-btn { display: inline-grid; place-items: center; height: 46px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font-size: 15px; font-weight: 700; text-decoration: none; box-shadow: 0 4px 0 var(--shadow); }
 
 .t-well { background: var(--well); border: 3px solid var(--edge); border-radius: 14px; padding: var(--wpad); display: grid; gap: 8px; }
@@ -88,6 +92,7 @@
 .t-tag { flex: none; white-space: nowrap; font-size: 12px; color: var(--ink2); border: 1px solid var(--ink2); border-radius: 4px; padding: 2px 8px; }
 .t-hf-row { display: flex; align-items: flex-end; gap: 12px 28px; flex-wrap: wrap; }
 .t-hf { font-size: var(--hf); line-height: 0.86; font-weight: 900; letter-spacing: -0.03em; color: var(--blueText); }
+.t-hf-none { font-size: var(--h1); line-height: 1.1; font-weight: 800; color: var(--ink2); }
 .t-sub { font-size: 13px; color: var(--ink2); overflow-wrap: anywhere; }
 .t-status { display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 8px 12px; margin-bottom: 6px; font-size: var(--stF); font-weight: 800; white-space: nowrap; box-shadow: 0 4px 0 var(--shadow); border: 2px solid #0A0B0D; }
 .t-status.under { background: var(--danger); color: var(--dangerInk); }

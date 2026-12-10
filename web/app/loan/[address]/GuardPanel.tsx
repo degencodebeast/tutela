@@ -368,7 +368,7 @@ export function GuardPanel({
               {view.label ? <span className="t-tag">{view.label}</span> : null}
             </div>
             <div className="t-hf-row">
-              <span className="t-hf" data-testid="health-factor">
+              <span className={view.healthFactor === null ? "t-hf-none" : "t-hf"} data-testid="health-factor">
                 {view.healthFactor ?? "No debt"}
               </span>
               <span className={`t-status ${plate.tone}`} data-testid="guard-plate">
@@ -484,7 +484,7 @@ export function GuardPanel({
             setStep(IDLE);
           }}
         />
-      ) : !on ? (
+      ) : !on && !view.hasLoan ? null : !on ? (
         <SetupForm
           stocks={view.holdings}
           bounds={view.bounds}

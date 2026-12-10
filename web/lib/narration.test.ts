@@ -150,7 +150,8 @@ describe("narration timeline", () => {
   it("uses the fork tag the shared config holds, and the page shows that tag", () => {
     const cfg = JSON.parse(read("config", "tutela.json"));
     expect(timeline.forkTag).toBe(cfg.fork.label);
-    expect(pageSource).toContain(cfg.fork.label);
+    // The page shows the tag once, from the shared config (the fork label line) and from the guard read; no panel repeats it as text.
+    expect(pageSource).toContain("config.forkLabel");
     expect(specSource).toContain(timeline.forkTag);
     expect(timeline.forkBlock).toBe(cfg.fork.blockNumber);
     expect(timeline.forkBlock).toBe(drill.pinnedForkBlock);

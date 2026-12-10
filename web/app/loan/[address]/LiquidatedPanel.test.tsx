@@ -23,11 +23,10 @@ describe("LiquidatedPanel", () => {
     expect(out).toContain(liquidation.txHash);
     expect(out).toContain("807.23 USDC");
     expect(out).toContain("7.845 NVDAc");
-    expect(out).toContain("Replay on a copy of Base");
-  });
-  it("on the real chain has no fork tag and links Basescan", async () => {
-    const out = await html(<LiquidatedPanel liquidation={liquidation} mode="mainnet" />);
     expect(out).not.toContain("Replay on a copy of Base");
+  });
+  it("links Basescan on the real chain", async () => {
+    const out = await html(<LiquidatedPanel liquidation={liquidation} mode="mainnet" />);
     expect(out).toContain(`https://basescan.org/tx/${liquidation.txHash}`);
   });
   it("for a loan that has debt again calls it earlier history", async () => {
