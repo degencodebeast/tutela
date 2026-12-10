@@ -81,10 +81,10 @@ describe("disabled buttons that set their own colors", () => {
     expect(onOff).not.toMatch(/dashed/);
     expect(off).toMatch(/dashed/);
     const lum = (hex: string) => {
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
-    const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const ratio = (a: string, b: string) => { const [x = 0, y = 0] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
     for (const slot of ["#0A0B0D", "#000000"]) {
       expect(ratio("#B1B7C3", slot)).toBeGreaterThanOrEqual(4.5);
       expect(ratio("#0A0B0D", "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
