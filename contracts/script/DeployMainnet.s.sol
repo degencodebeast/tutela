@@ -58,16 +58,18 @@ contract DeployMainnet is Script {
 
     /// Slice cap per reserve id, in USDC of repay (6 decimals): 80% of the largest slice that filled at the oracle price,
     /// rounded down to 1,000 USDC (room for a pool pushed against the sale; a lower cap only means more, smaller
-    /// protects). Measured at Base block 68,199,639 (2026-12-09) by
-    /// contracts/test/pools/DeployCaps.t.sol; FORK_FACTS.md, Deploy caps. Measure again at the deploy block.
-    uint256 constant CAP_AAPLC = 137_000e6;
-    uint256 constant CAP_AMZNC = 422_000e6;
-    uint256 constant CAP_GOOGLC = 328_000e6;
+    /// protects). Measured at Base blocks 68,199,564 and 68,535,732 (2026-12-09 and 2026-12-10) by
+    /// contracts/test/pools/DeployCaps.t.sol. A cap is an upper bound only: the owner can only lower it. METAc keeps its
+    /// earlier value: it sends at least as much as its new 80% value at a calm pool and at a 2.0% pool fee (FORK_FACTS.md,
+    /// Deploy caps).
+    uint256 constant CAP_AAPLC = 150_000e6;
+    uint256 constant CAP_AMZNC = 449_000e6;
+    uint256 constant CAP_GOOGLC = 359_000e6;
     uint256 constant CAP_METAC = 293_000e6;
-    uint256 constant CAP_MSFTC = 142_000e6;
-    uint256 constant CAP_NVDAC = 331_000e6;
-    uint256 constant CAP_TSLAC = 142_000e6;
-    uint256 constant CAP_SPCXC = 218_000e6;
+    uint256 constant CAP_MSFTC = 117_000e6;
+    uint256 constant CAP_NVDAC = 379_000e6;
+    uint256 constant CAP_TSLAC = 84_000e6;
+    uint256 constant CAP_SPCXC = 257_000e6;
 
     struct Values {
         address spoke;
