@@ -24,6 +24,9 @@ describe("a production build can never take the test wallets", () => {
     expect(testWalletRefusal({ testWallet: "1", vercelEnv: "production" })).toMatch(/test wallet/);
     expect(testWalletRefusal({ testWallet: "1", vercelEnv: "preview" })).toMatch(/test wallet/);
   });
+  it("refuses the flag when VERCEL is set at all", () => {
+    expect(testWalletRefusal({ testWallet: "1", vercel: "1" })).toMatch(/test wallet/);
+  });
   it("refuses the flag when the server runs the mainnet config", () => {
     expect(testWalletRefusal({ testWallet: "1", mode: "mainnet" })).toMatch(/test wallet/);
   });

@@ -17,6 +17,9 @@ describe("checkConfigAtStart", () => {
     const stop = vi.fn();
     await checkConfigAtStart({ TUTELA_CONFIG: "config/tutela.mainnet.json", TUTELA_TEST_WALLET: "1" }, stop);
     expect(stop.mock.calls[0]?.[0]).toContain("test wallet");
+    const vercel = vi.fn();
+    await checkConfigAtStart({ TUTELA_TEST_WALLET: "1", VERCEL: "1" }, vercel);
+    expect(vercel.mock.calls[0]?.[0]).toContain("test wallet");
     const fork = vi.fn();
     await checkConfigAtStart({ TUTELA_TEST_WALLET: "1" }, fork);
     expect(fork).not.toHaveBeenCalled();

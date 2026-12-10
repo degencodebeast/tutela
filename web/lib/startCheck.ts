@@ -8,7 +8,7 @@ import { testWalletRefusal } from "./walletDriver";
 export async function checkConfigAtStart(env: Record<string, string | undefined>, stop: (message: string) => void): Promise<void> {
   try {
     const config = await readSharedConfig(env);
-    const refusal = testWalletRefusal({ testWallet: env.TUTELA_TEST_WALLET, mode: config.mode });
+    const refusal = testWalletRefusal({ testWallet: env.TUTELA_TEST_WALLET, vercel: env.VERCEL, vercelEnv: env.VERCEL_ENV, mode: config.mode });
     if (refusal) stop(refusal);
   } catch (error) {
     stop(error instanceof Error ? error.message : "the shared config cannot be read");

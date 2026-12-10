@@ -15,9 +15,9 @@ export function walletDriver(e: { testWallet?: string; appId?: string }): Wallet
  * Why a build or a server must not run with the test wallets, or null when it may. They are for fork builds on this computer only: never
  * with the mainnet config, never on a Vercel build. next.config.ts stops the build, and the server start check stops the server.
  */
-export function testWalletRefusal(e: { testWallet?: string; config?: string; vercelEnv?: string; mode?: "fork" | "mainnet" }): string | null {
+export function testWalletRefusal(e: { testWallet?: string; config?: string; vercel?: string; vercelEnv?: string; mode?: "fork" | "mainnet" }): string | null {
   if (e.testWallet !== "1") return null;
   if (e.config === "config/tutela.mainnet.json" || e.mode === "mainnet") return "TUTELA_TEST_WALLET=1 (the test wallet) is for fork builds only, never with the mainnet config";
-  if (e.vercelEnv) return "TUTELA_TEST_WALLET=1 (the test wallet) is for fork builds on this computer only, never on Vercel";
+  if (e.vercel || e.vercelEnv) return "TUTELA_TEST_WALLET=1 (the test wallet) is for fork builds on this computer only, never on Vercel";
   return null;
 }

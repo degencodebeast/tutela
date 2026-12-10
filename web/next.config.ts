@@ -25,13 +25,14 @@ const root = commonAncestor(repoDir, modulesDir);
 // The rule is written here, not imported: Next loads this file on its own and a relative import is not found on every load path.
 // lib/nextConfig.test.ts holds it to the same cases as lib/walletDriver.ts.
 const testWallet = process.env.TUTELA_TEST_WALLET === "1" ? "1" : "0";
-if (testWallet === "1" && (process.env.TUTELA_CONFIG === "config/tutela.mainnet.json" || process.env.VERCEL_ENV)) {
+if (testWallet === "1" && (process.env.TUTELA_CONFIG === "config/tutela.mainnet.json" || process.env.VERCEL || process.env.VERCEL_ENV)) {
   throw new Error("TUTELA_TEST_WALLET=1 (the test wallet) is for fork builds on this computer only: never with the mainnet config, never on Vercel");
 }
 
 const nextConfig: NextConfig = {
-  // Privy's card onramp screen (never opened here: wallet login only) imports @stripe/stripe-js, which is not installed.
-  turbopack: { root, resolveAlias: { "@stripe/stripe-js": "./lib/shims/stripe-js.ts" } },
+  // Privy's card purchase screen (never opened here: wallet login only) loads @stripe/crypto, which adds Stripe's scripts when it is
+  // evaluated. Every build takes a stand-in that fails loudly, so no Stripe code is built in.
+  turbopack: { root, resolveAlias: { "@stripe/crypto": "./lib/shims/stripe-crypto.ts" } },
   outputFileTracingRoot: root,
   env: { TUTELA_TEST_WALLET: testWallet },
 };
