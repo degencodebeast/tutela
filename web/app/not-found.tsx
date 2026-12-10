@@ -1,15 +1,25 @@
 import Link from "next/link";
 import { PageFrame } from "./PageFrame";
+import { Plate } from "./Plate";
 
-/** The 404 page: the shared frame, one plain sentence and one link. Next sends it with status 404. */
+/** The 404 page: the shared frame and a plate with one heading, one plain sentence and two links. Next sends it with status 404. */
 export default function NotFound() {
   return (
     <PageFrame current={null}>
       <main className="t-main">
-        <p>This page does not exist.</p>
-        <p>
-          <Link href="/health">Check a loan</Link>
-        </p>
+        <Plate>
+          <span className="t-big404">404</span>
+          <h1 className="t-h1">This page does not exist.</h1>
+          <p className="t-lead">The link may be old or mistyped.</p>
+          <div className="t-btns">
+            <Link className="t-btn1" href="/health">
+              Go to Health
+            </Link>
+            <Link className="t-btn2" href="/loan">
+              Your loan
+            </Link>
+          </div>
+        </Plate>
       </main>
     </PageFrame>
   );
