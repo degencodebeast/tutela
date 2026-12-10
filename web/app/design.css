@@ -230,3 +230,10 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-judge-drill dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; }
 .t-judge-drill dd { margin: 0; }
 .t-judge-drill dl > div { display: contents; }
+
+/* Loading skeleton: bars in the design's line colours, still under reduced motion. */
+.t-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.t-skel-bar { display: block; background: var(--line); }
+.t-skel-bar2 { background: var(--line2); }
+@keyframes t-skel-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: no-preference) { .t-skel-bar { animation: t-skel-pulse 1.4s ease-in-out infinite; } }
