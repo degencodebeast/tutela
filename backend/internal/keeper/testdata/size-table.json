@@ -1,5 +1,5 @@
 {
- "about": "Shared input table for the keeper's size search. backend/internal/keeper/sizetable_test.go runs keeper.go size() on each row and contracts/test/KeeperSizeTable.t.sol runs the forge mirror (contracts/test/pools/KeeperSizeMirror.sol); both must send `send` (0: nothing). scripts/keeper-mirror.test.sh runs both and compares. A size's simulated result: its entry in `at`, else `over` above passMax, else a pass. The uncut size is `repay` (the budget left and the plan's repay are equal here). A change of the size search changes this table and both sides together.",
+ "about": "Shared input table for the keeper's size search. backend/internal/keeper/sizetable_test.go runs keeper.go size() on each row and contracts/test/KeeperSizeTable.t.sol runs the forge mirror (contracts/test/pools/KeeperSizeMirror.sol); both must send `send` (0: nothing). scripts/keeper-mirror.test.sh runs both and compares. A size's simulated result: its entry in `at`, else `over` above passMax, else a pass. The first simulation is at `budgetLeft` (default: `repay`); the halving starts from `repay`, the plan's repay. A result is `pass`, `empty` (a revert with no data) or a guard error name. A change of the size search changes this table and both sides together.",
  "rows": [
   {
    "name": "uncut-passes",
@@ -208,6 +208,813 @@
    "passMax": 4500000,
    "over": "Oversell",
    "at": [],
+   "send": 0
+  },
+  {
+   "name": "odd-repay-75pc-rounds-down",
+   "repay": 1000000199,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 187500036
+  },
+  {
+   "name": "odd-repay-70pc-rounds-down",
+   "repay": 1000000199,
+   "minRepay": 5000000,
+   "passMax": 250000049,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500036,
+     "result": "Oversell"
+    }
+   ],
+   "send": 175000034
+  },
+  {
+   "name": "odd-repay-80pc-rounds-down",
+   "repay": 1000000199,
+   "minRepay": 5000000,
+   "passMax": 250000049,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500036,
+     "result": "Oversell"
+    },
+    {
+     "size": 175000034,
+     "result": "Oversell"
+    }
+   ],
+   "send": 200000039
+  },
+  {
+   "name": "halving-size-one-under-the-minimum-is-not-tried",
+   "repay": 40000000,
+   "minRepay": 5000001,
+   "passMax": 5000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 0
+  },
+  {
+   "name": "cut-one-under-the-minimum-is-dropped",
+   "repay": 40000000,
+   "minRepay": 15000001,
+   "passMax": 20000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 16000000
+  },
+  {
+   "name": "cut-equal-to-the-minimum-is-kept",
+   "repay": 40000000,
+   "minRepay": 15000000,
+   "passMax": 20000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 15000000
+  },
+  {
+   "name": "budget-left-above-the-plan-repay-halves-the-plan-repay",
+   "budgetLeft": 1000000000,
+   "repay": 800000001,
+   "minRepay": 5000000,
+   "passMax": 300000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 150000000
+  },
+  {
+   "name": "budget-left-refused-while-the-plan-repay-would-pass",
+   "budgetLeft": 1000000000,
+   "repay": 800000001,
+   "minRepay": 5000000,
+   "passMax": 900000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 300000000
+  },
+  {
+   "name": "uncut-passes-at-the-budget-left",
+   "budgetLeft": 1000000000,
+   "repay": 800000001,
+   "minRepay": 5000000,
+   "passMax": 1000000000,
+   "over": "Oversell",
+   "at": [],
+   "send": 1000000000
+  },
+  {
+   "name": "empty-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "empty"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "empty-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "empty"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "empty-everywhere-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "empty",
+   "at": [],
+   "send": 0
+  },
+  {
+   "name": "notyoursignature-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "NotYourSignature"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "notyoursignature-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "NotYourSignature"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "wrongpositionmanagers-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "WrongPositionManagers"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "wrongpositionmanagers-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "WrongPositionManagers"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "wrongpermit-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "WrongPermit"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "wrongpermit-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "WrongPermit"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "notastock-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "NotAStock"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "notastock-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "NotAStock"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "badtrigger-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "BadTrigger"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "badtrigger-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "BadTrigger"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "badtarget-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "BadTarget"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "badtarget-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "BadTarget"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "ruleon-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "RuleOn"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "ruleon-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "RuleOn"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "ruleoff-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "RuleOff"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "ruleoff-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "RuleOff"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "signatureused-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "SignatureUsed"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "signatureused-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "SignatureUsed"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "healthabovetrigger-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "HealthAboveTrigger"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "healthabovetrigger-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "HealthAboveTrigger"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "stockoff-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "StockOff"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "stockoff-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "StockOff"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "repaybelowminimum-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "RepayBelowMinimum"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "repaybelowminimum-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "RepayBelowMinimum"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "healthnotraised-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "HealthNotRaised"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "healthnotraised-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "HealthNotRaised"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "notmorpho-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "NotMorpho"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "notmorpho-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "NotMorpho"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "wrongpool-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "WrongPool"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "wrongpool-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "WrongPool"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "nofeerecipient-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "NoFeeRecipient"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "nofeerecipient-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "NoFeeRecipient"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "feenotlowered-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "FeeNotLowered"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "feenotlowered-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "FeeNotLowered"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "notthepool-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "NotThePool"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "notthepool-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "NotThePool"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "feeatceiling-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "FeeAtCeiling"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "feeatceiling-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "FeeAtCeiling"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "windowbudgetused-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "WindowBudgetUsed"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "windowbudgetused-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "WindowBudgetUsed"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "slicecapnotlowered-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "SliceCapNotLowered"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "slicecapnotlowered-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "SliceCapNotLowered"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "mintipoutofbounds-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "MinTipOutOfBounds"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "mintipoutofbounds-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "MinTipOutOfBounds"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "incooldown-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "InCooldown"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "incooldown-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "InCooldown"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "healthstaysunderone-at-the-uncut-size-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 1000000000,
+     "result": "HealthStaysUnderOne"
+    }
+   ],
+   "send": 0
+  },
+  {
+   "name": "healthstaysunderone-inside-the-halving-stops",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 200000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 500000000,
+     "result": "HealthStaysUnderOne"
+    }
+   ],
    "send": 0
   }
  ]

@@ -23,7 +23,9 @@ contract KeeperSizeTableTest is Test, KeeperSizeMirror {
             uint256 repay = vm.parseJsonUint(json, string.concat(row, ".repay"));
             uint256 minRepay = vm.parseJsonUint(json, string.concat(row, ".minRepay"));
             uint256 want = vm.parseJsonUint(json, string.concat(row, ".send"));
-            (uint256 send,,) = _keeperSizeWith(repay, minRepay, _tableTry);
+            string memory leftKey = string.concat(row, ".budgetLeft");
+            uint256 left = vm.keyExistsJson(json, leftKey) ? vm.parseJsonUint(json, leftKey) : repay;
+            (uint256 send,,) = _keeperSizeWith(left, repay, minRepay, _tableTry);
             console.log(string.concat("size-table ", name, " ", send == 0 ? "none" : vm.toString(send)));
             assertEq(send, want, name);
         }
@@ -50,12 +52,35 @@ contract KeeperSizeTableTest is Test, KeeperSizeMirror {
         return (false, _selector(result));
     }
 
+    /// Every error of the guard by name, and "empty" for a revert with no data (no selector).
     function _selector(string memory name) internal pure returns (bytes4) {
+        if (_is(name, "empty")) return bytes4(0);
+        if (_is(name, "NotYourSignature")) return TutelaGuard.NotYourSignature.selector;
+        if (_is(name, "WrongPositionManagers")) return TutelaGuard.WrongPositionManagers.selector;
+        if (_is(name, "WrongPermit")) return TutelaGuard.WrongPermit.selector;
+        if (_is(name, "NotAStock")) return TutelaGuard.NotAStock.selector;
+        if (_is(name, "BadTrigger")) return TutelaGuard.BadTrigger.selector;
+        if (_is(name, "BadTarget")) return TutelaGuard.BadTarget.selector;
+        if (_is(name, "RuleOn")) return TutelaGuard.RuleOn.selector;
+        if (_is(name, "RuleOff")) return TutelaGuard.RuleOff.selector;
+        if (_is(name, "SignatureUsed")) return TutelaGuard.SignatureUsed.selector;
+        if (_is(name, "HealthAboveTrigger")) return TutelaGuard.HealthAboveTrigger.selector;
+        if (_is(name, "StockOff")) return TutelaGuard.StockOff.selector;
+        if (_is(name, "RepayBelowMinimum")) return TutelaGuard.RepayBelowMinimum.selector;
+        if (_is(name, "HealthNotRaised")) return TutelaGuard.HealthNotRaised.selector;
+        if (_is(name, "NotMorpho")) return TutelaGuard.NotMorpho.selector;
+        if (_is(name, "WrongPool")) return TutelaGuard.WrongPool.selector;
+        if (_is(name, "NoFeeRecipient")) return TutelaGuard.NoFeeRecipient.selector;
+        if (_is(name, "FeeNotLowered")) return TutelaGuard.FeeNotLowered.selector;
+        if (_is(name, "NotThePool")) return TutelaGuard.NotThePool.selector;
         if (_is(name, "Oversell")) return TutelaGuard.Oversell.selector;
         if (_is(name, "SaleShort")) return TutelaGuard.SaleShort.selector;
         if (_is(name, "FeeAtCeiling")) return TutelaGuard.FeeAtCeiling.selector;
-        if (_is(name, "HealthNotRaised")) return TutelaGuard.HealthNotRaised.selector;
         if (_is(name, "WindowBudgetUsed")) return TutelaGuard.WindowBudgetUsed.selector;
+        if (_is(name, "SliceCapNotLowered")) return TutelaGuard.SliceCapNotLowered.selector;
+        if (_is(name, "MinTipOutOfBounds")) return TutelaGuard.MinTipOutOfBounds.selector;
+        if (_is(name, "InCooldown")) return TutelaGuard.InCooldown.selector;
+        if (_is(name, "HealthStaysUnderOne")) return TutelaGuard.HealthStaysUnderOne.selector;
         revert(string.concat("the size table names an unknown result: ", name));
     }
 

@@ -159,9 +159,9 @@ contract DeployCapsForkTest is FloorFork, KeeperSizeMirror {
         console.log("  uncut repay", uncut);
         uint256 largest;
         uint256 tries; // simulated calls (eth_call in the keeper): a refused size costs no gas
-        (send, largest, tries) = _keeperSizeWith(uncut, guard.MIN_REPAY(), _tryProtect);
+        (send, largest, tries) = _keeperSizeWith(cap, uncut, guard.MIN_REPAY(), _tryProtect);
         assertGt(send, 0, "the keeper finds a size that fills");
-        console.log("  uncut fills", send == uncut);
+        console.log("  uncut fills", send == cap);
         console.log("  largest passing size among the halvings (0: the uncut filled)", largest);
         console.log("  size the keeper sends", send);
         console.log("  share of the deployed cap, ppm", send * 1e6 / cap);

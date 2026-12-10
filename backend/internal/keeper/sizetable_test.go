@@ -16,12 +16,13 @@ import (
 // scripts/keeper-mirror.test.sh compares what the two sides send.
 type sizeTable struct {
 	Rows []struct {
-		Name     string `json:"name"`
-		Repay    int64  `json:"repay"`
-		MinRepay int64  `json:"minRepay"`
-		PassMax  int64  `json:"passMax"`
-		Over     string `json:"over"`
-		At       []struct {
+		Name       string `json:"name"`
+		BudgetLeft int64  `json:"budgetLeft"`
+		Repay      int64  `json:"repay"`
+		MinRepay   int64  `json:"minRepay"`
+		PassMax    int64  `json:"passMax"`
+		Over       string `json:"over"`
+		At         []struct {
 			Size   int64  `json:"size"`
 			Result string `json:"result"`
 		} `json:"at"`
@@ -51,7 +52,11 @@ func TestSizeTable_keeperSendsWhatTheSharedTableSays(t *testing.T) {
 		b := addr(9)
 		r.f.under(b)
 		br := r.f.borrower[b]
-		br.BudgetLeft = big.NewInt(row.Repay)
+		left := row.BudgetLeft
+		if left == 0 {
+			left = row.Repay
+		}
+		br.BudgetLeft = big.NewInt(left)
 		r.f.borrower[b] = br
 		r.f.params.MinRepay = big.NewInt(row.MinRepay)
 		r.f.preview = func(common.Address, bool, *big.Int) (Plan, loan.SimResult) {
@@ -69,6 +74,9 @@ func TestSizeTable_keeperSendsWhatTheSharedTableSays(t *testing.T) {
 			}
 			if result == "pass" {
 				return loan.SimResult{OK: true}
+			}
+			if result == "empty" {
+				return loan.SimResult{Reason: "reverted without a reason", Empty: true}
 			}
 			return refuse(result, result+"(...)")
 		}
@@ -89,8 +97,8 @@ func TestSizeTable_keeperSendsWhatTheSharedTableSays(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: sent %s, the table says %s", row.Name, got, want)
 		}
-		if len(r.f.sims) == 0 || r.f.sims[0].max.Cmp(big.NewInt(row.Repay)) != 0 {
-			t.Errorf("%s: the first simulation is not the uncut repay %d", row.Name, row.Repay)
+		if len(r.f.sims) == 0 || r.f.sims[0].max.Cmp(big.NewInt(left)) != 0 {
+			t.Errorf("%s: the first simulation is not the budget left %d", row.Name, left)
 		}
 	}
 }

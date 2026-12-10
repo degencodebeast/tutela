@@ -4,8 +4,8 @@ pragma solidity 0.8.30;
 import {TutelaGuard} from "../../src/TutelaGuard.sol";
 
 /// The keeper's size search (backend/internal/keeper/keeper.go, size) for forge tests, step by step with the same
-/// sizes: the uncut repay; on a size cause (Oversell, SaleShort) the largest passing size among half, a quarter, ... of
-/// it, none under the minimum repay, and a refusal that is not a size cause ends the search; then 75%, 70%, 80% of that
+/// sizes: the call at the budget left (`left`); on a size cause (Oversell, SaleShort) the largest passing size among
+/// half, a quarter, ... of `uncut`, the plan's repay, none under the minimum repay, and a refusal that is not a size cause ends the search; then 75%, 70%, 80% of that
 /// size (those not under the minimum repay; the largest size itself when none is), the first that passes.
 /// `tryAt` is the simulated call: a protect on a copy of the fork state (DeployCaps.t.sol), or a row of the shared table
 /// (KeeperSizeTable.t.sol). scripts/keeper-mirror.test.sh runs this and keeper.go on that table and fails when they
@@ -15,13 +15,18 @@ abstract contract KeeperSizeMirror {
     uint256[3] internal KEEPER_CUT_PERCENTS = [uint256(75), 70, 80];
 
     /// Returns the size the keeper sends (0: none), the largest passing halving size (0: none) and the simulated tries.
-    function _keeperSizeWith(uint256 uncut, uint256 minRepay, function(uint256) internal returns (bool, bytes4) tryAt)
+    function _keeperSizeWith(
+        uint256 left,
+        uint256 uncut,
+        uint256 minRepay,
+        function(uint256) internal returns (bool, bytes4) tryAt
+    )
         internal
         returns (uint256 send, uint256 largest, uint256 tries)
     {
-        (bool ok, bytes4 refusal) = tryAt(uncut);
+        (bool ok, bytes4 refusal) = tryAt(left);
         tries = 1;
-        if (ok) return (uncut, 0, tries);
+        if (ok) return (left, 0, tries);
         if (!_isSizeCause(refusal)) return (0, 0, tries);
         for (uint256 size = uncut / 2; size >= minRepay; size /= 2) {
             (bool passes, bytes4 why) = tryAt(size);
