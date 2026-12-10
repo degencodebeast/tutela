@@ -23,6 +23,8 @@ import {
   bannerFor,
   guardWord,
   switchState,
+  pressSwitch,
+  turnOffPanelText,
   plateFor,
   ruleThresholds,
   type BannerAction,
@@ -320,13 +322,17 @@ export function GuardPanel({
   function openMoney(tab: MoneyTab) {
     setMoneyTab(tab);
     moneyRef.current?.scrollIntoView({ block: "start" });
+    moneyRef.current?.focus({ preventScroll: true });
   }
 
-  /** On while the guard is stopped or cannot act starts the banner's own fix. */
-  function onSwitchOn() {
-    if (view.status.kind === "stopped") return openTopUp();
-    const first = banner?.actions[0];
-    if (first) onBannerAction(first);
+  /** A press of a switch side: a fix, a turn-off (plain or the two-step restore), or nothing. */
+  function onSwitchPress(side: "on" | "off") {
+    const press = pressSwitch(view, side, banner);
+    if (press.kind === "turnOff") {
+      afterOff.current = press.restart ? "restart" : null;
+      return setStep({ kind: "flow", flow: "turnOff", phase: "confirm" });
+    }
+    if (press.kind === "fix") onBannerAction(press.action);
   }
 
   function onBannerAction(a: BannerAction) {
@@ -342,6 +348,7 @@ export function GuardPanel({
         afterOff.current = "restart";
         return setStep({ kind: "flow", flow: "turnOff", phase: "confirm" });
       case "supplyMore":
+        setMessage(`The supply form is open below. Supply more ${rule.stockSymbol} so the guard can act again.`);
         return openMoney("supply");
       default: {
         const _exhaustive: never = a;
@@ -356,6 +363,7 @@ export function GuardPanel({
   const word = guardWord(view);
   const banner = bannerFor(view, protectNeedUnits(activeEstimate, stockDecimals));
   const sw = switchState(view);
+  const onDisabled = sw !== "on" && pressSwitch(view, "on", banner).kind === "none";
   const flow = step.kind === "flow" ? step : null;
 
   const stepIndex: Record<string, number> = { sig1: 0, sig2: 1, send: 2, working: 2 };
@@ -402,15 +410,16 @@ export function GuardPanel({
             {on ? (
               <>
                 <div className="t-switch" role="group" aria-label="Guard switch" aria-describedby={word ? "guard-switch-word" : undefined}>
-                  <button type="button" aria-pressed={sw === "on"} disabled={!walletReady} onClick={() => (sw === "on" ? undefined : onSwitchOn())}>
-                    On
-                  </button>
                   <button
                     type="button"
-                    aria-pressed={sw === "off"}
-                    disabled={!walletReady}
-                    onClick={() => (sw === "off" ? undefined : setStep({ kind: "flow", flow: "turnOff", phase: "confirm" }))}
+                    aria-pressed={sw === "on"}
+                    disabled={!walletReady || onDisabled}
+                    title={onDisabled ? "Nothing on this page fixes this. The guard acts again when the limit is lifted." : undefined}
+                    onClick={() => onSwitchPress("on")}
                   >
+                    On
+                  </button>
+                  <button type="button" aria-pressed={sw === "off"} disabled={!walletReady} onClick={() => onSwitchPress("off")}>
                     Off
                   </button>
                 </div>
@@ -489,6 +498,7 @@ export function GuardPanel({
           walletReady={walletReady}
           limitsText={limitsText}
           restart={afterOff.current === "restart"}
+          guardCanAct={sw === "on"}
           actions={{ startSetup, signFirst, signSecond, sendSetupTx, turnOff, topUp, changeRule }}
           stressNote={
             fromRaise && warning?.stress && stressReachesTrigger(ruleDraft.target, rule.trigger, warning.stress.percent)
@@ -562,7 +572,7 @@ export function GuardPanel({
         </section>
       )}
 
-      <div ref={moneyRef}>
+      <div ref={moneyRef} tabIndex={-1}>
         <MoneyPanel view={view} wallet={wallet} walletReady={walletReady} tab={moneyTab} onTab={setMoneyTab} onChanged={refresh} />
       </div>
     </>
@@ -595,6 +605,7 @@ function FlowPanel(props: {
   onRuleDraft: (v: { trigger: number; target: number }) => void;
   walletReady: boolean;
   restart: boolean;
+  guardCanAct: boolean;
   limitsText: string;
   actions: Actions;
   /** What the new rule does, shown in the change-rule form when the warning's button opened it. */
@@ -612,6 +623,7 @@ function FlowPanel(props: {
     changeRule: actions.changeRule,
   };
 
+  const panelWords = turnOffPanelText({ restart: props.restart, guardCanAct: props.guardCanAct });
   let text: string;
   let note: string | null = null;
   let button: { label: string; on: () => void; disabled?: boolean } | null = null;
@@ -639,8 +651,8 @@ function FlowPanel(props: {
       button = { label: "Send", on: actions.sendSetupTx, disabled: !props.walletReady };
       break;
     case "confirm":
-      text = "Turn guard off: one signature and one transaction.";
-      note = "You sign a permit that sets the guard's allowance to 0. Your Aave approvals stay, because other apps may use them.";
+      text = panelWords.text;
+      note = panelWords.note;
       button = { label: "Turn guard off", on: actions.turnOff, disabled: !props.walletReady };
       break;
     case "form":
@@ -730,7 +742,7 @@ function FlowPanel(props: {
   }
 
   return (
-    <section className="t-card t-steps" aria-label={flow.flow === "turnOff" ? "Turn guard off" : "Turn the guard on"}>
+    <section className="t-card t-steps" aria-label={flow.flow === "turnOff" ? panelWords.title : "Turn the guard on"}>
       {flow.flow === "setup" ? <ol className="t-chips" aria-label="Steps">{props.chips}</ol> : null}
       <p role="status" data-testid="flow-text">
         {text}
@@ -753,7 +765,7 @@ function FlowPanel(props: {
         ) : null}
         {flow.phase !== "check" && flow.phase !== "working" ? (
           <button type="button" className="t-key" onClick={props.onBack}>
-            {flow.flow === "setup" ? "Back to setup" : "Keep guard on"}
+            {flow.flow === "setup" ? "Back to setup" : flow.flow === "turnOff" ? panelWords.cancel : "Keep guard on"}
           </button>
         ) : null}
       </div>

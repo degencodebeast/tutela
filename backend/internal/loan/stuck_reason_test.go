@@ -77,3 +77,22 @@ func TestStuckReason_healthStaysUnderOne_fromTheCommittedABI(t *testing.T) {
 		t.Errorf("stuck text = %q, want %q", got, want)
 	}
 }
+
+// Only the two limits the borrower can lift make the guard unable to act: the allowance and the guarded stock supplied.
+func TestCannotActCause_namesTheLimitTheBorrowerCanLift(t *testing.T) {
+	cases := map[string]string{
+		"HealthStaysUnderOne(limit=0, healthFactor=0.97)": "",
+		"HealthStaysUnderOne(limit=1, healthFactor=0.97)": "",
+		"HealthStaysUnderOne(limit=2, healthFactor=0.97)": "",
+		"HealthStaysUnderOne(limit=3, healthFactor=0.97)": "allowance",
+		"HealthStaysUnderOne(limit=4, healthFactor=0.97)": "stock",
+		"HealthStaysUnderOne(limit=9, healthFactor=0.97)": "",
+		"PriceBelowFloor()": "",
+		"":                  "",
+	}
+	for refusal, want := range cases {
+		if got := cannotActCause(refusal); got != want {
+			t.Errorf("cannotActCause(%q) = %q, want %q", refusal, got, want)
+		}
+	}
+}

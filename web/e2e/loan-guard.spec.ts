@@ -329,7 +329,7 @@ test("fork case 1: approvals removed shows its own status and Turn off and on ag
   await keepHashes(page);
 });
 
-test("fork case 1b: the Taker approval removed alone says the guard is off and why, and Turn off and on again restores it", async ({ page }) => {
+test("fork case 1b: the Taker approval removed alone says the guard cannot act and why, and Turn off and on again restores it", async ({ page }) => {
   // Only the Taker's approval goes; the Giver's stays.
   await asBorrower(spoke, encodeFunctionData({ abi: parseAbi(["function setUserPositionManager(address positionManager, bool approve)"]), functionName: "setUserPositionManager", args: [taker, false] }));
   await openLoan(page);

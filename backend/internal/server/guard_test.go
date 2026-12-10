@@ -287,3 +287,23 @@ func TestGuardRoute_normalWaits_carryTheirTimeAndBudget(t *testing.T) {
 		t.Errorf("cooldown wait %v", out.Wait)
 	}
 }
+
+// The page shows "Guard cannot act" from this field, never from the stuck reason text. It is absent when the guard can act.
+func TestGuardRoute_cannotActCarriesTheCauseOnlyWhenSet(t *testing.T) {
+	g := activeGuard()
+	g.Status = loan.StatusResult{Kind: loan.StatusStuck}
+	g.StuckReason = "Loan is below 1. The allowance limits this protect, so it cannot bring the loan back; the guard cannot act."
+	g.CannotAct = "allowance"
+	_, _, body := guardGet(t, guardReader{guard: g}, "/api/guard/0x000000000000000000000000000000000000dEaD")
+	var out struct {
+		CannotAct string `json:"cannotAct"`
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil || out.CannotAct != "allowance" {
+		t.Errorf("cannotAct %q, err %v, body %s", out.CannotAct, err, body)
+	}
+	g.CannotAct = ""
+	_, _, bare := guardGet(t, guardReader{guard: g}, "/api/guard/0x000000000000000000000000000000000000dEaD")
+	if strings.Contains(bare, "cannotAct") {
+		t.Errorf("no cannotAct expected: %s", bare)
+	}
+}

@@ -1,6 +1,8 @@
 import type { Address } from "viem";
 import { boundsFromWad, defaultAllowance, type RuleBounds } from "./ruleInput";
 
+export type CannotAct = "allowance" | "stock";
+
 export type StatusKind =
   | "off"
   | "stopped"
@@ -50,6 +52,8 @@ export type GuardView = {
   holdings: Holding[];
   status: { kind: StatusKind; stock?: string };
   stuckReason: string | null;
+  /** Set by the server when the guard cannot act until the borrower lifts a limit; null when the field is missing (an older server). */
+  cannotAct: CannotAct | null;
   /** Set exactly when the status is "waiting". */
   wait: Wait | null;
   /** What protect would repay (USDC units) and sell (stock units) right now, from the guard's own previewProtect; null when it would not run. */
@@ -148,6 +152,7 @@ export function parseGuardView(raw: unknown): GuardView {
     }),
     status: { kind: kind as StatusKind, ...(typeof raw.status.stock === "string" ? { stock: raw.status.stock } : {}) },
     stuckReason: typeof raw.stuckReason === "string" ? raw.stuckReason : null,
+    cannotAct: raw.cannotAct === "allowance" || raw.cannotAct === "stock" ? raw.cannotAct : null,
     wait: parseWait_(raw, kind),
     protectPreview: parsePreview(raw.protectPreview),
   };
@@ -238,6 +243,12 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
         actions: [],
       };
     case "stuck":
+      if (v.cannotAct === "allowance") {
+        return { text: "The guard cannot act: the loan is below 1 and the allowance limits this protect. Top up the allowance.", actions: ["topUp"] };
+      }
+      if (v.cannotAct === "stock") {
+        return { text: `The guard cannot act: the loan is below 1 and the ${stock} supplied limits this protect. Supply more ${stock}.`, actions: ["supplyMore"] };
+      }
       return { text: `The guard tried to protect this loan and could not: ${v.stuckReason ?? "unknown reason"}. It will try again.`, actions: [] };
     default: {
       const _exhaustive: never = v.status.kind;
@@ -307,8 +318,9 @@ export function switchState(v: GuardView): SwitchState {
     case "allowanceTooLow":
     case "notEnoughStock":
       return "neither";
-    case "on":
     case "stuck":
+      return v.cannotAct === null ? "on" : "neither";
+    case "on":
     case "stockPaused":
     case "pricesTooOld":
     case "waiting":
@@ -332,16 +344,48 @@ export function guardWord(v: GuardView): string | null {
     case "allowanceTooLow":
     case "notEnoughStock":
       return "Guard cannot act";
+    case "stuck":
+      return v.cannotAct === null ? "Guard on" : "Guard cannot act";
     case "stockPaused":
     case "pricesTooOld":
+    case "waiting":
       return "Guard waiting";
     case "on":
-    case "stuck":
-    case "waiting":
       return "Guard on";
     default: {
       const _exhaustive: never = v.status.kind;
       return _exhaustive;
     }
   }
+}
+
+/** What pressing a side of the switch does. "none" on the On side while the guard cannot act means the button is disabled. */
+export type SwitchPress = { kind: "none" } | { kind: "turnOff"; restart: boolean } | { kind: "fix"; action: BannerAction };
+
+export function pressSwitch(v: GuardView, side: "on" | "off", banner: Banner | null): SwitchPress {
+  const state = switchState(v);
+  if (side === "off") return state === "off" ? { kind: "none" } : { kind: "turnOff", restart: false };
+  if (state === "on") return { kind: "none" };
+  if (v.status.kind === "stopped") return { kind: "fix", action: "topUp" };
+  if (v.status.kind === "approvalsRemoved") return { kind: "turnOff", restart: true };
+  const action = banner?.actions[0];
+  return action ? { kind: "fix", action } : { kind: "none" };
+}
+
+/** The turn-off panel's own words. A restore says it takes two steps; Keep guard on shows only while the guard acts. */
+export function turnOffPanelText(o: { restart: boolean; guardCanAct: boolean }): { title: string; text: string; note: string; cancel: string } {
+  if (o.restart) {
+    return {
+      title: "Restore the guard in two steps",
+      text: "Step 1 of 2: turn the guard off with one signature and one transaction, then turn it on again.",
+      note: "You sign a permit that sets the guard's allowance to 0. Your Aave approvals stay. After that, the form opens with your trigger and target filled in, so you can turn the guard on again.",
+      cancel: "Cancel",
+    };
+  }
+  return {
+    title: "Turn guard off",
+    text: "Turn guard off: one signature and one transaction.",
+    note: "You sign a permit that sets the guard's allowance to 0. Your Aave approvals stay, because other apps may use them.",
+    cancel: o.guardCanAct ? "Keep guard on" : "Cancel",
+  };
 }

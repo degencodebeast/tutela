@@ -55,6 +55,8 @@ type guardResponse struct {
 	Holdings        []holdingJSON `json:"holdings"`
 	Status          statusJSON    `json:"status"`
 	StuckReason     string        `json:"stuckReason,omitempty"`
+	// CannotAct is "allowance" or "stock" when the guard cannot act until the borrower lifts that limit; absent otherwise.
+	CannotAct string `json:"cannotAct,omitempty"`
 	// Wait is present while the guard waits for the cooldown or the window: a normal wait, not a fault.
 	Wait *waitJSON `json:"wait,omitempty"`
 	// ProtectPreview is what protect would repay (USDC units) and sell (stock units) now; absent when it would not run.
@@ -295,7 +297,7 @@ func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardVie
 		Approvals:     approvalsJSON{Giver: v.GiverApproved, Taker: v.TakerApproved},
 		AllowanceLeft: v.AllowanceLeft.String(), Supplied: v.Supplied.String(), MinSlice: v.MinSlice.String(),
 		DebtUnits: orZero(v.DebtUnits).String(), Holdings: []holdingJSON{},
-		Status: statusJSON{Kind: v.Status.Kind, Stock: v.Status.Stock}, StuckReason: v.StuckReason,
+		Status: statusJSON{Kind: v.Status.Kind, Stock: v.Status.Stock}, StuckReason: v.StuckReason, CannotAct: v.CannotAct,
 	}
 	if v.Wait != nil {
 		resp.Wait = &waitJSON{Kind: v.Wait.Kind, EndsAt: v.Wait.EndsAt}

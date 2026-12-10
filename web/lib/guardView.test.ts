@@ -98,7 +98,7 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   });
 });
 
-import { guardWord, plateFor, switchState } from "./guardView";
+import { guardWord, plateFor, pressSwitch, switchState, turnOffPanelText } from "./guardView";
 
 describe("plateFor", () => {
   const hf = (wad: string, rule: Partial<{ active: boolean }> = {}, status = "on") =>
@@ -143,7 +143,7 @@ describe("plateFor", () => {
     expect(plateFor(view({ healthFactorWad: "1300000000000000000", status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1 } }))).toEqual({ tone: "healthy", word: "Healthy" });
     expect(k("off")).toEqual({ tone: "healthy", word: "Healthy" });
   });
-  it("shows Guard on beside the switch only when it is on, paused, too old or stopped", () => {
+  it("shows the word beside the switch for every status except off", () => {
     expect(guardWord(view({}))).toBe("Guard on");
     expect(guardWord(view({ status: { kind: "stockPaused" } }))).toBe("Guard waiting");
     expect(guardWord(view({ status: { kind: "stopped" } }))).toBe("Guard stopped");
@@ -202,5 +202,70 @@ describe("the guard switch tells the truth (switchState)", () => {
   });
   it("shows Guard waiting beside On while a pause or an old price lasts", () => {
     expect(guardWord(view({ status: { kind: "pricesTooOld" } }))).toBe("Guard waiting");
+  });
+});
+
+describe("cannotAct from the server: the page never reads the stuck reason text", () => {
+  const stuckWith = (cannotAct?: string, reason = "Some reason that does not matter") =>
+    view({ status: { kind: "stuck" }, stuckReason: reason, ...(cannotAct ? { cannotAct } : {}) });
+  it("a stuck loan with cannotAct allowance presses neither side and offers Top up", () => {
+    const v = stuckWith("allowance");
+    expect(v.cannotAct).toBe("allowance");
+    expect(switchState(v)).toBe("neither");
+    expect(guardWord(v)).toBe("Guard cannot act");
+    expect(bannerFor(v)?.actions).toEqual(["topUp"]);
+    expect(bannerFor(v)?.text).toBe("The guard cannot act: the loan is below 1 and the allowance limits this protect. Top up the allowance.");
+  });
+  it("cannotAct stock offers Supply more", () => {
+    const v = stuckWith("stock");
+    expect(switchState(v)).toBe("neither");
+    expect(bannerFor(v)).toMatchObject({ actions: ["supplyMore"], text: "The guard cannot act: the loan is below 1 and the NVDAc supplied limits this protect. Supply more NVDAc." });
+  });
+  it("the reason text alone changes nothing; a missing or unknown field behaves as before", () => {
+    for (const v of [stuckWith(undefined, "Loan is below 1. The allowance limits this protect, so it cannot bring the loan back; the guard cannot act."), stuckWith("bogus")]) {
+      expect(v.cannotAct).toBeNull();
+      expect(switchState(v)).toBe("on");
+      expect(guardWord(v)).toBe("Guard on");
+    }
+  });
+  it("a waiting status shows Guard waiting beside On", () => {
+    const v = view({ status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1 } });
+    expect(switchState(v)).toBe("on");
+    expect(guardWord(v)).toBe("Guard waiting");
+  });
+});
+
+describe("pressSwitch: every press leads to a real action or is disabled with a reason", () => {
+  const press = (v: GuardView, side: "on" | "off") => pressSwitch(v, side, bannerFor(v));
+  it("approvals removed: On starts the two-step restore, Off the plain turn-off", () => {
+    const v = view({ status: { kind: "approvalsRemoved" } });
+    expect(press(v, "on")).toEqual({ kind: "turnOff", restart: true });
+    expect(press(v, "off")).toEqual({ kind: "turnOff", restart: false });
+  });
+  it("allowance too low, stopped, not enough stock and stuck-cannot-act: On starts the fix", () => {
+    expect(press(view({ status: { kind: "allowanceTooLow" } }), "on")).toEqual({ kind: "fix", action: "topUp" });
+    expect(press(view({ status: { kind: "stopped" } }), "on")).toEqual({ kind: "fix", action: "topUp" });
+    expect(press(view({ status: { kind: "notEnoughStock" } }), "on")).toEqual({ kind: "fix", action: "supplyMore" });
+    expect(press(view({ status: { kind: "stuck" }, cannotAct: "stock" }), "on")).toEqual({ kind: "fix", action: "supplyMore" });
+    expect(press(view({ status: { kind: "stopped" } }), "off")).toEqual({ kind: "none" });
+    expect(press(view({ status: { kind: "stuck" }, cannotAct: "allowance" }), "off")).toEqual({ kind: "turnOff", restart: false });
+  });
+  it("pressing the side that is already pressed does nothing", () => {
+    expect(press(view({}), "on")).toEqual({ kind: "none" });
+    expect(press(view({}), "off")).toEqual({ kind: "turnOff", restart: false });
+  });
+});
+
+describe("the turn-off panel words", () => {
+  it("restore: says two steps, off then on, and Cancel", () => {
+    const t = turnOffPanelText({ restart: true, guardCanAct: false });
+    expect(t.title).toBe("Restore the guard in two steps");
+    expect(t.text).toContain("Step 1 of 2");
+    expect(t.text).toContain("then turn it on again");
+    expect(t.cancel).toBe("Cancel");
+  });
+  it("plain: keeps the old words while the guard acts, and says Cancel where it cannot act", () => {
+    expect(turnOffPanelText({ restart: false, guardCanAct: true })).toMatchObject({ title: "Turn guard off", cancel: "Keep guard on" });
+    expect(turnOffPanelText({ restart: false, guardCanAct: false })).toMatchObject({ title: "Turn guard off", cancel: "Cancel" });
   });
 });

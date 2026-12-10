@@ -107,6 +107,8 @@ type GuardView struct {
 	Status        StatusResult
 	// StuckReason is the guard's own refusal while the health factor is under the trigger, or "".
 	StuckReason string
+	// CannotAct is "allowance" or "stock" while a refusal says the guard cannot act until the borrower lifts that limit, or "".
+	CannotAct string
 	// Wait is set while the guard refuses with InCooldown or WindowBudgetUsed: a normal wait, never a fault.
 	Wait *Wait
 	// ProtectPreview is what protect would repay and sell right now, from the guard's own previewProtect, when the
@@ -222,11 +224,11 @@ func (r *Reader) readRuleFigures(ctx context.Context, borrower common.Address, v
 		return err
 	}
 	if v.HasLoan && v.HealthFactor.Cmp(v.Rule.Trigger) < 0 {
-		reason, wait, preview, err := r.previewProtect(ctx, borrower)
+		reason, cause, wait, preview, err := r.previewProtect(ctx, borrower)
 		if err != nil {
 			return err
 		}
-		v.StuckReason, v.Wait, v.ProtectPreview = reason, wait, preview
+		v.StuckReason, v.CannotAct, v.Wait, v.ProtectPreview = reason, cause, wait, preview
 	}
 	in.AllowanceLeft, in.Supplied, in.MinSlice = v.AllowanceLeft, v.Supplied, v.MinSlice
 	in.PausedStock, in.OldFeedStock, in.StuckReason, in.Wait = paused, old, v.StuckReason, v.Wait
@@ -307,25 +309,25 @@ func reserveIsPaused(v any) bool {
 
 // previewProtect asks the guard what protect would do now. It returns the decoded refusal, or "" and the plan when
 // protect would run. Refusals that are not market causes (see notMarketCauses) give "" and no plan.
-func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (string, *Wait, *ProtectPreview, error) {
+func (r *Reader) previewProtect(ctx context.Context, borrower common.Address) (string, string, *Wait, *ProtectPreview, error) {
 	input, err := previewProtectInput(r.cfg.GuardABI, borrower)
 	if err != nil {
-		return "", nil, nil, err
+		return "", "", nil, nil, err
 	}
 	out, err := r.eth.CallContract(ctx, ethereum.CallMsg{To: &r.cfg.Guard, Data: input}, nil)
 	if err == nil {
 		preview, err := decodeProtectPreview(r.cfg.GuardABI, out)
-		return "", nil, preview, err
+		return "", "", nil, preview, err
 	}
 	if !isRevert(err) {
-		return "", nil, nil, rpcerr.Safe(err)
+		return "", "", nil, nil, rpcerr.Safe(err)
 	}
 	refusal := revertReason(r.cfg.GuardABI, err)
 	wait, err := r.ReadWait(ctx, borrower, refusal)
 	if err != nil {
-		return "", nil, nil, err
+		return "", "", nil, nil, err
 	}
-	return stuckReason(refusal), wait, nil, nil
+	return stuckReason(refusal), cannotActCause(refusal), wait, nil, nil
 }
 
 // notMarketCauses are the guard's refusals that do not mean protect is stuck: the loan is above its trigger, the
@@ -351,6 +353,24 @@ func stuckReason(reason string) string {
 		}
 	}
 	return reason
+}
+
+// cannotActCause is "allowance" or "stock" when the refusal is a loan under 1 that the allowance or the guarded stock
+// supplied limits: the borrower lifts it with a top up or a supply. The other limits (the caller's amount, the volume
+// budget, the slice cap) are not the borrower's to lift, so they give "".
+func cannotActCause(refusal string) string {
+	code, ok := strings.CutPrefix(refusal, "HealthStaysUnderOne(limit=")
+	if !ok {
+		return ""
+	}
+	code, _, _ = strings.Cut(code, ",")
+	switch code {
+	case "3":
+		return "allowance"
+	case "4":
+		return "stock"
+	}
+	return ""
 }
 
 // decodeProtectPreview reads the repay, the slice and the rest-to-wallet flag from previewProtect's answer (the guard's Plan).
