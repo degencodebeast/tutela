@@ -460,8 +460,9 @@ func TestRestart_scansFromTheDeployBlock_andRevokeRemovesTheLoan(t *testing.T) {
 		t.Errorf("watched %v, want only the loan that was not revoked", got)
 	}
 	r.tick(2)
-	if last := r.f.scans[len(r.f.scans)-1]; last[0] != 101+0 && last[0] <= r.f.scans[0][1] {
-		t.Errorf("second scan %v repeats covered blocks", last)
+	// The second scan starts ScanOverlap blocks below the cursor (a log a node indexes late is read), and no further down.
+	if last, want := r.f.scans[len(r.f.scans)-1], r.f.scans[0][1]+1-r.k.set.ScanOverlap; last[0] != want {
+		t.Errorf("second scan %v, want a start at %d: the overlap below the cursor", last, want)
 	}
 }
 

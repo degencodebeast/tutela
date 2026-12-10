@@ -38,8 +38,12 @@ func main() {
 		log.Fatal(err)
 	}
 	// Second layer after rpcerr.Safe: no RPC address, backup address, heartbeat or alert URL can reach the output.
-	log.SetOutput(redact.EnvWriter(os.Stderr))
-	stdout := redact.EnvWriter(os.Stdout)
+	// The log node's address is a secret too; it is not in the list of redact.EnvWriter.
+	logOut, stdout := redact.EnvWriter(os.Stderr), redact.EnvWriter(os.Stdout)
+	if env.LogRPCURL != "" {
+		logOut, stdout = redact.Writer(logOut, env.LogRPCURL), redact.Writer(stdout, env.LogRPCURL)
+	}
+	log.SetOutput(logOut)
 
 	key, err := keeper.LoadKey(env.KeyFile)
 	if err != nil {
@@ -74,6 +78,17 @@ func main() {
 		}
 		clients = append(clients, client)
 	}
+	// The optional log node answers eth_getLogs only (see keeper.LogRPCVar). It is not one of the main nodes: it is never counted
+	// among them and never used for a send or any other read.
+	var logClients []*rpc.Client
+	if env.LogRPCURL != "" {
+		client, err := keeper.DialClient(ctx, env.LogRPCURL, perRequest)
+		if err != nil {
+			log.Fatal("log rpc dial failed")
+		}
+		defer client.Close()
+		logClients = append(logClients, client)
+	}
 	if err := loan.RequireGuard(ctx, ethclient.NewClient(clients[0]), cfg); err != nil {
 		log.Fatal(err)
 	}
@@ -81,11 +96,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("keeper: %v", err)
 	}
-	log.Printf("keeper account %s, %d RPC node(s)", crypto.PubkeyToAddress(key.PublicKey).Hex(), len(clients))
+	chain.SetLogClients(logClients)
+	log.Printf("keeper account %s, %d RPC node(s), %d log-only node(s)", crypto.PubkeyToAddress(key.PublicKey).Hex(), len(clients), len(logClients))
 
 	set := keeper.DefaultSettings()
 	if env.WaitBlocks > 0 {
 		set.WaitBlocks = env.WaitBlocks
+	}
+	if env.LogRange > 0 {
+		set.ScanRange = env.LogRange
 	}
 	if env.CycleTimeout > 0 {
 		chain.SetCycleTimeout(env.CycleTimeout)

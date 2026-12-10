@@ -23,6 +23,9 @@ type Head struct {
 type RuleEvent struct {
 	Borrower common.Address
 	Revoked  bool
+	// Block and Index name the log (0: unknown). The keeper applies a log read again in the overlap once.
+	Block uint64
+	Index uint
 }
 
 // LoanRead is one watched loan as read in the block's single batched call. Active is the guard's rule flag.
@@ -92,7 +95,10 @@ type Chain interface {
 	Head(ctx context.Context) (Head, error)
 	// DeployBlock is where the first scan for rules starts.
 	DeployBlock() uint64
-	RuleEvents(ctx context.Context, from, to uint64) ([]RuleEvent, error)
+	// RuleEvents reads the guard's rule logs in [from, to]. covered is the last block it really read: never above the head of the
+	// node that answered (a node behind answers a range above its head with no logs and no error), and below to when the node
+	// limits the range. covered < from means nothing at or above from can be read yet.
+	RuleEvents(ctx context.Context, from, to uint64) (events []RuleEvent, covered uint64, err error)
 	// Loans reads health factor and rule of every borrower in one batched call.
 	Loans(ctx context.Context, borrowers []common.Address) ([]LoanRead, error)
 	Params(ctx context.Context) (Params, error)

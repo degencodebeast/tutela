@@ -44,6 +44,7 @@ func scriptedNode(t *testing.T) *stubNode {
 		"logsBloom": "0x" + strings.Repeat("00", 256), "difficulty": "0x0", "extraData": "0x", "sha3Uncles": "0x" + strings.Repeat("00", 32),
 		"nonce": "0x0000000000000000", "mixHash": "0x" + strings.Repeat("00", 32),
 	})
+	n.value("eth_blockNumber", "0x64") // the head the header above shows
 	n.value("eth_maxPriorityFeePerGas", "0xf4240")
 	// The pending count includes what was sent, as a real node's does.
 	n.on("eth_getTransactionCount", func([]json.RawMessage) any { return hexutil.EncodeUint64(stubGuardNonce + uint64(len(n.raw))) })
@@ -503,6 +504,8 @@ func TestTick_aHungLogQuery_endsWithinTheDeadline_andTheNextCycleRuns(t *testing
 	set.HeartbeatEvery = 0
 	beats := &recBeats{}
 	k := New(chain, set, nil, beats, func(f string, a ...any) { logs = append(logs, sprintf(f, a...)) })
+	clock := time.Unix(3_000_000, 0)
+	k.now = func() time.Time { return clock }
 	start := time.Now()
 	if err := k.Tick(context.Background()); err == nil {
 		t.Fatal("the hung query was not an error")
@@ -510,12 +513,13 @@ func TestTick_aHungLogQuery_endsWithinTheDeadline_andTheNextCycleRuns(t *testing
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("the cycle took %s with a 300 ms call deadline", took)
 	}
-	if !strings.Contains(strings.Join(logs, "\n"), "cannot read the chain") {
+	if !strings.Contains(strings.Join(logs, "\n"), "cannot read the rule logs") {
 		t.Errorf("the failure was not logged: %v", logs)
 	}
 	if beats.n != 0 {
 		t.Error("a heartbeat went out for a failed cycle")
 	}
+	clock = clock.Add(time.Minute) // past the retry back-off
 	if err := k.Tick(context.Background()); err != nil {
 		t.Fatalf("the next cycle failed: %v", err)
 	}

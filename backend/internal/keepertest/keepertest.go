@@ -82,6 +82,9 @@ func NewWith(t *testing.T, client *rpc.Client, cfg config.Config) *Rig {
 	set := keeper.DefaultSettings()
 	set.HeartbeatEvery = 0
 	set.Debug = true
+	// The fork scenarios count a few mined blocks, by hand: they keep the old wait of 10 blocks, and a drop after two looks. The
+	// production defaults (100 blocks, 10 s of block time) are for a chain that makes a block every 0.2 s.
+	set.WaitBlocks, set.DropAfter = 10, 0
 	r, err := Build(context.Background(), client, cfg, t.TempDir(), set, nil, nil)
 	if err != nil {
 		t.Fatalf("keeper rig: %v", err)
@@ -105,6 +108,9 @@ func Reuse(ctx context.Context, client *rpc.Client, cfg config.Config, prev *Rig
 	set := keeper.DefaultSettings()
 	set.HeartbeatEvery = 0
 	set.Debug = true
+	// The fork scenarios count a few mined blocks, by hand: they keep the old wait of 10 blocks, and a drop after two looks. The
+	// production defaults (100 blocks, 10 s of block time) are for a chain that makes a block every 0.2 s.
+	set.WaitBlocks, set.DropAfter = 10, 0
 	logs := &Log{}
 	return &Rig{Chain: chain, Keeper: keeper.New(chain, set, nil, nil, logs.Printf), Address: prev.Address, KeyFile: prev.KeyFile, Logs: logs}, nil
 }

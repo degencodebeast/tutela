@@ -54,6 +54,9 @@ type fakeChain struct {
 	dropped      bool   // the node no longer knows any transaction
 	sendErr      error
 	loansErr     error
+	ruleErr      error  // the log query fails
+	logHead      uint64 // the head of the log node (0: it is at the head the keeper reads)
+	scanHook     func() // runs on each log query
 }
 
 type simCall struct {
@@ -100,13 +103,28 @@ func (f *fakeChain) Head(context.Context) (Head, error) {
 	return f.head, f.headErr
 }
 func (f *fakeChain) DeployBlock() uint64 { return f.deploy }
-func (f *fakeChain) RuleEvents(_ context.Context, from, to uint64) ([]RuleEvent, error) {
+func (f *fakeChain) RuleEvents(_ context.Context, from, to uint64) ([]RuleEvent, uint64, error) {
 	f.scans = append(f.scans, [2]uint64{from, to})
+	if f.scanHook != nil {
+		f.scanHook()
+	}
+	if f.ruleErr != nil {
+		return nil, 0, f.ruleErr
+	}
+	if f.logHead != 0 && to > f.logHead {
+		to = f.logHead // a node clamps to its own head
+	}
+	if to < from {
+		return nil, from - 1, nil
+	}
 	var out []RuleEvent
 	for n := from; n <= to; n++ {
-		out = append(out, f.events[n]...)
+		for i, e := range f.events[n] {
+			e.Block, e.Index = n, uint(i)
+			out = append(out, e)
+		}
 	}
-	return out, nil
+	return out, to, nil
 }
 func (f *fakeChain) Loans(_ context.Context, bs []common.Address) ([]LoanRead, error) {
 	f.loansCalls++
@@ -242,6 +260,8 @@ func newRig(t *testing.T) *rig {
 	r := &rig{t: t, f: f, alerts: &recAlerts{}, beats: &recBeats{}}
 	set := DefaultSettings()
 	set.HeartbeatEvery = 0
+	set.WaitBlocks = 10 // the tests count in blocks; the production default (100) is checked in TestDefaultSettings_*
+	set.DropAfter = 2   // two looks, 2 s of block time apart (one block of dt 2): the production default (10 s) is checked on its own
 	r.k = New(f, set, r.alerts, r.beats, func(format string, args ...any) { r.logs = append(r.logs, sprintf(format, args...)) })
 	return r
 }

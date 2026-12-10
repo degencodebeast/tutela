@@ -20,7 +20,10 @@ type inflight struct {
 	bumps     int
 	cancel    bool // the live transaction is a cancel, not a protect
 	alerted   bool
-	missing   int // consecutive blocks in which the node knew none of the hashes
+	missing   int // consecutive looks in which no node knew any of the hashes
+	// missingSince is the block time of the first of those looks; lost keeps a drop that a failed recheck could not act on.
+	missingSince uint64
+	lost         bool
 }
 
 type sentHash struct {
@@ -94,7 +97,7 @@ func (k *Keeper) advance(ctx context.Context, head Head) {
 				return
 			}
 		}
-		if k.dropped(ctx, in) {
+		if k.dropped(ctx, head, in) {
 			k.resendDropped(ctx, head, in)
 		} else if head.Number >= in.sentBlock && head.Number-in.sentBlock >= k.set.WaitBlocks {
 			k.act(ctx, head, in)
@@ -302,18 +305,26 @@ func (k *Keeper) Inflight() (Sent, bool) {
 	return k.inflight.sent, true
 }
 
-// dropped says whether the node has lost the transaction: no receipt, and for two blocks in a row the node knew none of its
-// hashes. A node drops a pending transaction whose fee cap falls under the base fee. Waiting on it would be for ever.
-func (k *Keeper) dropped(ctx context.Context, in *inflight) bool {
+// dropped says whether the node has lost the transaction: no receipt, and in more than one look, over at least DropAfter seconds
+// of block time, no node knew any of its hashes. A node drops a pending transaction whose fee cap falls under the base fee.
+// Waiting on it would be for ever. A count of looks alone is not enough: with a block every 0.2 s two looks are under 1 s, which
+// a node that is a little behind can cover while it still holds the transaction.
+func (k *Keeper) dropped(ctx context.Context, head Head, in *inflight) bool {
 	for _, h := range in.hashes {
 		known, err := k.chain.Known(ctx, h.hash)
 		if err != nil || known {
-			in.missing = 0
+			in.missing, in.missingSince, in.lost = 0, 0, false
 			return false
 		}
 	}
+	if in.lost {
+		return true
+	}
+	if in.missing == 0 {
+		in.missingSince = head.Time
+	}
 	in.missing++
-	return in.missing >= 2
+	return in.missing >= 2 && head.Time >= in.missingSince && head.Time-in.missingSince >= k.set.DropAfter
 }
 
 // resendDropped sends a dropped protect again at the same nonce under the cap rules (the same path as a replacement), if the
@@ -321,12 +332,12 @@ func (k *Keeper) dropped(ctx context.Context, in *inflight) bool {
 func (k *Keeper) resendDropped(ctx context.Context, head Head, in *inflight) {
 	b := in.plan.borrower
 	k.logf("loan %s: the node dropped the transaction at nonce %d (no receipt, not in its pool)", b.Hex(), in.sent.Nonce)
-	in.missing = 0
+	in.missing, in.missingSince, in.lost = 0, 0, false
 	if !in.cancel {
 		plan, o := k.recheck(ctx, head, b)
 		if o == outUnknown {
 			k.logf("loan %s: the recheck of the dropped protect failed for a reason that is not a guard refusal; trying again next block", b.Hex())
-			in.missing = 2 // still dropped: look again next block
+			in.lost = true // still dropped: look again next block
 			return
 		}
 		if plan != nil {

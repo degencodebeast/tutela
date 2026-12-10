@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"strings"
@@ -67,6 +68,10 @@ type RealChain struct {
 
 	mu     sync.Mutex
 	active int
+
+	logClients []*rpc.Client // optional log-only nodes (see SetLogClients)
+	logMu      sync.Mutex
+	logSpan    uint64 // the most blocks one log query asks for after a node refused a range (0: no limit of its own)
 
 	pinMu  sync.Mutex // guards pin and pinned; never held across a request
 	pin    uint64     // the nonce of a clearly refused send: the next Send uses it while the latest nonce is <= it (see nextNonce)
@@ -171,33 +176,109 @@ func (c *RealChain) Head(ctx context.Context) (Head, error) {
 
 func (c *RealChain) DeployBlock() uint64 { return c.cfg.DeployBlock }
 
-func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEvent, error) {
+// SetLogClients sets the nodes that answer eth_getLogs first (and the eth_blockNumber that clamps each range). Every other
+// request goes to the main nodes only. A failed log query falls back to the main nodes.
+func (c *RealChain) SetLogClients(clients []*rpc.Client) { c.logClients = clients }
+
+// doLogs runs a log read on each log node in turn, then on the main nodes. It never changes the active main node.
+func (c *RealChain) doLogs(ctx context.Context, fn func(context.Context, *ethclient.Client) error) error {
+	for _, cl := range c.logClients {
+		cctx, cancel := context.WithTimeout(ctx, c.opTimeout)
+		err := fn(cctx, ethclient.NewClient(cl))
+		cancel()
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return rpcerr.Safe(err)
+		}
+	}
+	return c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) error { return fn(ctx, e) })
+}
+
+// rangeLimit says whether a node's answer means "that block range is too large": a JSON-RPC answer (not a transport failure)
+// that names a range, a limit or a result cap. Nodes word it differently; the text is read here because rpcerr.Safe hides it.
+func rangeLimit(err error) bool {
+	var answer rpc.Error
+	var httpErr rpc.HTTPError
+	if !errors.As(err, &answer) || errors.As(err, &httpErr) {
+		return false
+	}
+	msg := strings.ToLower(answer.Error())
+	for _, w := range []string{"range", "too large", "too many", "limit", "exceed", "more than", "response size", "10000", "10,000"} {
+		if strings.Contains(msg, w) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *RealChain) span() uint64 {
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	if c.logSpan == 0 {
+		return math.MaxUint64
+	}
+	return c.logSpan
+}
+
+func (c *RealChain) shrink(n uint64) {
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	c.logSpan = max(n, 1)
+}
+
+// RuleEvents reads the guard's rule logs in [from, to] from one node: the end is clamped to the head of THAT node, and a node
+// that refuses a range as too large is asked again with half of it (the smaller size is kept for the next scans). covered is the
+// last block read; below from means the node has nothing at or above from.
+func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEvent, uint64, error) {
 	if from < c.cfg.DeployBlock { // a second floor: no log query goes below the guard's deploy block
 		from = c.cfg.DeployBlock
 	}
 	if to < from {
-		return nil, nil
+		return nil, from - 1, nil
 	}
 	set, revoked := c.cfg.GuardABI.Events["RuleSet"], c.cfg.GuardABI.Events["Revoked"]
-	var logs []types.Log
-	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {
-		logs, err = e.FilterLogs(ctx, ethereum.FilterQuery{
-			FromBlock: new(big.Int).SetUint64(from), ToBlock: new(big.Int).SetUint64(to),
-			Addresses: []common.Address{c.cfg.Guard}, Topics: [][]common.Hash{{set.ID, revoked.ID}},
-		})
-		return
+	var out []RuleEvent
+	covered := from - 1
+	err := c.doLogs(ctx, func(ctx context.Context, e *ethclient.Client) error {
+		out, covered = nil, from-1
+		head, err := e.BlockNumber(ctx) // the head of this very node
+		if err != nil {
+			return err
+		}
+		end := min(to, head)
+		for from <= end {
+			hi := end
+			if sp := c.span(); hi-from >= sp {
+				hi = from + sp - 1
+			}
+			logs, err := e.FilterLogs(ctx, ethereum.FilterQuery{
+				FromBlock: new(big.Int).SetUint64(from), ToBlock: new(big.Int).SetUint64(hi),
+				Addresses: []common.Address{c.cfg.Guard}, Topics: [][]common.Hash{{set.ID, revoked.ID}},
+			})
+			if err != nil {
+				if hi > from && rangeLimit(err) {
+					c.shrink((hi - from + 1) / 2)
+					continue
+				}
+				return err
+			}
+			for _, l := range logs {
+				if len(l.Topics) < 2 {
+					return errors.New("a rule log has no borrower topic")
+				}
+				out = append(out, RuleEvent{Borrower: common.BytesToAddress(l.Topics[1].Bytes()), Revoked: l.Topics[0] == revoked.ID, Block: l.BlockNumber, Index: l.Index})
+			}
+			covered = hi
+			return nil // one answered range per call: the keeper asks again from covered + 1
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, from - 1, err
 	}
-	out := make([]RuleEvent, 0, len(logs))
-	for _, l := range logs {
-		if len(l.Topics) < 2 {
-			return nil, errors.New("a rule log has no borrower topic")
-		}
-		out = append(out, RuleEvent{Borrower: common.BytesToAddress(l.Topics[1].Bytes()), Revoked: l.Topics[0] == revoked.ID})
-	}
-	return out, nil
+	return out, covered, nil
 }
 
 // Loans reads the account data and the rule of every borrower with Multicall3: one eth_call for up to 200 loans.

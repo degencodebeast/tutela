@@ -31,6 +31,9 @@ capabilities, 256 MB of memory and half a CPU. Start it with the values below in
 | `TUTELA_KEEPER_HEARTBEAT_URL` | Outside monitor. The keeper sends a GET after each healthy cycle (at most one a minute). |
 | `TUTELA_KEEPER_ALERT_URL` | The alert channel: a webhook that takes a POST of JSON `{"kind","text","borrower"}`. |
 | `TUTELA_KEEPER_LOW_GAS_WEI` | Alert level for the keeper's balance. Default 0.01 ETH (10000000000000000 wei). |
+| `TUTELA_KEEPER_WAIT_BLOCKS` | Blocks a sent protect may stay without a receipt before the keeper replaces or cancels it. Default 100: Base makes a block about every 0.2 s, so 100 blocks are about 20 s. |
+| `TUTELA_LOG_RPC_URL` | Optional. A node that answers `eth_getLogs` (and the head that limits each log range) first, then the main nodes. It never gets a send, a nonce, a receipt, a gas estimate, a simulation or any other read. Empty means the main nodes. |
+| `TUTELA_LOG_RANGE` | Most blocks in one log query. A whole number above 0. Default 10000. A node that refuses a range as too large is asked again with half of it, and the smaller size is kept. Empty means the default. |
 
 The key file must be owned by uid 65532 with mode 0400. The keeper refuses to start if the mode is wider. The key is
 never in an environment value, a config file, a log line or an error. The URLs can hold tokens; no log line or error
@@ -41,17 +44,31 @@ Gas: each protect is sent with a gas limit of 5,000,000 and a fee cap of twice t
 ## One protect at a time
 
 The keeper account has at most one protect in flight. It does not wait on a receipt: each block it reads the receipt once.
-After `TUTELA_KEEPER_WAIT_BLOCKS` blocks (default 10, about 20 s on Base) without a receipt it simulates again. If the loan
+After `TUTELA_KEEPER_WAIT_BLOCKS` blocks (default 100, about 20 s on Base: a block comes about every 0.2 s) without a receipt it simulates again. If the loan
 still needs protection it sends the call again at the SAME nonce with both fees at least 12.5% higher; otherwise it
 cancels that nonce with a zero-value transfer to itself. After 3 bumps, or when the next bump would push the total cost of the transaction (gas x fee cap) over the cost cap (`TUTELA_KEEPER_MAX_COST_WEI`,
 default 300000000000000 wei, about $0.51), it raises the `protect-stuck` alert and sends nothing above the stuck transaction. At a restart, if the
 account has more pending than latest transactions, it cancels each gap nonce with a higher fee and waits for them to mine
 before it protects anything. With several loans under their trigger, the lowest health factor goes first.
 
+A transaction counts as dropped by the node only when no node knew its hash in more than one look and for at least 10 s of block time. Two
+looks 0.4 s apart are not enough: a node that is a little behind can lack the hash for that long.
+
+## The rule scan
+
+The keeper learns which loans have an active rule from the guard's `RuleSet` and `Revoked` logs, read from the deploy block on a start.
+Each query is clamped to the head of the node that answers (a node that is behind answers a range above its head with an empty list, and
+the keeper never moves its cursor past that head). Each scan reads again the last 64 blocks below its cursor, and a log that is read twice
+is applied once. A failed log query does not stop the cycle: the keeper goes on with the rules it knows, logs the failure once, retries
+with a back-off from 1 s to 30 s, and raises `logs-down` if it lasts 60 s (`logs-up` when it ends). On a start with no complete scan it
+alerts at once and sends no heartbeat until the first scan is complete. A long first scan reads a bounded part in each cycle (10 s), so
+loans already found are still read and protected.
+
 ## Alerts
 
 - `protect-stuck`: N = 3 counted failures for one loan, with the reason. Then the keeper backs off 30 s, doubling to 10 min.
 - `rpc-down`: the main and the backup node both failed 3 cycles in a row. `rpc-up` follows when they answer again.
+- `logs-down`: the keeper cannot read the guard's logs (see "The rule scan"). `logs-up` follows.
 - `low-gas`: the balance is under `TUTELA_KEEPER_LOW_GAS_WEI`.
 
 Waits are never failures: the volume budget window, the full cooldown, a budget left under the minimum repay, and

@@ -41,4 +41,7 @@ const (
 	AlertRPCDown      = "rpc-down"
 	AlertRPCUp        = "rpc-up"
 	AlertLowGas       = "low-gas"
+	// AlertLogsDown: the rule scan cannot read the guard logs (at once on a fresh start, after a while later). AlertLogsUp ends it.
+	AlertLogsDown = "logs-down"
+	AlertLogsUp   = "logs-up"
 )

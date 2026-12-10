@@ -10,10 +10,11 @@ Source: [GLOSSARY.md](https://github.com/degencodebeast/tutela/blob/main/GLOSSAR
 - It runs as one container with one program. `restart: unless-stopped` restarts it if it exits on its own.
 - It signs from a key file with mode 0400. The key is never an environment value, a log line or an error.
 - It keeps one protect in flight per keeper account. With several loans under their trigger, the lowest health factor goes first.
-- A protect with no receipt after 10 blocks (the default) is sent again at the same nonce with a higher fee. If the loan has recovered, the keeper cancels that nonce instead.
-- It raises alerts: `protect-stuck`, `rpc-down` and `low-gas`. It pings an outside monitor after each healthy cycle.
+- A protect with no receipt after 100 blocks (the default, about 20 s on Base) is sent again at the same nonce with a higher fee. If the loan has recovered, the keeper cancels that nonce instead.
+- It reads the guard's rule logs in bounded ranges, never past the head of the node that answers. A failed log read does not stop it from protecting the loans it knows.
+- It raises alerts: `protect-stuck`, `rpc-down`, `logs-down` and `low-gas`. It pings an outside monitor after each healthy cycle.
 
-Settings are environment values: `TUTELA_KEEPER_RPC_URL` (required), `KEEPER_KEY_FILE` (required), `TUTELA_KEEPER_BACKUP_RPC_URL`, `TUTELA_KEEPER_HEARTBEAT_URL`, `TUTELA_KEEPER_ALERT_URL` and `TUTELA_KEEPER_LOW_GAS_WEI`.
+Settings are environment values: `TUTELA_KEEPER_RPC_URL` (required), `KEEPER_KEY_FILE` (required), `TUTELA_KEEPER_BACKUP_RPC_URL`, `TUTELA_KEEPER_HEARTBEAT_URL`, `TUTELA_KEEPER_ALERT_URL`, `TUTELA_KEEPER_LOW_GAS_WEI`, `TUTELA_KEEPER_WAIT_BLOCKS`, `TUTELA_LOG_RPC_URL` (a node for log reads only) and `TUTELA_LOG_RANGE`.
 
 Some RPC providers answer each request from a different backend. Then two protects can be in flight. Two rare cases follow: a restart that skips the gap cancel, and a later send at the next nonce after a dropped one. The guard checks every protect against its own limits. A second send is either refused, which costs gas only, or it is a valid extra protect inside the same limits as any protect. Details: [docs/keeper-deploy-note.md](https://github.com/degencodebeast/tutela/blob/main/docs/keeper-deploy-note.md), "Load-balanced RPC providers".
 

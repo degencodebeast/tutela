@@ -37,23 +37,46 @@ type Settings struct {
 	HeartbeatEvery time.Duration
 	// ScanRange bounds each log query of the rule scan.
 	ScanRange uint64
+	// ScanOverlap is how many blocks each scan reads again below its cursor, so a log that a node indexes late is still found.
+	ScanOverlap uint64
+	// ScanBudget is the wall time one cycle may spend on the rule scan before it goes on with the loans it knows (0: no limit).
+	ScanBudget time.Duration
+	// LogAlertAfter is how long a failing rule scan lasts before the alert, once a first scan was complete.
+	LogAlertAfter time.Duration
+	// DropAfter is the block time, in seconds, that no node may know a sent transaction before it counts as dropped.
+	DropAfter uint64
 	// Debug logs a line for each cycle that is skipped because its block was already handled.
 	Debug bool
 	// CycleTimeout bounds one whole cycle (Run gives each Tick this long); 0 means no bound.
 	CycleTimeout time.Duration
 	// WaitBlocks is how many blocks a sent protect may stay without a receipt before the keeper looks again and replaces
-	// or cancels it (default 10, about 20 s on Base).
+	// or cancels it (default 100, about 20 s on Base: a block comes every 0.2 s).
 	WaitBlocks uint64
 	// MaxBumps is how many times one transaction's fee is raised before the stuck alert.
 	MaxBumps int
 }
+
+// Block-time defaults. Base makes a block about every 0.2 s (measured), so a count of blocks is a short time.
+const (
+	// DefaultWaitBlocks is about 20 s on Base.
+	DefaultWaitBlocks = 100
+	// DefaultDropAfter is the block time, in seconds, that a sent transaction may be unknown to every node before it is called dropped.
+	DefaultDropAfter = 10
+	// DefaultScanRange is the most blocks one log query asks for.
+	DefaultScanRange = 10_000
+	// DefaultScanOverlap is how many blocks each scan reads again (about 13 s on Base).
+	DefaultScanOverlap = 64
+	// DefaultScanBudget is the wall time of one cycle that the rule scan may use.
+	DefaultScanBudget = 10 * time.Second
+)
 
 // DefaultSettings are the starting values.
 func DefaultSettings() Settings {
 	return Settings{
 		StuckAfter: 3, Backoff: 30, BackoffMax: 600, SettleWindow: 120, Recheck: 30,
 		CutPercents: []int64{75, 70, 80}, SearchBudget: 20 * time.Second, DownAfter: 3,
-		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: 10_000, WaitBlocks: 10, MaxBumps: 3, CycleTimeout: DefaultCycleTimeout,
+		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: DefaultScanRange, ScanOverlap: DefaultScanOverlap, ScanBudget: DefaultScanBudget, LogAlertAfter: time.Minute, DropAfter: DefaultDropAfter,
+		WaitBlocks: DefaultWaitBlocks, MaxBumps: 3, CycleTimeout: DefaultCycleTimeout,
 	}
 }
 
@@ -78,6 +101,14 @@ type Keeper struct {
 	now          func() time.Time
 
 	scanned      uint64 // the last block the rule scan covered
+	scanDone     bool   // the scan has reached the log node's head once since the start: only then is the set of rules complete
+	seen         map[ruleKey]bool
+	scanFailing  bool // the last scan failed: one log line and one alert for the episode
+	scanErr      error
+	scanSince    time.Time
+	scanRetryAt  time.Time
+	scanBackoff  time.Duration
+	scanAlerted  bool
 	started      bool
 	watched      map[common.Address]bool
 	state        map[common.Address]*loanState
@@ -120,7 +151,7 @@ func New(chain Chain, set Settings, alerts Alerter, heartbeat Heartbeater, logf 
 		logf = func(string, ...any) {}
 	}
 	return &Keeper{chain: chain, set: set, alerts: alerts, heartbeat: heartbeat, logf: logf, now: time.Now,
-		watched: map[common.Address]bool{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
+		watched: map[common.Address]bool{}, seen: map[ruleKey]bool{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
 }
 
 // Status reports the keeper's view of one loan.
@@ -157,7 +188,7 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	if err != nil {
 		return k.readFailed(ctx, "head", err)
 	}
-	if k.started && head.Number == k.lastHead {
+	if k.started && head.Number == k.lastHead && !k.scanBehind() {
 		if k.set.Debug {
 			k.logf("cycle skipped: block %d was already handled", head.Number)
 		}
@@ -175,9 +206,8 @@ func (k *Keeper) Tick(ctx context.Context) error {
 		k.healthy(ctx)
 		return nil
 	}
-	if err := k.syncRules(ctx, head); err != nil {
-		return k.readFailed(ctx, "rules", err)
-	}
+	// A failed or unfinished rule scan never stops the cycle: the loans already known are still read and protected.
+	scanErr := k.syncRules(ctx, head)
 	borrowers := k.Watched()
 	var loans []LoanRead
 	if len(borrowers) > 0 {
@@ -208,6 +238,9 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	k.logDecisions(head, loans)
 	k.lastHead, k.started = head.Number, true
 	k.healthy(ctx)
+	if scanErr != nil && !k.scanDone {
+		return scanErr // no complete scan yet: never a quiet "nothing to do"
+	}
 	return nil
 }
 
@@ -253,7 +286,7 @@ func (k *Keeper) healthy(ctx context.Context) {
 			k.lowGas = false
 		}
 	}
-	if k.heartbeat != nil && (k.lastBeat.IsZero() || k.now().Sub(k.lastBeat) >= k.set.HeartbeatEvery) {
+	if k.heartbeat != nil && k.scanDone && (k.lastBeat.IsZero() || k.now().Sub(k.lastBeat) >= k.set.HeartbeatEvery) {
 		if err := k.heartbeat.Beat(ctx); err != nil {
 			k.logf("heartbeat failed: %v", err)
 		} else {
@@ -272,9 +305,25 @@ func (k *Keeper) alert(ctx context.Context, a Alert) {
 	}
 }
 
-// syncRules reads the guard's RuleSet and Revoked events since the last scan, from the deploy block on a fresh start,
-// so a restart finds every active rule.
+// ruleKey names one log by its block and index, so a log read again in the overlap is applied once.
+type ruleKey struct {
+	block uint64
+	index uint
+}
+
+// scanBehind says whether the rule scan still has work after the head did not move: it has not finished, or it is failing and
+// waits for a retry.
+func (k *Keeper) scanBehind() bool { return !k.scanDone || k.scanFailing }
+
+// syncRules reads the guard's RuleSet and Revoked events since the last scan, from the deploy block on a fresh start, so a
+// restart finds every active rule. It never returns before the cycle can go on with the rules it knows: an error is logged
+// and alerted here (once for an episode), kept for the next try with a back-off, and returned only so that Tick can report
+// a start with no complete scan. Each scan reads again ScanOverlap blocks below its cursor, and the cursor never passes the
+// head of the node that answered the last query (the chain reports how far it read).
 func (k *Keeper) syncRules(ctx context.Context, head Head) error {
+	if k.scanFailing && k.now().Before(k.scanRetryAt) {
+		return k.scanErr
+	}
 	floor := k.chain.DeployBlock() // the scan never asks for a block below the guard's deploy block
 	from := k.scanned + 1
 	if k.scanned == 0 { // nothing scanned yet: start at the deploy block, whatever happened in earlier cycles
@@ -290,23 +339,111 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 	} else {
 		k.floorEpisode = false
 	}
+	if k.scanned > 0 && k.set.ScanOverlap > 0 { // read the last blocks again: a late log is found, an old one is applied once
+		if from > floor+k.set.ScanOverlap {
+			from -= k.set.ScanOverlap
+		} else {
+			from = floor
+		}
+	}
+	started := k.now()
+	span := max(k.set.ScanRange, 1)
+	reached, first := from > head.Number, true
 	for from <= head.Number {
-		to := min(from+k.set.ScanRange-1, head.Number)
-		events, err := k.chain.RuleEvents(ctx, from, to)
+		if !first && k.set.ScanBudget > 0 && k.now().Sub(started) >= k.set.ScanBudget {
+			k.logf("the rule scan read up to block %d of %d; the cycle goes on with %d known rule(s) and the scan goes on next cycle", k.scanned, head.Number, len(k.watched))
+			break
+		}
+		first = false
+		to := min(from+span-1, head.Number)
+		events, covered, err := k.chain.RuleEvents(ctx, from, to)
 		if err != nil {
+			k.scanFailed(ctx, err)
 			return err
 		}
 		for _, e := range events {
+			if e.Block != 0 {
+				key := ruleKey{e.Block, e.Index}
+				if k.seen[key] {
+					continue
+				}
+				k.seen[key] = true
+			}
 			if e.Revoked {
 				delete(k.watched, e.Borrower)
 			} else {
 				k.watched[e.Borrower] = true
 			}
 		}
-		k.scanned = to
-		from = to + 1
+		if covered < from { // the node that answered has nothing at or above from: it is at its head
+			reached = true
+			break
+		}
+		k.scanned = max(k.scanned, covered)
+		from = covered + 1
+		reached = from > head.Number
 	}
+	if reached {
+		if !k.scanDone {
+			k.logf("the first rule scan is complete up to block %d: %d rule(s) are active", k.scanned, len(k.watched))
+		}
+		k.scanDone = true
+	}
+	k.scanOK(ctx)
+	k.prune()
 	return nil
+}
+
+// prune forgets the logs below the overlap: they are never read again.
+func (k *Keeper) prune() {
+	low := uint64(0)
+	if k.scanned > k.set.ScanOverlap {
+		low = k.scanned - k.set.ScanOverlap
+	}
+	for key := range k.seen {
+		if key.block < low {
+			delete(k.seen, key)
+		}
+	}
+}
+
+// scanFailed logs the failure once for the episode, alerts at once on a start with no complete scan (and after
+// LogAlertAfter otherwise), and sets the next try with a doubling back-off from 1 s to 30 s.
+func (k *Keeper) scanFailed(ctx context.Context, err error) {
+	now := k.now()
+	k.scanErr = err
+	if !k.scanFailing {
+		k.scanFailing, k.scanSince, k.scanBackoff = true, now, time.Second
+		if k.scanDone {
+			k.logf("cannot read the rule logs: %v; the keeper goes on with the %d rule(s) it knows and tries again", err, len(k.watched))
+		} else {
+			k.logf("cannot read the rule logs: %v; no complete rule scan yet, so no loan is known and the keeper is not healthy", err)
+		}
+	} else {
+		k.scanBackoff = min(k.scanBackoff*2, 30*time.Second)
+	}
+	k.scanRetryAt = now.Add(k.scanBackoff)
+	if !k.scanAlerted && (!k.scanDone || now.Sub(k.scanSince) >= k.set.LogAlertAfter) {
+		k.scanAlerted = true
+		text := "The keeper cannot read the guard's rule logs. It protects the loans it knows and keeps trying."
+		if !k.scanDone {
+			text = "The keeper cannot read the guard's rule logs and has no complete rule scan: it knows no loan. It keeps trying."
+		}
+		k.alert(ctx, Alert{Kind: AlertLogsDown, Text: text})
+	}
+}
+
+// scanOK ends a failure episode.
+func (k *Keeper) scanOK(ctx context.Context) {
+	if !k.scanFailing {
+		return
+	}
+	k.scanFailing, k.scanErr, k.scanBackoff = false, nil, 0
+	k.logf("the rule logs are readable again")
+	if k.scanAlerted {
+		k.scanAlerted = false
+		k.alert(ctx, Alert{Kind: AlertLogsUp, Text: "The keeper reads the guard's rule logs again."})
+	}
 }
 
 type sendPlan struct {

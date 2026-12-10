@@ -14,6 +14,10 @@ const (
 	AlertURLVar     = "TUTELA_KEEPER_ALERT_URL"
 	LowGasVar       = "TUTELA_KEEPER_LOW_GAS_WEI"
 	WaitBlocksVar   = "TUTELA_KEEPER_WAIT_BLOCKS"
+	// LogRPCVar is an optional node that answers eth_getLogs (and the head that clamps a log range) first; no send, nonce, receipt,
+	// gas, simulation or other read goes to it. LogRangeVar is the most blocks of one log query (default 10,000).
+	LogRPCVar       = "TUTELA_LOG_RPC_URL"
+	LogRangeVar     = "TUTELA_LOG_RANGE"
 	MaxCostVar      = "TUTELA_KEEPER_MAX_COST_WEI"
 	CallTimeoutVar  = "TUTELA_KEEPER_CALL_TIMEOUT_SECONDS"  // per RPC request, default 20
 	CycleTimeoutVar = "TUTELA_KEEPER_CYCLE_TIMEOUT_SECONDS" // per read operation and per cycle, default 120
@@ -26,7 +30,9 @@ type Env struct {
 	HeartbeatURL string
 	AlertURL     string
 	LowGasWei    *big.Int      // nil: the default level
-	WaitBlocks   uint64        // 0: the default (10 blocks)
+	LogRPCURL    string        // empty: logs come from the main nodes
+	LogRange     uint64        // 0: the default (10,000 blocks)
+	WaitBlocks   uint64        // 0: the default (100 blocks, about 20 s)
 	MaxCost      *big.Int      // nil: DefaultMaxCostWei
 	CallTimeout  time.Duration // 0: DefaultCallTimeout
 	CycleTimeout time.Duration // 0: DefaultCycleTimeout
@@ -34,7 +40,7 @@ type Env struct {
 
 // ReadEnv reads the keeper's environment through get. The key file is required; the rest may be empty.
 func ReadEnv(get func(string) string) (Env, error) {
-	e := Env{KeyFile: get(KeyFileVar), BackupRPCURL: get(BackupRPCVar), HeartbeatURL: get(HeartbeatURLVar), AlertURL: get(AlertURLVar)}
+	e := Env{KeyFile: get(KeyFileVar), BackupRPCURL: get(BackupRPCVar), HeartbeatURL: get(HeartbeatURLVar), AlertURL: get(AlertURLVar), LogRPCURL: get(LogRPCVar)}
 	if e.KeyFile == "" {
 		return Env{}, errors.New(KeyFileVar + " is not set")
 	}
@@ -51,6 +57,13 @@ func ReadEnv(get func(string) string) (Env, error) {
 			return Env{}, fmt.Errorf("%s must be a whole number of blocks above 0", WaitBlocksVar)
 		}
 		e.WaitBlocks = n.Uint64()
+	}
+	if v := get(LogRangeVar); v != "" {
+		n, ok := new(big.Int).SetString(v, 10)
+		if !ok || n.Sign() <= 0 || !n.IsUint64() {
+			return Env{}, fmt.Errorf("%s must be a whole number of blocks above 0", LogRangeVar)
+		}
+		e.LogRange = n.Uint64()
 	}
 	if v := get(MaxCostVar); v != "" {
 		n, ok := new(big.Int).SetString(v, 10)
@@ -79,7 +92,7 @@ func ReadEnv(get func(string) string) (Env, error) {
 // Secrets lists the environment values that must never appear in a log line or an error.
 func (e Env) Secrets() []string {
 	var out []string
-	for _, v := range []string{e.BackupRPCURL, e.HeartbeatURL, e.AlertURL} {
+	for _, v := range []string{e.BackupRPCURL, e.HeartbeatURL, e.AlertURL, e.LogRPCURL} {
 		if v != "" {
 			out = append(out, v)
 		}
