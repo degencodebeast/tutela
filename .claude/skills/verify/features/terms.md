@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- `/terms`: a static page with the guard limits (up to 2.5% below the market price, a fee of at most 0.1% of the repay, a tip of at most 2% of the repay, from `docs/guard-limits.json`) and a Basescan link to the contracts.
+- `/terms`: a static page with the guard limits (up to 2.5% below the market price, fees of at most 0.1% of the amount repaid, plus a tip of at most 2% of the amount repaid to whoever runs protect, from `docs/guard-limits.json`) and a Basescan link to the contracts.
 - Plain statements: not insurance, no guarantee, unaudited contracts, the guard can fail to act, you can turn it off at any time.
 - Open to blocked visitors: status 200, no script, no build asset (`web/lib/staticPages.ts`, `web/app/terms/route.ts`).
 

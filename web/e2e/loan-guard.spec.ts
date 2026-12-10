@@ -310,7 +310,7 @@ test("Raise my trigger: disabled with no wallet, prefilled, states its effect, e
   await keepHashes(page);
 });
 
-test("fork case 1: approvals removed shows its own status and Turn off and on again restores the guard", async ({ page }) => {
+test("fork case 1: permissions removed shows its own status and Restore guard turns it back on", async ({ page }) => {
   // The borrower removes the Giver's approval on Aave, outside Tutela.
   await asBorrower(spoke, encodeFunctionData({ abi: parseAbi(["function setUserPositionManager(address positionManager, bool approve)"]), functionName: "setUserPositionManager", args: [giver, false] }));
   await openLoan(page);
@@ -333,7 +333,7 @@ test("fork case 1: approvals removed shows its own status and Turn off and on ag
   await keepHashes(page);
 });
 
-test("fork case 1b: the Taker approval removed alone says the guard cannot act and why, and Turn off and on again restores it", async ({ page }) => {
+test("fork case 1b: the Taker permission removed alone says the guard cannot act and why, and Restore guard turns it back on", async ({ page }) => {
   // Only the Taker's approval goes; the Giver's stays.
   await asBorrower(spoke, encodeFunctionData({ abi: parseAbi(["function setUserPositionManager(address positionManager, bool approve)"]), functionName: "setUserPositionManager", args: [taker, false] }));
   await openLoan(page);

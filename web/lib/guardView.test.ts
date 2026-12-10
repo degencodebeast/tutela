@@ -70,7 +70,7 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   });
   it("stopped from your wallet offers Turn it on again", () => {
     const b = bannerFor(view({ status: { kind: "stopped" }, allowanceLeft: "0" }));
-    expect(b?.text).toBe("The guard is stopped: its guard limit on Aave is 0. Turn it on again or leave it off.");
+    expect(b?.text).toBe("The guard is stopped: its guard limit on Aave is 0. Turn guard on or leave it off.");
     expect(b?.actions).toEqual(["turnOnAgain", "leaveOff"]);
   });
   it("approvals removed names the old trigger and target and the default allowance after", () => {

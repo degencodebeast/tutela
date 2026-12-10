@@ -237,7 +237,7 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
     case "off":
       return null;
     case "stopped":
-      return { text: "The guard is stopped: its guard limit on Aave is 0. Turn it on again or leave it off.", actions: ["turnOnAgain", "leaveOff"] };
+      return { text: "The guard is stopped: its guard limit on Aave is 0. Turn guard on or leave it off.", actions: ["turnOnAgain", "leaveOff"] };
     case "approvalsRemoved": {
       const after = `${defaultAllowance(v.supplied, v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8)} ${stock}`;
       return {
