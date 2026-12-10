@@ -3,7 +3,7 @@
 .tl-root :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .tutela.tl-root a:focus-visible, .tutela.tl-root button:focus-visible, .tutela.tl-root input:focus-visible, .tutela.tl-root summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .tutela.tl-root .tl-tk:focus-visible { outline-color: #4684FF; outline-offset: 2px; }
-.tl-wrap { max-width: 1328px; margin: 0 auto; padding: 0 var(--pad); }
+.tl-wrap { width: 100%; max-width: 1328px; margin: 0 auto; padding: 0 var(--pad); }
 .tl-sec { padding-top: var(--gap); }
 .tl-h2 { margin: 0; font-size: var(--h2); line-height: 1; font-weight: 900; letter-spacing: -0.03em; max-width: 16ch; }
 .tl-lead { margin: 0; font-size: 22px; line-height: 1.45; color: var(--ink2); max-width: 40ch; }

@@ -98,7 +98,7 @@ describe("narrow header", () => {
 describe("nav at 320 px", () => {
   it("trims the nav item padding below 360 px so all four items fit without scrolling", () => {
     const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
-    expect(css).toMatch(/@media \(max-width: 359\.98px\) \{ \.t-nav a \{ padding: 0 8px; \} \}/);
+    expect(css).toMatch(/@media \(max-width: 359\.98px\) \{ \.t-nav a \{ padding: 0 8px; \}/);
   });
 });
 

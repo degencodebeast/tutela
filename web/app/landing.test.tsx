@@ -180,3 +180,11 @@ describe("layout rules for the widths between phone and desktop", () => {
     expect(phone).toMatch(/\.tl-s1\s*\{[^}]*left:\s*4px/);
   });
 });
+
+describe("landing column width", () => {
+  it("makes the header column fill its parent up to 1328 px, so a flex parent cannot shrink it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(`${__dirname}/landing.css`, "utf8");
+    expect(css).toMatch(/\.tl-wrap \{ width: 100%; max-width: 1328px; margin: 0 auto;/);
+  });
+});

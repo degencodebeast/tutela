@@ -99,7 +99,14 @@
   .t-base { padding: 6px 8px; }
   .t-base-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
-@media (max-width: 359.98px) { .t-nav a { padding: 0 8px; } }
+@media (max-width: 399.98px) {
+  .t-logo { font-size: 22px; }
+  .t-header .tl-tk { padding: 0 6px; font-size: 12px; }
+  .t-header .tl-themes { gap: 2px; }
+  .t-chip { padding: 7px 4px; }
+}
+/* At 359 px and below the Base mark leaves the top row so the name, the wallet chip and the switch stay on one line. */
+@media (max-width: 359.98px) { .t-nav a { padding: 0 8px; } .t-base { display: none; } }
 .t-footer { margin-top: 64px; border-top: 2px solid var(--edge); font-size: 13px; color: var(--ink2); }
 .t-footer-in { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; width: 100%; max-width: 1328px; margin: 0 auto; padding: 18px var(--pad); }
 .t-footer-base { display: flex; align-items: center; gap: 8px; }
@@ -361,3 +368,6 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-guardlink { display: flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 700; color: var(--ink); }
 .tutela a.t-guardlink { text-decoration: underline; }
 .t-share { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.t-find-lead { margin: 0 0 12px; font-size: 17px; }
+.t-find .t-primary { height: 48px; padding: 0 18px; font-size: 16px; }
+@media (max-width: 719.98px) { .t-find .t-primary { width: auto; } }
