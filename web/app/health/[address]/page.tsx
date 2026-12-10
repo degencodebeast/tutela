@@ -1,5 +1,4 @@
 import { PageFrame } from "../../PageFrame";
-import { Waitlist } from "../../Waitlist";
 import { AddressForm } from "../AddressForm";
 import { HealthResult } from "../HealthResult";
 import { WeekendPanel } from "../WeekendPanel";
@@ -61,14 +60,12 @@ async function Body({ address }: { address: string }) {
 export default async function HealthPage({ params }: { params: Promise<{ address: string }> }) {
   const { address } = await params;
   const decoded = decodeURIComponent(address);
-  const { waitlistUrl } = await readSharedConfig();
   return (
     <PageFrame current="health">
       <main className="t-main">
         <AddressForm defaultValue={decoded} />
         <Body address={decoded} />
         <LimitsBlock />
-        <Waitlist url={waitlistUrl} />
       </main>
     </PageFrame>
   );

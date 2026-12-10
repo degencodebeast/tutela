@@ -112,24 +112,6 @@ describe("config choice", () => {
   });
 });
 
-describe("waitlistUrl in the shared config", () => {
-  it("is the Tally form link for both committed files", async () => {
-    for (const file of ["config/tutela.json", "config/tutela.mainnet.json"] as const) {
-      process.env.TUTELA_CONFIG = file;
-      expect((await readSharedConfig()).waitlistUrl).toBe("https://tally.so/r/2jNlyb");
-    }
-  });
-
-  it("carries a valid Tally link through", () => {
-    const parsed = parseSharedConfig(forkWith((c) => { c.waitlistUrl = "https://tally.so/r/Qz81mN"; }), "config/tutela.json");
-    expect(parsed.waitlistUrl).toBe("https://tally.so/r/Qz81mN");
-  });
-
-  it("refuses a bad link, so the start check stops the server", () => {
-    expect(() => parseSharedConfig(forkWith((c) => { c.waitlistUrl = "http://tally.so/r/Qz81mN"; }), "config/tutela.json")).toThrow("waitlistUrl");
-  });
-});
-
 describe("the mainnet Builder Code", () => {
   it("refuses a mainnet config that carries the marked test Builder Code", () => {
     const mainnet: Record<string, unknown> = structuredClone(CONFIGS["config/tutela.mainnet.json"]);

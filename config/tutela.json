@@ -6,7 +6,6 @@
     "label": "Replay on a copy of Base"
   },
   "countryHeader": "x-vercel-ip-country",
-  "waitlistUrl": "https://tally.so/r/2jNlyb",
   "builderCode": {
     "value": "bc_tutela_test",
     "isTestValue": true,

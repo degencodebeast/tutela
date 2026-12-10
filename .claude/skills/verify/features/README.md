@@ -12,4 +12,3 @@ One file per user-facing feature of the page. Each lists how to reach it and wha
 - [Terms](terms.md): the static Terms page with the guard limits and a Basescan link, open to blocked visitors.
 - [Judge page](judge.md): the verify table, labelled measured numbers and the drill replay.
 - [Borrow screen](borrow-screen.md): deposit stock, borrow within the 1.4 limit, see the cost box, turn the guard on in the same flow.
-- [Waitlist section](waitlist.md): a link to the Tally form below the page content, hidden when no link is set.

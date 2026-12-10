@@ -8,7 +8,7 @@ const ADDRESS = "0x0000000000000000000000000000000000000114";
 vi.mock("next/navigation", () => ({ notFound: vi.fn(), redirect: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/sharedConfig", () => ({
   readSharedConfig: async () => ({
-    mode: "fork", forkLabel: "Replay on a copy of Base", guardDeployed: true, waitlistUrl: undefined, builderCode: { value: "0x", isTestValue: true },
+    mode: "fork", forkLabel: "Replay on a copy of Base", guardDeployed: true, builderCode: { value: "0x", isTestValue: true },
   }),
 }));
 vi.mock("@/lib/guardApi", () => ({ fetchGuard: async () => ({ kind: "error", message: "unused" }) }));

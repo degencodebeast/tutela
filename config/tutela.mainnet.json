@@ -2,7 +2,6 @@
   "mode": "mainnet",
   "chainId": 8453,
   "countryHeader": "x-vercel-ip-country",
-  "waitlistUrl": "https://tally.so/r/2jNlyb",
   "builderCode": {
     "value": "bc_kly0e8ts",
     "isTestValue": false,
