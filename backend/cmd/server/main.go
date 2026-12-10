@@ -102,6 +102,7 @@ func main() {
 		Loans: reader,
 		Perp:  weekend.NewPerpClient(weekend.PerpURL(fork, os.Getenv("TUTELA_PERP_API_URL"))),
 		Chain: ethclient.NewClient(client),
+		Feeds: reader,
 		Now:   now,
 	}
 	gapResult, err := gap.Embedded()

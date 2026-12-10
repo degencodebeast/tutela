@@ -39,9 +39,10 @@ type View struct {
 	HealthFactorNow        *big.Int // Aave's own health factor, at its paused prices (WAD)
 	Stocks                 []StockEstimate
 	HealthFactorAtEstimate *big.Int
-	// While the feeds are paused: GuardFeedAge is how old the oldest guarded feed is (the feeds are quiet from the
-	// pause start), GuardCanAct says whether that age is within MaxFeedAge (the contract accepts exactly that age), and
-	// GuardStopsAt is the pause start plus MaxFeedAge. All nil otherwise.
+	// While the feeds are paused and the loan holds stocks: GuardFeedAge is how old the oldest of the loan's stock
+	// feeds is (the feed Aave's oracle uses for each reserve, as the contract reads it), GuardCanAct says whether that
+	// age is within MaxFeedAge (the contract accepts exactly that age), and GuardStopsAt is that feed's update time plus
+	// MaxFeedAge. All nil when not paused, with no stock held, or when a feed read failed.
 	GuardFeedAge *time.Duration
 	GuardCanAct  *bool
 	GuardStopsAt *time.Time
@@ -50,6 +51,11 @@ type View struct {
 // LoanReader reads one loan's collateral and debt.
 type LoanReader interface {
 	ReadInputs(ctx context.Context, borrower common.Address) (loan.Inputs, error)
+}
+
+// GuardFeeds gives the update time of the feed Aave's oracle uses for each stock symbol (for example NVDAc).
+type GuardFeeds interface {
+	StockFeedUpdates(ctx context.Context, symbols []string) (map[string]time.Time, error)
 }
 
 // PerpPrices gives the perp mark price per stock symbol.
@@ -62,6 +68,8 @@ type Service struct {
 	Loans LoanReader
 	Perp  PerpPrices
 	Chain Caller
+	// Feeds reads the feeds the guard checks; nil means the guard fields stay empty.
+	Feeds GuardFeeds
 	Now   func() time.Time
 	// StressMove is the reopen stress source; nil means none (no warning before the pause).
 	StressMove MoveSource
@@ -101,12 +109,11 @@ func (s Service) Read(ctx context.Context, borrower common.Address) (View, error
 		return View{}, err
 	}
 	view := View{State: state, WarningWindow: true, PauseStart: &start, PauseEnd: &end, Now: now, HasLoan: in.HasLoan}
-	if state == StatePaused {
-		age, canAct, stops := guardReach(start, now)
-		view.GuardFeedAge, view.GuardCanAct, view.GuardStopsAt = &age, &canAct, &stops
-	}
 	if !in.HasLoan {
 		return view, nil
+	}
+	if state == StatePaused {
+		s.readGuardReach(ctx, in, now, &view)
 	}
 	view.HealthFactorNow = in.HealthFactor
 	if state == StateLive {
@@ -142,9 +149,37 @@ func needsFeed(in loan.Inputs, marks map[string]Quote) bool {
 	return false
 }
 
-// guardReach is the oldest guarded feed's age at now, whether the guard can still act (age at most MaxFeedAge, as the
-// contract's check), and the time it stops being able to act.
-func guardReach(pauseStart, now time.Time) (age time.Duration, canAct bool, stopsAt time.Time) {
-	age = now.Sub(pauseStart)
-	return age, age <= MaxFeedAge, pauseStart.Add(MaxFeedAge)
+// readGuardReach sets the guard fields from the oldest update among the feeds of the stocks the loan holds. A failed
+// read, no stock held or no Feeds source leaves them nil: the age is then unknown and nothing is claimed.
+func (s Service) readGuardReach(ctx context.Context, in loan.Inputs, now time.Time, view *View) {
+	if s.Feeds == nil {
+		return
+	}
+	var symbols []string
+	for _, c := range in.Collateral {
+		if c.Stock && c.Amount != nil && c.Amount.Sign() > 0 {
+			symbols = append(symbols, c.Symbol)
+		}
+	}
+	if len(symbols) == 0 {
+		return
+	}
+	updates, err := s.Feeds.StockFeedUpdates(ctx, symbols)
+	if err != nil {
+		log.Printf("weekend: guard feed read failed: %v", err)
+		return
+	}
+	var oldest time.Time
+	for _, sym := range symbols {
+		u, ok := updates[sym]
+		if !ok {
+			return
+		}
+		if oldest.IsZero() || u.Before(oldest) {
+			oldest = u
+		}
+	}
+	age := now.Sub(oldest)
+	canAct, stops := age <= MaxFeedAge, oldest.Add(MaxFeedAge)
+	view.GuardFeedAge, view.GuardCanAct, view.GuardStopsAt = &age, &canAct, &stops
 }
