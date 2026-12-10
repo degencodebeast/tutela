@@ -52,6 +52,7 @@ import { parseGuardChange, parseGuardSent, switchesGuard, type GuardFlowEnd, typ
 import { newSendId, NO_ANSWER, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, untilStopped } from "@/lib/sentTx";
 import { useKept } from "../../useKept";
 import { useLiveGuard } from "./useLiveGuard";
+import "./loan-v5.css";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { setupStart } from "@/lib/setupStart";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
@@ -760,7 +761,7 @@ export function GuardPanel({
               <dd data-testid="plate-stock">{rule.stockSymbol}</dd>
             </div>
             <div>
-              <dt>Allowance left</dt>
+              <dt>Guard limit left</dt>
               <dd data-testid="plate-allowance">
                 {formatUnits(view.allowanceLeft, stockDecimals)} {rule.stockSymbol}
               </dd>
@@ -770,13 +771,11 @@ export function GuardPanel({
             <button type="button" className="t-key" disabled={!walletReady} onClick={openChangeRule}>
               Change rule
             </button>
-            {view.debtUnits > 0n ? (
-              <button type="button" className="t-key" onClick={() => openMoney("repay")}>
-                Repay the rest
-              </button>
-            ) : null}
-            <button type="button" className="t-key" onClick={() => openMoney("withdraw")}>
-              Withdraw stock
+            <button type="button" className="t-key" disabled={!walletReady} onClick={openTopUp}>
+              Top up guard limit
+            </button>
+            <button type="button" className="t-key" onClick={() => openMoney(view.debtUnits > 0n ? "repay" : "withdraw")}>
+              Repay or withdraw
             </button>
             <button type="button" className="t-key" disabled={!walletReady} onClick={() => onSwitchPress("off")}>
               Turn guard off

@@ -3,11 +3,11 @@ import { isWaitRefusal, type LoanView, type ProtectCheck } from "@/lib/loanApi";
 function ProtectCheckLine({ check }: { check: ProtectCheck }) {
   switch (check.kind) {
     case "wouldSucceed":
-      return <p>Protect would run now.</p>;
+      return <p className="t-nl ok">Protect would run now.</p>;
     case "wouldRevert":
-      if (isWaitRefusal(check.reason)) return <p data-testid="protect-waits">Protect would wait: the guard is resting. Its status above says until when.</p>;
+      if (isWaitRefusal(check.reason)) return <p className="t-nl" data-testid="protect-waits">Protect would wait: the guard is resting. Its status above says until when.</p>;
       return (
-        <p>
+        <p className="t-nl bad">
           Protect would revert: <code data-testid="revert-reason">{check.reason}</code>
         </p>
       );
@@ -30,7 +30,7 @@ export function ProtectLine({ view }: { view: LoanView }) {
           ? "No debt. Some stock is still supplied: you can withdraw it in the Withdraw tab below. This page is still reading past activity, so it cannot yet say whether a liquidation took part of your stock."
           : "No debt. Your stock is still supplied: you can withdraw it in the Withdraw tab below.";
     return (
-      <p data-testid="no-debt" role="status">
+      <p className="t-nl" data-testid="no-debt" role="status">
         {text}
       </p>
     );

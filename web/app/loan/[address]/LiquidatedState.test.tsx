@@ -95,6 +95,20 @@ describe("the money panel of a loan with no debt", () => {
   });
 });
 
+describe("the rule line and the actions of a guard that is on", () => {
+  const on = view({
+    hasLoan: true, debtUnits: 5_000_000n, healthFactor: "1.25", healthFactorWad: 1_250_000_000_000_000_000n, status: { kind: "on" },
+    rule: { active: true, trigger: "1.15", target: "1.25", stockReserveId: 5, stockSymbol: "NVDAc" }, allowanceLeft: 1_000_000_000n,
+  });
+  it("names the limit as the guard limit, and offers Top up guard limit and Repay or withdraw", async () => {
+    const out = await html(<GuardPanel view={on} suffix="0x" limitsText="" feePercent="0.1" />);
+    expect(out).toContain("Guard limit left");
+    expect(out).not.toContain("Allowance left");
+    expect(out).toContain("Top up guard limit");
+    expect(out).toContain("Repay or withdraw");
+  });
+});
+
 describe("the protect stuck page", () => {
   const stuck = view({
     hasLoan: true, healthFactor: "1.25", healthFactorWad: 1_252_900_000_000_000_000n, status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)",
