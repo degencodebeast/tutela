@@ -4,16 +4,16 @@ A borrower sets up one rule for one loan. The rule lives in the guard contract.
 
 ## The rule
 
-A rule has a trigger, a target, a guarded stock, and an on or off state. The guard also reads an allowance cap, which the borrower grants through Aave.
+A rule has a trigger, a target, a guarded stock, and an on or off state. The guard also reads a guard limit (an allowance cap on Aave), which the borrower grants through Aave.
 
 | Part | Bound |
 | --- | --- |
 | Trigger | Health factor from 1.12 to 1.35 |
 | Target | At least 0.05 above the trigger, at most 1.60 |
 | Guarded stock | The one stock the guard may withdraw and sell |
-| Allowance cap | The most of the guarded stock the guard may withdraw, granted through Aave |
+| Guard limit (allowance cap) | The most of the guarded stock the guard may withdraw, granted through Aave |
 
-The default allowance is all the guarded stock. The loan page offers a top-up, which raises the allowance with one permit and one transaction.
+The default guard limit is all the guarded stock. The loan page offers a raise, which sets a higher limit with one permission and one transaction.
 
 The page limit of 1.4 on borrow and withdraw is a page rule, not a contract rule.
 

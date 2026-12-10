@@ -120,6 +120,17 @@ async function assertReady(w: Wallet): Promise<void> {
   }
 }
 
+/** A wallet that does not know the request: EIP-1193 4200 (unsupported method), JSON-RPC -32601 (method not found) or -32004 (method not supported), at any depth of the cause chain. */
+export function isMethodUnsupported(err: unknown): boolean {
+  let e: unknown = err;
+  for (let depth = 0; depth < 6 && typeof e === "object" && e !== null; depth++) {
+    const code = (e as { code?: unknown }).code;
+    if (code === 4200 || code === -32601 || code === -32004) return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** User code 4001 (EIP-1193) or "rejected" in the message: the user declined in the wallet. */
 export function isRejection(err: unknown): boolean {
   const e = err as { code?: unknown; cause?: { code?: unknown }; message?: unknown } | null;
@@ -192,7 +203,7 @@ async function lookUp(provider: Eip1193, hash: Hex, chainId: number): Promise<Se
 }
 
 /** Said when a transaction whose result was not known turns out to have failed. */
-export const SENT_FAILED_TEXT = "The transaction failed on the chain. Nothing changed.";
+export const SENT_FAILED_TEXT = "The transaction failed on Base. Nothing changed.";
 
 export type Failure = { kind: "rejected" | "failed"; text: string } | { kind: "unknown"; text: string; sent: SentTx };
 
@@ -206,6 +217,7 @@ export function describeFailure(err: unknown): Failure {
     return { kind: "failed", text: "Switch your wallet to Base. Nothing was sent." };
   }
   if (isRejection(err)) return { kind: "rejected", text: "You rejected the request in your wallet. Nothing changed." };
+  if (isMethodUnsupported(err)) return { kind: "failed", text: "The transaction failed. Your wallet does not support this action." };
   return { kind: "failed", text: `The transaction failed: ${sentence(reasonOf(err))}` };
 }
 
@@ -346,7 +358,7 @@ async function send(w: Wallet, to: Address, data: Hex, txStep: SentTx["step"] = 
   w.onSent?.(null);
   // viem gives the receipt of the transaction that took this one's place (a cancel in the wallet): that is not this write.
   if (replaced) throw new Error("Another transaction from your wallet took its place, so it did not run");
-  if (receipt.status !== "success") throw new Error("The transaction failed on the chain.");
+  if (receipt.status !== "success") throw new Error("The transaction failed on Base.");
   return hash;
 }
 

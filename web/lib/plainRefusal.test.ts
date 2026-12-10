@@ -35,15 +35,15 @@ describe("plain words for a guard refusal", () => {
     expect(plainInside("custom error 'Foo()'")).toBe("custom error 'Foo()'");
   });
   it("says what the contract does for the two checks that run inside the call", () => {
-    expect(plainRefusal("Oversell(stockIn=2, maxStockIn=1)")).toBe("The sale price would be under the guard's price floor, so protect cannot run now.");
+    expect(plainRefusal("Oversell(stockIn=2, maxStockIn=1)")).toBe("The pool price is outside the allowed range, so protect cannot run now.");
   });
   it("HealthStaysUnderOne names the limit that set the repay (the contract's RepayLimit order), and says the check is right after the withdraw", () => {
     const tail = "is too small: right after the stock is withdrawn your loan would be under 1.00, so Aave would refuse and protect cannot run.";
     expect(plainRefusal("HealthStaysUnderOne(limit=0, healthFactor=0.99)")).toBe(`The repay that the caller asked for ${tail}`);
     expect(plainRefusal("HealthStaysUnderOne(limit=1, healthFactor=0.98)")).toBe(`The repay that the volume budget left in this window allows ${tail}`);
     expect(plainRefusal("HealthStaysUnderOne(limit=2, healthFactor=0.97)")).toBe(`The repay that the slice cap allows ${tail}`);
-    expect(plainRefusal("HealthStaysUnderOne(limit=3, healthFactor=0.96)")).toBe(`The repay that the guard's allowance allows ${tail}`);
-    expect(plainRefusal("HealthStaysUnderOne(limit=4, healthFactor=0.95)")).toBe(`The repay that your supplied stock allows ${tail}`);
+    expect(plainRefusal("HealthStaysUnderOne(limit=3, healthFactor=0.96)")).toBe(`The repay that the guard limit allows ${tail}`);
+    expect(plainRefusal("HealthStaysUnderOne(limit=4, healthFactor=0.95)")).toBe(`The repay that your deposited stock allows ${tail}`);
     for (const other of ["HealthStaysUnderOne(limit=9, healthFactor=0.97)", "HealthStaysUnderOne()", "HealthStaysUnderOne(healthFactor=0.9)"]) {
       expect(plainRefusal(other), other).toBe(`The repay ${tail}`);
     }

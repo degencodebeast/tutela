@@ -316,6 +316,13 @@ describe("errors", () => {
     expect(reasonOf(new Error("boom\nstack"))).toBe("boom");
     expect(describeFailure(rejection)).toEqual({ kind: "rejected", text: "You rejected the request in your wallet. Nothing changed." });
     expect(describeFailure(new Error("reverted\nat x"))).toEqual({ kind: "failed", text: "The transaction failed: reverted." });
+    // A wallet that does not know the request (EIP-1193 4200, JSON-RPC -32601 or -32004), even inside a wrapper: plain words. Any other error keeps its own reason.
+    const plain = { kind: "failed", text: "The transaction failed. Your wallet does not support this action." };
+    for (const code of [4200, -32601, -32004]) {
+      expect(describeFailure(Object.assign(new Error("The Provider does not support the requested method."), { code }))).toEqual(plain);
+      expect(describeFailure(Object.assign(new Error("Request failed"), { cause: Object.assign(new Error("x"), { code }) }))).toEqual(plain);
+    }
+    expect(describeFailure(Object.assign(new Error("Internal error"), { code: -32603 }))).toEqual({ kind: "failed", text: "The transaction failed: Internal error." });
   });
 });
 
@@ -493,7 +500,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     const { wallet, live } = fakeWallet();
     live.status = "0x0";
     const err = await sendWithdraw(wallet, 5, 1n).catch((e: unknown) => e);
-    expect(describeFailure(err)).toEqual({ kind: "failed", text: "The transaction failed: The transaction failed on the chain." });
+    expect(describeFailure(err)).toEqual({ kind: "failed", text: "The transaction failed: The transaction failed on Base." });
   });
 });
 

@@ -494,7 +494,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     notice(p).onKnown("failed");
     await pass(p, 6_000);
     expect(hasNotice(p)).toBe(false);
-    expect(testId(p, "guard-message")).toBe("The transaction failed on the chain. Nothing changed.");
+    expect(testId(p, "guard-message")).toBe("The transaction failed on Base. Nothing changed.");
     expect(testId(p, "guard-word")).toBe("Guard on");
   });
   it("setup: not a failure, and a read that shows the guard on makes it known", async () => {
@@ -578,7 +578,7 @@ describe("a transaction that was sent but whose result is not known", () => {
       sendRevoke.mockImplementation(async (w: { onSent: (s: unknown) => void }) => {
         w.onSent({ hash: HASH, step: "main" });
         w.onSent(null);
-        throw new Error("The transaction failed on the chain.");
+        throw new Error("The transaction failed on Base.");
       });
       const p = await open();
       await turnOff(p);

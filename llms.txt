@@ -1,6 +1,6 @@
 # Tutela
 
-> A guard for USDC loans against tokenized stocks on Aave V4 on Base. Anyone can call protect when a loan falls under its trigger. The guard repays part of the loan and sells a capped slice of one stock above a price floor.
+> A guard for USDC loans against tokenized stocks on Aave V4 on Base. Anyone can run protect when a loan falls under its trigger. The guard repays part of the loan and sells a limited part of one stock above a minimum price.
 
 ## Start here
 

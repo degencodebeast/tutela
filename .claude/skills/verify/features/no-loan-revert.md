@@ -6,7 +6,7 @@
 
 ## How to get to it (user POV)
 
-Open `/loan/<address>` for an address with no loan on the spoke.
+Open `/loan/<address>` for an address with no stock loan on Aave.
 
 ## Driving it with Playwright
 

@@ -7,7 +7,7 @@ const sendRepay = vi.fn();
 const sendWithdraw = vi.fn();
 const sendSupply = vi.fn();
 vi.mock("@/lib/flows", () => ({
-  SENT_FAILED_TEXT: "The transaction failed on the chain. Nothing changed.",
+  SENT_FAILED_TEXT: "The transaction failed on Base. Nothing changed.",
   describeFailure: (e: unknown) => (e as { failure?: unknown }).failure ?? ((e as { code?: unknown }).code === 4001 ? { kind: "rejected", text: "rejected" } : undefined) ?? { kind: "failed", text: String(e) },
   sendRepay: (...a: unknown[]) => sendRepay(...a),
   sendSupply: (...a: unknown[]) => sendSupply(...a),
@@ -128,7 +128,7 @@ describe("MoneyPanel and the health factor after read", () => {
     const t = await send("main");
     t.notice().onKnown("failed");
     await t.panel.settle();
-    expect(t.message()).toMatchObject({ role: "alert", children: "The transaction failed on the chain. Nothing changed." });
+    expect(t.message()).toMatchObject({ role: "alert", children: "The transaction failed on Base. Nothing changed." });
     expect(t.cta().disabled).toBe(false);
   });
   it("an approval that went through late never says that the repay is done", async () => {

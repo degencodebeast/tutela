@@ -2,7 +2,7 @@
 
 Tutela is a guard for USDC loans against tokenized stocks on Aave V4 on Base.
 
-When a loan falls under its trigger, anyone can call protect. The guard repays part of the loan with a flash loan. It sells a capped slice of one chosen stock above a price floor. It puts the unsold stock back into the loan. The borrower does not need to be online.
+When a loan falls under its trigger, anyone can run protect. The guard repays part of the loan with a flash loan. It sells a limited part of one chosen stock above a minimum price. It returns the unsold stock to the loan. The borrower does not need to be online.
 
 Tutela works from a plain wallet. The borrower signs once, through Aave. The borrower can switch the guard off with one wallet call.
 

@@ -47,8 +47,8 @@ The one stock the **Guard** may withdraw and sell for a **Loan**.
 _Avoid_: Sell token, hedge asset
 
 **Allowance cap**:
-The most **Guarded stock** the **Guard** may withdraw in total, granted by the borrower through Aave.
-_Avoid_: Approval, limit, budget
+The most **Guarded stock** the **Guard** may withdraw in total, granted by the borrower through Aave. The site calls it the guard limit.
+_Avoid_: Approval, budget
 
 **Top-up**:
 One permit and one transaction that raise the **Allowance cap**.

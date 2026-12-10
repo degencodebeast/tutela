@@ -10,7 +10,7 @@ Three checks that need no setup. The first runs on the Verify page (/judge). The
 
 | Check | What to open | What you should see | About how long |
 | --- | --- | --- | --- |
-| Replay the recorded test run | Open the Verify page (/judge). Under "Replay the test run", press "Replay the test run", then press "Next step" four times. | Five steps, each with a block, a health factor and an oracle price. The label says "recorded on a copy of Base (not real money) at block 62,300,000". Step 5 shows the receipt: the amount repaid, the fee, and the health factor before and after. | about 1 minute |
+| Replay the recorded test run | Open the Verify page (/judge). Under "Replay the test run", press "Replay the test run", then press "Next step" four times. | Five steps, each with a block, a health factor and an Aave price. The label says "recorded on a copy of Base (not real money) at block 62,300,000". Step 5 shows the receipt: the amount repaid, the fee, and the health factor before and after. | about 1 minute |
 | Verified guard source | [Guard 0x4542E059B49391e515977D17F1E1E17bEcF8E493 on Basescan](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) | The Basescan page for the guard shows its source code as verified. | about 1 minute |
 | Mainnet protect receipt (builder test) | not yet | After the first mainnet protect: a successful Basescan transaction. Its label says "builder test". These rows are the builder's own test, not users. | about 30 seconds |
 

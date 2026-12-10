@@ -3,7 +3,7 @@ const FALLBACK = "Protect cannot run now.";
 const REFUSED = "The guard refused this call, so nothing changed.";
 const UNDER_ONE = "is too small: right after the stock is withdrawn your loan would be under 1.00, so Aave would refuse and protect cannot run.";
 /** What set the repay, by the contract's RepayLimit code (its enum order). */
-const REPAY_LIMITS = ["the caller asked for", "the volume budget left in this window allows", "the slice cap allows", "the guard's allowance allows", "your supplied stock allows"];
+const REPAY_LIMITS = ["the caller asked for", "the volume budget left in this window allows", "the slice cap allows", "the guard limit allows", "your deposited stock allows"];
 
 /**
  * What a refusal of the guard says in plain words, one entry for every error of the guard's ABI (a test reads the ABI and fails on an
@@ -24,7 +24,7 @@ export const REFUSAL_WORDS: Record<string, string> = {
   FeedTooOld: "The price of this stock is too old, so protect cannot run now.",
   UnknownReserve: "This is not a stock the guard supports.",
   NotAStock: "This is not a stock the guard supports.",
-  Oversell: "The sale price would be under the guard's price floor, so protect cannot run now.",
+  Oversell: "The pool price is outside the allowed range, so protect cannot run now.",
   SaleShort: "The sale would raise too little, so protect cannot run now.",
   FeeAtCeiling: "The pool fee for this stock is too high, so protect cannot run now.",
   WrongPool: "The pool for this stock is not the one the guard expects, so protect cannot run.",

@@ -41,7 +41,7 @@ Source: [contracts/src/TutelaGuard.sol](https://github.com/degencodebeast/tutela
 - The stock tokens are Coinbase B20 tokens. The issuer can pause transfers, block an address, mint, and change the share multiplier, with no timelock. If they pause or block the guard or the pool, protect reverts and the loan does not change.
 - Circle can pause USDC and block addresses. If USDC blocks the fee address, protect stops until the owner sets the fee to zero for good.
 - Dividends and splits change the multiplier, not the balance. The price feed and the multiplier must move together. Tutela cannot check this.
-- The site blocks visitors in the United States and its territories and in OFAC-sanctioned countries. The block covers the site, not the chain. A VPN gets around it.
+- The site blocks visitors in the United States and its territories and in OFAC-sanctioned countries. The block covers the site, not Base. A VPN gets around it.
 
 ## Owner powers
 

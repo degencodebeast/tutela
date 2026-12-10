@@ -28,7 +28,7 @@
         "Replay on a copy of Base. This is the Loan health page. It shows the liquidation price first.",
         "Tutela acts while you are not watching, on any market day.",
         "All 47 Base liquidations from 2026-09-25 to 2026-11-20 fell on weekdays. None fell on a Saturday or a Sunday.",
-        "The weekend line shows the margin if stock prices pause over the weekend. It is an estimate from stock futures, not a stock trade."
+        "The weekend line shows an estimated health factor if stock prices pause over the weekend. It is an estimate from stock futures, not a stock trade."
       ],
       "numbers": []
     },
@@ -41,7 +41,7 @@
       "recorded": [],
       "spoken": [
         "Replay on a copy of Base. The owner turns the guard on with two signatures and one transaction.",
-        "A real loan on Base mainnet was liquidated on 2026-11-20. It lost 66.54 USD more in stock than the 1344.44 USDC of debt repaid.",
+        "A real loan on Base was liquidated on 2026-11-20. It lost 66.54 USD more in stock than the 1344.44 USDC of debt repaid.",
         "Replay estimate, not a promise: a guard would have cost about 4.29 USD."
       ],
       "numbers": []
@@ -65,7 +65,7 @@
       ],
       "spoken": [
         "Replay on a copy of Base. The stock falls 15%. The health factor goes from 1.30 to 1.10, under the 1.15 trigger.",
-        "The guard protects. It repays 220.596541 USDC and sells 1.734824 NVDAc. The caller earns a tip of 0.220596 USDC.",
+        "The guard protects. It repays 220.596541 USDC and sells 1.734824 NVDAc. Whoever runs protect earns a tip of 0.220596 USDC.",
         "The health factor goes from 1.10 to 1.25. The receipt shows each number.",
         "The stock falls 15% again. With the guard the health factor is 1.06. The loan is not liquidated."
       ],
@@ -251,7 +251,7 @@
       "startSeconds": 115,
       "recorded": [],
       "spoken": [
-        "Replay on a copy of Base. The borrow screen stops at a health factor of 1.4 and shows the cost box.",
+        "Replay on a copy of Base. The borrow screen stops at a health factor of 1.4, a limit of this site, and shows the cost box.",
         "A borrow past the limit is refused, and the page says why."
       ],
       "numbers": []
@@ -270,7 +270,7 @@
         }
       ],
       "spoken": [
-        "Replay on a copy of Base. A stranger with no rights calls protect and earns a tip of 0.187525 USDC.",
+        "Replay on a copy of Base. A stranger with no rights runs protect and earns a tip of 0.187525 USDC.",
         "Then the owner turns the guard off. A further protect is refused, because the rule is off."
       ],
       "numbers": [
@@ -301,7 +301,7 @@
       "recorded": [],
       "pending": "Fill the spoken line and the transaction after the first real mainnet protect. Until then this beat shows no number.",
       "spoken": [
-        "This is the real protect receipt on Basescan. It is a builder test on mainnet."
+        "This is the real protect receipt on Basescan. It is a builder test on Base."
       ],
       "numbers": []
     },
@@ -314,7 +314,7 @@
       "recorded": [],
       "pending": "Fill after the builder repays and withdraws on mainnet. Until then this beat shows no number.",
       "spoken": [
-        "Last, the builder repays the rest and withdraws the stock on mainnet."
+        "Last, the builder repays the rest and withdraws the stock on Base."
       ],
       "numbers": []
     },

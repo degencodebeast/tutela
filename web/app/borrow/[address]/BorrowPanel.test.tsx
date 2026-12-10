@@ -9,7 +9,7 @@ vi.mock("../../WalletConnection", () => ({ useWalletConnection: () => ({ wallet:
 vi.mock("../../loan/[address]/GuardPanel", () => ({ GuardPanel: () => null }));
 const sendBorrow = vi.fn();
 vi.mock("@/lib/flows", () => ({
-  SENT_FAILED_TEXT: "The transaction failed on the chain. Nothing changed.",
+  SENT_FAILED_TEXT: "The transaction failed on Base. Nothing changed.",
   describeFailure: (e: unknown) => (e as { failure?: unknown }).failure ?? { kind: "failed", text: String(e) },
   sendBorrow: (...a: unknown[]) => sendBorrow(...a),
   sendDeposit: vi.fn(),

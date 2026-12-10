@@ -2,11 +2,11 @@
 
 A guard for USDC loans against tokenized stocks on Aave V4 on Base.
 
-When a loan falls under its trigger, anyone can call protect. The guard repays part of the loan with a flash loan, sells a capped slice of one chosen stock above a price floor, and puts the unsold stock back into the loan. The borrower does not need to be online.
+When a loan falls under its trigger, anyone can run protect. The guard repays part of the loan with a flash loan, sells a limited part of one chosen stock above a minimum price, and returns the unsold stock to the loan. The borrower does not need to be online.
 
 On Aave V4's stock market on Base, no loan automation we found works from a plain wallet: the main tool we found needs its own smart wallet there. Tutela works from a plain wallet. The borrower signs once, through Aave, and can switch the guard off with one wallet call.
 
-**A real case.** On 2026-11-20 at 13:22 UTC, a loan on the Aave stock market on Base was liquidated. It held AAPLc. A liquidator repaid 1,344.44 USDC of its debt. The loan lost stock worth about 66.54 USD more than that debt, a bonus of 4.95%. In our replay of past prices, the loan was already under a 1.15 trigger at least one day before. This loan did not use Tutela. Replay estimate: a Tutela guard would have cost about 4.29 USD, and at most 37.23 USD in the worst case the price floor allows. It is an estimate, not a promise. [See the liquidation on Basescan](https://basescan.org/tx/0xd021272e0dc66329c612ba8d0de7ef5ae77c60a8df0ce625302341d23a2a1058).
+**A real case.** On 2026-11-20 at 13:22 UTC, a loan on the Aave stock market on Base was liquidated. It held AAPLc. A liquidator repaid 1,344.44 USDC of its debt. The loan lost stock worth about 66.54 USD more than that debt, a bonus of 4.95%. In our replay of past prices, the loan was already under a 1.15 trigger at least one day before. This loan did not use Tutela. Replay estimate: a Tutela guard would have cost about 4.29 USD, and at most 37.23 USD in the worst case the minimum sale price allows. It is an estimate, not a promise. [See the liquidation on Basescan](https://basescan.org/tx/0xd021272e0dc66329c612ba8d0de7ef5ae77c60a8df0ce625302341d23a2a1058).
 
 <!-- TODO (mainnet): add the two liquidation counts to the line above after a fresh recount. -->
 
@@ -147,7 +147,7 @@ Each limit is stated on the page too.
 
 - Protect below health factor 1 is a race with liquidators. It works only if the repay, then the withdraw, leaves the health factor at or above 1: a loan at 0.97 is rescued when sized to 1.02 and refused when sized to 0.995 ([FORK_FACTS.md](FORK_FACTS.md), Aave section, line 16; stand-in token).
 - By my count, the guard could have acted in 31 of 47 past liquidations. In 16 it could not: 7 had no pool or too thin a pool, 6 fell below the floor in one move, and 3 came from the borrower's own action seconds earlier. If its capped slice cannot bring the loan back above health factor 1.0, the guard says "cannot act". It never sells below your floor to try. See [Replay of past liquidations](#replay-of-past-liquidations).
-- When the guard says "cannot act" for a loan under 1.0, the banner names the limit that binds and what you can do: the allowance, so top it up; the guarded stock supplied, so supply more; or the slice cap, which you cannot change (only the guard's owner can, with `lowerSliceCap`), so repay part of the loan. When the caller's amount or the volume budget left in the window binds, the banner says that the guard waits and tries again.
+- When the guard says "cannot act" for a loan under 1.0, the banner names the limit that binds and what you can do: the guard limit, so raise it; the guarded stock deposited, so deposit more; or the slice cap, which you cannot change (only the guard's owner can, with `lowerSliceCap`), so repay part of the loan. When the caller's amount or the volume budget left in the window binds, the banner says that the guard waits and tries again.
 - A loan with less than one minimum slice of the guarded stock (5 USDC of repay) is treated as guard off: protect refuses `RepayBelowMinimum`.
 - Thin pool: the guard may fail to sell, and it alerts.
 - The band ceiling is the largest loss a sandwich can take on one slice, because an attacker can raise a dynamic pool fee and so widen the band to the ceiling. That is 2.5% of the slice sold, on an open market. A large loan sold in N slices can lose up to the band ceiling on each slice.
