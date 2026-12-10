@@ -105,6 +105,7 @@ func main() {
 			node, err := dialLogNode(ctx, url)
 			if err != nil {
 				log.Printf("log index: the %s node is not used: %v", name, err)
+				logNodes = append(logNodes, deadNode{}) // keeps the names by place in the list
 				continue
 			}
 			logNodes = append(logNodes, newCheckedNode(node, ethclient.NewClient(client)))

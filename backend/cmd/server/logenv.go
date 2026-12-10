@@ -122,3 +122,13 @@ func logPoll() (time.Duration, error) {
 	}
 	return d, nil
 }
+
+// deadNode stands in for a log node that could not be dialled, so the names "log 1", "log 2" stay by place in the list. It always fails.
+type deadNode struct{}
+
+func (deadNode) BlockNumber(context.Context) (uint64, error) {
+	return 0, errors.New("log node not dialled")
+}
+func (deadNode) FilterLogs(context.Context, ethereum.FilterQuery) ([]types.Log, error) {
+	return nil, errors.New("log node not dialled")
+}

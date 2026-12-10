@@ -120,6 +120,12 @@ type nodeState struct {
 
 const goodQueriesToGrow = 10
 
+// tinyBelow: a range is called tiny only under this many blocks, so a node with a true limit of thousands of blocks is never skipped.
+const tinyBelow = 100
+
+// slowBehind: a pass cut by its budget that is more than this many blocks behind and read fewer than this many counts as a failure of the node.
+const slowBehind = 10_000
+
 func (ns *nodeState) shrink() { ns.cur = max(1, ns.cur/2); ns.good = 0 }
 
 func (ns *nodeState) succeeded() {
@@ -272,7 +278,7 @@ func (i *Index) Pending(key common.Hash) int {
 
 // Run keeps the index current until ctx ends. Pass it a context of its own (the process's), never a request's.
 func (i *Index) Run(ctx context.Context) {
-	i.Probe(ctx)
+	go i.Probe(ctx)
 	failures := 0
 	for {
 		wait := i.cfg.Poll
@@ -299,23 +305,22 @@ func (i *Index) Run(ctx context.Context) {
 	}
 }
 
-// Probe sends one query at the configured range to each node and logs one line for a node that refuses it. It never stops the
-// process: the range of a refusing node shrinks later, as it is learned.
+// Probe sends one query at the configured range to each node, each request cut at QueryTimeout, and logs one line for a node that refuses
+// it. It never stops the process and takes no lock: Run starts it in the background, so a hung node never delays the start.
 func (i *Index) Probe(ctx context.Context) {
-	i.syncMu.Lock()
-	defer i.syncMu.Unlock()
 	for _, ns := range i.nodes {
-		head, err := ns.n.BlockNumber(ctx)
+		head, err := i.blockNumber(ctx, ns.n)
 		if err != nil || head < i.cfg.From {
 			continue
 		}
-		to := head
-		from := max(i.cfg.From, to-min(to, ns.cur-1))
-		_, err = ns.n.FilterLogs(ctx, query(i.cfg, from, to))
+		from := max(i.cfg.From, head-min(head, i.cfg.Range-1))
+		qctx, cancel := context.WithTimeout(ctx, i.cfg.QueryTimeout)
+		_, err = ns.n.FilterLogs(qctx, query(i.cfg, from, head))
+		cancel()
 		switch kindOf(err) {
 		case kindNone:
 		case kindRange:
-			i.cfg.Logf("log index: the %s node cannot serve a range of %d blocks", ns.name, ns.cur)
+			i.cfg.Logf("log index: the %s node cannot serve a range of %d blocks", ns.name, i.cfg.Range)
 		default:
 			i.cfg.Logf("log index: the %s node probe failed: %v", ns.name, failure(err))
 		}
@@ -329,6 +334,7 @@ func (i *Index) Sync(ctx context.Context) error {
 	defer i.syncMu.Unlock()
 	defer i.confirmStep(ctx)
 	var err error
+	var failed string // the first log node that failed this pass, for one log line when a later node answers
 	for k, ns := range i.nodes {
 		if ns.tiny {
 			if i.cfg.Now().Before(ns.skipUntil) {
@@ -341,7 +347,13 @@ func (i *Index) Sync(ctx context.Context) error {
 			continue
 		}
 		if err = i.syncOn(ctx, ns); err == nil {
+			if failed != "" {
+				i.cfg.Logf("log index: %s, so the %s node answered", failed, ns.name)
+			}
 			return nil
+		}
+		if k < len(i.nodes)-1 && failed == "" {
+			failed = fmt.Sprintf("the %s node failed (%v)", ns.name, err)
 		}
 		if ctx.Err() != nil {
 			break
@@ -387,10 +399,14 @@ func (i *Index) syncOn(ctx context.Context, ns *nodeState) error {
 	from := i.next - min(i.cfg.Overlap, i.next-i.cfg.From)
 	i.mu.Unlock()
 
-	started, queries := i.cfg.Now(), 0
+	started, queries, cut := i.cfg.Now(), 0, false
+	i.mu.RLock()
+	startNext := i.next
+	i.mu.RUnlock()
 	for from < end {
 		if queries >= i.cfg.MaxQueries || i.cfg.Now().Sub(started) > i.cfg.PassBudget {
-			break // the next pass goes on from the cursor
+			cut = true // the next pass goes on from the cursor
+			break
 		}
 		queries++
 		to := min(from+ns.cur-1, end-1)
@@ -402,7 +418,7 @@ func (i *Index) syncOn(ctx context.Context, ns *nodeState) error {
 			// the range unchanged. None is "no events", and none moves the cursor.
 			if kindOf(err) == kindRange && ns.cur > 1 {
 				ns.shrink()
-				if (end-from)/ns.cur >= i.cfg.TinyQueries {
+				if ns.cur < tinyBelow && (end-from)/ns.cur >= i.cfg.TinyQueries {
 					ns.tiny, ns.skipUntil = true, i.cfg.Now().Add(i.cfg.TinyCooldown)
 					return fmt.Errorf("the %s node refused the range and would need over %d queries now: skipped for a while", ns.name, i.cfg.TinyQueries)
 				}
@@ -420,6 +436,15 @@ func (i *Index) syncOn(ctx context.Context, ns *nodeState) error {
 		ns.succeeded()
 		i.commit(from, to, logs)
 		from = to + 1
+	}
+	if cut {
+		i.mu.RLock()
+		progressed, behind := i.next-startNext, mainHead+1-i.next
+		i.mu.RUnlock()
+		if behind > slowBehind && progressed < slowBehind {
+			// Cut by its budget, far behind and gaining nothing on the head: this node fails, the next one is tried.
+			return fmt.Errorf("the %s node is too slow to catch up (%d blocks in one pass, %d behind)", ns.name, progressed, behind)
+		}
 	}
 	i.mu.Lock()
 	// Complete means close to the MAIN node's head, whichever node answered.

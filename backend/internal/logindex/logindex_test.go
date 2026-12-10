@@ -638,3 +638,111 @@ func TestSync_aTinyRangeSkipExpires_andTheFullRangeIsTriedAgain(t *testing.T) {
 		t.Fatalf("the first query after the skip is %v, want the full range", last)
 	}
 }
+
+// slowNode advances a test clock by cost on every log query, and refuses ranges over maxRange.
+type slowNode struct {
+	fakeNode
+	clock    *clock
+	cost     time.Duration
+	hangLogs bool
+}
+
+func (n *slowNode) FilterLogs(ctx context.Context, q ethereum.FilterQuery) ([]types.Log, error) {
+	if n.hangLogs {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	n.clock.now = n.clock.now.Add(n.cost)
+	return n.fakeNode.FilterLogs(ctx, q)
+}
+
+// M6: a node with a true 5,000-block limit, restarted days after the deploy, fills. It is never called "tiny".
+func TestSync_aNodeWithAFiveThousandBlockLimitFillsSixDaysOfBlocks(t *testing.T) {
+	node := &fakeNode{head: deploy + 6*432_000, maxRange: 5_000}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	for pass := 0; !idx.Status().Complete; pass++ {
+		if pass > 20 {
+			t.Fatal("never filled")
+		}
+		if err := idx.Sync(context.Background()); err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+	}
+}
+
+// The code -32701 alone (no words) is a range refusal.
+func TestSync_code32701AloneShrinksTheRange(t *testing.T) {
+	node := &fakeNode{head: deploy + 30_000, logErr: rpcErr{-32701, "x"}}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	_ = idx.Sync(context.Background())
+	sp := node.spans()
+	if len(sp) < 2 || sp[1][1]-sp[1][0]+1 != 5_000 {
+		t.Fatalf("spans %v, want the second query at half the range", sp)
+	}
+}
+
+// The main node (the last) is exempt from the cool-down: it is asked again at once.
+func TestSync_theMainNodeIsExemptFromTheCooldown(t *testing.T) {
+	mainNode := &fakeNode{head: deploy + 10, headErr: errors.New("down")}
+	idx := newIndex(t, []logindex.Node{mainNode}, func(c *logindex.Config) { c.Cooldown = time.Hour })
+	for k := 0; k < 3; k++ {
+		_ = idx.Sync(context.Background())
+	}
+	mainNode.mu.Lock()
+	defer mainNode.mu.Unlock()
+	if mainNode.blockCall < 3 {
+		t.Fatalf("main was asked %d times in 3 passes", mainNode.blockCall)
+	}
+}
+
+// One hung log request (the head answers) is cut at the query timeout.
+func TestSync_aHungLogQueryIsCutAtTheQueryTimeout(t *testing.T) {
+	c := &clock{time.Unix(1_000_000, 0)}
+	node := &slowNode{fakeNode: fakeNode{head: deploy + 100}, clock: c, hangLogs: true}
+	idx := newIndex(t, []logindex.Node{node}, func(cfg *logindex.Config) { cfg.QueryTimeout = 30 * time.Millisecond })
+	started := time.Now()
+	if err := idx.Sync(context.Background()); err == nil {
+		t.Fatal("want an error")
+	}
+	if time.Since(started) > 2*time.Second {
+		t.Fatal("the hung log query held the pass")
+	}
+}
+
+// The pass budget: a pass stops when its time is used, and goes on from the cursor next time.
+func TestSync_thePassBudgetStopsAPass(t *testing.T) {
+	c := &clock{time.Unix(1_000_000, 0)}
+	node := &slowNode{fakeNode: fakeNode{head: deploy + 100_000}, clock: c, cost: 4 * time.Second}
+	idx := newIndex(t, []logindex.Node{node}, func(cfg *logindex.Config) { cfg.Now = c.Now; cfg.PassBudget = 10 * time.Second; cfg.Range = 1_000 })
+	_ = idx.Sync(context.Background())
+	if n := len(node.spans()); n > 4 || n < 2 {
+		t.Fatalf("%d queries in a 10 s budget at 4 s each", n)
+	}
+	if idx.Status().Next == deploy {
+		t.Fatal("no progress")
+	}
+}
+
+// M8: a slow first node that is cut by its budget, far behind and gaining nothing, counts as a failure: the next node is tried, with one log line.
+func TestSync_aSlowNodeFarBehindFailsOverToTheNextNode_withOneLogLine(t *testing.T) {
+	c := &clock{time.Unix(1_000_000, 0)}
+	slow := &slowNode{fakeNode: fakeNode{head: deploy + 50_000}, clock: c, cost: 4 * time.Second}
+	fast := &fakeNode{head: deploy + 50_000, logs: []types.Log{logAt(deploy+49_000, 0, 1)}}
+	var lines []string
+	idx := newIndex(t, []logindex.Node{slow, fast}, func(cfg *logindex.Config) {
+		cfg.Now = c.Now
+		cfg.PassBudget = 10 * time.Second
+		cfg.Range = 1_000
+		cfg.Cooldown = time.Hour
+		cfg.Logf = func(f string, a ...any) { lines = append(lines, fmt.Sprintf(f, a...)) }
+	})
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !idx.Status().Complete || len(idx.For(borrowerA)) != 1 {
+		t.Fatalf("the fast node did not finish the fill: %+v", idx.Status())
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "log") {
+		t.Fatalf("log lines %q, want exactly one about the node that failed", lines)
+	}
+}
