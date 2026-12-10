@@ -1,7 +1,7 @@
 import { footerLinks, US_LINE } from "@/lib/landing";
 import { ThemeButton } from "./ThemeButton";
 
-/** The start page header from the design: the name, the three page anchors, the theme button and Open app; on a phone a Menu. */
+/** The start page header from the design: the name, How it works, Check a loan, the Verify page, the theme button and Open app (Your loan); on a phone a Menu. */
 export function LandingHeader() {
   return (
     <header className="tl-wrap tl-head">
@@ -11,11 +11,11 @@ export function LandingHeader() {
       <nav className="tl-nav" aria-label="Main">
         <a href="#how">How it works</a>
         <a href="#check">Check a loan</a>
-        <a href="#verify">Verify</a>
+        <a href="/judge">Verify</a>
       </nav>
       <div className="tl-headR">
         <ThemeButton />
-        <a className="tl-btn2s" href="/health">
+        <a className="tl-btn2s" href="/loan">
           Open app
         </a>
         <details className="tl-menu">
@@ -23,7 +23,7 @@ export function LandingHeader() {
           <div className="tl-menuP">
             <a href="#how">How it works</a>
             <a href="#check">Check a loan</a>
-            <a href="#verify">Verify</a>
+            <a href="/judge">Verify</a>
             <ThemeButton />
           </div>
         </details>

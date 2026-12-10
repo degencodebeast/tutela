@@ -104,10 +104,33 @@ describe("start page links", () => {
     expect(html).not.toMatch(/>GitHub</);
     expect(hrefs).toContain("https://x.com/use_tutela");
     expect(hrefs).toContain("/terms");
-    expect(hrefs).toContain("/health");
+    expect(hrefs).toContain("/loan");
     expect(hrefs).toContain("/judge#drill");
     expect(hrefs).toContain("/judge?drill=receipt#drill");
-    for (const anchor of ["#how", "#check", "#verify"]) expect(hrefs).toContain(anchor);
+    for (const anchor of ["#how", "#check"]) expect(hrefs).toContain(anchor);
+  });
+  it("each link goes where its words say, every time it shows", async () => {
+    const html = await page();
+    const byText = new Map<string, string[]>();
+    for (const m of html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)) {
+      const words = (m[2] ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+      byText.set(words, [...(byText.get(words) ?? []), m[1] ?? ""]);
+    }
+    const expected: Record<string, string[]> = {
+      Tutela: ["/"],
+      "Open app": ["/loan"],
+      "Set up a guard": ["/loan"],
+      Verify: ["/judge", "/judge"],
+      "Check a loan": ["#check", "#check", "#check"],
+      "How it works": ["#how", "#how"],
+      "See a full receipt": ["/judge?drill=receipt#drill"],
+      "Replay it on the Verify page": ["/judge#drill"],
+      Terms: ["/terms"],
+      X: ["https://x.com/use_tutela"],
+    };
+    for (const [words, hrefs] of Object.entries(expected)) expect(byText.get(words), words).toEqual(hrefs);
+    // The Verify section keeps its own anchor.
+    expect(html).toContain('id="verify"');
   });
   it("Set up a guard opens Your loan, and Check a loan stays on the address box", async () => {
     const html = await page();
@@ -191,7 +214,7 @@ describe("header and footer", () => {
     const html = await page();
     const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
     for (const l of ["How it works", "Check a loan", "Verify"]) expect(header).toContain(`>${l}<`);
-    expect(header).toMatch(/href="\/health"[^>]*>Open app</);
+    expect(header).toMatch(/href="\/loan"[^>]*>Open app</);
     // One in the row, and the same button inside the phone Menu (CSS shows one of the two).
     expect([...header.matchAll(/data-testid="theme-button"/g)]).toHaveLength(2);
     expect(header).toContain("Switch to dark mode");

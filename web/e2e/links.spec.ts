@@ -55,6 +55,43 @@ test("Set up a guard on the start page opens Your loan", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Connect your wallet to see your loan" })).toBeVisible();
 });
 
+test("start page: each link goes where its words say", async ({ page }) => {
+  await page.goto("/");
+  const head = page.getByRole("banner");
+  const main = page.getByRole("main");
+  const foot = page.getByRole("contentinfo");
+  const nav = head.getByRole("navigation", { name: "Main" });
+  const href = (scope: typeof main, name: string) => scope.getByRole("link", { name, exact: true });
+  await expect(head.getByRole("link", { name: "Tutela, home" })).toHaveAttribute("href", "/");
+  await expect(href(nav, "How it works")).toHaveAttribute("href", "#how");
+  await expect(href(nav, "Check a loan")).toHaveAttribute("href", "#check");
+  await expect(href(nav, "Verify")).toHaveAttribute("href", "/judge");
+  await expect(href(head, "Open app")).toHaveAttribute("href", "/loan");
+  await expect(href(main, "Check a loan")).toHaveAttribute("href", "#check");
+  await expect(href(main, "Set up a guard")).toHaveAttribute("href", "/loan");
+  await expect(href(main, "See a full receipt")).toHaveAttribute("href", "/judge?drill=receipt#drill");
+  await expect(href(main, "Replay it on the Verify page")).toHaveAttribute("href", "/judge#drill");
+  // The replay runs on the start page itself: a button, not a link.
+  await expect(main.getByRole("button", { name: "Replay the test run" })).toBeVisible();
+  // Read the contract shows only on a mainnet config with a deployed guard (the unit test checks its Basescan #code link).
+  await expect(href(main, "Read the contract")).toHaveCount(0);
+  await expect(main.locator("#verify")).toHaveCount(1);
+  await expect(href(foot, "Terms")).toHaveAttribute("href", "/terms");
+  await expect(href(foot, "X")).toHaveAttribute("href", "https://x.com/use_tutela");
+
+  await href(head, "Open app").click();
+  await expect(page).toHaveURL(/\/loan$/);
+  await expect(page.getByRole("heading", { name: "Connect your wallet to see your loan" })).toBeVisible();
+  await page.goto("/");
+  await href(nav, "Verify").click();
+  await expect(page).toHaveURL(/\/judge$/);
+});
+
+test("the Verify page: Open the contract on Basescan goes to the guard's code", async ({ page }) => {
+  await page.goto("/judge");
+  await expect(page.getByRole("link", { name: "Open the contract on Basescan" })).toHaveAttribute("href", /^https:\/\/basescan\.org\/address\/0x[0-9a-fA-F]{40}#code$/);
+});
+
 test("the page nav: Your loan, Borrow, Verify, Loan health, and Loan health opens /health", async ({ page }) => {
   await page.goto("/health");
   const nav = page.getByRole("navigation", { name: "Pages" });
