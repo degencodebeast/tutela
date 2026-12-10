@@ -48,7 +48,7 @@
 .t-nav a:focus { outline-offset: -3px; }
 
 .t-main { max-width: 1328px; margin: 0 auto; padding: 20px var(--pad) 48px; }
-.t-find { display: grid; gap: 8px; max-width: 720px; }
+.t-find { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 720px; }
 .t-find label { font-size: 14px; font-weight: 700; }
 .t-find .row { display: flex; gap: 8px; }
 .t-find input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border: 2px solid var(--edge); border-radius: 10px; background: var(--well); color: var(--ink); font-family: "Overpass Mono", ui-monospace, monospace; font-size: 16px; }
@@ -157,7 +157,8 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-chips li.done { border: 2px solid var(--edge2); background: var(--tagBg); color: var(--tagInk); }
 .t-chips li.now { border: 2px solid var(--ink); background: var(--well); color: var(--ink); box-shadow: 0 3px 0 var(--shadow); }
 .t-cta-btn { height: 54px; padding: 0 26px; border: 2px solid var(--edge2); background: var(--tagBg); color: var(--tagInk); border-radius: 12px; font: inherit; font-size: 17px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); }
-.t-cta-btn:disabled, .t-key:disabled { background: var(--stopped); color: var(--stoppedInk); border-color: var(--stopped); box-shadow: none; cursor: not-allowed; }
+.t-cta-btn:disabled, .t-key:disabled { background: transparent; color: var(--ink2); border: 2px dashed var(--ink2); box-shadow: none; cursor: not-allowed; }
+.t-fork { margin: 12px 0 0; padding: 8px 12px; background: var(--panel); color: var(--ink); border: 2px solid var(--edge); border-radius: 8px; font-size: 14px; font-weight: 700; }
 .t-key { height: 46px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); }
 .t-key.dark { background: var(--tagBg); color: var(--tagInk); border-color: var(--edge2); }
 .t-key.plain { box-shadow: none; }

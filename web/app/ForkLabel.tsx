@@ -5,7 +5,7 @@ export async function ForkLabel() {
   const config = await readSharedConfig();
   if (config.mode !== "fork") return null;
   return (
-    <p role="note" style={{ background: "#fff3cd", color: "#5c4400", padding: "0.5rem 0.75rem", borderRadius: 4 }}>
+    <p role="note" className="t-fork">
       {config.forkLabel}
     </p>
   );
