@@ -107,11 +107,11 @@ describe("Owner powers", () => {
 
 describe("the README line on what the banner names under 1.0", () => {
   const line = readme.split("\n").find((l) => l.includes('When the guard says "cannot act" for a loan under 1.0')) ?? "";
-  it("never says the borrower can change the slice cap: the deploy sets it and only the owner can lower it", () => {
+  it("says the borrower cannot change the slice cap (only the owner can, with lowerSliceCap) and gives the banner's advice", () => {
     expect(line).not.toBe("");
-    expect(guard).toContain("_sliceCaps = sliceCaps_;");
-    expect(line).not.toMatch(/where you can change it/);
-    expect(line).toContain("the slice cap (set at deploy; only the owner can lower it), so repay part of the loan");
+    expect(guard).toContain("function lowerSliceCap(uint256 reserveId, uint256 newCap) external onlyOwner");
+    expect(line).not.toMatch(/where you can change it|set at deploy/);
+    expect(line).toContain("the slice cap, which you cannot change (only the guard's owner can, with `lowerSliceCap`), so repay part of the loan");
   });
   it("names the borrower's own fix for the allowance and the stock supplied, as the banner does", () => {
     expect(line).toContain("the allowance, so top it up");
