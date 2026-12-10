@@ -391,7 +391,8 @@ func TestSeam2_rpcDown_alert_noHeartbeat_andLowGasAlert(t *testing.T) {
 func settingsNoBeat() keeper.Settings {
 	s := keeper.DefaultSettings()
 	s.HeartbeatEvery = 0
-	s.WaitBlocks, s.DropAfter = 10, 0 // see keepertest.NewWith: the scenarios mine a few blocks by hand
+	s.RuleOffLooks, s.RuleOffAfter = 1, 0 // a rule that reads off moves the loan to idle at the first look
+	s.WaitBlocks, s.DropAfter = 10, 0     // see keepertest.NewWith: the scenarios mine a few blocks by hand
 	return s
 }
 
@@ -826,6 +827,7 @@ func TestSeam2_realInCooldownRevert_throughTheKeeper_isAWaitNeverAFailure(t *tes
 	set := keeper.DefaultSettings()
 	set.HeartbeatEvery = 0
 	set.WaitBlocks, set.DropAfter = 10, 0
+	set.RuleOffLooks, set.RuleOffAfter = 1, 0
 	logs := &keepertest.Log{}
 	k := keeper.New(staleBudget{e.rig.Chain}, set, nil, nil, logs.Printf)
 	nonce := e.nonce(t)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"strings"
 	"testing"
 	"time"
 
@@ -100,7 +99,7 @@ func TestLogNode_afterATimeout_isSkippedDuringACoolDown_andOneAlertSaysItIsDown(
 	}
 	n := 0
 	for _, a := range al.got {
-		if a.Kind == AlertLogsDown && strings.Contains(a.Text, "log node") {
+		if a.Kind == AlertLogNodeDown {
 			n++
 		}
 	}

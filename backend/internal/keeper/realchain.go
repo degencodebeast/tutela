@@ -211,16 +211,18 @@ func (c *RealChain) CheckLogRange(ctx context.Context, rng uint64, logf func(str
 	}
 	ctx, stop := context.WithTimeout(ctx, bound) // the whole check, so the first cycle never waits long
 	defer stop()
-	for _, n := range nodes {
-		cctx, cancel := context.WithTimeout(ctx, c.opTimeout)
+	for i, n := range nodes {
+		// Each node gets an equal share of what is left, so a hung node never leaves the next one unchecked.
+		dl, _ := ctx.Deadline()
+		cctx, cancel := context.WithTimeout(ctx, min(c.opTimeout, time.Until(dl)/time.Duration(len(nodes)-i)))
 		e := ethclient.NewClient(n.cl)
 		if strings.HasPrefix(n.role, "log") { // a log node on another chain must not count as a working one
 			id, idErr := e.ChainID(cctx)
 			switch {
 			case idErr != nil:
-				logf("log range check: the log node did not answer the chain check: %v", rpcerr.Safe(idErr))
+				logf("log range check: the %s node did not answer the chain check: %v", n.role, rpcerr.Safe(idErr))
 			case id.Cmp(c.chainID) != 0:
-				logf("log range check: the log node is on another chain (%s, not %s); it is not used", id, c.chainID)
+				logf("log range check: the %s node is on another chain (%s, not %s); it is not used", n.role, id, c.chainID)
 				c.dropLogClient(n.cl)
 				cancel()
 				continue

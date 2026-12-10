@@ -128,6 +128,7 @@ type Keeper struct {
 	moved         map[common.Address]time.Time // when the last "moved to idle" line was logged for a loan
 	alertAt       map[string]time.Time         // when an alert of a limited kind was last sent
 	logNodeAlert  bool
+	scanLong      bool // the scan has failed or lagged long enough to count as failing: no heartbeat (whether or not an alert went out)
 	scanning      bool // a scan was cut by the time budget and resumes where it stopped (no overlap)
 	behindSince   time.Time
 	scanFailing   bool // the last scan failed: one log line and one alert for the episode
@@ -245,7 +246,7 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	}
 	k.protectLoans(ctx, head, loans)
 	// The idle borrowers are read apart, after the watched loans are handled: a failure here never touches a watched loan.
-	promoted, idleErr := k.readIdle(ctx, head)
+	promoted, idleRead, idleErr := k.readIdle(ctx, head)
 	if len(promoted) > 0 && !k.busy() {
 		k.protectLoans(ctx, head, promoted) // a loan that reads active is handled in this cycle too, when no protect is in flight
 	}
@@ -254,7 +255,7 @@ func (k *Keeper) Tick(ctx context.Context) error {
 			return k.readFailed(ctx, "idle loans", idleErr) // nothing watched and the read fails: a failed cycle, never a quiet nil
 		}
 		k.idleFailed(ctx, idleErr)
-	} else if !k.idleFailSince.IsZero() {
+	} else if idleRead && !k.idleFailSince.IsZero() { // only a successful idle read ends the episode
 		k.idleFailSince, k.idleFailAlert = time.Time{}, false
 		k.logf("the idle loans are readable again")
 	}
@@ -334,7 +335,7 @@ func (k *Keeper) healthy(ctx context.Context) {
 			k.lowGas = false
 		}
 	}
-	if k.heartbeat != nil && k.scanDone && !k.scanAlerted && !k.idleFull && (k.lastBeat.IsZero() || k.now().Sub(k.lastBeat) >= k.set.HeartbeatEvery) {
+	if k.heartbeat != nil && k.scanDone && !k.scanLong && !k.idleFull && (k.lastBeat.IsZero() || k.now().Sub(k.lastBeat) >= k.set.HeartbeatEvery) {
 		if err := k.heartbeat.Beat(ctx); err != nil {
 			k.logf("heartbeat failed: %v", err)
 		} else {
@@ -344,22 +345,25 @@ func (k *Keeper) healthy(ctx context.Context) {
 }
 
 // limitedAlerts are the kinds that may flap: at most one of each in 10 minutes.
-var limitedAlerts = map[string]bool{AlertLogsDown: true, AlertLogsUp: true, AlertIdleDown: true, AlertIdleFull: true}
+var limitedAlerts = map[string]bool{AlertLogsDown: true, AlertLogsUp: true, AlertLogNodeDown: true, AlertLogNodeUp: true, AlertIdleDown: true, AlertIdleFull: true}
 
-func (k *Keeper) alert(ctx context.Context, a Alert) {
+// alert sends an alert and says whether it went out: false when the 10-minute limit of its kind held it back. A caller that keeps a
+// "sent" flag sets it only on true, so a held-back alert is tried again.
+func (k *Keeper) alert(ctx context.Context, a Alert) bool {
 	if limitedAlerts[a.Kind] {
 		if t, ok := k.alertAt[a.Kind]; ok && k.now().Sub(t) < 10*time.Minute {
-			return
+			return false
 		}
 		k.alertAt[a.Kind] = k.now()
 	}
 	k.logf("ALERT %s: %s", a.Kind, a.Text)
 	if k.alerts == nil {
-		return
+		return true
 	}
 	if err := k.alerts.Alert(ctx, a); err != nil {
 		k.logf("alert not delivered: %v", err)
 	}
+	return true
 }
 
 type idleKind int8
@@ -446,21 +450,21 @@ func (k *Keeper) pickIdle() (chunk, fromFresh []common.Address, ringPos int) {
 
 // readIdle reads one chunk of the idle borrowers on the main node (one eth_call), every IdleEvery or at the next cycle after a new
 // hint. An active read moves the borrower to the watched loans at once; it is returned to be handled now.
-func (k *Keeper) readIdle(ctx context.Context, head Head) ([]LoanRead, error) {
+func (k *Keeper) readIdle(ctx context.Context, head Head) (promoted []LoanRead, read bool, err error) {
 	if len(k.idle) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	if len(k.fresh) == 0 && !k.lastIdle.IsZero() && k.now().Sub(k.lastIdle) < k.set.IdleEvery {
-		return nil, nil
+		return nil, false, nil
 	}
 	k.lastIdle = k.now()
 	chunk, fromFresh, ringPos := k.pickIdle()
 	if len(chunk) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	loans, err := k.chain.Loans(ctx, chunk)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	took := map[common.Address]bool{}
 	for _, b := range fromFresh {
@@ -484,7 +488,6 @@ func (k *Keeper) readIdle(ctx context.Context, head Head) ([]LoanRead, error) {
 		}
 		k.ring, k.ringPos = live, 0
 	}
-	var promoted []LoanRead
 	for _, lr := range loans {
 		if lr.ReadOK && lr.Active {
 			delete(k.idle, lr.Borrower)
@@ -492,7 +495,7 @@ func (k *Keeper) readIdle(ctx context.Context, head Head) ([]LoanRead, error) {
 			promoted = append(promoted, lr)
 		}
 	}
-	return promoted, nil
+	return promoted, true, nil
 }
 
 // idleFailed: the idle read failed while loans are watched: they are not touched. One log line, and an alert if it lasts 60 s.
@@ -502,8 +505,7 @@ func (k *Keeper) idleFailed(ctx context.Context, err error) {
 		k.logf("cannot read the idle loans: %v; the %d watched loan(s) are not affected", err, len(k.watched))
 	}
 	if !k.idleFailAlert && k.now().Sub(k.idleFailSince) >= time.Minute {
-		k.idleFailAlert = true
-		k.alert(ctx, Alert{Kind: AlertIdleDown, Text: fmt.Sprintf("The keeper cannot read the loans that are not watched (their rule is not active, or not known to be). The %d loan(s) it watches are protected as before.", len(k.watched))})
+		k.idleFailAlert = k.alert(ctx, Alert{Kind: AlertIdleDown, Text: fmt.Sprintf("The keeper cannot read the loans that are not watched (their rule is not active, or not known to be). The %d loan(s) it watches are protected as before.", len(k.watched))})
 	}
 }
 
@@ -606,9 +608,12 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 	}
 	if reached {
 		k.scanning, k.behindSince = false, time.Time{}
-		if k.scanAlerted && !k.scanFailing {
-			k.scanAlerted = false
-			k.alert(ctx, Alert{Kind: AlertLogsUp, Text: "The keeper's rule scan is near the head again."})
+		if !k.scanFailing {
+			k.scanLong = false
+			if k.scanAlerted {
+				k.scanAlerted = false
+				k.alert(ctx, Alert{Kind: AlertLogsUp, Text: "The keeper's rule scan is near the head again."})
+			}
 		}
 		if !k.scanDone {
 			k.logf("the first rule scan is complete up to block %d: %d rule(s) are active", k.scanned, len(k.watched))
@@ -618,20 +623,21 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 	if !reached { // a scan far from the head for LogAlertAfter counts as failing: an alert, and no heartbeat
 		if k.behindSince.IsZero() {
 			k.behindSince = k.now()
-		} else if !k.scanAlerted && k.now().Sub(k.behindSince) >= k.set.LogAlertAfter {
-			k.scanAlerted = true
-			k.alert(ctx, Alert{Kind: AlertLogsDown, Text: fmt.Sprintf("The keeper's rule scan is not keeping up: it is at block %d of %d. This is not \"no rules\": new rules may not be seen. It protects the %d loan(s) it knows.", k.scanned, head.Number, len(k.watched))})
+		} else if k.now().Sub(k.behindSince) >= k.set.LogAlertAfter {
+			k.scanLong = true
+			if !k.scanAlerted {
+				k.scanAlerted = k.alert(ctx, Alert{Kind: AlertLogsDown, Text: fmt.Sprintf("The keeper's rule scan is not keeping up: it is at block %d of %d. This is not \"no rules\": new rules may not be seen. It protects the %d loan(s) it knows.", k.scanned, head.Number, len(k.watched))})
+			}
 		}
 	}
 	if w, ok := k.chain.(interface{ LogNodesDown(time.Duration) bool }); ok {
 		switch down := w.LogNodesDown(k.set.LogAlertAfter); {
 		case down && !k.logNodeAlert:
-			k.logNodeAlert = true
 			k.logf("the log node has failed for over %s; the main node answers the log queries", k.set.LogAlertAfter)
-			k.alert(ctx, Alert{Kind: AlertLogsDown, Text: "The keeper's log node has failed for over a minute. The main node still answers the log queries, so no rule is missed, but it carries that load."})
+			k.logNodeAlert = k.alert(ctx, Alert{Kind: AlertLogNodeDown, Text: "The keeper's log node has failed for over a minute. The main node still answers the log queries, so no rule is missed, but it carries that load."})
 		case !down && k.logNodeAlert:
 			k.logNodeAlert = false
-			k.alert(ctx, Alert{Kind: AlertLogsUp, Text: "The keeper's log node answers again."})
+			k.alert(ctx, Alert{Kind: AlertLogNodeUp, Text: "The keeper's log node answers again."})
 		}
 	}
 	k.scanOK(ctx)
@@ -654,8 +660,10 @@ func (k *Keeper) scanFailed(ctx context.Context, err error) {
 		k.scanBackoff = min(k.scanBackoff*2, 30*time.Second)
 	}
 	k.scanRetryAt = now.Add(k.scanBackoff)
-	if !k.scanAlerted && (!k.scanDone || now.Sub(k.scanSince) >= k.set.LogAlertAfter) {
-		k.scanAlerted = true
+	if !k.scanDone || now.Sub(k.scanSince) >= k.set.LogAlertAfter {
+		k.scanLong = true
+	}
+	if k.scanLong && !k.scanAlerted {
 		why := "cannot read the guard's rule logs"
 		if errors.Is(err, ErrLogBehind) {
 			why = "reads rule logs only from nodes that are behind the main node"
@@ -664,7 +672,7 @@ func (k *Keeper) scanFailed(ctx context.Context, err error) {
 		if !k.scanDone {
 			text = fmt.Sprintf("The keeper %s and has no complete rule scan. This is not \"no rules\": it may not know every loan. It protects the %d it has found and keeps trying.", why, len(k.watched))
 		}
-		k.alert(ctx, Alert{Kind: AlertLogsDown, Text: text})
+		k.scanAlerted = k.alert(ctx, Alert{Kind: AlertLogsDown, Text: text})
 	}
 }
 
@@ -674,8 +682,11 @@ func (k *Keeper) scanOK(ctx context.Context) {
 		return
 	}
 	k.scanFailing, k.scanErr, k.scanBackoff = false, nil, 0
+	if k.behindSince.IsZero() {
+		k.scanLong = false
+	}
 	k.logf("the rule logs are readable again")
-	if k.scanAlerted {
+	if k.scanAlerted && k.behindSince.IsZero() {
 		k.scanAlerted = false
 		k.alert(ctx, Alert{Kind: AlertLogsUp, Text: "The keeper reads the guard's rule logs again."})
 	}

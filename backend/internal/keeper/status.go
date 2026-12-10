@@ -44,6 +44,9 @@ const (
 	// AlertLogsDown: the rule scan cannot read the guard logs (at once on a fresh start, after a while later). AlertLogsUp ends it.
 	AlertLogsDown = "logs-down"
 	AlertLogsUp   = "logs-up"
+	// AlertLogNodeDown: the log node failed while the main node answers the log queries (own kind: own 10-minute limit).
+	AlertLogNodeDown = "log-node-down"
+	AlertLogNodeUp   = "log-node-up"
 	// AlertIdleDown: the loans that are not watched cannot be read (the watched ones are not affected).
 	AlertIdleDown = "idle-read-down"
 	// AlertIdleFull: the idle set is at its cap and the rule scan stopped.
