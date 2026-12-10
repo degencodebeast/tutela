@@ -63,3 +63,48 @@ test("reduced motion: no animation runs", async ({ page }) => {
     await expect(page.locator(sel).first()).toHaveCSS("animation-name", "none");
   }
 });
+
+// The replay on the start page is the Verify page's component: by keyboard alone, with no wallet and no call to the API or the fork,
+// it steps to the receipt and keeps the focus on the steps when a key turns itself off.
+for (const width of [320, 1440]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test.describe(`replay, ${width} px, ${colorScheme}`, () => {
+      test.use({ viewport: { width, height: 900 }, colorScheme, reducedMotion: "reduce" });
+
+      test("steps to the receipt by keyboard, calls no chain, and fits the screen", async ({ page }) => {
+        await page.goto("/");
+        const calls: string[] = [];
+        page.on("request", (r) => {
+          if (/\/api\/|:86\d\d|:8545|rpc/i.test(r.url())) calls.push(r.url());
+        });
+        const section = page.locator("#drill");
+        await expect(section.getByText("Step 1 of 5")).toHaveCount(0);
+        const start = section.getByRole("button", { name: "Replay the test run" });
+        await start.focus();
+        await page.keyboard.press("Enter");
+        await expect(section.locator("#drill-steps")).toBeFocused();
+        await expect(section.getByText("recorded on a Base mainnet fork at block 62,300,000", { exact: true })).toBeVisible();
+        await expect(section.getByText("Step 1 of 5")).toBeVisible();
+        for (let i = 2; i <= 5; i++) {
+          await page.keyboard.press("Tab");
+          await expect(section.getByRole("button", { name: "Next step" })).toBeFocused();
+          await page.keyboard.press("Enter");
+          await expect(section.getByText(`Step ${i} of 5`)).toBeVisible();
+        }
+        await expect(section.getByText("Health factor after", { exact: true })).toBeVisible();
+        await expect(section.getByRole("button", { name: "Next step" })).toBeDisabled();
+        await expect(section.locator("#drill-steps")).toBeFocused();
+        const edges = await section.evaluate((el, w) => {
+          const bad: string[] = [];
+          for (const e of Array.from(el.querySelectorAll("*"))) {
+            const r = e.getBoundingClientRect();
+            if (r.width > 0 && (r.right > w + 0.5 || r.left < -0.5)) bad.push(String(e.className));
+          }
+          return bad;
+        }, width);
+        expect(edges).toEqual([]);
+        expect(calls).toEqual([]);
+      });
+    });
+  }
+}

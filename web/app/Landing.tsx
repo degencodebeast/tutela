@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
+import type { DrillView } from "@/lib/drillView";
 import { controlPoints, GITHUB_URL, landingReplay, STOCKS } from "@/lib/landing";
 import { mainnetLinks } from "@/lib/judgeLinks";
 import type { JudgeSources } from "@/lib/judgeSources";
 import { REPLAY_ESTIMATE, realCaseFields, realCaseLink, realCaseSentences } from "@/lib/realCase";
 import { guardLimits } from "@/lib/termsConfig";
+import { DrillReplay } from "./judge/DrillReplay";
 import "./landing.css";
 
 const SCREWS = (
@@ -221,6 +223,11 @@ function RealCase() {
   );
 }
 
+/** The recorded test run, stepped on the page itself. The same component and recording as the Verify page: no wallet, no chain call. */
+function Replay({ drill }: { drill: DrillView }) {
+  return <DrillReplay view={drill} sectionClassName="tl-wrap tl-sec tv-sec tl-replay" headingClassName="tl-h2" />;
+}
+
 function How() {
   return (
     <section id="how" className="tl-wrap tl-sec" aria-labelledby="h-how">
@@ -409,7 +416,7 @@ function Verify({ live, contractHref }: { live: boolean; contractHref: string | 
             </a>
           ) : null}
           <a className="tl-btn2" href="/judge#drill">
-            Replay the test run
+            Replay it on the Verify page
           </a>
         </div>
       </div>
@@ -443,13 +450,14 @@ function LastCall({ action }: { action: string }) {
 }
 
 /** The start page body. `live` and `contractHref` are true only on a mainnet config with a deployed guard. */
-export function Landing({ formAction, mode, sources, forkLabel }: { formAction: string; mode: "fork" | "mainnet"; sources: JudgeSources; forkLabel: ReactNode }) {
+export function Landing({ formAction, mode, sources, forkLabel, drill }: { formAction: string; mode: "fork" | "mainnet"; sources: JudgeSources; forkLabel: ReactNode; drill: DrillView }) {
   const contract = mainnetLinks(sources).source;
   return (
     <main id="top">
       <Hero forkLabel={forkLabel} />
       <Problem />
       <RealCase />
+      <Replay drill={drill} />
       <How />
       <Receipt />
       <Control />

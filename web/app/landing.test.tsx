@@ -149,7 +149,7 @@ describe("pictures are not controls", () => {
     expect(html).not.toMatch(/role="(switch|checkbox|button)"/);
     expect(html).not.toMatch(/tabindex="0"/);
     const buttons = [...html.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]);
-    expect(buttons.filter((b) => !["", "Check a loan"].includes(b ?? ""))).toEqual([]);
+    expect(buttons.filter((b) => !["", "Check a loan", "Replay the test run"].includes(b ?? ""))).toEqual([]);
     expect([...html.matchAll(/<button type="button" class="t-theme-btn"/g)]).toHaveLength(2);
   });
   it("describes the hero picture as a sample illustration and hides the charts", async () => {
@@ -220,5 +220,46 @@ describe("landing column width", () => {
     const { readFileSync } = await import("node:fs");
     const css = readFileSync(`${__dirname}/landing.css`, "utf8");
     expect(css).toMatch(/\.tl-wrap \{ width: 100%; max-width: 1328px; margin: 0 auto;/);
+  });
+});
+
+describe("the replay on the start page", () => {
+  const section = async () => {
+    const html = await page();
+    const at = html.indexOf('id="drill"');
+    expect(at).toBeGreaterThan(0);
+    const from = html.lastIndexOf("<section", at);
+    return html.slice(from, html.indexOf("</section>", at));
+  };
+  it("sits right after the real case and before How it works, under its own heading", async () => {
+    const html = await page();
+    const at = ["h-real", 'id="drill"', "h-how"].map((s) => html.indexOf(s));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(html.match(/<h1/g)).toHaveLength(1);
+    expect(html).toMatch(/<h2[^>]*class="tl-h2"[^>]*>Replay the test run<\/h2>/);
+  });
+  it("is one closed button with the Verify page's words, and shows no step until it is pressed", async () => {
+    const sec = await section();
+    expect(sec).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Replay the test run<\/button>/);
+    expect(text(sec)).toContain("The test run is a recording of one price fall of 15% on a copy of Base, with the guard on.");
+    expect(sec).not.toContain("Step 1 of");
+    expect(text(sec)).toContain("Mainnet protect: not yet.");
+  });
+  it("needs no wallet and no form, and calls no chain", async () => {
+    const sec = await section();
+    expect(sec).not.toMatch(/<form|<input|wallet/i);
+  });
+  it("opens the same recording as the Verify page, labelled as a recording on a copy of Base", async () => {
+    const { drillView } = await import("@/lib/drillView");
+    const { readJudgeSources } = await import("@/lib/judgeSources");
+    const view = drillView(await readJudgeSources());
+    expect(view.label).toBe("recorded on a Base mainnet fork at block 62,300,000");
+    expect(view.steps).toHaveLength(5);
+  });
+  it("the old Verify-section link keeps its target but no longer repeats the button's name", async () => {
+    const html = await page();
+    expect(html).toMatch(/<a[^>]*href="\/judge#drill"[^>]*>Replay it on the Verify page<\/a>/);
+    expect(html.match(/>Replay the test run</g)).toHaveLength(2);
   });
 });

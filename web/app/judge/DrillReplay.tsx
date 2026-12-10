@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { DrillView } from "@/lib/drillView";
+import "./verify.css";
 
 const Screws = () => (
   <>
@@ -16,22 +17,41 @@ const Screws = () => (
  * The test run: a recording of the same price fall on a copy of Base, stepped one screen at a time. The button opens the replay.
  * It reads the recording only; it sends nothing and calls no chain.
  */
-export function DrillReplay({ view, initiallyOpen = false, startAtReceipt = false }: { view: DrillView; initiallyOpen?: boolean; startAtReceipt?: boolean }) {
+export function DrillReplay({
+  view,
+  initiallyOpen = false,
+  startAtReceipt = false,
+  sectionClassName = "tv-sec",
+  headingClassName = "tv-h2",
+}: {
+  view: DrillView;
+  initiallyOpen?: boolean;
+  startAtReceipt?: boolean;
+  /** The Verify page and the start page each give the section and its heading their own page classes; the words and the steps are the same. */
+  sectionClassName?: string;
+  headingClassName?: string;
+}) {
   // The receipt is the last step, so a link (/judge?drill=receipt) opens the replay there.
   const [open, setOpen] = useState(initiallyOpen || startAtReceipt);
   const [at, setAt] = useState(startAtReceipt ? Math.max(view.steps.length - 1, 0) : 0);
   const stepsRef = useRef<HTMLDivElement>(null);
   const opened = useRef(initiallyOpen || startAtReceipt);
+  const refocus = useRef(false);
   useEffect(() => {
     // Opening by the button moves the focus to the steps, so a keyboard user lands where the replay is.
     if (open && !opened.current) stepsRef.current?.focus();
     opened.current = open;
   }, [open]);
+  useEffect(() => {
+    // A key that turns itself off (Next step at the receipt, Start again) would drop the focus to the page: the steps take it.
+    if (refocus.current) stepsRef.current?.focus();
+    refocus.current = false;
+  }, [at]);
   const step = view.steps[at];
   const last = at === view.steps.length - 1;
   return (
-    <section id="drill" aria-labelledby="v4" className="tv-sec">
-      <h2 id="v4" className="tv-h2">
+    <section id="drill" aria-labelledby="v4" className={sectionClassName}>
+      <h2 id="v4" className={headingClassName}>
         Replay the test run
       </h2>
       <div className="tv-plate tv-drill">
@@ -44,7 +64,7 @@ export function DrillReplay({ view, initiallyOpen = false, startAtReceipt = fals
         )}
       </div>
       {open && step ? (
-        <div id="drill-steps" ref={stepsRef} tabIndex={-1} className="tv-plate tv-steps2" role="group" aria-label="Test run step">
+        <div id="drill-steps" ref={stepsRef} tabIndex={-1} className="tv-plate tv-steps2" role="group" aria-label="Test run step" aria-live="polite">
           <Screws />
           <span className="tv-tag">{view.label}</span>
           <p className="tv-stepline">
@@ -71,10 +91,16 @@ export function DrillReplay({ view, initiallyOpen = false, startAtReceipt = fals
             </dl>
           ) : null}
           <div className="tv-btns">
-            <button type="button" className="tv-btn2" disabled={last} onClick={() => setAt(at + 1)}>
+            <button type="button" className="tv-btn2" disabled={last} onClick={() => {
+                refocus.current = at + 1 === view.steps.length - 1;
+                setAt(at + 1);
+              }}>
               Next step
             </button>
-            <button type="button" className="tv-btn2" disabled={at === 0} onClick={() => setAt(0)}>
+            <button type="button" className="tv-btn2" disabled={at === 0} onClick={() => {
+                refocus.current = true;
+                setAt(0);
+              }}>
               Start again
             </button>
           </div>

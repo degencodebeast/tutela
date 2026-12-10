@@ -110,6 +110,14 @@
 .tl-real .tl-wellTop strong { font-size: 24px; font-weight: 900; }
 .tl-real .tl-fields { font-size: 16px; }
 .tl-realP { margin: 0; font-size: 18px; line-height: 1.5; max-width: 62ch; }
+/* The replay is the Verify page's component, dressed as the plates around it. */
+.tl-replay { gap: var(--pgap); }
+.tl-replay .tl-h2 { margin-bottom: 28px; }
+.tl-replay .tv-plate { border-radius: 24px; box-shadow: 0 10px 0 var(--shadow); }
+.tl-replay .tv-drill { gap: 24px 32px; }
+.tl-replay .tv-p { font-size: 20px; max-width: 46ch; }
+.tl-replay .tv-btn1 { height: 64px; padding: 0 36px; font-size: 20px; }
+.tl-replay .tv-btn2 { height: 52px; font-size: 16px; }
 .tl-hint { margin: 40px 0 0; display: flex; gap: 14px; align-items: flex-start; font-size: 20px; line-height: 1.45; max-width: 60ch; }
 .tl-hint b { flex: none; font-family: "Overpass Mono", ui-monospace, monospace; font-size: 15px; font-weight: 700; padding: 4px 10px; border-radius: 6px; background: var(--tagBg); color: var(--tagInk); margin-top: 2px; }
 
@@ -237,6 +245,11 @@
   .tl-caseH strong { font-size: 20px; }
   .tl-hint { font-size: 17px; margin-top: 28px; }
   .tl-real { margin-top: 28px; }
+  .tl-replay .tl-h2 { margin-bottom: 14px; }
+  .tl-replay .tv-p { font-size: 16px; }
+  .tl-replay .tv-btn1 { height: 60px; font-size: 18px; }
+  .tl-replay .tv-plate { padding-top: var(--ppad); padding-bottom: var(--ppad); }
+  .tl-replay .tv-s1 { left: 4px; top: 4px; } .tl-replay .tv-s2 { right: 4px; top: 4px; } .tl-replay .tv-s3 { left: 4px; bottom: 4px; } .tl-replay .tv-s4 { right: 4px; bottom: 4px; }
   .tl-real .tl-wellTop strong { font-size: 20px; }
   .tl-realP { font-size: 16px; }
   .tl-steps { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: var(--ppad) var(--ppad) var(--ppad) calc(var(--ppad) + 64px); margin-top: 28px; }

@@ -2,6 +2,7 @@ import { ForkLabel } from "./ForkLabel";
 import { Landing } from "./Landing";
 import { LandingFooter, LandingHeader } from "./LandingChrome";
 import { PageFrame } from "./PageFrame";
+import { drillView } from "@/lib/drillView";
 import { GITHUB_URL } from "@/lib/landing";
 import { readJudgeSources } from "@/lib/judgeSources";
 import { readSharedConfig } from "@/lib/sharedConfig";
@@ -15,7 +16,7 @@ export default async function StartPage() {
   const sources = await readJudgeSources();
   return (
     <PageFrame current={null} className="tl-root" header={<LandingHeader />} footer={<LandingFooter github={GITHUB_URL} />}>
-      <Landing formAction={guardDeployed ? "/loan" : "/health"} mode={mode} sources={sources} forkLabel={<ForkLabel />} />
+      <Landing formAction={guardDeployed ? "/loan" : "/health"} mode={mode} sources={sources} forkLabel={<ForkLabel />} drill={drillView(sources)} />
     </PageFrame>
   );
 }

@@ -45,3 +45,16 @@ describe("DrillReplay", () => {
     expect(out).toContain("Start again");
   });
 });
+
+describe("DrillReplay on another page", () => {
+  it("takes the section and heading classes of its page, and keeps the same words", async () => {
+    const out = await html(<DrillReplay view={drillView({})} sectionClassName="tl-wrap tl-sec tv-sec" headingClassName="tl-h2" />);
+    expect(out).toMatch(/<section[^>]*id="drill"[^>]*class="tl-wrap tl-sec tv-sec"|<section[^>]*class="tl-wrap tl-sec tv-sec"[^>]*id="drill"/);
+    expect(out).toMatch(/<h2[^>]*class="tl-h2"[^>]*>Replay the test run<\/h2>/);
+    expect(out).toContain("The test run is a recording of one price fall of 15% on a copy of Base, with the guard on.");
+  });
+  it("announces a new step to a screen reader", async () => {
+    const out = await html(<DrillReplay view={drillView({})} initiallyOpen />);
+    expect(out).toMatch(/id="drill-steps"[^>]*aria-live="polite"|aria-live="polite"[^>]*id="drill-steps"/);
+  });
+});
