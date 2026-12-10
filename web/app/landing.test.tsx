@@ -1,0 +1,156 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import type { ReactNode } from "react";
+import { renderToReadableStream } from "react-dom/server";
+import { afterEach, describe, expect, it } from "vitest";
+import { landingReplay } from "@/lib/landing";
+import StartPage from "./page";
+
+async function render(node: ReactNode): Promise<string> {
+  const stream = await renderToReadableStream(node);
+  await stream.allReady;
+  return new Response(stream).text();
+}
+
+const saved = process.env.TUTELA_CONFIG;
+afterEach(() => {
+  if (saved === undefined) delete process.env.TUTELA_CONFIG;
+  else process.env.TUTELA_CONFIG = saved;
+});
+const page = async (config = "config/tutela.json") => {
+  process.env.TUTELA_CONFIG = config;
+  return render(await StartPage());
+};
+const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+const css = readFileSync(path.join(import.meta.dirname, "landing.css"), "utf8");
+
+describe("start page content", () => {
+  it("has one h1 and the section headings of the design", async () => {
+    const html = await page();
+    expect(html.match(/<h1/g)).toHaveLength(1);
+    expect(text(html)).toContain("A circuit breaker for your stock loan.");
+    for (const h of ["The same price fall, twice.", "How it works", "Every protect leaves a receipt.", "You stay in control.", "Stocks it works with", "What it can’t do", "Check it yourself.", "Paste a Base address."]) {
+      expect(html, h).toMatch(new RegExp(`<h2[^>]*>${h}</h2>`));
+    }
+  });
+  it("shows the eight stocks", async () => {
+    const html = await page();
+    for (const s of ["AAPLc", "AMZNc", "GOOGLc", "METAc", "MSFTc", "NVDAc", "TSLAc", "SPCXc"]) expect(html).toContain(`<li>${s}</li>`);
+  });
+  it("shows the replay numbers from the recorded run, each with the replay tag", async () => {
+    const html = await page();
+    const r = landingReplay()!;
+    expect(html).toContain(`>${r.withoutGuard}<`);
+    expect(html).toContain(`>${r.withGuard}<`);
+    expect(html.match(/replay on a copy of Base/g)).toHaveLength(2);
+  });
+  it("keeps the sample tags on every picture: hero, two charts in the pair, the receipt", async () => {
+    const html = await page();
+    expect(html.match(/>sample data</g)?.length).toBe(2);
+    expect(html.match(/>illustration</g)?.length).toBe(3);
+  });
+  it("states the limits from the guard limits file", async () => {
+    const t = text(await page());
+    expect(t).toContain("A sale can be up to 2.5% below the market price.");
+    expect(t).toContain("It costs 0.1% of what it repays, plus a tip of up to 2%.");
+    expect(t).toContain("Your stock stays in your own Aave loan.");
+  });
+  it("names the true closed regions", async () => {
+    expect(text(await page())).toContain("Not available in the United States or in countries under US sanctions.");
+  });
+  it("has no sign-up link", async () => {
+    expect((await page()).toLowerCase()).not.toContain(["wait", "list"].join(""));
+  });
+});
+
+describe("start page links", () => {
+  it("has no dead link and no GitHub link while the address is empty", async () => {
+    const html = await page();
+    const hrefs = [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1]);
+    expect(hrefs.filter((h) => h === "#" || h === "")).toEqual([]);
+    expect(hrefs.some((h) => /github/i.test(h ?? ""))).toBe(false);
+    expect(html).not.toMatch(/>GitHub</);
+    expect(hrefs).toContain("https://x.com/use_tutela");
+    expect(hrefs).toContain("/terms");
+    expect(hrefs).toContain("/health");
+    expect(hrefs).toContain("/judge#drill");
+    for (const anchor of ["#how", "#check", "#verify"]) expect(hrefs).toContain(anchor);
+  });
+  it("every on-page anchor has a target", async () => {
+    const html = await page();
+    for (const m of html.matchAll(/href="#([^"]+)"/g)) expect(html, m[1]).toContain(`id="${m[1]}"`);
+  });
+  it("fork mode: no contract link and no Live on Base chip", async () => {
+    const html = await page("config/tutela.json");
+    expect(html).not.toContain("basescan.org");
+    expect(html).not.toContain("Live on Base");
+    expect(html).toContain("Replay on a copy of Base");
+  });
+  it("mainnet mode: the contract link goes to Basescan and the chip shows", async () => {
+    const html = await page("config/tutela.mainnet.json");
+    expect(html).toMatch(/href="https:\/\/basescan\.org\/address\/0x[0-9a-fA-F]{40}#code"[^>]*>Read the contract</);
+    expect(html).toContain("Live on Base.");
+    expect(html).not.toContain("Replay on a copy of Base");
+  });
+});
+
+describe("the address form", () => {
+  it("is a real form with the label, the field and the button the checks use", async () => {
+    const html = await page();
+    expect(html).toContain('action="/loan"');
+    expect(html).toContain('method="get"');
+    expect(html).toMatch(/<label[^>]*for="address"[^>]*>Wallet address<\/label>/);
+    expect(html).toMatch(/<input[^>]*id="address"[^>]*name="address"/);
+    expect(html).toContain('pattern="0x[0-9a-fA-F]{40}"');
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*>Check a loan<\/button>/);
+  });
+});
+
+describe("pictures are not controls", () => {
+  it("puts the On and Off keys only inside hidden or image-role boxes", async () => {
+    const html = await page();
+    const switches = [...html.matchAll(/<div class="tl-switch[^"]*"([^>]*)>/g)];
+    expect(switches).toHaveLength(2);
+    for (const s of switches) expect(s[1]).toContain('aria-hidden="true"');
+    // no button, switch role, checkbox or tab stop other than the theme buttons, the menu, the form and links
+    expect(html).not.toMatch(/role="(switch|checkbox|button)"/);
+    expect(html).not.toMatch(/tabindex="0"/);
+    const buttons = [...html.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]);
+    expect(buttons.filter((b) => !["Light", "Dark", "Check a loan"].includes(b ?? ""))).toEqual([]);
+  });
+  it("describes the hero picture as a sample illustration and hides the charts", async () => {
+    const html = await page();
+    expect(html).toMatch(/role="img" aria-label="Sample illustration[^"]*1\.13[^"]*1\.25/);
+    expect(html.match(/<div class="tl-chart" aria-hidden="true"/g)).toHaveLength(3);
+  });
+  it("gives the switch no pointer effect", () => {
+    expect(css).toMatch(/\.tl-switch\s*\{[^}]*pointer-events:\s*none/);
+  });
+});
+
+describe("motion", () => {
+  it("starts animations only when the visitor has no reduced-motion setting, and keeps layout still", () => {
+    const outside = css.replace(/@media \(prefers-reduced-motion: no-preference\)\s*\{[\s\S]*?\n\}\n/, "");
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)/);
+    expect(outside).not.toMatch(/animation\s*:/);
+    // the three states share one grid cell, so the swap never moves anything
+    expect(css).toMatch(/\.tl-stack > \*\s*\{[^}]*grid-area:\s*1\/1/);
+    const frames = css.split("\n").filter((l) => l.startsWith("@keyframes"));
+    expect(frames).toHaveLength(7);
+    for (const k of frames) expect(k).not.toMatch(/\b(width|height|margin|top|left|padding)\s*:/);
+  });
+});
+
+describe("header and footer", () => {
+  it("has the landing nav, Open app, the theme buttons and a footer with Terms and X", async () => {
+    const html = await page();
+    const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
+    for (const l of ["How it works", "Check a loan", "Verify"]) expect(header).toContain(`>${l}<`);
+    expect(header).toMatch(/href="\/health"[^>]*>Open app</);
+    expect(header).toContain('aria-label="Color theme"');
+    expect(header).toContain('aria-pressed=');
+    const footer = html.slice(html.indexOf("<footer"));
+    expect(footer).toContain("Built on Base");
+    expect(footer).toContain('href="/terms"');
+  });
+});

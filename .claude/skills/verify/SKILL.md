@@ -44,8 +44,8 @@ If the port is busy and you did not start the listener, another job owns it: do 
 
 The page path is the real user path in a headless Chrome (Playwright):
 
-1. Open `/`, type the staged loan address in the field labelled `Loan address`.
-2. Press the button named `Check loan`.
+1. Open `/`, type the staged loan address in the field labelled `Wallet address`.
+2. Press the button named `Check a loan`.
 3. The page goes to `/loan/<address>`. It shows the label `Replay on a copy of Base`, the health factor (`data-testid="health-factor"`, a number from 1.09 to 1.11, see `web/e2e/stagedHealth.ts`), and no receipt. The loan the keeper protected on the real guard (`STAGED_PROTECTED`) shows the receipt (`data-testid="receipt"`, text `Receipt: protect by`, health factor after above 1.15, a 66-character transaction hash).
 4. An address with no loan shows `This address has no loan on the spoke.` and the revert reason (`data-testid="revert-reason"`, `RuleOff(`).
 

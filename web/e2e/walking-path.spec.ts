@@ -19,10 +19,10 @@ test("an address typed on the start page opens its loan link with the health fac
   // URL; if hydration got in the way, the whole step runs again.
   await expect(async () => {
     if (loanUrl.test(page.url())) return;
-    const field = page.getByLabel("Loan address");
+    const field = page.getByLabel("Wallet address");
     await field.fill(stagedBorrower);
     await expect(field).toHaveValue(stagedBorrower, { timeout: 2000 });
-    await page.getByRole("button", { name: "Check loan" }).click();
+    await page.getByRole("button", { name: "Check a loan" }).click();
     await expect(page).toHaveURL(loanUrl, { timeout: 5000 });
   }).toPass({ timeout: 30_000 });
 

@@ -130,8 +130,8 @@ describe("narration timeline", () => {
     expect(hasWholeLabel(texts, "Liquidat")).toBe(false);
   });
 
-  it("does not find a part of a label in the page code: Liquidat and Guard fail", () => {
-    for (const part of ["Liquidat", "Guard", "protect by", "Liquidation"]) expect(hasWholeLabel(pageTexts, part), part).toBe(false);
+  it("does not find a part of a label in the page code: Liquidat and Guar fail", () => {
+    for (const part of ["Liquidat", "Guar", "protect by", "Liquidation"]) expect(hasWholeLabel(pageTexts, part), part).toBe(false);
   });
 
   it("gives each beat the whole label the page renders", () => {

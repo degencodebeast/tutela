@@ -97,11 +97,11 @@ describe("disabled buttons that set their own colors", () => {
 });
 
 describe("start page", () => {
-  it("sits in the design token scope, with the design field and button classes", async () => {
+  it("sits in the design token scope, with the start page field and button classes", async () => {
     process.env.TUTELA_CONFIG = "config/tutela.json";
     const html = await renderToStaticMarkup(await StartPage());
-    expect(html).toContain('class="tutela"');
-    expect(html).toContain("t-find");
-    expect(html).toContain("t-btn");
+    expect(html).toContain('class="tutela tl-root"');
+    expect(html).toContain("tl-field");
+    expect(html).toContain("tl-btn1");
   });
 });
