@@ -37,6 +37,12 @@ describe("guard compare", () => {
     expect(view.withGuard.hf).toBe("1.06");
     expect(view.withoutGuard.hf).toBe("0.93");
   });
+  it("names the liquidation from the run's recorded liquidation transaction", () => {
+    const view = guardCompare();
+    expect(runs.sources[view.run].values.liquidationTx).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(view.withoutGuard.liquidated).toBe(true);
+    expect(view.withGuard.liquidated).toBe(false);
+  });
   it("derives the outcome from the raw health factor", () => {
     const view = guardCompare();
     expect(view.withGuard.liquidated).toBe(false);
@@ -50,6 +56,6 @@ describe("guard compare", () => {
     expect(view.forkLabel).toBe(narration.forkTag);
   });
   it("keeps the line that the guard cannot save every loan", () => {
-    expect(guardCompare().limit).toMatch(/^The guard cannot save every loan/);
+    expect(guardCompare().limit).toBe("The guard cannot save every loan: a fast fall can still win, and the risk list says when.");
   });
 });

@@ -18,7 +18,7 @@ export type GuardCompare = {
   limit: string;
 };
 
-type RunSource = { block: number; date: string; raw?: Record<string, string> };
+type RunSource = { block: number; date: string; raw?: Record<string, string>; values?: Record<string, string> };
 type NarrationNumber = { source: string; run?: string; key?: string };
 
 const sources: Record<string, RunSource> = runs.sources;
@@ -42,17 +42,21 @@ export function guardCompare(): GuardCompare {
   const withRaw = raw?.[WITH_KEY];
   const withoutRaw = raw?.[WITHOUT_KEY];
   if (src === undefined || withRaw === undefined || withoutRaw === undefined) throw new Error(`run ${run} has no raw values`);
-  const outcome = (r: string): Outcome => ({ hf: figure("hf", r), liquidated: BigInt(r) < WAD });
-  const spoken = narration.beats.flatMap((b) => b.spoken).join(" ");
-  const at = spoken.indexOf(LIMIT_START);
-  if (at < 0) throw new Error("the narration has no line that the guard cannot save every loan");
+  // The liquidation is the run's recorded transaction. The raw health factor must agree with it.
+  const liquidationTx = src.values?.liquidationTx;
+  const outcome = (r: string, liquidated: boolean): Outcome => {
+    if ((BigInt(r) < WAD) !== liquidated) throw new Error(`run ${run}: health factor and liquidation record disagree`);
+    return { hf: figure("hf", r), liquidated };
+  };
+  const line = narration.beats.flatMap((b) => b.spoken).find((l) => l.includes(LIMIT_START));
+  if (line === undefined) throw new Error("the narration has no line that the guard cannot save every loan");
   return {
     run,
     block: src.block,
     date: src.date,
     forkLabel: narration.forkTag,
-    withGuard: outcome(withRaw),
-    withoutGuard: outcome(withoutRaw),
-    limit: spoken.slice(at),
+    withGuard: outcome(withRaw, false),
+    withoutGuard: outcome(withoutRaw, liquidationTx !== undefined),
+    limit: line.slice(line.indexOf(LIMIT_START)),
   };
 }
