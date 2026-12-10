@@ -6,7 +6,7 @@ When a loan falls under its trigger, anyone can call protect. The guard repays p
 
 On Aave V4's stock market on Base, no loan automation we found works from a plain wallet: the main tool we found needs its own smart wallet there. Tutela works from a plain wallet. The borrower signs once, through Aave, and can switch the guard off with one wallet call.
 
-**A real case.** On 2026-11-20 at 13:22 UTC, a loan on the Aave stock market on Base was liquidated. It held AAPLc. A liquidator repaid 1,344.44 USDC of its debt. The loan lost stock worth about 66.54 USD more than that debt, a bonus of 4.95%. In the replay, the loan was already under a 1.15 trigger at least one day before. This loan did not use Tutela. Replay estimate: a Tutela guard would have cost about 4.29 USD, and at most 37.23 USD in the worst case the price floor allows. It is an estimate, not a promise. [See the liquidation on Basescan](https://basescan.org/tx/0xd021272e0dc66329c612ba8d0de7ef5ae77c60a8df0ce625302341d23a2a1058).
+**A real case.** On 2026-11-20 at 13:22 UTC, a loan on the Aave stock market on Base was liquidated. It held AAPLc. A liquidator repaid 1,344.44 USDC of its debt. The loan lost stock worth about 66.54 USD more than that debt, a bonus of 4.95%. In our replay of past prices, the loan was already under a 1.15 trigger at least one day before. This loan did not use Tutela. Replay estimate: a Tutela guard would have cost about 4.29 USD, and at most 37.23 USD in the worst case the price floor allows. It is an estimate, not a promise. [See the liquidation on Basescan](https://basescan.org/tx/0xd021272e0dc66329c612ba8d0de7ef5ae77c60a8df0ce625302341d23a2a1058).
 
 <!-- TODO (mainnet): add the two liquidation counts to the line above after a fresh recount. -->
 

@@ -60,6 +60,12 @@ describe("the real case facts", () => {
   });
 });
 
+describe("the real case names its own replay", () => {
+  it("says it is a replay of past prices, so it is not mistaken for the test run", () => {
+    expect(realCaseSentences().join(" ")).toContain("In our replay of past prices, the loan was already under a");
+  });
+});
+
 describe("the README", () => {
   it("opens with the real case paragraph the module gives, inside the first 20 lines", () => {
     const readme = read("README.md").split("\n");

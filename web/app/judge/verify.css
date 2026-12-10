@@ -1,7 +1,7 @@
 /* The Verify page (design export v5, screen verify). Colors come from the tokens in design.css; the key colors below are the same literals the loan page and the start page use. */
 .t-judge { --blue: #0000FF; }
 .tv-ver { display: grid; grid-template-columns: minmax(0, 1fr); gap: 72px; overflow-wrap: break-word; }
-.tv-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.tv-sec { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .tv-h1 { margin: 0; font-size: var(--h1); font-weight: 900; letter-spacing: -0.01em; line-height: 1.1; }
 .tv-h2 { margin: 0; font-size: var(--h3); font-weight: 900; line-height: 1.15; }
 .tv-p { margin: 0; font-size: 17px; line-height: 1.55; max-width: 62ch; }
@@ -72,6 +72,8 @@
 .tv-gh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px var(--ppad); border: 2px dashed var(--ink2); border-radius: 14px; }
 .tv-gh .tv-p { font-size: 16px; }
 
+/* Said by a screen reader, not seen. */
+.tv-sr { position: absolute; left: 0; top: 0; width: 100%; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .tv-ver a:focus-visible, .tv-ver button:focus-visible, .tv-ver [tabindex="-1"]:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .tv-btn1:active, .tv-btn2:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 0 0 transparent; }

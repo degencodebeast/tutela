@@ -64,7 +64,7 @@ export function DrillReplay({
         )}
       </div>
       {open && step ? (
-        <div id="drill-steps" ref={stepsRef} tabIndex={-1} className="tv-plate tv-steps2" role="group" aria-label="Test run step" aria-live="polite">
+        <div id="drill-steps" ref={stepsRef} tabIndex={-1} className="tv-plate tv-steps2" role="group" aria-label="Test run step">
           <Screws />
           <span className="tv-tag">{view.label}</span>
           <p className="tv-stepline">
@@ -105,6 +105,11 @@ export function DrillReplay({
             </button>
           </div>
         </div>
+      ) : null}
+      {open && step ? (
+        <p className="tv-sr" aria-live="polite">
+          {`Showing ${at + 1} of ${view.steps.length} steps`}
+        </p>
       ) : null}
       {view.mainnetReceipt ? (
         <p className="tv-small">

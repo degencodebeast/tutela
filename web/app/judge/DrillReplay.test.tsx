@@ -53,8 +53,9 @@ describe("DrillReplay on another page", () => {
     expect(out).toMatch(/<h2[^>]*class="tl-h2"[^>]*>Replay the test run<\/h2>/);
     expect(out).toContain("The test run is a recording of one price fall of 15% on a copy of Base, with the guard on.");
   });
-  it("announces a new step to a screen reader", async () => {
+  it("announces only the step number in a separate hidden live line, never the focused group", async () => {
     const out = await html(<DrillReplay view={drillView({})} initiallyOpen />);
-    expect(out).toMatch(/id="drill-steps"[^>]*aria-live="polite"|aria-live="polite"[^>]*id="drill-steps"/);
+    expect(out).not.toMatch(/<[^>]*id="drill-steps"[^>]*aria-live/);
+    expect(out).toMatch(/<p[^>]*class="tv-sr"[^>]*aria-live="polite"[^>]*>Showing 1 of 5 steps<\/p>|<p[^>]*aria-live="polite"[^>]*class="tv-sr"[^>]*>Showing 1 of 5 steps<\/p>/);
   });
 });
