@@ -43,8 +43,17 @@ function Cell({ segments, repoUrl }: { segments: Segment[]; repoUrl: string | un
   );
 }
 
-function Numbers({ rows, repoUrl }: { rows: JudgeView["market"]; repoUrl: string | undefined }) {
+function Plate({ label, children }: { label: string; children: ReactNode }) {
   return (
+    <div className="t-judge-plate" role="region" tabIndex={0} aria-label={label}>
+      {children}
+    </div>
+  );
+}
+
+function Numbers({ rows, repoUrl, label }: { rows: JudgeView["market"]; repoUrl: string | undefined; label: string }) {
+  return (
+    <Plate label={label}>
     <table className="t-judge-table">
       <thead>
         <tr>
@@ -65,6 +74,7 @@ function Numbers({ rows, repoUrl }: { rows: JudgeView["market"]; repoUrl: string
         ))}
       </tbody>
     </table>
+    </Plate>
   );
 }
 
@@ -77,13 +87,14 @@ export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: stri
   ];
   return (
     <>
-      <h1>Verify it yourself</h1>
+      <h1 className="t-h1">Verify it yourself</h1>
       <p className="t-note">
         Every row is a command you can run or a link. Rows for mainnet say &quot;filled at mainnet deploy&quot; until the deploy.
       </p>
       <section aria-labelledby="quick" className="t-judge-sec">
         <h2 id="quick">Verify in 2 minutes</h2>
         <p className="t-note">Three checks that need no setup. The two mainnet checks say &quot;filled at mainnet deploy&quot; until the deploy.</p>
+        <Plate label="Verify in 2 minutes">
         <table className="t-judge-table">
           <thead>
             <tr>
@@ -106,12 +117,14 @@ export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: stri
             ))}
           </tbody>
         </table>
+        </Plate>
       </section>
       <section aria-labelledby="guard-compare" className="t-judge-sec">
         <h2 id="guard-compare">The same price fall, with and without the guard</h2>
         <p className="t-note">
           {cmp.forkLabel}: block {cmp.block.toLocaleString("en-US")}, recorded {cmp.date}. One run, one loan, two price falls of 15%.
         </p>
+        <Plate label="The same price fall, with and without the guard">
         <table className="t-judge-table">
           <thead>
             <tr>
@@ -130,6 +143,7 @@ export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: stri
             ))}
           </tbody>
         </table>
+        </Plate>
         <p>{cmp.limit}</p>
       </section>
       <section aria-labelledby="demo-order" className="t-judge-sec">
@@ -138,6 +152,7 @@ export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: stri
       </section>
       <section aria-labelledby="verify" className="t-judge-sec">
         <h2 id="verify">The table</h2>
+        <Plate label="The table">
         <table className="t-judge-table">
           <thead>
             <tr>
@@ -160,19 +175,21 @@ export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: stri
             ))}
           </tbody>
         </table>
+        </Plate>
       </section>
       <section aria-labelledby="measured" className="t-judge-sec">
         <h2 id="measured">Measured numbers</h2>
         <h3>{MARKET_LABEL}</h3>
-        <Numbers rows={view.market} repoUrl={repoUrl} />
+        <Numbers rows={view.market} repoUrl={repoUrl} label={MARKET_LABEL} />
         <h3>
           {FORK_NUMBERS_LABEL}: block {FORK_BLOCK.toLocaleString("en-US")}, with a plain stand-in token at the stock address
         </h3>
-        <Numbers rows={view.fork} repoUrl={repoUrl} />
+        <Numbers rows={view.fork} repoUrl={repoUrl} label={FORK_NUMBERS_LABEL} />
         <p className="t-note">Pool caps come from one block. Pool liquidity moves.</p>
       </section>
       <section aria-labelledby="owner-limits" className="t-judge-sec">
         <h2 id="owner-limits">Owner powers and known limits</h2>
+        <Plate label="Owner powers and known limits">
         <table className="t-judge-table t-judge-kv">
           <tbody>
             <tr>
@@ -193,11 +210,13 @@ export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: stri
             </tr>
           </tbody>
         </table>
+        </Plate>
       </section>
       <section aria-labelledby="receipts" className="t-judge-sec">
         <h2 id="receipts">Mainnet transactions</h2>
         <h3>{RECEIPT_LABEL}</h3>
         <p className="t-note">Every protect made by the builder or the Tutela team is labelled &quot;builder test&quot; and never counted as user traction.</p>
+        <Plate label="Mainnet transactions">
         <table className="t-judge-table">
           <thead>
             <tr>
@@ -218,6 +237,7 @@ export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: stri
             ))}
           </tbody>
         </table>
+        </Plate>
       </section>
     </>
   );

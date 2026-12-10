@@ -96,4 +96,24 @@ describe("JudgeContent", () => {
     for (const line of lines) expect(sec).toContain(esc(line));
     expect(sec.match(/data-limit-line/g)?.length).toBe(lines.length);
   });
+  it("puts every table in a focusable plate card and gives the page heading the design heading class", async () => {
+    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
+    const tables = out.match(/<table/g)?.length ?? 0;
+    expect(tables).toBeGreaterThanOrEqual(6);
+    const plates = out.match(/<div [^>]*class="t-judge-plate"[^>]*>/g) ?? [];
+    expect(plates.length).toBe(tables);
+    for (const tag of plates) {
+      expect(tag).toContain('tabindex="0"');
+      expect(tag).toContain('role="region"');
+      expect(tag).toMatch(/aria-label="[^"]+"/);
+    }
+    expect(out).toContain('<h1 class="t-h1">Verify it yourself</h1>');
+  });
+  it("styles the plate like the design card: 18px radius, 6px shadow, 6px by padding", async () => {
+    const css = (await import("node:fs")).readFileSync(new URL("../design.css", import.meta.url), "utf8");
+    const rule = css.match(/\.t-judge-plate \{[^}]*\}/)?.[0] ?? "";
+    expect(rule).toContain("border-radius: 18px");
+    expect(rule).toContain("box-shadow: 0 6px 0 var(--shadow)");
+    expect(rule).toContain("padding: 6px var(--ppad)");
+  });
 });

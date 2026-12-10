@@ -261,7 +261,10 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 /* The judge page (desktop table layout). */
 .t-judge { max-width: 1328px; }
 .t-judge-sec { margin-top: 32px; }
-.t-judge-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 15px; }
+.t-h1 { margin: 0; font-size: var(--h1); font-weight: 900; letter-spacing: -0.01em; }
+.t-judge-plate { margin-top: 12px; background: var(--plate); border: 2px solid var(--edge); border-radius: 18px; box-shadow: 0 6px 0 var(--shadow); padding: 6px var(--ppad); overflow-x: auto; }
+.t-judge-table { width: 100%; min-width: 600px; border-collapse: collapse; font-size: 15px; }
+.t-judge-table tbody tr:last-child th, .t-judge-table tbody tr:last-child td { border-bottom: 0; }
 .t-judge-table th, .t-judge-table td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line2); overflow-wrap: anywhere; }
 .t-judge-table thead th { border-bottom: 2px solid var(--edge); font-size: 14px; }
 .t-judge-table tbody th { font-weight: 700; }
