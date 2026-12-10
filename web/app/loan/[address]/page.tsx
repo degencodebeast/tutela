@@ -66,7 +66,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
         />
       )}
       <ProtectLine view={result.view} />
-      <Receipts receipts={result.view.receipts} mode={result.view.mode} />
+      <Receipts receipts={result.view.receipts} mode={result.view.mode} address={address} />
     </>
   );
 }

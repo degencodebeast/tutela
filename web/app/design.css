@@ -277,3 +277,23 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-skel-bar2 { background: var(--line2); }
 @keyframes t-skel-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: no-preference) { .t-skel-bar { animation: t-skel-pulse 1.4s ease-in-out infinite; } }
+
+/* Receipt page: the design's receipt card. */
+.t-back { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 700; color: var(--ink); }
+.t-rcard { max-width: 760px; margin-top: 8px; background: var(--plate); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); overflow: hidden; }
+.t-rcard-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--tagBg); color: var(--tagInk); padding: 16px var(--ppad); }
+.t-rcard-head strong { font-size: 18px; font-weight: 800; }
+.t-rcard-tag { flex: none; font-size: 12px; border: 1px solid var(--tagInk); border-radius: 4px; padding: 2px 8px; }
+.t-rcard-body { padding: var(--ppad); display: grid; gap: 18px; }
+.t-rcard-hf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; background: var(--slot); border-radius: 14px; padding: 6px; }
+.t-rcard-hf > div { display: grid; gap: 2px; padding: 12px; border-radius: 9px; }
+.t-rcard-hf span:first-child { font-size: 12px; white-space: nowrap; }
+.t-rcard-hf .before { border: 1.5px solid var(--ink2); color: var(--stopped); }
+.t-rcard-hf .before .n { font-size: 22px; font-weight: 800; line-height: 1; }
+.t-rcard-hf .after { background: var(--well); color: var(--ink); box-shadow: 0 4px 0 var(--keyShadow); }
+.t-rcard-hf .after span:first-child { color: var(--ink2); }
+.t-rcard-hf .after .n { font-size: 28px; font-weight: 900; line-height: 1; }
+.t-rcard-fields { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 0 24px; font-size: 13px; }
+.t-rcard-fields > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); min-width: 0; }
+.t-rcard-fields dt { color: var(--ink2); }
+.t-rcard-fields dd { margin: 0; text-align: right; font-family: "Overpass Mono", ui-monospace, monospace; overflow-wrap: anywhere; }

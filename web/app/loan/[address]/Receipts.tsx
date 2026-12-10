@@ -1,8 +1,9 @@
+import Link from "next/link";
 import { basescanTxUrl, receiptRows } from "@/lib/receiptView";
 import type { Receipt } from "@/lib/loanApi";
 
 /** One protect receipt: the sentence the page has always shown, every field of the event, and the Basescan link on the real chain. */
-function ReceiptCard({ receipt, mode }: { receipt: Receipt; mode: string }) {
+function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: string; address: string }) {
   const link = basescanTxUrl(mode, receipt.txHash);
   return (
     <li data-testid="receipt" className="t-tile" style={{ overflowWrap: "anywhere" }}>
@@ -10,6 +11,9 @@ function ReceiptCard({ receipt, mode }: { receipt: Receipt; mode: string }) {
         Receipt: protect by {receipt.caller}, health factor after {receipt.healthFactor}, block {receipt.blockNumber}, transaction{" "}
         <code>{receipt.txHash}</code>
       </span>
+      <Link href={`/loan/${address}/receipt/${receipt.txHash}`} data-testid="receipt-open">
+        Open receipt
+      </Link>
       {link !== null ? (
         <a href={link} target="_blank" rel="noreferrer" data-testid="receipt-basescan">
           View this transaction on Basescan
@@ -29,7 +33,7 @@ function ReceiptCard({ receipt, mode }: { receipt: Receipt; mode: string }) {
   );
 }
 
-export function Receipts({ receipts, mode }: { receipts: Receipt[]; mode: string }) {
+export function Receipts({ receipts, mode, address }: { receipts: Receipt[]; mode: string; address: string }) {
   return (
     <section className="t-section" aria-label="Receipts">
       <h2>Receipts</h2>
@@ -38,7 +42,7 @@ export function Receipts({ receipts, mode }: { receipts: Receipt[]; mode: string
       ) : (
         <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 12 }}>
           {receipts.map((r) => (
-            <ReceiptCard key={r.txHash} receipt={r} mode={mode} />
+            <ReceiptCard key={r.txHash} receipt={r} mode={mode} address={address} />
           ))}
         </ul>
       )}
