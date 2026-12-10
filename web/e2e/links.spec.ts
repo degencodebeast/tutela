@@ -35,7 +35,7 @@ test("the logo is a link to the start page on every page", async ({ page }) => {
 test("the logo on the region and Terms pages is a plain anchor and the pages run no script", async ({ request }) => {
   for (const p of ["/region", "/terms"]) {
     const html = await (await request.get(p)).text();
-    expect(html).toMatch(/<a class="logo" href="\/">Tutela<\/a>/);
+    expect(html).toMatch(/<a class="mark" href="\/">Tutela<\/a>/);
     expect(html).not.toMatch(/<script/i);
   }
 });
