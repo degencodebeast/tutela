@@ -9,7 +9,8 @@ vi.mock("../../WalletConnection", () => ({ useWalletConnection: () => ({ wallet:
 vi.mock("../../loan/[address]/GuardPanel", () => ({ GuardPanel: () => null }));
 const sendBorrow = vi.fn();
 vi.mock("@/lib/flows", () => ({
-  describeFailure: (e: unknown) => ({ text: String(e) }),
+  SENT_FAILED_TEXT: "The transaction failed on the chain. Nothing changed.",
+  describeFailure: (e: unknown) => (e as { failure?: unknown }).failure ?? { kind: "failed", text: String(e) },
   sendBorrow: (...a: unknown[]) => sendBorrow(...a),
   sendDeposit: vi.fn(),
   suppliedAssets: vi.fn(async () => 0n),
@@ -96,5 +97,28 @@ describe("BorrowPanel and the health factor after read", () => {
     vi.advanceTimersByTime(5_000);
     await panel.settle();
     expect(readsFor("2000000")).toBe(1); // the send's own fresh read, not a second from the cancelled timer
+  });
+
+  it("a borrow whose result is not known is not a failure, cannot be sent twice, and is done when its receipt says so", async () => {
+    sendBorrow.mockRejectedValue({ failure: { kind: "unknown", text: "", sent: { hash: "0xab", provider: {}, step: "main" } } });
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    (find(panel.tree(), (p) => p.id === "borrow-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
+    await panel.settle();
+    vi.advanceTimersByTime(300);
+    await panel.settle();
+    (find(panel.tree(), (p) => p.type === "checkbox").props as { onChange: (e: unknown) => void }).onChange({ target: { checked: true } });
+    await panel.settle();
+    const cta = () => find(panel.tree(), (p) => p.className === "t-cta-btn").props as { onClick: () => Promise<void>; disabled: boolean };
+    const message = () => find(panel.tree(), (p) => p["data-testid"] === "borrow-message").props;
+    expect(cta().disabled).toBe(false);
+    await cta().onClick();
+    await panel.settle();
+    const notice = find(panel.tree(), (p) => p.sent !== undefined).props as unknown as { what: string; onKnown: (r: "success" | "failed") => void };
+    expect(notice.what).toBe("The borrow was sent.");
+    expect(() => message()).toThrow();
+    expect(cta().disabled).toBe(true);
+    notice.onKnown("success");
+    await panel.settle();
+    expect(message()).toMatchObject({ role: "status", children: "Borrowed 1 USDC." });
   });
 });

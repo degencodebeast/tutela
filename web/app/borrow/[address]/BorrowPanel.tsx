@@ -7,11 +7,12 @@ import { confirmBeforeSend, gateAfter, type After, type AfterRead } from "@/lib/
 import { borrowKey, readBorrowAfter, type DepositLeg, type StockReserve } from "@/lib/borrowApi";
 import type { CostRow } from "@/lib/borrowCost";
 import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
-import { describeFailure, sendBorrow, sendDeposit, suppliedAssets, tokenBalance } from "@/lib/flows";
+import { describeFailure, sendBorrow, sendDeposit, SENT_FAILED_TEXT, suppliedAssets, tokenBalance, type SentTx } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { parseAllowance } from "@/lib/ruleInput";
 import { GuardPanel } from "../../loan/[address]/GuardPanel";
+import { UnknownResult } from "../../UnknownResult";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 
 const USDC_DECIMALS = 6;
@@ -82,6 +83,9 @@ export function BorrowPanel({
   const [walletStock, setWalletStock] = useState<bigint | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
+  // A sent transaction whose result is not known yet. Nothing more can be sent here until it is: a second send could run twice.
+  const [unknown, setUnknown] = useState<{ sent: SentTx; stage: "deposit" | "borrow"; amount: string } | null>(null);
+
   const stock = stocks.find((s) => s.reserveId === reserveId);
   const stockDecimals = stock?.decimals ?? 8;
   const supplied = view.holdings.find((h) => h.reserveId === reserveId)?.supplied ?? 0n;
@@ -110,13 +114,30 @@ export function BorrowPanel({
     void refreshWalletStock();
   }, [refreshWalletStock]);
 
-  const ready = walletReady && wallet !== null && consentOk && gate.ok && !busy && !borrowed;
+  const ready = walletReady && wallet !== null && consentOk && gate.ok && !busy && unknown === null && !borrowed;
+
+  /** Only after a confirmed receipt of the borrow. */
+  function borrowDone(amount: string) {
+    setBorrowed(true);
+    depositAttempt.current = null;
+    setMessage({ tone: "ok", text: `Borrowed ${amount} USDC.` });
+    router.refresh();
+    void refreshWalletStock();
+  }
+
+  function onKnown(u: { stage: "deposit" | "borrow"; amount: string }, result: "success" | "failed") {
+    setUnknown(null);
+    if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
+    if (u.stage === "borrow") return borrowDone(u.amount);
+    setMessage({ tone: "ok", text: "The transaction for the deposit went through. Press the button again to continue." });
+  }
 
   async function submit() {
     if (!wallet || borrowUnits === null || depositUnits === null || !stock) return;
     setBusy(true);
     setMessage(null);
     let supplyDone = depositDone !== null;
+    let stage: "deposit" | "borrow" = "deposit";
     try {
       if (depositLeg) {
         // What was supplied before this deposit started is kept across retries, so a retry finds what is already done.
@@ -149,15 +170,14 @@ export function BorrowPanel({
         setMessage({ tone: "error", text: `${last.reason ?? "Nothing was sent."}${supplyDone ? " Your deposit went through." : ""}` });
         return;
       }
+      stage = "borrow";
+      // It waits for a successful receipt.
       await sendBorrow(wallet, borrowUnits);
-      // Only a confirmed receipt gets here: sendBorrow waits for a successful receipt.
-      setBorrowed(true);
-      depositAttempt.current = null;
-      setMessage({ tone: "ok", text: `Borrowed ${borrowText} USDC.` });
-      router.refresh();
-      void refreshWalletStock();
+      borrowDone(borrowText);
     } catch (err) {
-      const failure = describeFailure(err).text;
+      const f = describeFailure(err);
+      if (f.kind === "unknown") return setUnknown({ sent: f.sent, stage, amount: borrowText });
+      const failure = f.text;
       const kept = supplyDone ? " Your deposit went through. Fix the problem and press the button again to continue." : "";
       setMessage({ tone: "error", text: `${failure}${kept}` });
     } finally {
@@ -251,6 +271,14 @@ export function BorrowPanel({
                 </p>
               ) : null}
             </div>
+            {unknown ? (
+              <UnknownResult
+                sent={unknown.sent}
+                mode={view.mode}
+                what={unknown.stage === "deposit" ? "The transaction for the deposit was sent." : "The borrow was sent."}
+                onKnown={(result) => onKnown(unknown, result)}
+              />
+            ) : null}
             {message ? (
               <p className="t-note" role={message.tone === "error" ? "alert" : "status"} data-testid="borrow-message">
                 {message.text}

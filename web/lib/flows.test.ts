@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChainMismatchError, decodeFunctionData, parseAbi, toFunctionSelector, toHex, type Hex } from "viem";
 import { builderCodeSuffix, endsWithSuffix } from "./builderCode";
-import { checkWallet, describeFailure, sendBorrow, sendDeposit, tokenBalance, NotReadyError, guardAbi, isRejection, reasonOf, sendRepay, sendRevoke, sendSetRule, sendSetup, sendTopUp, sendWithdraw, signManagers, signPermit, type Eip1193, type Wallet } from "./flows";
+import { checkWallet, describeFailure, sendBorrow, sendDeposit, tokenBalance, NotReadyError, guardAbi, isRejection, reasonOf, receiptResult, sendRepay, sendRevoke, sendSetRule, sendSetup, sendTopUp, sendWithdraw, signManagers, signPermit, type Eip1193, type Wallet } from "./flows";
 import { parseGuardView } from "./guardView";
 
 const account = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as const;
@@ -45,9 +45,15 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
     supplied: opts.supplied ?? 0n,
     // The next collateral switch is refused, as a user rejecting it in the wallet would.
     rejectSwitch: false,
+    // What the node says about a sent transaction.
+    receiptError: false,
+    // The user cancelled the sent transaction in the wallet: an empty one with the same nonce was mined in its place.
+    cancelled: false,
+    status: "0x1" as Hex,
     collateral: opts.usingAsCollateral ?? false,
   };
   const word = (n: bigint): Hex => toHex(n, { size: 32 });
+  const pendingTx = (hash: Hex, to: string = account) => ({ hash, nonce: "0x1", blockHash: null, blockNumber: null, transactionIndex: null, from: account, to, value: "0x0", gas: "0x1", input: "0x", type: "0x2", gasPrice: "0x1", maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x1", chainId: "0x2105", v: "0x0", r: word(1n), s: word(1n), yParity: "0x0", accessList: [] });
   const provider: Eip1193 = {
     async request({ method, params }) {
       const p = (params ?? []) as unknown[];
@@ -55,7 +61,7 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
         case "eth_getCode":
           return opts.code ?? "0x";
         case "eth_getBlockByNumber":
-          return { number: "0x1", timestamp: toHex(1_000_000), hash: word(1n), parentHash: word(0n), nonce: "0x0", gasLimit: "0x1", gasUsed: "0x0", miner: account, extraData: "0x", transactions: [], uncles: [], difficulty: "0x0", totalDifficulty: "0x0", sha3Uncles: word(0n), stateRoot: word(0n), receiptsRoot: word(0n), transactionsRoot: word(0n), logsBloom: "0x", size: "0x1", mixHash: word(0n) };
+          return { number: "0x1", timestamp: toHex(1_000_000), hash: word(1n), parentHash: word(0n), nonce: "0x0", gasLimit: "0x1", gasUsed: "0x0", miner: account, extraData: "0x", transactions: live.cancelled ? [pendingTx(word(9n))] : [], uncles: [], difficulty: "0x0", totalDifficulty: "0x0", sha3Uncles: word(0n), stateRoot: word(0n), receiptsRoot: word(0n), transactionsRoot: word(0n), logsBloom: "0x", size: "0x1", mixHash: word(0n) };
         case "eth_call": {
           if (opts.callError) throw new Error("execution reverted");
           const call = p[0] as { data: Hex };
@@ -84,15 +90,17 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
           return word(BigInt(sent.length));
         }
         case "eth_getTransactionReceipt":
+          if (live.cancelled && p[0] !== word(9n)) return null;
+          if (live.receiptError) throw new Error("the node does not answer");
           if (missing > 0) {
             missing -= 1;
             return null;
           }
-          return { status: "0x1", transactionHash: word(1n), blockNumber: "0x2", blockHash: word(2n), transactionIndex: "0x0", from: account, to: account, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: "0x", type: "0x2", contractAddress: null };
+          return { status: live.status, transactionHash: word(1n), blockNumber: "0x2", blockHash: word(2n), transactionIndex: "0x0", from: account, to: account, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: "0x", type: "0x2", contractAddress: null };
         case "eth_blockNumber":
           return toHex(2 + blocks++); // a new block on every poll, as Base makes one every 0.2 s
         case "eth_getTransactionByHash":
-          return { hash: word(1n), nonce: "0x1", blockHash: null, blockNumber: null, transactionIndex: null, from: account, to: account, value: "0x0", gas: "0x1", input: "0x", type: "0x2", gasPrice: "0x1", maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x1", chainId: "0x2105", v: "0x0", r: word(1n), s: word(1n), yParity: "0x0", accessList: [] };
+          return pendingTx(word(1n), view.spoke);
         case "eth_chainId":
           return live.chain;
         case "eth_accounts":
@@ -348,5 +356,63 @@ describe("receipt polling follows the chain's block time (Base makes a block eve
     const started = Date.now();
     await sendWithdraw(wallet, 5, 1n);
     expect(Date.now() - started).toBeLessThan(2500);
+  });
+});
+
+describe("a transaction that was sent but whose result is not known", () => {
+  afterEach(() => void vi.useRealTimers());
+  /** Runs the send with no receipt until the page gives up the wait, and gives what it throws. */
+  async function unknown(wallet: Wallet, send: () => Promise<unknown>) {
+    vi.useFakeTimers();
+    const failed = send().then(
+      () => Promise.reject(new Error("the send ended well")),
+      (err: unknown) => err,
+    );
+    await vi.advanceTimersByTimeAsync(40_000);
+    const f = describeFailure(await failed);
+    if (f.kind !== "unknown") throw new Error(`kind ${f.kind}: ${f.text}`);
+    return f;
+  }
+  it("is not a failure: it keeps the transaction and never says failed or nothing changed", async () => {
+    const { wallet, sent, live } = fakeWallet();
+    live.receiptError = true;
+    const f = await unknown(wallet, () => sendWithdraw(wallet, 5, 1n));
+    expect(sent).toHaveLength(1);
+    expect(f.sent).toEqual({ hash: toHex(1n, { size: 32 }), provider: wallet.provider, step: "main" });
+    expect(f.text).not.toMatch(/fail|nothing/i);
+  });
+  it("an approval with no known result stops there, and says that it was the approval", async () => {
+    const { wallet, sent, live } = fakeWallet({ usdcAllowance: 0n });
+    live.receiptError = true;
+    const f = await unknown(wallet, () => sendRepay(wallet, 100n));
+    expect(sent).toHaveLength(1);
+    expect(f.sent.step).toBe("approval");
+  });
+  it("is looked up later: success, failed, or still unknown", async () => {
+    const { wallet, live } = fakeWallet();
+    const tx = { hash: toHex(1n, { size: 32 }), provider: wallet.provider, step: "main" as const };
+    live.receiptError = true;
+    expect(await receiptResult(tx)).toBe("unknown");
+    live.receiptError = false;
+    expect(await receiptResult(tx)).toBe("success");
+    live.status = "0x0";
+    expect(await receiptResult(tx)).toBe("failed");
+  });
+  it("a transaction that the user cancelled in the wallet never counts as done", async () => {
+    const { wallet, live } = fakeWallet();
+    live.cancelled = true;
+    vi.useFakeTimers();
+    const err = sendWithdraw(wallet, 5, 1n).then(
+      () => "done",
+      (e: unknown) => describeFailure(e),
+    );
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await err).toEqual({ kind: "failed", text: "The transaction failed: Another transaction from your wallet took its place, so it did not run." });
+  });
+  it("a transaction that failed on the chain is a failure", async () => {
+    const { wallet, live } = fakeWallet();
+    live.status = "0x0";
+    const err = await sendWithdraw(wallet, 5, 1n).catch((e: unknown) => e);
+    expect(describeFailure(err)).toEqual({ kind: "failed", text: "The transaction failed: The transaction failed on the chain." });
   });
 });

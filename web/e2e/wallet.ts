@@ -34,6 +34,8 @@ export async function installWallet(page: Page, account: string) {
       const state = {
         rejectNext: false,
         failNext: false,
+        // While true the wallet's node does not answer for a receipt: a sent transaction stays unknown to the page.
+        hideReceipts: false,
         chain: null as string | null,
         // A network switch that happens right after the next signature or transaction, as a user switching in the wallet would.
         chainAfterSign: null as string | null,
@@ -54,6 +56,9 @@ export async function installWallet(page: Page, account: string) {
         async request({ method, params }: { method: string; params?: unknown[] }) {
           const p = params ?? [];
           switch (method) {
+            case "eth_getTransactionReceipt":
+              if (state.hideReceipts) throw Object.assign(new Error("The node does not answer."), { code: -32000 });
+              return forward(method, p);
             case "eth_requestAccounts":
               state.accounts = true;
               return [account];
@@ -111,7 +116,7 @@ export async function installWallet(page: Page, account: string) {
   );
 }
 
-export type WalletState = { rejectNext: boolean; failNext: boolean; chain: string | null; chainAfterSign: string | null; chainAfterSend: string | null; signed: number; hashes: string[]; emit: (event: string) => void };
+export type WalletState = { rejectNext: boolean; failNext: boolean; hideReceipts: boolean; chain: string | null; chainAfterSign: string | null; chainAfterSend: string | null; signed: number; hashes: string[]; emit: (event: string) => void };
 export const wallet = (page: Page) => page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet);
 export const setWallet = (page: Page, patch: Partial<WalletState>) =>
   page.evaluate((p) => void Object.assign((window as unknown as { __wallet: WalletState }).__wallet, p), patch);

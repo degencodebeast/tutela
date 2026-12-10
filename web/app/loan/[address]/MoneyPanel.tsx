@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { formatUnits } from "viem";
-import { describeFailure, sendRepay, sendSupply, sendWithdraw, usdcBalance, type Wallet } from "@/lib/flows";
+import { describeFailure, sendRepay, sendSupply, sendWithdraw, SENT_FAILED_TEXT, usdcBalance, type SentTx, type Wallet } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { afterKey, confirmBeforeSend, gateAfter, type After, type AfterKey, type AfterRead } from "@/lib/afterGate";
 import { parseAllowance } from "@/lib/ruleInput";
+import { UnknownResult } from "../../UnknownResult";
 
 export type MoneyTab = "repay" | "withdraw" | "supply";
 
@@ -75,6 +76,9 @@ export function MoneyPanel({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
+  // A sent transaction whose result is not known yet. Nothing more can be sent here until it is: a second send could run twice.
+  const [unknown, setUnknown] = useState<{ sent: SentTx; title: string; done: string } | null>(null);
+
   const stock = stocks.find((s) => s.reserveId === reserveId);
   const decimals = tab === "repay" ? USDC_DECIMALS : (stock?.decimals ?? 8);
   const units = parseAllowance(amount, decimals);
@@ -88,10 +92,11 @@ export function MoneyPanel({
   const symbol = tab === "repay" ? "USDC" : (stock?.symbol ?? "");
   const underLimit = tab === "withdraw" && shown !== null && shown !== "error" && !shown.allowed;
 
-  const ready = walletReady && wallet !== null && units !== null && !busy && gate.ok;
+  const ready = walletReady && wallet !== null && units !== null && !busy && unknown === null && gate.ok;
 
   async function submit() {
     if (!wallet || units === null) return;
+    const doneText = `${TITLES[tab]} done: ${amount} ${symbol}.`;
     setBusy(true);
     setMessage(null);
     try {
@@ -112,14 +117,28 @@ export function MoneyPanel({
       } else if (stock) {
         await sendSupply(wallet, stock, units);
       }
-      setMessage({ tone: "ok", text: `${TITLES[tab]} done: ${amount} ${symbol}.` });
+      setMessage({ tone: "ok", text: doneText });
       setAmount("");
       onChanged();
     } catch (err) {
-      setMessage({ tone: "error", text: describeFailure(err).text });
+      const f = describeFailure(err);
+      if (f.kind === "unknown") {
+        setUnknown({ sent: f.sent, title: TITLES[tab], done: doneText });
+        onChanged();
+      } else {
+        setMessage({ tone: "error", text: f.text });
+      }
     } finally {
       setBusy(false);
     }
+  }
+
+  function onKnown(u: { sent: SentTx; title: string; done: string }, result: "success" | "failed") {
+    setUnknown(null);
+    if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
+    if (u.sent.step === "approval") return setMessage({ tone: "ok", text: `The approval went through. Press ${u.title} to go on.` });
+    setMessage({ tone: "ok", text: u.done });
+    onChanged();
   }
 
   return (
@@ -202,6 +221,14 @@ export function MoneyPanel({
               </p>
             ) : null}
           </div>
+          {unknown ? (
+            <UnknownResult
+              sent={unknown.sent}
+              mode={view.mode}
+              what={unknown.sent.step === "approval" ? `The approval for the ${unknown.title.toLowerCase()} was sent.` : `The ${unknown.title.toLowerCase()} was sent.`}
+              onKnown={(result) => onKnown(unknown, result)}
+            />
+          ) : null}
           {message ? (
             <p className="t-note" role={message.tone === "error" ? "alert" : "status"} data-testid="money-message">
               {message.text}

@@ -12,8 +12,10 @@ import {
   sendSetRule,
   sendSetup,
   sendTopUp,
+  SENT_FAILED_TEXT,
   signManagers,
   signPermit,
+  type SentTx,
   type SignedManagers,
   type SignedPermit,
 } from "@/lib/flows";
@@ -40,6 +42,7 @@ import {
   parseHundredths,
   toWad,
 } from "@/lib/ruleInput";
+import { UnknownResult } from "../../UnknownResult";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 import { afterSetRuleText, raiseEffectText, restToWalletText, stressReachesTrigger, stressStillReachesText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
 import { PauseWarning } from "./PauseWarning";
@@ -56,6 +59,17 @@ type Phase = "check" | "checkFail" | "sig1" | "sig2" | "send" | "confirm" | "for
 type Step = { kind: "idle" } | { kind: "flow"; flow: Flow; phase: Phase; detail?: string };
 
 const IDLE: Step = { kind: "idle" };
+
+/** What the notice says was sent, per flow. */
+const SENT_WORDS: Record<Flow, string> = {
+  setup: "The transaction that turns the guard on was sent.",
+  turnOff: "The turn-off was sent.",
+  topUp: "The top-up was sent.",
+  changeRule: "The rule change was sent.",
+};
+
+/** A sent transaction of this panel whose result is not known yet. `succeed` is what the flow does when it went through. */
+type Unknown = { flow: Flow; sent: SentTx; at: number; succeed: () => void };
 
 function decimalPercent(decimal: string): number {
   return Math.min(100, Math.max(0, ((Number(decimal) - 1) / 0.6) * 100));
@@ -150,6 +164,7 @@ export function GuardPanel({
   const view = read.view;
   // The last transaction of this panel that turns the guard on or off. A read from before it never counts for the guard's state.
   const [change, setChange] = useState<GuardChange | null>(null);
+  const [unknown, setUnknown] = useState<Unknown | null>(null);
   // True once the page is interactive; the page tests wait for it before they click.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
@@ -189,24 +204,49 @@ export function GuardPanel({
     router.refresh();
   }, [router, readSoon]);
 
-  function fail(flow: Flow, err: unknown) {
+  /** `succeed` is given where a transaction was sent: it runs when a result that is not known now turns out well. */
+  function fail(flow: Flow, err: unknown, succeed?: () => void) {
     const f = describeFailure(err);
+    if (f.kind === "unknown") {
+      if (!succeed) throw new Error("a transaction was sent where none is expected");
+      setStep(IDLE);
+      setMessage(null);
+      setUnknown({ flow, sent: f.sent, at: Date.now(), succeed });
+      changed(flow);
+      return readSoon();
+    }
     setStep({ kind: "flow", flow, phase: f.kind, detail: f.text });
   }
 
   /** A transaction went through: from here only a read that comes after it says whether the guard is on. */
-  function changed(kind: FlowKind) {
+  function changed(kind: FlowKind | Flow) {
     if (kind === "setup") setChange({ wantsActive: true, at: Date.now() });
     if (kind === "turnOff" || kind === "restart") setChange({ wantsActive: false, at: Date.now() });
   }
 
+  /** After a transaction that went through. It never touches the step: a result that comes late must not close what the user opened since. */
   function done(kind: FlowKind, text: string) {
-    setStep(IDLE);
+    setUnknown(null);
     setMessage({ kind, text });
     setNotice(null);
     changed(kind);
     refresh();
   }
+
+  function onKnown(u: Unknown, result: "success" | "failed") {
+    setUnknown(null);
+    if (result === "success") return u.succeed();
+    setChange(null);
+    setMessage({ kind: "failed", text: SENT_FAILED_TEXT });
+    readSoon();
+  }
+
+  // A read that started after the transaction and shows what it was for makes its result known, also when no receipt can be read.
+  useEffect(() => {
+    if (unknown === null || change === null || read.kind !== "now" || read.startedAt <= unknown.at) return;
+    if ((unknown.flow === "setup" || unknown.flow === "turnOff") && view.rule.active === change.wantsActive) onKnown(unknown, "success");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read, unknown, change]);
 
   // ---- setup -------------------------------------------------------------------------------------------------
   async function startSetup() {
@@ -254,43 +294,43 @@ export function GuardPanel({
   async function sendSetupTx() {
     const { managers, permit } = signed.current;
     if (!wallet || !managers || !permit) return;
+    const succeed = () => done("setup", "The guard is on.");
     setStep({ kind: "flow", flow: "setup", phase: "working" });
     try {
       await sendSetup(wallet, { managers, permit, trigger: toWad(draft.trigger), target: toWad(draft.target) });
-      done("setup", "The guard is on.");
+      setStep(IDLE);
+      succeed();
     } catch (err) {
-      fail("setup", err);
+      fail("setup", err, succeed);
     }
   }
 
   // ---- turn guard off (one signature, one transaction) ---------------------------------------------------------
   async function turnOff() {
     if (!wallet) return;
+    const restart = afterOff.current === "restart";
+    const succeed = () => {
+      afterOff.current = null;
+      if (!restart) return done("turnOff", "The guard is off.");
+      const stock = view.holdings.find((h) => h.reserveId === rule.stockReserveId);
+      const allowance = stock ? defaultAllowance(stock.supplied, stock.decimals) : "";
+      setDraft({
+        reserveId: rule.stockReserveId,
+        trigger: parseHundredths(rule.trigger) ?? DEFAULT_TRIGGER,
+        target: parseHundredths(rule.target) ?? DEFAULT_TARGET,
+        allowance,
+        consent: false,
+      });
+      done("restart", "The guard is off. Review the form and turn it on again.");
+      setNotice(`Allowance resets to the default: all your ${rule.stockSymbol} supplied (${allowance || "0"}). Trigger ${rule.trigger} and target ${rule.target} are filled in.`);
+    };
     setStep({ kind: "flow", flow: "turnOff", phase: "working" });
     try {
       await sendRevoke(wallet, await signPermit(wallet, rule.stockReserveId, 0n));
-      if (afterOff.current === "restart") {
-        afterOff.current = null;
-        const stock = view.holdings.find((h) => h.reserveId === rule.stockReserveId);
-        setDraft({
-          reserveId: rule.stockReserveId,
-          trigger: parseHundredths(rule.trigger) ?? DEFAULT_TRIGGER,
-          target: parseHundredths(rule.target) ?? DEFAULT_TARGET,
-          allowance: stock ? defaultAllowance(stock.supplied, stock.decimals) : "",
-          consent: false,
-        });
-        setNotice(
-          `Allowance resets to the default: all your ${rule.stockSymbol} supplied (${stock ? defaultAllowance(stock.supplied, stock.decimals) : "0"}). Trigger ${rule.trigger} and target ${rule.target} are filled in.`,
-        );
-        setStep(IDLE);
-        setMessage({ kind: "restart", text: "The guard is off. Review the form and turn it on again." });
-        changed("restart");
-        refresh();
-        return;
-      }
-      done("turnOff", "The guard is off.");
+      setStep(IDLE);
+      succeed();
     } catch (err) {
-      fail("turnOff", err);
+      fail("turnOff", err, succeed);
     }
   }
 
@@ -308,12 +348,14 @@ export function GuardPanel({
 
   async function topUp() {
     if (!wallet || topUpUnits === null) return;
+    const succeed = () => done("topUp", `The allowance is now ${topUpText} ${rule.stockSymbol}.`);
     setStep({ kind: "flow", flow: "topUp", phase: "working" });
     try {
       await sendTopUp(wallet, await signPermit(wallet, rule.stockReserveId, topUpUnits));
-      done("topUp", `The allowance is now ${topUpText} ${rule.stockSymbol}.`);
+      setStep(IDLE);
+      succeed();
     } catch (err) {
-      fail("topUp", err);
+      fail("topUp", err, succeed);
     }
   }
 
@@ -335,14 +377,18 @@ export function GuardPanel({
 
   async function changeRule() {
     if (!wallet) return;
-    setStep({ kind: "flow", flow: "changeRule", phase: "working" });
-    try {
-      await sendSetRule(wallet, toWad(ruleDraft.trigger), toWad(ruleDraft.target));
+    const succeed = () => {
       // The line with the guard's own amount waits for the page to read the guard again (the new trigger on the plate).
       setConfirmedRaise(fromRaise ? ruleDraft.trigger : null);
       done("changeRule", `The rule is now trigger ${(ruleDraft.trigger / 100).toFixed(2)}, target ${(ruleDraft.target / 100).toFixed(2)}.`);
+    };
+    setStep({ kind: "flow", flow: "changeRule", phase: "working" });
+    try {
+      await sendSetRule(wallet, toWad(ruleDraft.trigger), toWad(ruleDraft.target));
+      setStep(IDLE);
+      succeed();
     } catch (err) {
-      fail("changeRule", err);
+      fail("changeRule", err, succeed);
     }
   }
 
@@ -460,7 +506,7 @@ export function GuardPanel({
               </>
             ) : (
               <strong className="t-offtag" data-testid="guard-word">
-                Guard off
+                {word ?? "Guard off"}
               </strong>
             )}
           </div>
@@ -504,6 +550,8 @@ export function GuardPanel({
         </p>
       ) : null}
 
+      {unknown ? <UnknownResult sent={unknown.sent} mode={view.mode} what={SENT_WORDS[unknown.flow]} onKnown={(result) => onKnown(unknown, result)} /> : null}
+
       {shownMessage ? (
         <p className="t-alert" role="status" data-testid="guard-message">
           {shownMessage}
@@ -539,7 +587,7 @@ export function GuardPanel({
           walletReady={walletReady}
           limitsText={limitsText}
           restart={afterOff.current === "restart"}
-          canAct={gs.canAct}
+          canAct={gs.canAct && unknown === null && flow.phase !== "failed"}
           actions={{ startSetup, signFirst, signSecond, sendSetupTx, turnOff, topUp, changeRule }}
           stressNote={
             fromRaise && warning?.stress && stressReachesTrigger(ruleDraft.target, rule.trigger, warning.stress.percent)

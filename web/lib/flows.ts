@@ -68,6 +68,8 @@ function expectedChain(w: Wallet) {
 
 /** Base makes a block every 0.2 s (measured: 432,000 a day), so a receipt is mined within a second and is looked for every second, not every 4 s (viem's default). */
 const POLLING_INTERVAL_MS = 1000;
+/** After this the page says that the result is not known yet, and keeps looking (viem's default is three minutes). */
+const RECEIPT_WAIT_MS = 30_000;
 
 function clients(w: Wallet): { pub: PublicClient; wallet: WalletClient } {
   const transport = custom(w.provider);
@@ -118,10 +120,38 @@ export function reasonOf(err: unknown): string {
   return "unknown error";
 }
 
-export type Failure = { kind: "rejected" | "failed"; text: string };
+/** A transaction that the wallet sent. `step`: the token approval before a write, or the write itself. `provider` is the wallet that sent it. */
+export type SentTx = { hash: Hex; provider: Eip1193; step: "approval" | "main" };
 
-/** The screen text for a failed wallet call. A rejection changed nothing; any other failure shows its short reason. */
+/** The wallet sent the transaction, but its receipt could not be read. It may be on the chain, now or later: this is not a failure. */
+export class ResultUnknownError extends Error {
+  constructor(readonly sent: SentTx) {
+    super("The result of the transaction is not known yet.");
+    this.name = "ResultUnknownError";
+  }
+}
+
+export type SentResult = "success" | "failed" | "unknown";
+
+/** The result of a sent transaction, read now. "unknown" while there is no receipt, or when it cannot be read. */
+export async function receiptResult(sent: SentTx): Promise<SentResult> {
+  try {
+    const pub = createPublicClient({ transport: custom(sent.provider) });
+    const receipt = await pub.getTransactionReceipt({ hash: sent.hash });
+    return receipt.status === "success" ? "success" : "failed";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** Said when a transaction whose result was not known turns out to have failed. */
+export const SENT_FAILED_TEXT = "The transaction failed on the chain. Nothing changed.";
+
+export type Failure = { kind: "rejected" | "failed"; text: string } | { kind: "unknown"; text: string; sent: SentTx };
+
+/** The screen text for a failed wallet call. A rejection changed nothing; a sent transaction with no receipt is unknown, not failed; any other failure shows its short reason. */
 export function describeFailure(err: unknown): Failure {
+  if (err instanceof ResultUnknownError) return { kind: "unknown", text: err.message, sent: err.sent };
   if (err instanceof NotReadyError) return { kind: "failed", text: err.message };
   // viem refused a send because the wallet is on another chain (sendTransaction: assertCurrentChain). The error
   // arrives wrapped (TransactionExecutionError), so walk its causes.
@@ -212,7 +242,15 @@ async function send(w: Wallet, to: Address, data: Hex): Promise<Hex> {
   const { pub, wallet } = clients(w);
   await assertReady(w);
   const hash = await wallet.sendTransaction({ account: w.account, chain: expectedChain(w), to, data, dataSuffix: w.suffix });
-  const receipt = await pub.waitForTransactionReceipt({ hash });
+  let replaced = false;
+  let receipt;
+  try {
+    receipt = await pub.waitForTransactionReceipt({ hash, timeout: RECEIPT_WAIT_MS, onReplaced: (r) => (replaced = r.reason !== "repriced") });
+  } catch {
+    throw new ResultUnknownError({ hash, provider: w.provider, step: "main" });
+  }
+  // viem gives the receipt of the transaction that took this one's place (a cancel in the wallet): that is not this write.
+  if (replaced) throw new Error("Another transaction from your wallet took its place, so it did not run");
   if (receipt.status !== "success") throw new Error("The transaction failed on the chain.");
   return hash;
 }
@@ -247,7 +285,11 @@ async function withApproval(w: Wallet, token: Address, amount: bigint, call: () 
   const { pub } = clients(w);
   const allowed = await pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [w.account, w.view.spoke] });
   if (allowed < amount) {
-    await send(w, token, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [w.view.spoke, amount] }));
+    try {
+      await send(w, token, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [w.view.spoke, amount] }));
+    } catch (err) {
+      throw err instanceof ResultUnknownError ? new ResultUnknownError({ ...err.sent, step: "approval" }) : err;
+    }
   }
   return call();
 }

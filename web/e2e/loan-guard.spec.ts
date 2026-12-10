@@ -431,6 +431,27 @@ test("a network switch in the middle of a flow sends nothing more: setup Send an
   await keepHashes(page);
 });
 
+test("a turn-off whose receipt cannot be read is not a failure, and a read of the guard makes it known", async ({ page }) => {
+  // The page waits 30 s for the receipt before it says that the result is not known.
+  test.setTimeout(150_000);
+  await openLoan(page);
+  await connectWallet(page);
+  await runSetup(page, null);
+  await expect(page.getByTestId("plate-trigger")).toBeVisible({ timeout: 20_000 });
+  await page.route("**/api/guard/**", (route) => route.abort());
+  await setWallet(page, { hideReceipts: true });
+  await page.getByRole("button", { name: "Turn guard off" }).click();
+  await page.getByRole("button", { name: "Turn guard off" }).last().click();
+  await expect(page.getByTestId("result-unknown")).toContainText("The turn-off was sent. Its result is not known yet.", { timeout: 50_000 });
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard state not known");
+  await expect(page.getByRole("button", { name: "Keep guard on" })).toHaveCount(0);
+  await expect(page.getByTestId("flow-text")).toHaveCount(0);
+  await page.unroute("**/api/guard/**");
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.", { timeout: 20_000 });
+  await expect(page.getByTestId("result-unknown")).toHaveCount(0);
+  await keepHashes(page);
+});
+
 test("error states: wallet rejected, transaction failed, wrong network", async ({ page }) => {
   await openLoan(page);
   await connectWallet(page);

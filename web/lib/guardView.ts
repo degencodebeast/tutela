@@ -475,7 +475,7 @@ export function guardState(v: GuardView, oneProtectUnits: bigint | null = null, 
   };
 }
 
-export type FlowKind = "setup" | "topUp" | "changeRule" | "turnOff" | "restart";
+export type FlowKind = "setup" | "topUp" | "changeRule" | "turnOff" | "restart" | "failed";
 
 /**
  * The line the page shows after a flow. It says only what is true now: a claim about the guard's state ("is on", "is off") is
