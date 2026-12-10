@@ -61,9 +61,9 @@ describe("the liquidated loan page", () => {
     const out = await html(page(view({ hasLoan: true, healthFactor: "1.30", healthFactorWad: 1_300_000_000_000_000_000n })));
     expect(out).toContain("Set up the guard");
   });
-  it("with no debt after a liquidation the plate says No debt, not Liquidated", async () => {
+  it("with no debt after a liquidation the plate says Liquidation found, not Liquidated", async () => {
     const out = await html(page(view({})));
-    expect(out).toMatch(/data-testid="guard-plate"[^>]*>(?:<[^>]*>)*No debt/);
+    expect(out).toMatch(/data-testid="guard-plate"[^>]*>(?:<[^>]*>)*Liquidation found/);
   });
   it("shows no debt as a small plate, not as the large health number", async () => {
     const out = await html(page(view({})));

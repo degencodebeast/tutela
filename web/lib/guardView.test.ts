@@ -111,9 +111,9 @@ describe("plateFor", () => {
     expect(plateFor(hf("1200000000000000000")).tone).toBe("near");
     expect(plateFor(hf("1250000000000000000")).tone).toBe("healthy");
   });
-  it("after a liquidation that left no debt says No debt, never Healthy and never a Liquidated that may be old", () => {
+  it("after a liquidation that left no debt says Liquidation found, never Healthy and never a Liquidated that may be old", () => {
     const none = view({ healthFactorWad: null, status: { kind: "off" }, rule: { ...body.rule, active: false } });
-    expect(plateFor(none, true)).toEqual({ tone: "stopped", word: "No debt" });
+    expect(plateFor(none, true)).toEqual({ tone: "stopped", word: "Liquidation found" });
     expect(plateFor(none).word).toBe("Healthy");
   });
   it("a loan with debt that was liquidated before keeps its own plate", () => {

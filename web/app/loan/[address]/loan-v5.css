@@ -76,3 +76,9 @@
 .t-loan .t-formplate .t-fields, .t-loan .t-moneyplate .t-fields { grid-template-columns: minmax(0, 1fr); }
 .t-loan .t-formplate .t-field, .t-loan .t-moneyplate .t-field { min-width: 0; }
 .t-loan .t-formplate .t-input input { width: 100%; }
+
+/* The liquidation record: a card with a dark header and the facts below it. */
+.t-loan .t-liq { padding: 0; gap: 0; overflow: hidden; background: var(--plate); }
+.t-loan .t-liq h2 { background: var(--tagBg); color: var(--tagInk); padding: 16px var(--ppad); font-size: 18px; font-weight: 800; }
+.t-loan .t-liq .t-liq-body { display: grid; gap: 10px; padding: var(--ppad); }
+.t-loan .t-liq .t-liq-body a { font-weight: 700; }

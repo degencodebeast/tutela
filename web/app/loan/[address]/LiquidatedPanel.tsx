@@ -13,6 +13,7 @@ export function LiquidatedPanel({ liquidation, mode, earlier = false }: { liquid
   return (
     <section className="t-panel t-liq" role="status" aria-label="Liquidated" data-testid="liquidated" style={{ overflowWrap: "anywhere" }}>
       <h2>{earlier ? "Liquidated earlier" : "Liquidated"}</h2>
+      <div className="t-liq-body">
       <p>
         A liquidator repaid <strong data-testid="liquidated-debt">{`${premium === null ? "at least " : ""}${amountText(repaid, USDC_DECIMALS, 6)} USDC`}</strong> of this loan and took{" "}
         <strong data-testid="liquidated-stock">
@@ -27,6 +28,7 @@ export function LiquidatedPanel({ liquidation, mode, earlier = false }: { liquid
           View this transaction on Basescan
         </a>
       ) : null}
+      </div>
     </section>
   );
 }

@@ -314,10 +314,10 @@ function wadOf(decimal: string): bigint {
 
 /**
  * The plate beside the health factor: the loan's own state, or the guard problem when one holds. A loan that a liquidation left with no
- * debt shows "No debt", not "Healthy" (as if nothing happened) and not "Liquidated" (the page cannot tell that this liquidation is why there is no debt now).
+ * debt shows "Liquidation found", not "Healthy" (as if nothing happened) and not "Liquidated" (the page cannot tell that this liquidation is why there is no debt now).
  */
 export function plateFor(v: GuardView, liquidated = false): Plate {
-  if (liquidated && v.healthFactorWad === null) return { tone: "stopped", word: "No debt" };
+  if (liquidated && v.healthFactorWad === null) return { tone: "stopped", word: "Liquidation found" };
   switch (v.status.kind) {
     case "stopped":
       return { tone: "stopped", word: "Guard stopped" };
