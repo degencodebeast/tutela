@@ -128,8 +128,10 @@ type Keeper struct {
 	moved         map[common.Address]time.Time // when the last "moved to idle" line was logged for a loan
 	alertAt       map[string]time.Time         // when an alert of a limited kind was last sent
 	logNodeAlert  bool
-	scanLong      bool // the scan has failed or lagged long enough to count as failing: no heartbeat (whether or not an alert went out)
-	scanning      bool // a scan was cut by the time budget and resumes where it stopped (no overlap)
+	unhealthy     map[common.Address]bool // loans that could not be checked or protected for a minute: no heartbeat
+	idleLong      bool                    // the idle read has failed for a minute: no heartbeat
+	scanLong      bool                    // the scan has failed or lagged long enough to count as failing: no heartbeat (whether or not an alert went out)
+	scanning      bool                    // a scan was cut by the time budget and resumes where it stopped (no overlap)
 	behindSince   time.Time
 	scanFailing   bool // the last scan failed: one log line and one alert for the episode
 	scanErr       error
@@ -168,6 +170,10 @@ const (
 )
 
 type loanState struct {
+	failSince   uint64 // block time of the first look in a row that could not check the loan (0: none); failing for a minute is loud
+	failAlerted bool
+	sendSince   uint64 // the same for the send of a ready protect
+	sendAlerted bool
 	status      Status
 	stuck       bool
 	backoff     uint64
@@ -180,7 +186,7 @@ func New(chain Chain, set Settings, alerts Alerter, heartbeat Heartbeater, logf 
 		logf = func(string, ...any) {}
 	}
 	return &Keeper{chain: chain, set: set, alerts: alerts, heartbeat: heartbeat, logf: logf, now: time.Now,
-		watched: map[common.Address]bool{}, off: map[common.Address]*offRead{}, idle: map[common.Address]idleKind{}, moved: map[common.Address]time.Time{}, alertAt: map[string]time.Time{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
+		watched: map[common.Address]bool{}, off: map[common.Address]*offRead{}, idle: map[common.Address]idleKind{}, unhealthy: map[common.Address]bool{}, moved: map[common.Address]time.Time{}, alertAt: map[string]time.Time{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
 }
 
 // Status reports the keeper's view of one loan.
@@ -256,7 +262,7 @@ func (k *Keeper) Tick(ctx context.Context) error {
 		}
 		k.idleFailed(ctx, idleErr)
 	} else if idleRead && !k.idleFailSince.IsZero() { // only a successful idle read ends the episode
-		k.idleFailSince, k.idleFailAlert = time.Time{}, false
+		k.idleFailSince, k.idleFailAlert, k.idleLong = time.Time{}, false, false
 		k.logf("the idle loans are readable again")
 	}
 	k.lastHead, k.started = head.Number, true
@@ -265,6 +271,28 @@ func (k *Keeper) Tick(ctx context.Context) error {
 		return scanErr // no complete scan yet: never a quiet "nothing to do"
 	}
 	return nil
+}
+
+// lookFailed notes a look that could not check or protect a loan (a read, a preview, a simulation, a size search, an empty revert). A run of
+// them for a minute of block time ends the heartbeat and sends one alert for the loan: never a quiet "trying again next block" for ever.
+func (k *Keeper) lookFailed(ctx context.Context, head Head, b common.Address) {
+	s := k.st(b)
+	if s.failSince == 0 {
+		s.failSince = max(head.Time, 1)
+	}
+	if head.Time >= s.failSince+60 {
+		k.unhealthy[b] = true
+		if !s.failAlerted {
+			s.failAlerted = k.alert(ctx, Alert{Kind: AlertProtectStuck, Borrower: b, Text: fmt.Sprintf("The keeper has not been able to check or protect %s for a minute (reads or simulations fail). This loan may be unprotected. It keeps trying.", b.Hex())})
+		}
+	}
+}
+
+func (k *Keeper) lookOK(b common.Address) {
+	if s, ok := k.state[b]; ok {
+		s.failSince, s.failAlerted = 0, false
+	}
+	delete(k.unhealthy, b)
 }
 
 // protectLoans decides what each loan needs and sends the protect of the one with the lowest health factor.
@@ -278,7 +306,11 @@ func (k *Keeper) protectLoans(ctx context.Context, head Head, loans []LoanRead) 
 		p, err := k.handle(ctx, head, lr, &par)
 		if err != nil {
 			k.logf("loan %s: read failed, trying again next block: %v", lr.Borrower.Hex(), err)
+			k.lookFailed(ctx, head, lr.Borrower)
 			continue
+		}
+		if k.out != outUnknown {
+			k.lookOK(lr.Borrower) // a look that decided something ends the run of failures
 		}
 		if p != nil {
 			plans = append(plans, p)
@@ -316,6 +348,10 @@ func (k *Keeper) readFailed(ctx context.Context, what string, err error) error {
 }
 
 // healthy runs after a tick whose reads all worked: it clears the down state, checks gas and sends the heartbeat.
+// inflightStuck says whether the transaction in flight has used up its bumps (or its cost cap): its alert went out, and nothing can be
+// protected until it clears.
+func (k *Keeper) inflightStuck() bool { return k.inflight != nil && k.inflight.alerted }
+
 func (k *Keeper) healthy(ctx context.Context) {
 	k.failedTicks = 0
 	if k.down {
@@ -335,7 +371,7 @@ func (k *Keeper) healthy(ctx context.Context) {
 			k.lowGas = false
 		}
 	}
-	if k.heartbeat != nil && k.scanDone && !k.scanLong && !k.idleFull && (k.lastBeat.IsZero() || k.now().Sub(k.lastBeat) >= k.set.HeartbeatEvery) {
+	if k.heartbeat != nil && k.scanDone && !k.scanLong && !k.idleFull && !k.idleLong && len(k.unhealthy) == 0 && !k.inflightStuck() && (k.lastBeat.IsZero() || k.now().Sub(k.lastBeat) >= k.set.HeartbeatEvery) {
 		if err := k.heartbeat.Beat(ctx); err != nil {
 			k.logf("heartbeat failed: %v", err)
 		} else {
@@ -360,6 +396,7 @@ func (k *Keeper) alert(ctx context.Context, a Alert) bool {
 	if k.alerts == nil {
 		return true
 	}
+	ctx = context.WithoutCancel(ctx) // a cycle that ended at its timeout must still deliver its alert (the sender has its own timeout)
 	if err := k.alerts.Alert(ctx, a); err != nil {
 		k.logf("alert not delivered: %v", err)
 	}
@@ -411,6 +448,7 @@ func (k *Keeper) moveToIdle(b common.Address, why string) {
 	delete(k.watched, b)
 	delete(k.state, b)
 	delete(k.off, b)
+	delete(k.unhealthy, b)
 	if k.idle[b] == 0 {
 		k.idle[b] = idleFresh
 		k.fresh = append(k.fresh, b)
@@ -505,6 +543,7 @@ func (k *Keeper) idleFailed(ctx context.Context, err error) {
 		k.logf("cannot read the idle loans: %v; the %d watched loan(s) are not affected", err, len(k.watched))
 	}
 	if !k.idleFailAlert && k.now().Sub(k.idleFailSince) >= time.Minute {
+		k.idleLong = true
 		k.idleFailAlert = k.alert(ctx, Alert{Kind: AlertIdleDown, Text: fmt.Sprintf("The keeper cannot read the loans that are not watched (their rule is not active, or not known to be). The %d loan(s) it watches are protected as before.", len(k.watched))})
 	}
 }
@@ -938,6 +977,7 @@ func (k *Keeper) refused(s *loanState, head Head, b common.Address, br BorrowerR
 	case res.Empty:
 		k.decide(b, outUnknown, "the call reverted with no error data: a read failure, not a guard refusal; trying again next block")
 		k.logf("loan %s: the call reverted with no error data; a read failure, not a guard refusal; trying again next block", b.Hex())
+		k.lookFailed(context.Background(), head, b)
 	case res.Name == "WindowBudgetUsed":
 		k.decide(b, outGuardRefusal, "refused: %s; waiting", res.Reason)
 		k.wait(s, b, max(windowEnd, head.Time+1), "the window's repay budget is used")

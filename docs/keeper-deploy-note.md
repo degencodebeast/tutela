@@ -66,6 +66,10 @@ looks 0.4 s apart are not enough: a node that is a little behind can lack the ha
 
 The backup node gets none while the main node answers. CU are from the provider's table of cost per call. A month of the one-loan row on the main node is about 120M CU at 1 s, 40M at 3 s and 24M at 5 s: on a 30M CU plan set `TUTELA_KEEPER_POLL_SECONDS` to 5 or more. One protect adds a burst of calls (the guard read of the loan, a size search of up to 23 `eth_call`, gas, fee and nonce reads and one send). That burst was not measured against a per-second limit.
 
+## A loan that cannot be checked
+
+If a watched loan cannot be checked or protected for a minute of block time (the loan read, the preview, a simulation, the size search, an empty revert, a refused send, or the recheck of a pending protect keeps failing), the keeper sends one `protect-stuck` alert for that loan and stops the heartbeat until a look works again. The same holds when the idle read keeps failing for a minute, when a transaction in flight is stuck (its alert went out), and when the first rule scan is not complete. A cycle that ends at its timeout still delivers its alert.
+
 ## The rule scan
 
 The keeper learns which loans have an active rule from the guard's `RuleSet` and `Revoked` logs, read from the deploy block on a start.

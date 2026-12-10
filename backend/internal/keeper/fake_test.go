@@ -57,6 +57,7 @@ type fakeChain struct {
 	ruleErr      error  // the log query fails
 	logHead      uint64 // the head of the log node (0: it is at the head the keeper reads)
 	scanHook     func() // runs on each log query
+	previewErr   error  // the preview read fails
 	scanBlock    bool   // a log query waits for its context to end
 	maxBatch     int    // the largest batch of borrowers one Loans read was asked for
 	batchErrOver int    // a Loans read of more borrowers than this fails (0: never)
@@ -160,6 +161,9 @@ func (f *fakeChain) Borrower(_ context.Context, b common.Address) (BorrowerRead,
 }
 func (f *fakeChain) Preview(_ context.Context, b common.Address, zero bool, max *big.Int) (Plan, loan.SimResult, error) {
 	f.previews++
+	if f.previewErr != nil {
+		return Plan{}, loan.SimResult{}, f.previewErr
+	}
 	p, r := f.preview(b, zero, max)
 	return p, r, nil
 }

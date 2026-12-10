@@ -66,6 +66,7 @@ func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
 	}
 	if err != nil {
 		k.logf("loan %s: send refused, trying again next block: %v", first.borrower.Hex(), err)
+		k.sendFailed(ctx, head, first.borrower)
 		if (errors.Is(err, ErrCostCap) || errors.Is(err, ErrL1FeeUnreadable)) && !k.capAlerted {
 			// One alert for the whole episode, not one per block; it clears when a send goes through.
 			k.capAlerted = true
@@ -74,12 +75,35 @@ func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
 		return
 	}
 	k.capAlerted = false
+	k.sendOK(first.borrower)
 	k.inflight = &inflight{plan: first, sent: sent, hashes: []sentHash{{hash: sent.Hash}}, sentBlock: head.Number}
 	k.decisions[first.borrower] = fmt.Sprintf("protect sent (nonce %d)%s", sent.Nonce, first.restNote())
 	s := k.st(first.borrower)
 	s.status = Status{Kind: KindWaiting, Detail: "protect sent, waiting for the receipt", Failures: s.status.Failures}
 	k.logf("loan %s: protect sent (nonce %d, %s)%s", first.borrower.Hex(), sent.Nonce, describe(sent), first.restNote())
 	k.advance(ctx, head) // the receipt may already be there
+}
+
+// sendFailed notes a send of a ready protect that was refused. A run of them for a minute of block time ends the heartbeat and sends one
+// alert (a cost cap alert may have gone out earlier).
+func (k *Keeper) sendFailed(ctx context.Context, head Head, b common.Address) {
+	s := k.st(b)
+	if s.sendSince == 0 {
+		s.sendSince = max(head.Time, 1)
+	}
+	if head.Time >= s.sendSince+60 {
+		k.unhealthy[b] = true
+		if !s.sendAlerted {
+			s.sendAlerted = k.alert(ctx, Alert{Kind: AlertProtectStuck, Borrower: b, Text: fmt.Sprintf("The keeper has not been able to send the protect for %s for a minute. This loan may be unprotected. It keeps trying.", b.Hex())})
+		}
+	}
+}
+
+func (k *Keeper) sendOK(b common.Address) {
+	if s, ok := k.state[b]; ok {
+		s.sendSince, s.sendAlerted = 0, false
+	}
+	delete(k.unhealthy, b)
 }
 
 // advance moves the in-flight work one step: one receipt read for each pending transaction, and, once a transaction has
@@ -139,11 +163,13 @@ func (k *Keeper) act(ctx context.Context, head Head, in *inflight) {
 			return
 		}
 		if o == outUnknown {
+			k.lookFailed(ctx, head, b) // kept, never cancelled by mistake, but a minute of it is loud
 			// A failed read or a revert that is not a guard error says nothing about whether protection is still needed: keep
 			// the pending protect and look again next block. Cancelling here could cancel a needed protect.
 			k.logf("loan %s: the recheck of the pending protect failed for a reason that is not a guard refusal; keeping it and trying again next block", b.Hex())
 			return
 		}
+		k.lookOK(b)
 	}
 	k.sendReplacement(ctx, head, in, plan)
 }
@@ -337,6 +363,7 @@ func (k *Keeper) resendDropped(ctx context.Context, head Head, in *inflight) {
 		plan, o := k.recheck(ctx, head, b)
 		if o == outUnknown {
 			k.logf("loan %s: the recheck of the dropped protect failed for a reason that is not a guard refusal; trying again next block", b.Hex())
+			k.lookFailed(ctx, head, b)
 			in.lost = true // still dropped: look again next block
 			return
 		}
