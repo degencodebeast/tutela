@@ -128,6 +128,10 @@ type Keeper struct {
 	moved         map[common.Address]time.Time // when the last "moved to idle" line was logged for a loan
 	alertAt       map[string]time.Time         // when an alert of a limited kind was last sent
 	logNodeAlert  bool
+	stuckAt       []time.Time // when the last protect-stuck alerts went out
+	stuckHeld     bool
+	alertWait     map[string]time.Time // an alert whose delivery failed waits until then
+	idleBad       map[common.Address]*idleBadRead
 	unhealthy     map[common.Address]bool // loans that could not be checked or protected for a minute: no heartbeat
 	idleLong      bool                    // the idle read has failed for a minute: no heartbeat
 	scanLong      bool                    // the scan has failed or lagged long enough to count as failing: no heartbeat (whether or not an alert went out)
@@ -186,7 +190,7 @@ func New(chain Chain, set Settings, alerts Alerter, heartbeat Heartbeater, logf 
 		logf = func(string, ...any) {}
 	}
 	return &Keeper{chain: chain, set: set, alerts: alerts, heartbeat: heartbeat, logf: logf, now: time.Now,
-		watched: map[common.Address]bool{}, off: map[common.Address]*offRead{}, idle: map[common.Address]idleKind{}, unhealthy: map[common.Address]bool{}, moved: map[common.Address]time.Time{}, alertAt: map[string]time.Time{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
+		watched: map[common.Address]bool{}, off: map[common.Address]*offRead{}, idle: map[common.Address]idleKind{}, unhealthy: map[common.Address]bool{}, alertWait: map[string]time.Time{}, idleBad: map[common.Address]*idleBadRead{}, moved: map[common.Address]time.Time{}, alertAt: map[string]time.Time{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
 }
 
 // Status reports the keeper's view of one loan.
@@ -350,7 +354,17 @@ func (k *Keeper) readFailed(ctx context.Context, what string, err error) error {
 // healthy runs after a tick whose reads all worked: it clears the down state, checks gas and sends the heartbeat.
 // inflightStuck says whether the transaction in flight has used up its bumps (or its cost cap): its alert went out, and nothing can be
 // protected until it clears.
-func (k *Keeper) inflightStuck() bool { return k.inflight != nil && k.inflight.alerted }
+func (k *Keeper) inflightStuck() bool {
+	if k.inflight != nil && (k.inflight.alerted || k.inflight.long) {
+		return true
+	}
+	for _, r := range k.recovery {
+		if r.long {
+			return true
+		}
+	}
+	return false
+}
 
 func (k *Keeper) healthy(ctx context.Context) {
 	k.failedTicks = 0
@@ -383,24 +397,62 @@ func (k *Keeper) healthy(ctx context.Context) {
 // limitedAlerts are the kinds that may flap: at most one of each in 10 minutes.
 var limitedAlerts = map[string]bool{AlertLogsDown: true, AlertLogsUp: true, AlertLogNodeDown: true, AlertLogNodeUp: true, AlertIdleDown: true, AlertIdleFull: true}
 
-// alert sends an alert and says whether it went out: false when the 10-minute limit of its kind held it back. A caller that keeps a
-// "sent" flag sets it only on true, so a held-back alert is tried again.
+// protectStuckLimit is the most protect-stuck alerts in 10 minutes: many odd loans cannot flood. Held-back ones are tried again.
+const protectStuckLimit = 5
+
+// alert sends an alert and says whether it went out: false when a limit held it back or the webhook failed (it is tried again after 30 s). A
+// caller that keeps a "sent" flag sets it only on true. One post takes at most 3 s, so a hung webhook never holds a send for long.
 func (k *Keeper) alert(ctx context.Context, a Alert) bool {
+	now := k.now()
+	if t, ok := k.alertWait[a.Kind]; ok && now.Before(t) {
+		return false
+	}
 	if limitedAlerts[a.Kind] {
-		if t, ok := k.alertAt[a.Kind]; ok && k.now().Sub(t) < 10*time.Minute {
+		if t, ok := k.alertAt[a.Kind]; ok && now.Sub(t) < 10*time.Minute {
 			return false
 		}
-		k.alertAt[a.Kind] = k.now()
+		k.alertAt[a.Kind] = now
+	}
+	if a.Kind == AlertProtectStuck {
+		recent := k.stuckAt[:0]
+		for _, t := range k.stuckAt {
+			if now.Sub(t) < 10*time.Minute {
+				recent = append(recent, t)
+			}
+		}
+		k.stuckAt = recent
+		if len(k.stuckAt) >= protectStuckLimit {
+			if !k.stuckHeld {
+				k.stuckHeld = true
+				k.logf("protect-stuck alerts are limited to %d in 10 minutes; the others wait and are sent later", protectStuckLimit)
+			}
+			return false
+		}
+		k.stuckHeld = false
+		k.stuckAt = append(k.stuckAt, now)
 	}
 	k.logf("ALERT %s: %s", a.Kind, a.Text)
 	if k.alerts == nil {
 		return true
 	}
-	ctx = context.WithoutCancel(ctx) // a cycle that ended at its timeout must still deliver its alert (the sender has its own timeout)
-	if err := k.alerts.Alert(ctx, a); err != nil {
-		k.logf("alert not delivered: %v", err)
+	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second) // a cycle that ended at its timeout still delivers
+	defer cancel()
+	if err := k.alerts.Alert(actx, a); err != nil {
+		k.logf("alert not delivered: %v; trying again in 30 s", err)
+		delete(k.alertAt, a.Kind)
+		if a.Kind == AlertProtectStuck && len(k.stuckAt) > 0 {
+			k.stuckAt = k.stuckAt[:len(k.stuckAt)-1]
+		}
+		k.alertWait[a.Kind] = now.Add(30 * time.Second)
+		return false
 	}
 	return true
+}
+
+// idleBadRead tracks an idle borrower whose read is not OK, like a watched loan's: a minute of it is loud.
+type idleBadRead struct {
+	since   uint64
+	alerted bool
 }
 
 type idleKind int8
@@ -527,6 +579,12 @@ func (k *Keeper) readIdle(ctx context.Context, head Head) (promoted []LoanRead, 
 		k.ring, k.ringPos = live, 0
 	}
 	for _, lr := range loans {
+		if !lr.ReadOK {
+			k.idleUnreadable(ctx, head, lr.Borrower)
+		} else {
+			delete(k.idleBad, lr.Borrower)
+			delete(k.unhealthy, lr.Borrower)
+		}
 		if lr.ReadOK && lr.Active {
 			delete(k.idle, lr.Borrower)
 			k.watched[lr.Borrower] = true
@@ -534,6 +592,21 @@ func (k *Keeper) readIdle(ctx context.Context, head Head) (promoted []LoanRead, 
 		}
 	}
 	return promoted, true, nil
+}
+
+// idleUnreadable: an idle borrower whose account read is not OK gets the same rule as a watched loan: a minute of it is one alert and no heartbeat.
+func (k *Keeper) idleUnreadable(ctx context.Context, head Head, b common.Address) {
+	o := k.idleBad[b]
+	if o == nil {
+		o = &idleBadRead{since: max(head.Time, 1)}
+		k.idleBad[b] = o
+	}
+	if head.Time >= o.since+60 {
+		k.unhealthy[b] = true
+		if !o.alerted {
+			o.alerted = k.alert(ctx, Alert{Kind: AlertProtectStuck, Borrower: b, Text: fmt.Sprintf("The keeper cannot read the account of %s, which a rule log names (for a minute). It may have an active rule it cannot protect. It keeps trying.", b.Hex())})
+		}
+	}
 }
 
 // idleFailed: the idle read failed while loans are watched: they are not touched. One log line, and an alert if it lasts 60 s.

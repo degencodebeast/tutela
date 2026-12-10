@@ -1244,6 +1244,45 @@ func (c *RealChain) Nonces(ctx context.Context) (latest, pending uint64, err err
 	return
 }
 
+// Cleared: see Chain. Everything is read from one node (c.do runs the whole function on one), at the block of the head it returns.
+func (c *RealChain) Cleared(ctx context.Context, nonce uint64, hashes []common.Hash) (Head, bool, error) {
+	var h Head
+	cleared := false
+	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) error {
+		cleared = false
+		hd, err := e.HeaderByNumber(ctx, nil)
+		if err != nil {
+			return err
+		}
+		h = Head{Number: hd.Number.Uint64(), Time: hd.Time}
+		latest, err := e.NonceAt(ctx, c.from, hd.Number)
+		if err != nil {
+			return err
+		}
+		if latest <= nonce {
+			return nil
+		}
+		for _, x := range hashes {
+			if _, err := e.TransactionReceipt(ctx, x); err == nil {
+				return nil // a receipt: not cleared (the normal read finishes it)
+			} else if !errors.Is(err, ethereum.NotFound) {
+				return err // an error or a timeout is never "not found"
+			}
+			if _, _, err := e.TransactionByHash(ctx, x); err == nil {
+				return nil
+			} else if !errors.Is(err, ethereum.NotFound) {
+				return err
+			}
+		}
+		cleared = true
+		return nil
+	})
+	if err != nil {
+		return Head{}, false, err
+	}
+	return h, cleared, nil
+}
+
 func (c *RealChain) Balance(ctx context.Context) (*big.Int, error) {
 	var bal *big.Int
 	err := c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) (err error) {

@@ -68,7 +68,9 @@ The backup node gets none while the main node answers. CU are from the provider'
 
 ## A loan that cannot be checked
 
-If a watched loan cannot be checked or protected for a minute of block time (the loan read, the preview, a simulation, the size search, an empty revert, a refused send, or the recheck of a pending protect keeps failing), the keeper sends one `protect-stuck` alert for that loan and stops the heartbeat until a look works again. The same holds when the idle read keeps failing for a minute, when a transaction in flight is stuck (its alert went out), and when the first rule scan is not complete. A cycle that ends at its timeout still delivers its alert.
+If a watched loan cannot be checked or protected for a minute of block time (the loan read, the preview, a simulation, the size search, an empty revert, a refused send, or the recheck of a pending protect keeps failing), the keeper sends one `protect-stuck` alert for that loan and stops the heartbeat until a look works again. The same holds when the idle read keeps failing for a minute, when a transaction in flight is stuck (its alert went out), and when the first rule scan is not complete. A cycle that ends at its timeout still delivers its alert. A refusal that the guard names (a stale feed, for example) does not stop the heartbeat: it sends one alert after N counted failures, as before.
+
+A protect in flight for 90 s of block time without a result sends one alert and stops the heartbeat, on every path (receipt reads that fail, every replacement refused, a restart cancel). The keeper forgets that transaction only when, over at least 2 looks and 60 s of block time, one node (the one that also gives the head) says its nonce is used on chain and every hash sent at it is cleanly not found; an error or a timeout never counts. The next protect then starts from a fresh read and simulation. An idle borrower whose read is not OK gets the same 60 s rule. A failed alert post is tried again after 30 s, one post takes at most 3 s, and protect-stuck alerts are limited to 5 in 10 minutes (the rest wait and are sent later).
 
 ## The rule scan
 

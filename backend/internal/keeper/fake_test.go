@@ -57,10 +57,13 @@ type fakeChain struct {
 	ruleErr      error  // the log query fails
 	logHead      uint64 // the head of the log node (0: it is at the head the keeper reads)
 	scanHook     func() // runs on each log query
-	previewErr   error  // the preview read fails
-	scanBlock    bool   // a log query waits for its context to end
-	maxBatch     int    // the largest batch of borrowers one Loans read was asked for
-	batchErrOver int    // a Loans read of more borrowers than this fails (0: never)
+	cleared      bool   // Cleared answers yes
+	clearedErr   error  // Cleared fails
+	clearCalls   int
+	previewErr   error // the preview read fails
+	scanBlock    bool  // a log query waits for its context to end
+	maxBatch     int   // the largest batch of borrowers one Loans read was asked for
+	batchErrOver int   // a Loans read of more borrowers than this fails (0: never)
 }
 
 type simCall struct {
@@ -308,3 +311,8 @@ func (f *fakeChain) overCap(prev Sent) bool {
 }
 
 func (f *fakeChain) Known(context.Context, common.Hash) (bool, error) { return !f.dropped, nil }
+
+func (f *fakeChain) Cleared(context.Context, uint64, []common.Hash) (Head, bool, error) {
+	f.clearCalls++
+	return f.head, f.cleared, f.clearedErr
+}

@@ -122,6 +122,9 @@ type Chain interface {
 	Known(ctx context.Context, hash common.Hash) (bool, error)
 	// Nonces are the keeper account's latest and pending transaction counts.
 	Nonces(ctx context.Context) (latest, pending uint64, err error)
+	// Cleared says, from ONE node that also gives the head it returns, whether nonce is used on chain (the latest nonce is above it) and every
+	// hash sent at it answers a clean "not found" (an error or a timeout is never that). Only then can no transaction of ours at that nonce land.
+	Cleared(ctx context.Context, nonce uint64, hashes []common.Hash) (head Head, cleared bool, err error)
 	// Balance is the keeper account's balance in wei.
 	Balance(ctx context.Context) (*big.Int, error)
 }

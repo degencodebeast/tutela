@@ -20,10 +20,20 @@ type inflight struct {
 	bumps     int
 	cancel    bool // the live transaction is a cancel, not a protect
 	alerted   bool
+	since     uint64 // block time of the first send
+	long      bool   // in flight for 90 s of block time without a result: no heartbeat, one alert
+	longSent  bool
+	clear     clearLook
 	missing   int // consecutive looks in which no node knew any of the hashes
 	// missingSince is the block time of the first of those looks; lost keeps a drop that a failed recheck could not act on.
 	missingSince uint64
 	lost         bool
+}
+
+// clearLook counts the looks in which a stuck transaction's nonce was clean: used on chain, and every hash cleanly not found.
+type clearLook struct {
+	looks int
+	since uint64
 }
 
 type sentHash struct {
@@ -38,6 +48,10 @@ type recovering struct {
 	sentBlock uint64
 	attempts  int
 	alerted   bool
+	since     uint64
+	long      bool
+	longSent  bool
+	clear     clearLook
 }
 
 // busy says whether the keeper must send no protect: one is in flight, a restart cancel is clearing a nonce, or restart recovery
@@ -76,7 +90,7 @@ func (k *Keeper) sendFirst(ctx context.Context, head Head, plans []*sendPlan) {
 	}
 	k.capAlerted = false
 	k.sendOK(first.borrower)
-	k.inflight = &inflight{plan: first, sent: sent, hashes: []sentHash{{hash: sent.Hash}}, sentBlock: head.Number}
+	k.inflight = &inflight{plan: first, sent: sent, hashes: []sentHash{{hash: sent.Hash}}, sentBlock: head.Number, since: max(head.Time, 1)}
 	k.decisions[first.borrower] = fmt.Sprintf("protect sent (nonce %d)%s", sent.Nonce, first.restNote())
 	s := k.st(first.borrower)
 	s.status = Status{Kind: KindWaiting, Detail: "protect sent, waiting for the receipt", Failures: s.status.Failures}
@@ -109,15 +123,17 @@ func (k *Keeper) sendOK(b common.Address) {
 // advance moves the in-flight work one step: one receipt read for each pending transaction, and, once a transaction has
 // waited WaitBlocks without a receipt, one replacement or cancel. It never waits.
 func (k *Keeper) advance(ctx context.Context, head Head) {
-	if in := k.inflight; in != nil {
+	if in := k.inflight; in != nil && !k.watchInflight(ctx, head, in) {
 		for _, h := range in.hashes {
 			r, err := k.chain.Receipt(ctx, h.hash)
 			if err != nil {
 				k.logf("loan %s: cannot read the receipt: %v", in.plan.borrower.Hex(), err)
+				k.advanceRecovery(ctx, head)
 				return
 			}
 			if r != nil {
 				k.finish(ctx, head, in, h, r)
+				k.advanceRecovery(ctx, head)
 				return
 			}
 		}
@@ -128,6 +144,53 @@ func (k *Keeper) advance(ctx context.Context, head Head) {
 		}
 	}
 	k.advanceRecovery(ctx, head)
+}
+
+// stuckAfter is the block time a transaction may be in flight without a result before it is loud.
+const stuckAfter = 90
+
+// watchInflight is the first step of every cycle that has a transaction in flight, whatever the later steps do: after 90 s of block time without a
+// result it sends one alert and the heartbeat stops (every other loan waits behind it). It also clears the transaction when its nonce is
+// provably used (see tryClear). It reports whether the transaction was cleared.
+func (k *Keeper) watchInflight(ctx context.Context, head Head, in *inflight) bool {
+	if head.Time < in.since+stuckAfter {
+		return false
+	}
+	in.long = true
+	if !in.longSent && !in.alerted { // the alert of the last bump or the cost cap already said it
+		b := in.plan.borrower
+		in.longSent = k.alert(ctx, Alert{Kind: AlertProtectStuck, Borrower: b, Text: fmt.Sprintf("The protect for %s has had no result for %d s (nonce %d). The keeper sends nothing above it, so every loan waits behind it.", b.Hex(), stuckAfter, in.sent.Nonce)})
+	}
+	hashes := make([]common.Hash, 0, len(in.hashes))
+	for _, h := range in.hashes {
+		hashes = append(hashes, h.hash)
+	}
+	if !k.tryClear(ctx, in.sent.Nonce, hashes, &in.clear) {
+		return false
+	}
+	b := in.plan.borrower
+	k.logf("loan %s: nonce %d is used on chain and none of our transactions at it is known; the keeper goes on and protects from a fresh read", b.Hex(), in.sent.Nonce)
+	k.inflight = nil
+	k.lookOK(b)
+	if s, ok := k.state[b]; ok {
+		s.status = Status{Kind: KindWatching}
+	}
+	return true
+}
+
+// tryClear says whether a stuck transaction may be forgotten: over at least 2 looks and 60 s of block time, ONE node (the one that also
+// gives the head used here) says the nonce is used on chain and every hash sent at it is cleanly not found. An error, a timeout or any
+// other answer restarts the count and never clears. Then no transaction of ours at that nonce can land, so a new protect cannot race it.
+func (k *Keeper) tryClear(ctx context.Context, nonce uint64, hashes []common.Hash, c *clearLook) bool {
+	h, ok, err := k.chain.Cleared(ctx, nonce, hashes)
+	if err != nil || !ok {
+		*c = clearLook{}
+		return false
+	}
+	if c.looks++; c.looks == 1 {
+		c.since = h.Time
+	}
+	return c.looks >= 2 && h.Time >= c.since+60
 }
 
 func (k *Keeper) finish(ctx context.Context, head Head, in *inflight, h sentHash, r *Receipt) {
@@ -239,12 +302,11 @@ func (k *Keeper) recheck(ctx context.Context, head Head, b common.Address) (*sen
 }
 
 func (k *Keeper) stuckInflight(ctx context.Context, in *inflight, reason string) {
-	if in.alerted {
+	if in.alerted || in.longSent {
 		return
 	}
-	in.alerted = true
 	b := in.plan.borrower
-	k.alert(ctx, Alert{Kind: AlertProtectStuck, Borrower: b, Text: fmt.Sprintf("Protect is stuck for %s: the transaction at nonce %d has no receipt, %s. The keeper sends nothing above it.", b.Hex(), in.sent.Nonce, reason)})
+	in.alerted = k.alert(ctx, Alert{Kind: AlertProtectStuck, Borrower: b, Text: fmt.Sprintf("Protect is stuck for %s: the transaction at nonce %d has no receipt, %s. The keeper sends nothing above it.", b.Hex(), in.sent.Nonce, reason)})
 }
 
 // recover runs once at the start: if the account has more pending than latest transactions, some earlier process left
@@ -292,6 +354,19 @@ func (k *Keeper) advanceRecovery(ctx context.Context, head Head) {
 		}
 		if r.sentBlock == 0 {
 			r.sentBlock = head.Number
+		}
+		if r.since == 0 {
+			r.since = max(head.Time, 1)
+		}
+		if head.Time >= r.since+stuckAfter {
+			r.long = true
+			if !r.longSent {
+				r.longSent = k.alert(ctx, Alert{Kind: AlertProtectStuck, Text: fmt.Sprintf("The keeper's restart cancel at nonce %d has had no result for %d s. No protect is sent until it clears.", r.sent.Nonce, stuckAfter)})
+			}
+			if k.tryClear(ctx, r.sent.Nonce, r.hashes, &r.clear) {
+				k.logf("restart: nonce %d is used on chain and none of our transactions at it is known; it is clear", r.sent.Nonce)
+				continue
+			}
 		}
 		if head.Number >= r.sentBlock && head.Number-r.sentBlock >= k.set.WaitBlocks { // a node that lags can give a lower head
 			next, err := k.chain.Cancel(ctx, r.sent)
