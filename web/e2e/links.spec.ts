@@ -48,6 +48,13 @@ test("Your loan with no wallet shows the wallet prompt and stays on /loan", asyn
   expect(new URL(page.url()).pathname).toBe("/loan");
 });
 
+test("Set up a guard on the start page opens Your loan", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Set up a guard" }).click();
+  await expect(page).toHaveURL(/\/loan$/);
+  await expect(page.getByRole("heading", { name: "Connect your wallet to see your loan" })).toBeVisible();
+});
+
 test("the page nav: Your loan, Borrow, Verify, Loan health, and Loan health opens /health", async ({ page }) => {
   await page.goto("/health");
   const nav = page.getByRole("navigation", { name: "Pages" });

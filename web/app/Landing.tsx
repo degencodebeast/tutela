@@ -72,7 +72,7 @@ function Hero({ forkLabel }: { forkLabel: ReactNode }) {
             <a className="tl-btn1" href="#check">
               Check a loan
             </a>
-            <a className="tl-btn2" href="#check">
+            <a className="tl-btn2" href="/loan">
               Set up a guard
             </a>
           </div>

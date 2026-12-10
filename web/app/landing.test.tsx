@@ -109,6 +109,11 @@ describe("start page links", () => {
     expect(hrefs).toContain("/judge?drill=receipt#drill");
     for (const anchor of ["#how", "#check", "#verify"]) expect(hrefs).toContain(anchor);
   });
+  it("Set up a guard opens Your loan, and Check a loan stays on the address box", async () => {
+    const html = await page();
+    expect(html).toMatch(/<a class="tl-btn2" href="\/loan">Set up a guard<\/a>/);
+    expect(html).toMatch(/<a class="tl-btn1" href="#check">Check a loan<\/a>/);
+  });
   it("every on-page anchor has a target", async () => {
     const html = await page();
     for (const m of html.matchAll(/href="#([^"]+)"/g)) expect(html, m[1]).toContain(`id="${m[1]}"`);
