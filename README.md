@@ -8,7 +8,7 @@ On Aave V4's stock market on Base, no loan automation we found works from a plai
 
 <!-- TODO (mainnet): add the two liquidation counts to the line above after a fresh recount. -->
 
-**Status.** The guard contract and its tests are done on a local copy of Base. Nothing here is on Base mainnet yet. Every row that needs mainnet says "filled at mainnet deploy". Terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr/](docs/adr/).
+**Status.** The guard contract and its tests are done on a local copy of Base. Nothing here is on Base mainnet yet. Every row that needs mainnet says "filled at mainnet deploy". Terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr/](docs/adr/). Source: [github.com/degencodebeast/tutela](https://github.com/degencodebeast/tutela).
 
 ## Verify in 2 minutes
 

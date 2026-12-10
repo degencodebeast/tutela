@@ -95,6 +95,7 @@ describe("docs/judge/judge.json", () => {
   it("equals the README tables; run scripts/judge-data.mjs after a README change", () => {
     const json = JSON.parse(readFileSync(path.join(repo, "docs", "judge", "judge.json"), "utf8"));
     const segs = (rows: string[][]) => rows.map((r) => r.map(cellSegments));
+    expect(json.repoUrl).toBe("https://github.com/degencodebeast/tutela");
     expect(json.quick).toEqual(segs(tableAfter(readme, "## Verify in 2 minutes").rows));
     expect(json.verify).toEqual(segs(tableAfter(readme, "## Verify it yourself").rows));
     expect(json.market).toEqual(segs(tableAfter(readme, "## Measured numbers").rows));

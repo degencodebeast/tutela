@@ -8,6 +8,8 @@ const tx = "0x" + "9a".repeat(32);
 // The shape the demo runs file will carry for a mainnet run (fixture; the real file arrives with the demo staging ticket).
 const runs = { sources: { drill: { kind: "drill" }, "mainnet-1": { kind: "run", network: "mainnet", values: { protectTx: tx } } } };
 
+const repo = "https://github.com/degencodebeast/tutela";
+
 describe("judge sources", () => {
   it("names the record only for a path in config/deployments", () => {
     expect(deploymentName("config/deployments/mainnet.json")).toBe("mainnet");
@@ -36,10 +38,10 @@ describe("judge sources", () => {
     expect(judgeSourcesFrom({ mode: "mainnet", record: undefined, runs: mixed })).toEqual({ protectTx: tx });
   });
   it("hides every mainnet link from the shipped fork config", async () => {
-    expect(await readJudgeSources({})).toEqual({});
+    expect(await readJudgeSources({})).toEqual({ repoUrl: repo });
   });
   it("hides every mainnet link from the shipped mainnet config", async () => {
-    expect(await readJudgeSources({ TUTELA_CONFIG: "config/tutela.mainnet.json" })).toEqual({});
+    expect(await readJudgeSources({ TUTELA_CONFIG: "config/tutela.mainnet.json" })).toEqual({ repoUrl: repo });
   });
 });
 
@@ -54,8 +56,8 @@ describe("repository address", () => {
   it("is the https address without a trailing slash when set", () => {
     expect(repoUrlFrom({ repoUrl: "https://example.test/owner/repo/" })).toBe("https://example.test/owner/repo");
   });
-  it("is unset in the shipped judge data", async () => {
-    expect((await readJudgeSources({})).repoUrl).toBeUndefined();
+  it("is the public repository in the shipped judge data", async () => {
+    expect((await readJudgeSources({})).repoUrl).toBe(repo);
   });
 });
 
