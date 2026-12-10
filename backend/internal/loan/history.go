@@ -59,21 +59,22 @@ func (r *Reader) EnableHistory(o HistoryOptions) *logindex.Index {
 	}
 	names[len(nodes)-1] = "main"
 	cfg := logindex.Config{
-		Nodes:      nodes,
-		Names:      names,
-		Cooldown:   HistoryNodeCooldown,
-		From:       r.cfg.DeployBlock,
-		Addresses:  []common.Address{r.cfg.Guard, r.cfg.Spoke},
-		Topic0:     []common.Hash{receiptEventID(r.cfg.GuardABI), liquidationTopic},
-		Key:        historyKey(receiptEventID(r.cfg.GuardABI)),
-		Range:      o.Range,
-		Margin:     HistoryMargin,
-		MaxLag:     HistoryMaxLag,
-		Overlap:    HistoryOverlap,
-		Poll:       HistoryPoll,
-		MaxBackoff: HistoryMaxBackoff,
-		StaleAfter: HistoryStaleAfter,
-		Logf:       o.Logf,
+		Nodes:       nodes,
+		Names:       names,
+		Cooldown:    HistoryNodeCooldown,
+		RefusalWait: 200 * time.Millisecond,
+		From:        r.cfg.DeployBlock,
+		Addresses:   []common.Address{r.cfg.Guard, r.cfg.Spoke},
+		Topic0:      []common.Hash{receiptEventID(r.cfg.GuardABI), liquidationTopic},
+		Key:         historyKey(receiptEventID(r.cfg.GuardABI)),
+		Range:       o.Range,
+		Margin:      HistoryMargin,
+		MaxLag:      HistoryMaxLag,
+		Overlap:     HistoryOverlap,
+		Poll:        HistoryPoll,
+		MaxBackoff:  HistoryMaxBackoff,
+		StaleAfter:  HistoryStaleAfter,
+		Logf:        o.Logf,
 	}
 	if cfg.Range == 0 {
 		cfg.Range = ReceiptBlockRange

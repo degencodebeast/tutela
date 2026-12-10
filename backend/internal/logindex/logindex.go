@@ -60,9 +60,18 @@ type Config struct {
 	// MaxLag is how many blocks behind the MAIN node's head (the last node) the cursor may be, beyond Margin, and the index still be
 	// called complete. A log node that is stale never makes the index complete.
 	MaxLag uint64
-	// MaxQueries is the most log queries one pass may need. A node that would need more (a 10-block node asked to catch up thousands
-	// of blocks) is refused for that pass, not tried.
-	MaxQueries uint64
+	// MaxQueries and PassBudget bound one pass: after this many log queries or this much time (defaults 200 and 10 s) the pass
+	// stops and the next one goes on from the cursor. A long fill is many passes, never one that runs for minutes.
+	MaxQueries int
+	PassBudget time.Duration
+	// QueryTimeout bounds one request to a node (default 10 s), so a hung node never holds a pass.
+	QueryTimeout time.Duration
+	// TinyQueries and TinyCooldown: a node whose range a PROVEN refusal made so small that the gap needs this many queries (default 500)
+	// is skipped for TinyCooldown (default 2 min), then asked again at its full range.
+	TinyQueries  uint64
+	TinyCooldown time.Duration
+	// RefusalWait is the short wait after a range refusal, before the halved range is tried.
+	RefusalWait time.Duration
 	// DropOnRewind (a fork only) drops the logs above a main head that fell back by more than Overlap: a restarted fork. On Base a
 	// head that is behind is a lagging backend, so nothing is dropped.
 	DropOnRewind bool
@@ -95,6 +104,8 @@ type nodeState struct {
 	good     int
 	// skipUntil is when a node that failed may be asked again.
 	skipUntil time.Time
+	// tiny: a proven range refusal left the range far too small; the node is skipped until skipUntil, then its range is restored.
+	tiny bool
 }
 
 const goodQueriesToGrow = 10
@@ -141,8 +152,20 @@ func New(cfg Config) *Index {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
 	}
-	if cfg.MaxQueries == 0 {
-		cfg.MaxQueries = 500
+	if cfg.MaxQueries <= 0 {
+		cfg.MaxQueries = 200
+	}
+	if cfg.PassBudget <= 0 {
+		cfg.PassBudget = 10 * time.Second
+	}
+	if cfg.QueryTimeout <= 0 {
+		cfg.QueryTimeout = 10 * time.Second
+	}
+	if cfg.TinyQueries == 0 {
+		cfg.TinyQueries = 500
+	}
+	if cfg.TinyCooldown <= 0 {
+		cfg.TinyCooldown = 2 * time.Minute
 	}
 	idx := &Index{cfg: cfg, next: cfg.From}
 	for k, n := range cfg.Nodes {
@@ -238,6 +261,13 @@ func (i *Index) Sync(ctx context.Context) error {
 	defer i.syncMu.Unlock()
 	var err error
 	for k, ns := range i.nodes {
+		if ns.tiny {
+			if i.cfg.Now().Before(ns.skipUntil) {
+				err = fmt.Errorf("the %s node's range is too small for the gap: waiting", ns.name)
+				continue
+			}
+			ns.tiny, ns.cur = false, ns.max
+		}
 		if k < len(i.nodes)-1 && i.cfg.Now().Before(ns.skipUntil) {
 			continue
 		}
@@ -247,7 +277,9 @@ func (i *Index) Sync(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
-		ns.skipUntil = i.cfg.Now().Add(i.cfg.Cooldown)
+		if !ns.tiny {
+			ns.skipUntil = i.cfg.Now().Add(i.cfg.Cooldown)
+		}
 	}
 	if err == nil {
 		err = errors.New("no log node")
@@ -264,13 +296,13 @@ func query(cfg Config, from, to uint64) ethereum.FilterQuery {
 
 func (i *Index) syncOn(ctx context.Context, ns *nodeState) error {
 	isMain := ns == i.nodes[len(i.nodes)-1]
-	mainHead, err := i.nodes[len(i.nodes)-1].n.BlockNumber(ctx)
+	mainHead, err := i.blockNumber(ctx, i.nodes[len(i.nodes)-1].n)
 	if err != nil {
 		return failure(err)
 	}
 	head := mainHead
 	if !isMain {
-		if head, err = ns.n.BlockNumber(ctx); err != nil {
+		if head, err = i.blockNumber(ctx, ns.n); err != nil {
 			return failure(err)
 		}
 	}
@@ -286,23 +318,33 @@ func (i *Index) syncOn(ctx context.Context, ns *nodeState) error {
 	from := i.next - min(i.cfg.Overlap, i.next-i.cfg.From)
 	i.mu.Unlock()
 
-	if from < end && (end-from)/ns.cur >= i.cfg.MaxQueries {
-		return fmt.Errorf("the %s node would need over %d queries of %d blocks to catch up: refused, not tried", ns.name, i.cfg.MaxQueries, ns.cur)
-	}
+	started, queries := i.cfg.Now(), 0
 	for from < end {
+		if queries >= i.cfg.MaxQueries || i.cfg.Now().Sub(started) > i.cfg.PassBudget {
+			break // the next pass goes on from the cursor
+		}
+		queries++
 		to := min(from+ns.cur-1, end-1)
-		logs, err := ns.n.FilterLogs(ctx, query(i.cfg, from, to))
+		qctx, cancel := context.WithTimeout(ctx, i.cfg.QueryTimeout)
+		logs, err := ns.n.FilterLogs(qctx, query(i.cfg, from, to))
+		cancel()
 		if err != nil {
-			// Three different refusals. Only a range refusal shrinks the range. None is "no events", and none moves the cursor.
-			switch kindOf(err) {
-			case kindRange:
-				if ns.cur > 1 {
-					ns.shrink()
-					if (end-from)/ns.cur >= i.cfg.MaxQueries {
-						return fmt.Errorf("the %s node refused the range; it would need over %d queries now: refused, not tried", ns.name, i.cfg.MaxQueries)
-					}
-					continue
+			// Only a proven range refusal shrinks the range, once per query and after a short wait. Every other failure backs off with
+			// the range unchanged. None is "no events", and none moves the cursor.
+			if kindOf(err) == kindRange && ns.cur > 1 {
+				ns.shrink()
+				if (end-from)/ns.cur >= i.cfg.TinyQueries {
+					ns.tiny, ns.skipUntil = true, i.cfg.Now().Add(i.cfg.TinyCooldown)
+					return fmt.Errorf("the %s node refused the range and would need over %d queries now: skipped for a while", ns.name, i.cfg.TinyQueries)
 				}
+				if i.cfg.RefusalWait > 0 {
+					select {
+					case <-ctx.Done():
+						return failure(ctx.Err())
+					case <-time.After(i.cfg.RefusalWait):
+					}
+				}
+				continue
 			}
 			return fmt.Errorf("%s node: %s: %w", ns.name, kindOf(err), failure(err))
 		}
@@ -318,10 +360,17 @@ func (i *Index) syncOn(ctx context.Context, ns *nodeState) error {
 		i.lastSuccess = i.cfg.Now()
 	}
 	i.mu.Unlock()
-	if !filled {
+	if !filled && from >= end {
+		// The node read everything it has and is still behind the main node: a failure, so the next node is tried.
 		return fmt.Errorf("the %s node is behind the main node's head", ns.name)
 	}
 	return nil
+}
+
+func (i *Index) blockNumber(ctx context.Context, n Node) (uint64, error) {
+	ctx, cancel := context.WithTimeout(ctx, i.cfg.QueryTimeout)
+	defer cancel()
+	return n.BlockNumber(ctx)
 }
 
 func exclusiveEnd(head, margin uint64) uint64 {
@@ -405,15 +454,19 @@ const (
 
 func (k kind) String() string { return string(k) }
 
-// kindOf tells the refusals apart from the node's raw error (its text is read here and never printed). A past-head refusal and a
-// rate limit also say "range" or "limit", so they are checked first.
+// kindOf tells the refusals apart from the node's raw error (its text is read here and never printed). A range refusal is only a
+// JSON-RPC answer (never a transport error or an HTTP failure) with code -32701, or one that names a block range or a result cap. A
+// past-head refusal, a rate limit, a daily or request limit, a timeout and anything else are other kinds: they back off and change no range.
 func kindOf(err error) kind {
 	if err == nil {
 		return kindNone
 	}
 	var http rpc.HTTPError
-	if errors.As(err, &http) && http.StatusCode == 429 {
-		return kindRate
+	if errors.As(err, &http) {
+		if http.StatusCode == 429 {
+			return kindRate
+		}
+		return kindOther
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
@@ -423,10 +476,13 @@ func kindOf(err error) kind {
 		return kindRate
 	}
 	var rpcErr rpc.Error
-	if errors.As(err, &rpcErr) && rpcErr.ErrorCode() == -32701 {
+	if !errors.As(err, &rpcErr) {
+		return kindOther // a transport error, a timeout, a cancelled call
+	}
+	if rpcErr.ErrorCode() == -32701 {
 		return kindRange
 	}
-	for _, s := range []string{"block range", "range too large", "range is too large", "too large", "too wide", "more than", "max results", "response size", "too big", "exceed"} {
+	for _, s := range []string{"block range", "blocks range", "range too", "range is too", "too wide", "max results", "too many results", "result size", "response size", "query returned more than", "exceeds max results"} {
 		if strings.Contains(msg, s) {
 			return kindRange
 		}

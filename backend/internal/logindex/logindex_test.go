@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/rpc"
 
 	"tutela/backend/internal/logindex"
 )
@@ -50,7 +52,7 @@ func (n *fakeNode) FilterLogs(_ context.Context, q ethereum.FilterQuery) ([]type
 		return nil, n.logErr
 	}
 	if n.maxRange != 0 && to-from+1 > n.maxRange {
-		return nil, errors.New("query exceeds max block range 5000")
+		return nil, rpcErr{-32701, "query exceeds max block range 5000"}
 	}
 	if n.failFrom != 0 && to >= n.failFrom {
 		return nil, errors.New("upstream unavailable https://secret-node.example/v2/KEY123")
@@ -63,6 +65,15 @@ func (n *fakeNode) FilterLogs(_ context.Context, q ethereum.FilterQuery) ([]type
 	}
 	return out, nil
 }
+
+// rpcErr is a JSON-RPC error answer: only such an answer can be a range refusal.
+type rpcErr struct {
+	code int
+	msg  string
+}
+
+func (e rpcErr) Error() string  { return e.msg }
+func (e rpcErr) ErrorCode() int { return e.code }
 
 func (n *fakeNode) set(f func(*fakeNode)) {
 	n.mu.Lock()
@@ -512,5 +523,118 @@ func TestSync_aFailedLogNodeIsSkippedDuringItsCooldown_andNeverBlocksTheNext(t *
 	bad.mu.Unlock()
 	if calls != 1 {
 		t.Fatalf("the failed node was asked %d times, want 1 (then skipped for its cool-down)", calls)
+	}
+}
+
+// 12 days of blocks (5.18 million) on a healthy node at the full range fill, over several budgeted passes, and a restart does too.
+func TestSync_twelveDaysOfBlocksOnAHealthyNodeFill(t *testing.T) {
+	node := &fakeNode{head: deploy + 12*432_000, logs: []types.Log{logAt(deploy+5_000_000, 0, 1)}}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	for pass := 0; !idx.Status().Complete; pass++ {
+		if pass > 10 {
+			t.Fatal("the fill never ended")
+		}
+		if err := idx.Sync(context.Background()); err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+		if pass == 0 && idx.Status().Complete {
+			t.Fatal("one budgeted pass cannot be the whole fill")
+		}
+		if pass == 0 {
+			if st := idx.Status(); st.Complete || st.Next == deploy {
+				t.Fatalf("partly filled: status %+v, want progress and not complete", st)
+			}
+		}
+	}
+	if len(idx.For(borrowerA)) != 1 || spansOver(node, 10_000) != 0 {
+		t.Fatal("the log is missing, or the range was cut")
+	}
+}
+
+// A burst of timeouts never shrinks the range; a healthy node after it fills.
+func TestSync_aTimeoutBurstKeepsTheRange_thenAHealthyNodeFills(t *testing.T) {
+	node := &fakeNode{head: deploy + 30_000, logErr: &url.Error{Op: "Post", URL: "https://x.invalid", Err: errors.New("net/http: request canceled (Client.Timeout exceeded while awaiting headers)")}}
+	idx := newIndex(t, []logindex.Node{node}, nil)
+	for k := 0; k < 6; k++ {
+		if err := idx.Sync(context.Background()); err == nil {
+			t.Fatal("a timeout must be an error")
+		}
+	}
+	node.set(func(n *fakeNode) { n.logErr = nil })
+	if err := idx.Sync(context.Background()); err != nil || !idx.Status().Complete {
+		t.Fatalf("err %v status %+v", err, idx.Status())
+	}
+	if spansOver(node, 10_000) != 0 || node.spans()[len(node.spans())-4][1]-node.spans()[len(node.spans())-4][0]+1 != 10_000 {
+		t.Fatalf("spans %v: the range changed after timeouts", node.spans())
+	}
+}
+
+// "limit exceeded" answers are not range refusals, whether JSON-RPC or HTTP: the range stays.
+func TestSync_aDailyOrRequestLimitIsNotARangeRefusal(t *testing.T) {
+	for name, e := range map[string]error{
+		"daily limit":   rpcErr{-32005, "daily request limit exceeded"},
+		"limit":         rpcErr{-32000, "limit exceeded"},
+		"http 500":      rpc.HTTPError{StatusCode: 500, Status: "500", Body: []byte("range exceeded")},
+		"plain timeout": errors.New("context deadline exceeded: block range"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			node := &fakeNode{head: deploy + 30_000, logErr: e}
+			idx := newIndex(t, []logindex.Node{node}, nil)
+			for k := 0; k < 4; k++ {
+				_ = idx.Sync(context.Background())
+			}
+			if spansOver(node, 10_000) != 0 {
+				t.Fatalf("spans %v", node.spans())
+			}
+			for _, s := range node.spans() {
+				if s[1]-s[0]+1 != 10_000 {
+					t.Fatalf("the range changed: %v", node.spans())
+				}
+			}
+		})
+	}
+}
+
+// A hung node does not hold a pass: one request is bounded.
+func TestSync_aHungNodeIsCutAtTheQueryTimeout(t *testing.T) {
+	hung := &hungNode{}
+	idx := newIndex(t, []logindex.Node{hung}, func(c *logindex.Config) { c.QueryTimeout = 30 * time.Millisecond })
+	started := time.Now()
+	if err := idx.Sync(context.Background()); err == nil {
+		t.Fatal("want an error")
+	}
+	if time.Since(started) > 2*time.Second {
+		t.Fatal("the pass was held by the hung node")
+	}
+}
+
+type hungNode struct{}
+
+func (hungNode) BlockNumber(ctx context.Context) (uint64, error) { <-ctx.Done(); return 0, ctx.Err() }
+func (hungNode) FilterLogs(ctx context.Context, _ ethereum.FilterQuery) ([]types.Log, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// A proven range refusal that leaves the range far too small skips the node, and the skip ends: the full range is tried again.
+func TestSync_aTinyRangeSkipExpires_andTheFullRangeIsTriedAgain(t *testing.T) {
+	now := time.Unix(2_000_000, 0)
+	node := &fakeNode{head: deploy + 38_000, maxRange: 10}
+	idx := newIndex(t, []logindex.Node{node}, func(c *logindex.Config) { c.TinyCooldown = 2 * time.Minute; c.Now = func() time.Time { return now } })
+	if err := idx.Sync(context.Background()); err == nil {
+		t.Fatal("want a skip")
+	}
+	n := len(node.spans())
+	if err := idx.Sync(context.Background()); err == nil || len(node.spans()) != n {
+		t.Fatalf("the skipped node was asked again inside the cool-down (%d queries, was %d)", len(node.spans()), n)
+	}
+	now = now.Add(3 * time.Minute)
+	node.set(func(x *fakeNode) { x.maxRange = 0 })
+	if err := idx.Sync(context.Background()); err != nil || !idx.Status().Complete {
+		t.Fatalf("after the skip: err %v status %+v", err, idx.Status())
+	}
+	last := node.spans()[n]
+	if last[1]-last[0]+1 != 10_000 {
+		t.Fatalf("the first query after the skip is %v, want the full range", last)
 	}
 }
