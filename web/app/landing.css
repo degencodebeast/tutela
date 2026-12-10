@@ -84,6 +84,8 @@
 .tl-heroSw { width: 84px; height: 150px; }
 .tl-heroSwBox { display: grid; gap: 8px; justify-items: center; align-content: center; }
 .tl-heroSwBox span { font-size: 13px; font-weight: 800; }
+/* The caption under a switch picture is drawn here, not written in the markup: the picture is hidden from assistive technology. */
+.tl-cap::after { content: "Guard"; }
 .tl-stepped { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 800; }
 .tl-stepped::before { content: ""; flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--ink); }
 .tl-stack { display: grid; }
@@ -181,7 +183,7 @@
 
 /* last call */
 .tl-last { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 48px; align-items: end; padding: 56px; }
-.tl-form { display: grid; gap: 10px; }
+.tl-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .tl-field { display: flex; gap: 12px; }
 .tl-field input { flex: 1; min-width: 0; height: 56px; padding: 0 16px; border: 3px solid var(--edge); border-radius: 12px; background: var(--well); color: var(--ink); font-family: "Overpass Mono", ui-monospace, monospace; font-size: 17px; }
 .tl-field input::placeholder { color: var(--ink2); }
@@ -196,12 +198,34 @@
 .tl-built img { display: block; }
 .tl-us { margin-left: auto; color: var(--ink2); font-weight: 600; }
 
-/* phone (the design's 719 px container break) */
-@media (max-width: 719.98px) {
-  .tutela.tl-root { --pad: 16px; --gap: 64px; --h2: 36px; --ppad: 18px; --pgap: 14px; --wpad: 14px; }
+/* The header becomes the Menu below 900 px: the full row does not fit before that. */
+@media (max-width: 899.98px) {
   .tl-nav, .tl-themes { display: none; }
   .tl-menu { display: block; }
   .tl-menuP .tl-themes { display: flex; margin-top: 6px; }
+}
+
+/* 720 to 1023 px: one column for the blocks that need the width, tighter spacing, the two-plate row kept. */
+@media (min-width: 720px) and (max-width: 1023.98px) {
+  .tutela.tl-root { --pad: 32px; --gap: 80px; --h2: 48px; --ppad: 24px; --wpad: 16px; }
+  .tl-hero { grid-template-columns: minmax(0, 1fr); gap: 48px; padding-top: 32px; }
+  .tl-h1 { font-size: 68px; }
+  .tl-heroPic .tl-hf { font-size: 104px; }
+  .tl-case .tl-hf { font-size: 80px; }
+  .tl-caseH strong { font-size: 20px; }
+  .tl-steps { gap: 24px; }
+  .tl-step h3 { font-size: 24px; }
+  .tl-step p { font-size: 16px; }
+  .tl-rec { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .tl-recT { position: static; }
+  .tl-ctl { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .tl-ctlPic { max-width: 360px; }
+  .tl-last { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 40px var(--ppad); }
+}
+
+/* phone (the design's 719 px container break) */
+@media (max-width: 719.98px) {
+  .tutela.tl-root { --pad: 16px; --gap: 64px; --h2: 36px; --ppad: 18px; --pgap: 14px; --wpad: 14px; }
   .tl-hero { grid-template-columns: minmax(0, 1fr); gap: 48px; padding-top: 20px; }
   .tl-heroT { gap: 16px; }
   .tl-h1 { font-size: 44px; }
@@ -214,8 +238,8 @@
   .tl-stepped { font-size: 15px; }
   .tl-lead { font-size: 18px; }
   .tl-two { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 28px; }
-  /* The corner screw sat on the plate title: the title starts below it. */
-  .tl-case { padding-top: calc(var(--ppad) + 14px); }
+  /* The corner screws sit closer to the corner, clear of the wells and the first step key. */
+  .tl-s1 { left: 4px; top: 4px; } .tl-s2 { right: 4px; top: 4px; } .tl-s3 { left: 4px; bottom: 4px; } .tl-s4 { right: 4px; bottom: 4px; }
   .tl-case .tl-hf { font-size: 72px; }
   .tl-case svg { height: 90px; }
   .tl-caseH strong { font-size: 20px; }

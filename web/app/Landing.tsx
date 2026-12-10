@@ -111,7 +111,7 @@ function Hero({ forkLabel }: { forkLabel: ReactNode }) {
           <PriceWell animate trigger />
           <div className="tl-heroSwBox">
             <SwitchPicture className="tl-heroSw" animate />
-            <span>Guard</span>
+            <span className="tl-cap" />
           </div>
         </div>
         <p className="tl-stepped">Tutela stepped in: it sold a little stock and repaid part of the loan.</p>
@@ -280,7 +280,7 @@ function Receipt() {
               </div>
             ))}
           </dl>
-          <a className="tl-more" href="/judge#drill">
+          <a className="tl-more" href="/judge?drill=receipt#drill">
             See a full receipt
           </a>
         </div>
@@ -305,7 +305,7 @@ function Control() {
       <div className="tl-plate tl-ctlPic" aria-hidden="true">
         {SCREWS}
         <SwitchPicture />
-        <strong>Guard</strong>
+        <strong className="tl-cap" />
       </div>
     </section>
   );

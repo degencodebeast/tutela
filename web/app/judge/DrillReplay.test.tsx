@@ -24,4 +24,10 @@ describe("DrillReplay", () => {
     const tx = "0x" + "ef".repeat(32);
     expect(await html(<DrillReplay view={drillView({ protectTx: tx })} />)).toContain(`href="https://basescan.org/tx/${tx}"`);
   });
+  it("opens on the last step, with the receipt, when asked to start at the receipt", async () => {
+    const out = await html(<DrillReplay view={drillView({})} startAtReceipt />);
+    expect(out).toContain("Step 5 of 5");
+    expect(out).toContain("Health factor after");
+    expect(out).toContain("Start again");
+  });
 });

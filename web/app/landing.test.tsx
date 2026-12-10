@@ -74,6 +74,7 @@ describe("start page links", () => {
     expect(hrefs).toContain("/terms");
     expect(hrefs).toContain("/health");
     expect(hrefs).toContain("/judge#drill");
+    expect(hrefs).toContain("/judge?drill=receipt#drill");
     for (const anchor of ["#how", "#check", "#verify"]) expect(hrefs).toContain(anchor);
   });
   it("every on-page anchor has a target", async () => {
@@ -123,6 +124,12 @@ describe("pictures are not controls", () => {
     expect(html).toMatch(/role="img" aria-label="Sample illustration[^"]*1\.13[^"]*1\.25/);
     expect(html.match(/<div class="tl-chart" aria-hidden="true"/g)).toHaveLength(3);
   });
+  it("keeps the Guard captions out of the markup: they are drawn by CSS, inside the hidden picture", async () => {
+    const html = await page();
+    expect(html).not.toMatch(/>Guard</);
+    expect(css).toMatch(/\.tl-cap::after\s*\{[^}]*content:\s*"Guard"/);
+    expect(html.match(/class="tl-cap"/g)).toHaveLength(2);
+  });
   it("gives the switch no pointer effect", () => {
     expect(css).toMatch(/\.tl-switch\s*\{[^}]*pointer-events:\s*none/);
   });
@@ -152,5 +159,24 @@ describe("header and footer", () => {
     const footer = html.slice(html.indexOf("<footer"));
     expect(footer).toContain("Built on Base");
     expect(footer).toContain('href="/terms"');
+  });
+});
+
+describe("layout rules for the widths between phone and desktop", () => {
+  it("has a block for 720 to 1023 px that stacks the hero, the receipt, the control block and the form", () => {
+    const block = css.match(/@media \(min-width: 720px\) and \(max-width: 1023\.98px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    for (const sel of [".tl-hero", ".tl-rec", ".tl-ctl", ".tl-last"]) expect(block, sel).toMatch(new RegExp(`\\${sel}\\s*\\{[^}]*grid-template-columns:\\s*minmax\\(0, 1fr\\)`));
+  });
+  it("turns the header into the menu below 900 px", () => {
+    const block = css.match(/@media \(max-width: 899\.98px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(block).toMatch(/\.tl-nav, \.tl-themes\s*\{[^}]*display:\s*none/);
+    expect(block).toMatch(/\.tl-menu\s*\{[^}]*display:\s*block/);
+  });
+  it("lets the form shrink with its plate", () => {
+    expect(css).toMatch(/\.tl-form\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+  });
+  it("moves the corner screws clear of the wells on a phone", () => {
+    const phone = css.slice(css.indexOf("@media (max-width: 719.98px)"));
+    expect(phone).toMatch(/\.tl-s1\s*\{[^}]*left:\s*4px/);
   });
 });

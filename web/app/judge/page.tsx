@@ -11,14 +11,15 @@ export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Tutela: verify it yourself" };
 
-export default async function JudgePage() {
+export default async function JudgePage({ searchParams }: { searchParams: Promise<{ drill?: string }> }) {
+  const { drill } = await searchParams;
   const { repoUrl, ...values } = await readJudgeSources();
   return (
     <PageFrame current="judge">
       <main className="t-main t-judge">
         <ForkLabel />
         <JudgeContent view={judgeView(values)} repoUrl={repoUrl} />
-        <DrillReplay view={drillView(values)} />
+        <DrillReplay view={drillView(values)} startAtReceipt={drill === "receipt"} />
       </main>
     </PageFrame>
   );

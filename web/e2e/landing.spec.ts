@@ -3,21 +3,37 @@ import { test } from "./capture";
 
 // The start page: nothing runs past the edge of a phone screen (checked by element edges, not by scroll width), the
 // On and Off pictures are not controls, the theme buttons work, and reduced motion stops the animation.
-test("390 px: no visible element runs past the right edge", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  const bad = await page.evaluate(() =>
-    [...document.querySelectorAll(".tl-root *")]
-      .filter((e) => {
-        const r = e.getBoundingClientRect();
-        const s = getComputedStyle(e);
-        return r.width > 0 && s.display !== "none" && s.position !== "absolute" && (r.right > 390.5 || r.left < -0.5);
-      })
-      .map((e) => String(e.className)),
-  );
-  expect(bad).toEqual([]);
-  await page.screenshot({ path: "../logs/start-390.png", fullPage: true });
-});
+// Every width from a small phone to a wide desktop, in both color schemes: no visible element runs past the viewport or past its
+// plate, well, cell or form, and nothing is clipped. Element edges, not scroll width.
+for (const width of [320, 390, 600, 720, 768, 900, 1024, 1440]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test.describe(`${width} px, ${colorScheme}`, () => {
+      test.use({ viewport: { width, height: 900 }, colorScheme, reducedMotion: "reduce" });
+
+      test("no element runs past the screen, its plate or its cell", async ({ page }) => {
+        await page.goto("/");
+        const bad = await page.evaluate((w) => {
+          const out: string[] = [];
+          for (const e of Array.from(document.querySelectorAll(".tl-root *"))) {
+            const s = getComputedStyle(e);
+            const r = e.getBoundingClientRect();
+            if (r.width === 0 || s.display === "none" || (e.closest("svg") && e.tagName !== "svg")) continue;
+            if (r.right > w + 0.5 || r.left < -0.5) out.push(`viewport ${e.className} right ${Math.round(r.right)}`);
+            const host = e.parentElement?.closest(".tl-plate,.tl-well,.tl-receipt,.tl-ba>div,.tl-field,.tl-fields>div,.tl-last,.tl-form");
+            if (host && e !== host) {
+              const h = host.getBoundingClientRect();
+              if (r.right > h.right + 0.5 || r.left < h.left - 0.5) out.push(`outside ${e.className} in ${String(host.className).split(" ")[0]}`);
+            }
+            if (e.matches("span,div,dd,dt,strong,h1,h2,h3,p,a,button,label") && s.display !== "inline" && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1) out.push(`clipped ${e.className}`);
+          }
+          return Array.from(new Set(out)).slice(0, 12);
+        }, width);
+        expect(bad).toEqual([]);
+        await page.screenshot({ path: `../logs/start-${width}-${colorScheme}.png`, fullPage: true });
+      });
+    });
+  }
+}
 
 test("the On and Off pictures are hidden from assistive technology and take no clicks", async ({ page }) => {
   await page.goto("/");

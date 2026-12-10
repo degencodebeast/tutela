@@ -3,9 +3,9 @@
 import { useState } from "react";
 import type { DrillView } from "@/lib/drillView";
 
-/** Replays the recorded drill one step at a time. It reads the recording only; it sends nothing and calls no chain. */
-export function DrillReplay({ view }: { view: DrillView }) {
-  const [at, setAt] = useState(0);
+/** Replays the recorded drill one step at a time. It reads the recording only; it sends nothing and calls no chain. The receipt is the last step, so a link can ask to open there. */
+export function DrillReplay({ view, startAtReceipt = false }: { view: DrillView; startAtReceipt?: boolean }) {
+  const [at, setAt] = useState(startAtReceipt ? Math.max(view.steps.length - 1, 0) : 0);
   const step = view.steps[at];
   const last = at === view.steps.length - 1;
   if (!step) return null;
