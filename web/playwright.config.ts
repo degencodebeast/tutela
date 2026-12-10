@@ -30,7 +30,8 @@ export default defineConfig({
   webServer: {
     // A production build, served by `next start`: no page is compiled while a test runs, so nothing rebuilds when a
     // file under config/ changes (a fork deploy rewrites config/abi). The build runs after the fork deploy.
-    command: startOnly ? serve : `npx next build && ${serve}`,
+    // A test build: the page uses the injected test wallets in place of Privy (lib/walletDriver.ts; refused with the mainnet config).
+    command: startOnly ? serve : `TUTELA_TEST_WALLET=1 npx next build && ${serve}`,
     url: `${baseUrl}/region`,
     reuseExistingServer: false,
     timeout: 300_000,

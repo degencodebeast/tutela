@@ -3,7 +3,8 @@
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { checkConfigAtStart } = await import("./lib/startCheck");
-  await checkConfigAtStart(process.env, (message) => {
+  // TUTELA_TEST_WALLET is written into the build (next.config.ts env): this reads the build's value, not the server's.
+  await checkConfigAtStart({ ...process.env, TUTELA_TEST_WALLET: process.env.TUTELA_TEST_WALLET }, (message) => {
     console.error(`start failed: ${message}`);
     process.exit(1);
   });

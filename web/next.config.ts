@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
+import { testWalletRefusal } from "./lib/walletDriver";
 
 /** The deepest folder that holds both paths. */
 function commonAncestor(a: string, b: string): string {
@@ -20,9 +21,17 @@ const root = commonAncestor(repoDir, modulesDir);
 
 // Both options carry the same folder: the bundler resolves the imports above web/ inside it, and the
 // output trace (what a Vercel build ships) starts from it too.
+// The test wallet (the page tests' injected wallets in place of Privy) is for fork builds on this computer only: a build with the
+// mainnet config or on Vercel stops here. The flag is written into the build, so the server start check sees the same value.
+const testWallet = process.env.TUTELA_TEST_WALLET === "1" ? "1" : "0";
+const refusal = testWalletRefusal({ testWallet, config: process.env.TUTELA_CONFIG, vercelEnv: process.env.VERCEL_ENV });
+if (refusal) throw new Error(refusal);
+
 const nextConfig: NextConfig = {
-  turbopack: { root },
+  // Privy's card onramp screen (never opened here: wallet login only) imports @stripe/stripe-js, which is not installed.
+  turbopack: { root, resolveAlias: { "@stripe/stripe-js": "./lib/shims/stripe-js.ts" } },
   outputFileTracingRoot: root,
+  env: { TUTELA_TEST_WALLET: testWallet },
 };
 
 export default nextConfig;

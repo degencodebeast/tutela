@@ -56,10 +56,14 @@ describe("no file read by path under web/app, web/lib and web/proxy.ts", () => {
     for (const name of ["a.ts", "a.tsx", "a.mts", "a.cts", "a.js", "a.jsx", "a.mjs", "a.cjs"]) expect(isSource(name), name).toBe(true);
     for (const name of ["a.test.ts", "a.json", "a.css"]) expect(isSource(name), name).toBe(false);
   });
-  it("uses no NEXT_PUBLIC value, so no address reaches the browser through the environment", () => {
+  it("uses no NEXT_PUBLIC value, so no address reaches the browser through the environment; the one exception is Privy's public app id, read in one file", () => {
+    const users: string[] = [];
     for (const file of guarded()) {
-      expect(readFileSync(file, "utf8"), path.relative(webDir, file)).not.toContain("NEXT_PUBLIC_");
+      const src = readFileSync(file, "utf8");
+      if (src.includes("NEXT_PUBLIC_PRIVY_APP_ID")) users.push(path.relative(webDir, file));
+      expect(src.replaceAll("NEXT_PUBLIC_PRIVY_APP_ID", ""), path.relative(webDir, file)).not.toContain("NEXT_PUBLIC_");
     }
+    expect(users).toEqual([path.join("lib", "siteWallet.ts")]);
   });
   it("has no repoRoot or TUTELA_ROOT left", () => {
     for (const file of guarded()) {
