@@ -122,7 +122,7 @@ test("one connection for the site: a page reached from the nav has the same wall
   await connectInHeader(page, ALICE);
   await banner(page).getByRole("link", { name: "Borrow" }).click();
   // The borrow entry uses the same connection: it names the wallet, and opens its screen only when the user asks.
-  await expect(page.getByTestId("borrow-wallet")).toContainText(short(ALICE).source.slice(1, -1).replace(/\\/g, ""), { ignoreCase: true });
+  await expect(page.getByTestId("entry-wallet")).toContainText(short(ALICE).source.slice(1, -1).replace(/\\/g, ""), { ignoreCase: true });
   await expect(page).toHaveURL(/\/borrow$/);
   await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
   await page.getByRole("button", { name: "Borrow with this wallet" }).click();
@@ -156,10 +156,10 @@ const DAVE = "0x000000000000000000000000000000000000DA7E";
 test("four wallets announce, and two extensions fight over window.ethereum: the page lists all four and uses the one chosen", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await installWallet(page, ALICE, { chain: BASE, inject: false, key: "__w1", announce: { name: "HashPack", rdns: "app.hashpack" } });
-  await installWallet(page, BOB, { chain: BASE, inject: false, key: "__w2", announce: { name: "HOT Wallet", rdns: "org.hot-labs" } });
-  await installWallet(page, CAROL, { chain: BASE, inject: "lock", key: "__wallet", announce: { name: "MetaMask", rdns: "io.metamask" } });
-  await installWallet(page, DAVE, { chain: BASE, inject: "fight", key: "__w4", announce: { name: "Phantom", rdns: "app.phantom" } });
+  await installWallet(page, ALICE, { chain: BASE, remember: true, inject: false, key: "__w1", announce: { name: "HashPack", rdns: "app.hashpack" } });
+  await installWallet(page, BOB, { chain: BASE, remember: true, inject: false, key: "__w2", announce: { name: "HOT Wallet", rdns: "org.hot-labs" } });
+  await installWallet(page, CAROL, { chain: BASE, remember: true, inject: "lock", key: "__wallet", announce: { name: "MetaMask", rdns: "io.metamask" } });
+  await installWallet(page, DAVE, { chain: BASE, remember: true, inject: "fight", key: "__w4", announce: { name: "Phantom", rdns: "app.phantom" } });
   await page.goto("/health");
   await ready(page);
   await connectButton(page).click();
@@ -185,14 +185,29 @@ test("an account the wallet already allowed is never connected without the user,
   expect((await wallet(page)).asked).not.toContain("eth_accounts");
   await connectInHeader(page, ALICE);
   // Connected: the entry names the wallet and offers Change wallet and Disconnect; it stays until the user goes on.
-  const entry = page.getByTestId("borrow-wallet");
+  const entry = page.getByTestId("entry-wallet");
   await expect(entry).toBeVisible();
-  await expect(page.getByRole("region", { name: "Connect to borrow" }).getByRole("button", { name: "Change wallet" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Borrow USDC against your stock" }).getByRole("button", { name: "Change wallet" })).toBeVisible();
   await page.waitForTimeout(1_000);
   await expect(page).toHaveURL(/\/borrow$/);
-  await page.getByRole("region", { name: "Connect to borrow" }).getByRole("button", { name: "Disconnect" }).click();
+  await page.getByRole("region", { name: "Borrow USDC against your stock" }).getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByTestId("wallet-chip")).toHaveCount(0);
-  await expect(page.getByTestId("borrow-wallet")).toHaveCount(0);
+  await expect(page.getByTestId("entry-wallet")).toHaveCount(0);
+});
+
+test("/loan names the connected wallet, follows an account change, and opens a loan only when asked", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await page.goto("/loan");
+  await ready(page);
+  await connectInHeader(page, ALICE);
+  const entry = page.getByTestId("entry-wallet");
+  await expect(entry).toContainText(ALICE.slice(-4), { ignoreCase: true });
+  await setWallet(page, { account: BOB });
+  await page.evaluate((b) => (window as unknown as { __wallet: { emit: (e: string, a: unknown) => void } }).__wallet.emit("accountsChanged", [b]), BOB);
+  await expect(entry).toContainText(BOB.slice(-4), { ignoreCase: true });
+  await expect(page).toHaveURL(/\/loan$/);
+  await page.getByRole("button", { name: "Open the loan of this wallet" }).click();
+  await expect(page).toHaveURL(new RegExp(`/loan/${BOB}$`, "i"), { timeout: 30_000 });
 });
 
 test("wrong network at load: the header shows the chip and names the wrong network, and its menu switches to Base", async ({ page }) => {
@@ -217,7 +232,7 @@ test("an account change in the wallet shows at once, and a locked wallet shows C
   await setWallet(page, { account: BOB });
   await page.evaluate((b) => (window as unknown as { __wallet: { emit: (e: string, a: unknown) => void } }).__wallet.emit("accountsChanged", [b]), BOB);
   await expect(page.getByTestId("wallet-chip")).toHaveText(short(BOB));
-  await expect(page.getByTestId("borrow-wallet")).toContainText(BOB.slice(-4), { ignoreCase: true });
+  await expect(page.getByTestId("entry-wallet")).toContainText(BOB.slice(-4), { ignoreCase: true });
   // Locked: the wallet shares no account.
   await setWallet(page, { accounts: false });
   await page.evaluate(() => (window as unknown as { __wallet: { emit: (e: string, a: unknown) => void } }).__wallet.emit("accountsChanged", []));

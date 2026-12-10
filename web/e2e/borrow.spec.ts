@@ -84,8 +84,8 @@ test("the borrow entry shows a connect prompt and no form; after a connect it na
   await expect(page.getByRole("heading", { name: "Borrow USDC against your stock." })).toBeVisible();
   await expect(page.getByLabel("Deposit")).toHaveCount(0);
   await expect(page.getByLabel("Borrow", { exact: true })).toHaveCount(0);
-  await page.getByRole("region", { name: "Connect to borrow" }).getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByTestId("borrow-wallet")).toContainText(account.slice(-4), { ignoreCase: true });
+  await page.getByRole("region", { name: "Borrow USDC against your stock" }).getByRole("button", { name: "Connect wallet" }).click();
+  await expect(page.getByTestId("entry-wallet")).toContainText(account.slice(-4), { ignoreCase: true });
   await expect(page).toHaveURL(/\/borrow$/);
   await page.getByRole("button", { name: "Borrow with this wallet" }).click();
   await expect(page).toHaveURL(new RegExp(`/borrow/${account}$`, "i"), { timeout: 20_000 });
