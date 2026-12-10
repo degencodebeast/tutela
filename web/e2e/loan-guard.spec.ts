@@ -49,7 +49,7 @@ async function openLoan(page: Page) {
 
 async function connectWallet(page: Page) {
   await page.getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByTestId("wallet-bar")).toContainText(borrower.slice(2, 8));
+  await expect(page.getByTestId("wallet-chip")).toContainText(borrower.slice(0, 6));
 }
 
 /** Setup from the form to "Guard on", with the three steps a user clicks. */

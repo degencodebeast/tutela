@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Hex } from "viem";
 import { connect, describeFailure, reasonOf, sentence, switchChain, type Connection, type Eip1193, type Wallet } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
+import { shortAddress } from "@/lib/shortAddress";
 
 export function providerOrNull(): Eip1193 | null {
   return (window as { ethereum?: Eip1193 }).ethereum ?? null;
@@ -73,16 +75,36 @@ export function useWalletConnection(view: GuardView, suffix: Hex) {
 
 export type WalletConnection = ReturnType<typeof useWalletConnection>;
 
-/** The wallet line: the connected account, a wrong-owner note, a wrong-network note with its button, or the connect button. */
+/** The connected account as a short address in the page header (the design's wallet chip). */
+export function WalletChip({ account }: { account: string }) {
+  return (
+    <span className="t-chip" data-testid="wallet-chip" title={account}>
+      {shortAddress(account)}
+    </span>
+  );
+}
+
+/**
+ * The wallet line: a wrong-owner note, a wrong-network note with its button, or the connect button. The connected account
+ * goes into the header chip; a page whose header has no chip slot keeps the account in this line.
+ */
 export function WalletBar({ w, address }: { w: WalletConnection; address: string }) {
   const { conn, isOwner, onRightNetwork, connectError, onConnect, onSwitch } = w;
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById("account-chip-slot")), []);
+  const quiet = slot !== null && conn !== null && isOwner && onRightNetwork && !connectError;
+  if (quiet) return createPortal(<WalletChip account={conn.account} />, slot);
   return (
     <div className="t-wallet" data-testid="wallet-bar">
       {conn ? (
         <>
-          <span>
-            Wallet <span className="mono">{conn.account}</span>
-          </span>
+          {slot ? (
+            createPortal(<WalletChip account={conn.account} />, slot)
+          ) : (
+            <span>
+              Wallet <span className="mono">{conn.account}</span>
+            </span>
+          )}
           {!isOwner ? <span role="status">This wallet is not the owner of this loan. Connect {address} to change it.</span> : null}
         </>
       ) : (

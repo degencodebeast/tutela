@@ -5,6 +5,7 @@ import { SiteHeader } from "../../SiteHeader";
 import { ReadingChain } from "../../ReadingChain";
 import { NotDeployed } from "../NotDeployed";
 import { GuardPanel } from "./GuardPanel";
+import { LoanHeading } from "./LoanHeading";
 import { LiquidatedPanel } from "./LiquidatedPanel";
 import { Receipts } from "./Receipts";
 import { builderCodeSuffix } from "@/lib/builderCode";
@@ -75,12 +76,10 @@ export default async function LoanPage({ params }: { params: Promise<{ address: 
   const { address } = await params;
   if (!isAddress(address)) notFound();
   return (
-    <div className="tutela">
+    <div className="tutela t-loan">
       <SiteHeader current={null} />
       <main className="t-main">
-        <h1 style={{ overflowWrap: "anywhere", fontSize: 20, margin: "0 0 4px" }}>
-          Loan <span className="mono">{address}</span>
-        </h1>
+        <LoanHeading address={address} />
         <Suspense fallback={<ReadingChain />}>
           <Body address={address} />
         </Suspense>

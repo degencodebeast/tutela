@@ -47,7 +47,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByTestId("setup-estimate")).toContainText("Estimate: if your loan falls to", { timeout: 30_000 });
       await expectNoSidewaysScroll(page);
       await page.getByRole("button", { name: "Connect wallet" }).click();
-      await expect(page.getByTestId("wallet-bar")).toContainText(guardLoan.slice(2, 8));
+      await expect(page.getByTestId("wallet-chip")).toContainText(guardLoan.slice(0, 6));
       await expectNoSidewaysScroll(page);
       await page.screenshot({ path: `../logs/narrow-setup-${colorScheme}.png`, fullPage: true });
     });
@@ -66,7 +66,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
       await expectNoSidewaysScroll(page);
       await page.getByRole("button", { name: "Connect wallet" }).click();
-      await expect(page.getByTestId("wallet-bar")).toContainText(borrowAccount.slice(2, 8));
+      await expect(page.getByTestId("wallet-chip")).toContainText(borrowAccount.slice(0, 6));
       await expectNoSidewaysScroll(page);
       await page.screenshot({ path: `../logs/narrow-borrow-${colorScheme}.png`, fullPage: true });
     });

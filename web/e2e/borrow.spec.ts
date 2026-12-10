@@ -59,7 +59,7 @@ async function openBorrow(page: Page) {
 
 async function connectWallet(page: Page) {
   await page.getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByTestId("wallet-bar")).toContainText(account.slice(2, 8));
+  await expect(page.getByTestId("wallet-chip")).toContainText(account.slice(0, 6));
 }
 
 async function succeeded(hash: string) {

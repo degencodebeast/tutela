@@ -11,6 +11,9 @@
   --near: #F5B946; --nearInk: #0A0B0D;
   --pad: 16px; --ppad: 18px; --pgap: 14px; --wpad: 14px; --hf: 84px; --stF: 15px; --cols: minmax(0, 1fr);
   --rowCols: minmax(0, 1fr); --wkCols: minmax(0, 1fr); --gap: 32px; --h3: 22px;
+  --topCols: minmax(0, 1fr); --swW: 76px; --swH: 108px; --swJust: flex-start; --cols2: minmax(0, 1fr);
+  --plateCols: repeat(2, minmax(0, 1fr)); --recCols: repeat(2, minmax(0, 1fr)); --vCols: minmax(0, 1fr);
+  --h1: 28px; --rB: 30px; --rA: 44px; --rFieldCols: minmax(0, 1fr);
 }
 @media (prefers-color-scheme: dark) {
   .tutela {
@@ -22,11 +25,28 @@
 }
 @media (min-width: 720px) {
   .tutela { --pad: 32px; --ppad: 24px; --pgap: 20px; --wpad: 20px; --hf: 132px; --stF: 18px; --cols: minmax(0, 1fr);
-    --rowCols: 120px minmax(0, 2.2fr) minmax(0, 1.3fr); --wkCols: 120px minmax(0, 1fr) minmax(0, 1fr); --gap: 36px; --h3: 24px; }
+    --rowCols: 120px minmax(0, 2.2fr) minmax(0, 1.3fr) minmax(0, 1.3fr); --wkCols: 120px minmax(0, 1fr) minmax(0, 1fr); --gap: 36px; --h3: 24px;
+    --topCols: minmax(0, 1fr) 230px; --swW: 84px; --swH: 132px; --swJust: flex-start; --cols2: minmax(0, 1fr);
+    --plateCols: repeat(3, minmax(0, 1fr)); --recCols: repeat(3, minmax(0, 1fr)); --vCols: 220px minmax(0, 1fr);
+    --h1: 34px; --rB: 36px; --rA: 56px; --rFieldCols: minmax(0, 1fr); }
 }
 @media (min-width: 1180px) {
   .tutela { --pad: 56px; --ppad: 32px; --pgap: 28px; --wpad: 24px; --hf: 184px; --stF: 20px;
-    --cols: minmax(0, 9fr) minmax(0, 3fr); --rowCols: 200px minmax(0, 2fr) minmax(0, 1fr); --wkCols: 200px minmax(0, 1fr) minmax(0, 1fr); --gap: 48px; --h3: 28px; }
+    --cols: minmax(0, 9fr) minmax(0, 3fr); --rowCols: 200px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); --wkCols: 200px minmax(0, 1fr) minmax(0, 1fr); --gap: 48px; --h3: 28px;
+    --topCols: minmax(0, 1fr) 340px; --swW: 96px; --swH: 168px; --swJust: center; --cols2: minmax(0, 5fr) minmax(0, 6fr);
+    --plateCols: repeat(5, minmax(0, 1fr)); --recCols: 170px 150px repeat(4, minmax(0, 1fr)); --vCols: 300px minmax(0, 1fr);
+    --h1: 40px; --rB: 40px; --rA: 64px; --rFieldCols: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Loan page below 720 px: tighter spacing so the main action stays in the first screen. */
+@media (max-width: 719.98px) {
+  .tutela.t-loan { --top: 10px; --lgap: 8px; --secTop: 12px; --stepGap: 10px; --banTop: 12px; --banGap: 8px; }
+  .t-loan .t-panel { margin-top: var(--secTop); }
+  .t-loan .t-section { padding-top: var(--secTop); gap: var(--stepGap); }
+  .t-loan .t-hf-row { gap: 6px 12px; }
+  .t-loan .t-status { margin-bottom: 0; padding: 6px 10px; }
+  .t-loan .t-plates div { padding: 8px 12px; }
+  .t-loan .t-steps .t-actions > * { flex: 1 1 0; padding: 0 12px; min-width: 0; }
 }
 
 .tutela { font-family: Overpass, system-ui, sans-serif; font-variant-numeric: tabular-nums; background: var(--bg); color: var(--ink); min-height: 100vh; }
@@ -47,7 +67,7 @@
 .t-nav a[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
 .t-nav a:focus { outline-offset: -3px; }
 
-.t-main { max-width: 1328px; margin: 0 auto; padding: 20px var(--pad) 48px; }
+.t-main { max-width: 1328px; margin: 0 auto; padding: var(--top, 20px) var(--pad) 48px; }
 .t-find { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 720px; }
 .t-find label { font-size: 14px; font-weight: 700; }
 .t-find .row { display: flex; gap: 8px; }
@@ -55,7 +75,7 @@
 .t-btn { height: 48px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); white-space: nowrap; }
 .t-find p { margin: 0; font-size: 14px; color: var(--ink2); }
 
-.t-panel { position: relative; margin-top: 24px; background: var(--panel); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); padding: var(--ppad); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); }
+.t-panel { position: relative; margin-top: 24px; background: var(--panel); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); padding: var(--ppad); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lgap, var(--pgap)); }
 .t-panel > .screw { position: absolute; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--edge); background: var(--well); }
 .screw.tl { left: 10px; top: 10px; } .screw.tr { right: 10px; top: 10px; } .screw.bl { left: 10px; bottom: 10px; } .screw.br { right: 10px; bottom: 10px; }
 .t-msg { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -114,16 +134,15 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 /* Loan page (design export v4, loan page): switch, banner, setup form, steps, plates, money panel. */
 .t-status.stopped { background: var(--stopped); color: var(--stoppedInk); }
 .stopped i { width: 14px; height: 14px; border: 3px solid #0A0B0D; border-radius: 2px; }
-.t-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); align-items: stretch; }
-@media (min-width: 1180px) { .t-top { grid-template-columns: minmax(0, 9fr) minmax(0, 3fr); } }
-.t-switchbox { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-.t-switch { flex: none; width: 120px; background: var(--slot); border-radius: 12px; padding: 5px; display: grid; grid-template-rows: 1fr 1fr; gap: 5px; }
+.t-top { display: grid; grid-template-columns: var(--topCols); gap: var(--lgap, var(--pgap)); align-items: stretch; }
+.t-switchbox { display: flex; gap: 14px; align-items: center; justify-content: var(--swJust); flex-wrap: wrap; }
+.t-switch { flex: none; width: var(--swW); height: var(--swH); background: var(--slot); border-radius: 12px; padding: 5px; display: grid; grid-template-rows: 1fr 1fr; gap: 5px; }
 .t-switch button { display: grid; place-items: center; min-height: 44px; border-radius: 8px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; background: transparent; color: #B1B7C3; border: 1.5px solid #5B616E; }
 .t-switch button[aria-pressed="true"] { background: #FFFFFF; color: #0A0B0D; border: 2px solid #0A0B0D; font-weight: 800; box-shadow: 0 4px 0 var(--keyShadow); }
 .tutela .t-switch button:focus { outline: 3px solid #4684FF; outline-offset: 2px; }
 .t-offtag { font-size: 18px; font-weight: 800; padding: 10px 16px; border: 2px dashed var(--ink2); border-radius: 10px; }
 .t-word { font-size: 20px; font-weight: 800; }
-.t-banner { margin-top: 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 16px; background: var(--near); color: var(--nearInk); border: 2px solid #0A0B0D; border-radius: 12px; }
+.t-banner { margin-top: var(--banTop, 20px); display: flex; gap: var(--banGap, 12px); align-items: center; flex-wrap: wrap; padding: 14px 16px; background: var(--near); color: var(--nearInk); border: 2px solid #0A0B0D; border-radius: 12px; }
 .t-banner p { margin: 0; flex: 1; min-width: 220px; font-size: 16px; font-weight: 700; line-height: 1.4; }
 .t-banner button, .t-banner a { height: 46px; padding: 0 18px; border: 2px solid #0A0B0D; background: #FFFFFF; color: #0A0B0D; border-radius: 10px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 var(--keyShadow); }
 .tutela .t-banner button:focus, .tutela .t-banner a:focus { outline: 3px solid #0A0B0D; outline-offset: 2px; }
@@ -162,12 +181,19 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-key { height: 46px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); }
 .t-key.dark { background: var(--tagBg); color: var(--tagInk); border-color: var(--edge2); }
 .t-key.plain { box-shadow: none; }
+/* The start button of the setup form: below 720 px it sits in a bar at the bottom of the screen (the design's pinned bar). */
+.t-pin { display: grid; gap: 6px; }
+@media (max-width: 719.98px) {
+  .t-pin { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 12px 16px; background: var(--plate); border-top: 2px solid var(--edge); }
+  .t-pin .t-cta-btn { width: 100%; }
+  .t-form.t-has-pin { padding-bottom: 120px; }
+}
 .t-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-.t-steps { margin-top: 28px; max-width: 720px; }
+.t-steps { margin-top: var(--secTop, 28px); max-width: 720px; gap: var(--stepGap, 18px); }
 .t-steps p { margin: 0; font-size: 20px; line-height: 1.4; font-weight: 700; text-wrap: pretty; }
 .t-steps p.note { font-size: 15px; font-weight: 400; color: var(--ink2); }
 .t-section { display: grid; gap: 20px; padding-top: 32px; }
-.t-plates { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; }
+.t-plates { margin: 0; display: grid; grid-template-columns: var(--plateCols); gap: 10px; }
 .t-plates div { display: grid; gap: 2px; padding: 12px 14px; background: var(--panel); border: 2px solid var(--edge); border-radius: 12px; }
 .t-plates dt { font-size: 13px; color: var(--ink2); }
 .t-plates dd { margin: 0; font-size: 18px; font-weight: 800; overflow-wrap: anywhere; }
@@ -179,10 +205,16 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-after .pair { display: flex; align-items: end; gap: 14px; }
 .t-after .pair span.n { display: grid; gap: 2px; }
 .t-after small { font-size: 12px; color: var(--ink2); }
-.t-after .now { font-size: 28px; font-weight: 800; line-height: 1; color: var(--ink2); }
-.t-after .next { font-size: 40px; font-weight: 900; line-height: 1; color: var(--blueText); }
+.t-after .now { font-size: var(--rB); font-weight: 800; line-height: 1; color: var(--ink2); }
+.t-after .next { font-size: var(--rA); font-weight: 900; line-height: 1; color: var(--blueText); }
 .t-money { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); align-items: start; }
 @media (min-width: 720px) { .t-money { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* The wallet chip in the page header (design: short address, mono, beside the Base label). the page fills the slot with a portal. */
+.t-chip-slot { display: contents; }
+.t-chip { font-family: "Overpass Mono", ui-monospace, monospace; font-size: 13px; padding: 7px 10px; border: 2px solid var(--edge); border-radius: 8px; background: var(--panel); white-space: nowrap; }
+.t-header .t-chip-slot > .t-chip { margin-left: auto; }
+.t-addr-short { display: none; }
+@media (max-width: 719.98px) { .t-addr-long { display: none; } .t-addr-short { display: inline; } }
 .t-wallet { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
 .t-cost { margin: 0; display: grid; background: var(--plate); border: 2px solid var(--edge); border-radius: 14px; padding: 4px 16px; font-size: 15px; }
 .t-cost div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; }

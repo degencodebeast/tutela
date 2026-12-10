@@ -81,7 +81,7 @@ async function openLoan(page: Page, account: string) {
 
 async function connectWallet(page: Page, account: string) {
   await page.getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByTestId("wallet-bar")).toContainText(account.slice(2, 8));
+  await expect(page.getByTestId("wallet-chip")).toContainText(account.slice(0, 6));
 }
 
 /** Setup from the form to "Guard on": the consent box, two signatures, one transaction. */
@@ -359,7 +359,7 @@ test("9 the borrow screen leads into guard setup", async ({ page }) => {
   await page.goto(`/borrow/${account}`);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByTestId("wallet-bar")).toContainText(account.slice(2, 8));
+  await expect(page.getByTestId("wallet-chip")).toContainText(account.slice(0, 6));
   await page.getByLabel(CONSENT).check();
   await page.locator("#deposit-amount").fill("0.1");
   // A borrow that keeps the health factor near 1.6: a small, fixed amount, read back from the page's own health after.

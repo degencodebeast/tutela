@@ -10,6 +10,7 @@ export function SiteHeader({ current = "health" }: { current?: "health" | "judge
         <img className="dark-only" src="/assets/base-square-white.png" alt="" width={14} height={14} />
         Base
       </span>
+      <span id="account-chip-slot" className="t-chip-slot" />
       <nav className="t-nav" aria-label="Pages">
         <Link href="/health" aria-current={current === "health" ? "page" : undefined}>
           Health
