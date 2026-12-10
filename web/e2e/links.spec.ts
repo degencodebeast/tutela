@@ -92,6 +92,16 @@ test("the Verify page: Open the contract on Basescan goes to the guard's code", 
   await expect(page.getByRole("link", { name: "Open the contract on Basescan" })).toHaveAttribute("href", /^https:\/\/basescan\.org\/address\/0x[0-9a-fA-F]{40}#code$/);
 });
 
+test("the Terms page: Home goes to the start page; the region page links to Terms", async ({ page }) => {
+  await page.goto("/terms");
+  await expect(page.getByRole("link", { name: "Back" })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("link", { name: "Home", exact: true })).toHaveAttribute("href", "/");
+  await page.getByRole("main").getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/region");
+  await expect(page.getByRole("main").getByRole("link", { name: "Terms", exact: true })).toHaveAttribute("href", "/terms");
+});
+
 test("the page nav: Your loan, Borrow, Verify, Loan health, and Loan health opens /health", async ({ page }) => {
   await page.goto("/health");
   const nav = page.getByRole("navigation", { name: "Pages" });

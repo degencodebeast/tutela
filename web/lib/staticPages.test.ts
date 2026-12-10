@@ -160,10 +160,15 @@ describe("the Terms page", () => {
     expect(html).toContain("at most 0.1% of the amount repaid");
     expect(html).toContain("at most 2% of the amount repaid");
   });
-  it("links only to the start page, the region page, the footer links and the Basescan address it is given", () => {
-    expect(links(termsPageHtml(terms)).sort()).toEqual(["/", "/region", "/terms", "https://basescan.org", X_URL].sort());
+  it("links only to the start page (the name and Home), the footer links and the Basescan address it is given", () => {
+    expect(links(termsPageHtml(terms)).sort()).toEqual(["/", "/", "/terms", "https://basescan.org", X_URL].sort());
     const url = "https://basescan.org/address/0x1111111111111111111111111111111111111111";
-    expect(links(termsPageHtml({ ...terms, basescanUrl: url })).sort()).toEqual(["/", "/region", "/terms", url, X_URL].sort());
+    expect(links(termsPageHtml({ ...terms, basescanUrl: url })).sort()).toEqual(["/", "/", "/terms", url, X_URL].sort());
+  });
+  it("ends with Home, a link to the start page, and has no Back link", () => {
+    const html = termsPageHtml(terms);
+    expect(html).toContain('<p><a href="/">Home</a></p></article>');
+    expect(html).not.toContain(">Back<");
   });
 });
 

@@ -164,7 +164,7 @@ export function termsPageHtml({ basescanUrl, limits }: TermsInput): string {
 ${lines.map((l) => `<li>${l}</li>`).join("\n")}
 </ul>
 <p class="after"><a href="${basescanUrl}">Basescan</a> shows the contracts on Base.</p>
-<p><a href="/region">Back</a></p></article>`,
+<p><a href="/">Home</a></p></article>`,
   );
 }
 

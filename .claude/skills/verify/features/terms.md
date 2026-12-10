@@ -8,7 +8,7 @@
 
 ## How to get to it (user POV)
 
-Press `Terms` on the region page, or open `/terms`. `Back` goes to `/region`.
+Press `Terms` on the region page, or open `/terms`. `Home` goes to `/` (a US visitor lands on the region page again).
 
 ## Driving it with Playwright
 
