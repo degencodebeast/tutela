@@ -19,6 +19,7 @@ import { UnknownResult } from "../../UnknownResult";
 import { type SendNote, useSendLock } from "../../useSendLock";
 import { useWithdrawLock } from "../../moneyLock";
 import { WithdrawTab } from "./WithdrawTab";
+import { walletStockLine } from "@/lib/walletStockLine";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 
 const USDC_DECIMALS = 6;
@@ -95,7 +96,7 @@ export function BorrowPanel({
   const [depositDone, setDepositDone] = useState<{ reserveId: number; text: string } | null>(null);
   const [borrowed, setBorrowed] = useState(false);
   const depositAttempt = useRef<{ reserveId: number; units: bigint; before: bigint } | null>(null);
-  const [walletStock, setWalletStock] = useState<bigint | null>(null);
+  const [walletStock, setWalletStock] = useState<bigint | null | "error">(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [tab, setTab] = useState<"borrow" | "withdraw">("borrow");
 
@@ -123,11 +124,12 @@ export function BorrowPanel({
   const consentOk = !REQUIRE_CONSENT || consent;
 
   const refreshWalletStock = useCallback(async () => {
-    if (!wallet || !stock) return setWalletStock(null);
+    setWalletStock(null);
+    if (!wallet || !stock) return;
     try {
       setWalletStock(await tokenBalance(wallet, stock.underlying));
     } catch {
-      setWalletStock(null);
+      setWalletStock("error");
     }
   }, [wallet, stock]);
   useEffect(() => {
@@ -308,7 +310,7 @@ export function BorrowPanel({
               <span className="help" data-testid="deposit-help">
                 {depositDone
                   ? "Deposit done."
-                  : `In your wallet: ${walletStock === null ? "unknown until you connect" : formatUnits(walletStock, stockDecimals)} ${stock?.symbol ?? ""}. Already supplied: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against what you supplied.`}
+                  : `${walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: walletStock })} Already supplied: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against what you supplied.`}
               </span>
             </div>
             <div className="t-field">
