@@ -45,10 +45,10 @@ describe("the Verify page data", () => {
       "Change the smallest tip, within fixed limits.",
       "Hand over or give up ownership.",
     ]);
-    expect(OWNER_POWERS).toContain("lower a slice cap, lower the fee, set the minimum tip between 0.05 and 1.00 USDC, and hand over or give up ownership");
+    expect(OWNER_POWERS).toContain("lower the largest sale per protect, lower the fee, set the minimum tip between 0.05 and 1.00 USDC, and hand over or give up ownership");
   });
   it("states what the owner cannot do, the same list as the owner powers text", () => {
-    expect(OWNER_POWERS).toContain("The owner cannot raise a cap or the fee, change a pool or the fee recipient, move funds or upgrade the contract.");
+    expect(OWNER_POWERS).toContain("The owner cannot raise a sale limit or the fee, change a pool or the fee recipient, move funds or upgrade the contract.");
     expect(view.ownerCannot).toEqual([
       "Move your money or your stock.",
       "Raise the fee.",

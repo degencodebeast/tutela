@@ -29,4 +29,4 @@ export function knownLimits(limits: GuardLimits): string[] {
 
 /** What the owner can and cannot do: the three onlyOwner functions and the two step transfer of TutelaGuard, and the README's cannot list. */
 export const OWNER_POWERS =
-  "The owner can lower a slice cap, lower the fee, set the minimum tip between 0.05 and 1.00 USDC, and hand over or give up ownership. The owner cannot raise a cap or the fee, change a pool or the fee recipient, move funds or upgrade the contract.";
+  "The owner can lower the largest sale per protect, lower the fee, set the minimum tip between 0.05 and 1.00 USDC, and hand over or give up ownership. The owner cannot raise a sale limit or the fee, change a pool or the fee recipient, move funds or upgrade the contract.";

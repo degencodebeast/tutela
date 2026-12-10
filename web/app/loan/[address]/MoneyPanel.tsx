@@ -164,7 +164,7 @@ export function MoneyPanel({
   function onKnown(u: Unknown, result: "success" | "failed") {
     u.lock.unlock();
     if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
-    if (u.sent.step === "approval") return setMessage({ tone: "ok", text: `The approval went through. Press ${u.title} to go on.` });
+    if (u.sent.step === "approval") return setMessage({ tone: "ok", text: `The permission went through. Press ${u.title} to go on.` });
     setMessage({ tone: "ok", text: u.done });
     onChanged();
   }
@@ -279,7 +279,7 @@ export function MoneyPanel({
                   chainId={view.chainId}
                   twice={u.title === TITLES.withdraw && u.sent.step === "main" ? "withdraw twice" : null}
                   mode={view.mode}
-                  what={u.sent.step === "approval" ? `The approval for the ${u.title.toLowerCase()}` : `The ${u.title.toLowerCase()}`}
+                  what={u.sent.step === "approval" ? `The permission for the ${u.title.toLowerCase()}` : `The ${u.title.toLowerCase()}`}
                   onKnown={(result) => onKnown(u, result)}
                   readAgain={async () => moneyReadAgain(u, await readNow())}
                   onUnlock={(checked) => onUnlock(u, checked)}

@@ -133,10 +133,10 @@ describe("MoneyPanel and the health factor after read", () => {
   });
   it("an approval that went through late never says that the repay is done", async () => {
     const t = await send("approval");
-    expect(t.notice().what).toBe("The approval for the repay");
+    expect(t.notice().what).toBe("The permission for the repay");
     t.notice().onKnown("success");
     await t.panel.settle();
-    expect(t.message()).toMatchObject({ role: "status", children: "The approval went through. Press Repay to go on." });
+    expect(t.message()).toMatchObject({ role: "status", children: "The permission went through. Press Repay to go on." });
     expect(t.cta().disabled).toBe(false);
   });
   it("the lock outlives the page (a link, then Back), and a repay that never runs has a way out", async () => {

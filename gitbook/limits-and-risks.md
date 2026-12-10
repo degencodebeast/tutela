@@ -45,4 +45,4 @@ Source: [contracts/src/TutelaGuard.sol](https://github.com/degencodebeast/tutela
 
 ## Owner powers
 
-The owner can lower a slice cap (0 turns a stock off), lower the fee, change the minimum tip between 0.05 and 1.00 USDC, and hand over or give up ownership. The owner cannot raise a cap or the fee, change a pool or the fee recipient, move funds or upgrade the contract. See [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Owner powers".
+The owner can lower a slice cap (0 turns a stock off), lower the fee, change the minimum tip between 0.05 and 1.00 USDC, and hand over or give up ownership. The owner cannot raise a sale limit or the fee, change a pool or the fee recipient, move funds or upgrade the contract. See [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Owner powers".

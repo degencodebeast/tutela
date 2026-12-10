@@ -79,7 +79,7 @@ describe("Owner powers", () => {
   });
   it("the contract has exactly three owner functions, and the sentence names exactly their powers", () => {
     expect(onlyOwner).toEqual(["lowerFee", "lowerSliceCap", "setMinTip"]);
-    expect(OWNER_POWERS).toContain("lower a slice cap");
+    expect(OWNER_POWERS).toContain("lower the largest sale per protect");
     expect(OWNER_POWERS).toContain("lower the fee");
     expect(OWNER_POWERS).toContain("minimum tip");
   });
@@ -97,7 +97,7 @@ describe("Owner powers", () => {
   it("the cannot list is the README's", () => {
     expect(readme).toContain("The owner cannot raise a cap or the fee, change a pool or the fee recipient");
     expect(readme).toContain("move funds or upgrade the contract.");
-    expect(OWNER_POWERS).toContain("cannot raise a cap or the fee, change a pool or the fee recipient, move funds or upgrade the contract");
+    expect(OWNER_POWERS).toContain("cannot raise a sale limit or the fee, change a pool or the fee recipient, move funds or upgrade the contract");
   });
   it("uses no banned word", () => {
     expect(OWNER_POWERS).not.toMatch(BANNED);
