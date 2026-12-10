@@ -1,0 +1,204 @@
+package loan
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/rpc"
+
+	"tutela/backend/internal/config"
+	"tutela/backend/internal/forktest"
+)
+
+// guardNode is a scripted node with one loan: 10 NVDAc supplied, 1000 USDC of debt, an active rule at 1.15 to 1.25.
+type guardNode struct {
+	sliceCap   int64
+	ruleOff    bool
+	healthE2   int64  // the health factor in hundredths
+	refusal    []byte // revert data of previewProtect
+	calls      map[string]int
+	totalCalls int
+}
+
+func (n *guardNode) answer(method string, args []byte) (words []*big.Int, refused bool) {
+	w := func(v ...int64) []*big.Int {
+		out := make([]*big.Int, len(v))
+		for i, x := range v {
+			out[i] = big.NewInt(x)
+		}
+		return out
+	}
+	e16 := big.NewInt(1e16)
+	id := int64(-1)
+	if len(args) >= 32 {
+		id = new(big.Int).SetBytes(args[:32]).Int64()
+	}
+	switch method {
+	case "getUserAccountData":
+		out := w(0, 0, 0, 0, 0, 1, 1)
+		out[2] = new(big.Int).Mul(big.NewInt(n.healthE2), e16)
+		return out, false
+	case "ruleOf":
+		if n.ruleOff {
+			return w(0, 0, 0, 0), false
+		}
+		return []*big.Int{new(big.Int).Mul(big.NewInt(115), e16), new(big.Int).Mul(big.NewInt(125), e16), big.NewInt(5), big.NewInt(1)}, false
+	case "MIN_REPAY":
+		return w(5_000_000), false
+	case "sliceCap":
+		return w(n.sliceCap), false
+	case "getUserSuppliedAssets":
+		if id == 5 {
+			return w(1_000_000_000), false
+		}
+		return w(0), false
+	case "withdrawAllowance":
+		return w(1_000_000_000), false
+	case "getUserTotalDebt":
+		return w(1_000_000_000), false
+	case "getReserve":
+		if id == usdcReserve {
+			return w(7, 0, 0, 6, 0, 0, 0), false
+		}
+		return w(5, 0, 0, 8, 0, 0, 0), false
+	case "getReservePrice":
+		if id == usdcReserve {
+			return w(100_000_000), false
+		}
+		return w(20_000_000_000), false
+	case "getReserveCount":
+		return w(9), false
+	case "getUserReserveStatus":
+		return w(0, 0), false
+	case "getReserveConfig":
+		return w(0, 0, 0, 0, 0), false
+	case "latestRoundData":
+		return w(1, 1, 1_800_000_000, 1_800_000_000, 1), false
+	case "previewProtect":
+		return nil, true
+	default: // addresses, approvals and the limits that no check here reads
+		return w(1), false
+	}
+}
+
+func (n *guardNode) read(t *testing.T) GuardView {
+	t.Helper()
+	cfg, err := config.Load(forktest.RepoRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Guard = common.HexToAddress("0xa1")
+	names := map[string]string{}
+	for _, a := range []abi.ABI{cfg.GuardABI, SpokeABI, positionsABI, guardReadABI} {
+		for _, m := range a.Methods {
+			names[string(m.ID)] = m.RawName
+		}
+	}
+	head, _ := json.Marshal(&types.Header{Number: big.NewInt(100), Difficulty: new(big.Int), Time: 1_800_000_000})
+	n.calls = map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage   `json:"id"`
+			Method string            `json:"method"`
+			Params []json.RawMessage `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		n.totalCalls++
+		part := `"result":` + string(head)
+		if req.Method == "eth_call" {
+			var call struct{ Data, Input string }
+			_ = json.Unmarshal(req.Params[0], &call)
+			data := common.FromHex(call.Input + call.Data)
+			name := names[string(data[:4])]
+			if name == "" {
+				t.Errorf("a call the test does not know: %x", data[:4])
+			}
+			n.calls[name]++
+			words, refused := n.answer(name, data[4:])
+			part = `"error":{"code":3,"message":"execution reverted","data":"0x` + hex.EncodeToString(n.refusal) + `"}`
+			if !refused {
+				var b strings.Builder
+				for _, v := range words {
+					b.WriteString(hex.EncodeToString(common.LeftPadBytes(v.Bytes(), 32)))
+				}
+				part = `"result":"0x` + b.String() + `"`
+			}
+		}
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,` + part + `}`))
+	}))
+	t.Cleanup(srv.Close)
+	client, err := rpc.Dial(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+	v, err := NewReader(client, cfg).ReadGuard(context.Background(), common.HexToAddress("0xb0b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func revertData(signature string, args ...int64) []byte {
+	data := crypto.Keccak256([]byte(signature))[:4]
+	for _, a := range args {
+		data = append(data, common.LeftPadBytes(big.NewInt(a).Bytes(), 32)...)
+	}
+	return data
+}
+
+// The owner turned the guarded stock off (cap 0), or capped it under the smallest repay (5 USDC). A cap only goes down,
+// so the guard cannot act on it again: the page must know at any health factor, not only under the trigger.
+func TestReadGuard_aStockTurnedOffOrCappedUnderTheMinimum_cannotAct_atAnyHealthFactor(t *testing.T) {
+	cooldown := revertData("InCooldown(uint256)", 1_800_000_500)
+	for _, c := range []struct {
+		name       string
+		cap, hfE2  int64
+		refusal    []byte
+		wantCause  string
+		wantStatus StatusKind
+	}{
+		{"healthy, turned off", 0, 130, nil, "stockOff", StatusOn},
+		{"healthy, one unit under the minimum", 4_999_999, 130, nil, "stockOff", StatusOn},
+		{"healthy, capped at the minimum", 5_000_000, 130, nil, "", StatusOn},
+		{"resting after a protect, turned off", 0, 110, cooldown, "stockOff", StatusWaiting},
+		{"resting after a protect, the stock is on", 5_000_000, 110, cooldown, "", StatusWaiting},
+		{"under the trigger, turned off", 0, 110, revertData("StockOff(uint256)", 5), "stockOff", StatusStuck},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := (&guardNode{sliceCap: c.cap, healthE2: c.hfE2, refusal: c.refusal}).read(t)
+			if v.CannotAct != c.wantCause || v.Status.Kind != c.wantStatus {
+				t.Errorf("cannotAct %q status %s, want %q and %s", v.CannotAct, v.Status.Kind, c.wantCause, c.wantStatus)
+			}
+		})
+	}
+}
+
+// With no rule there is no guarded stock to ask about.
+func TestReadGuard_noRule_readsNoSliceCap(t *testing.T) {
+	n := &guardNode{ruleOff: true, healthE2: 130}
+	if v := n.read(t); v.CannotAct != "" || n.calls["sliceCap"] != 0 {
+		t.Errorf("cannotAct %q, %d slice cap reads", v.CannotAct, n.calls["sliceCap"])
+	}
+}
+
+// What one guard read costs at the node. An open page reads once a minute, so a change here changes the node's load.
+func TestReadGuard_costInNodeCalls(t *testing.T) {
+	healthy, low := &guardNode{sliceCap: 5_000_000, healthE2: 130}, &guardNode{sliceCap: 5_000_000, healthE2: 110, refusal: revertData("InCooldown(uint256)", 1_800_000_500)}
+	healthy.read(t)
+	low.read(t)
+	t.Logf("node calls per read: %d, and %d under the trigger", healthy.totalCalls, low.totalCalls)
+	if healthy.totalCalls > 60 || low.totalCalls > 61 {
+		t.Errorf("node calls per read: %d, and %d under the trigger", healthy.totalCalls, low.totalCalls)
+	}
+}

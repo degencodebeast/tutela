@@ -107,7 +107,8 @@ type GuardView struct {
 	Status        StatusResult
 	// StuckReason is the guard's own refusal while the health factor is under the trigger, or "".
 	StuckReason string
-	// CannotAct is what a loan-under-1 refusal needs: "allowance", "stock", "cap", "waits" or "stockOff"; "" for any other refusal.
+	// CannotAct is what a loan-under-1 refusal needs ("allowance", "stock", "cap" or "waits"; "" for any other refusal), or
+	// "stockOff" at any health factor and with any status: the guarded stock is turned off or capped under the smallest repay.
 	CannotAct string
 	// Wait is set while the guard refuses with InCooldown or WindowBudgetUsed: a normal wait, never a fault.
 	Wait *Wait
@@ -229,6 +230,15 @@ func (r *Reader) readRuleFigures(ctx context.Context, borrower common.Address, v
 			return err
 		}
 		v.StuckReason, v.CannotAct, v.Wait, v.ProtectPreview = reason, cause, wait, preview
+	}
+	// Read at any health factor: above the trigger, and during a cooldown, the guard refuses before it looks at the cap.
+	sliceCap, err := readUint(ctx, eth, cfg.GuardABI, cfg.Guard, "sliceCap", stock)
+	if err != nil {
+		return err
+	}
+	// The owner can only lower a cap, so a stock that is off (0) or capped under the smallest repay stays that way.
+	if sliceCap.Cmp(v.Limits.MinRepay) < 0 {
+		v.CannotAct = "stockOff"
 	}
 	in.AllowanceLeft, in.Supplied, in.MinSlice = v.AllowanceLeft, v.Supplied, v.MinSlice
 	in.PausedStock, in.OldFeedStock, in.StuckReason, in.Wait = paused, old, v.StuckReason, v.Wait

@@ -111,8 +111,11 @@ export function parseGuardView(raw: unknown): GuardView {
   if (!isRecord(raw) || !isRecord(raw.rule) || !isRecord(raw.approvals) || !isRecord(raw.status) || !Array.isArray(raw.holdings)) {
     throw new Error("bad server response");
   }
-  const kind = raw.status.kind;
-  if (typeof kind !== "string" || !STATUS_KINDS.includes(kind as StatusKind)) throw new Error("bad status in server response");
+  const sentKind = raw.status.kind;
+  if (typeof sentKind !== "string" || !STATUS_KINDS.includes(sentKind as StatusKind)) throw new Error("bad status in server response");
+  // The server reads whether the stock is off for every status. A stock that is off for good wins over any status of an active rule:
+  // the guard will never act on it again, whatever it waits for now.
+  const kind = raw.cannotAct === "stockOff" && sentKind !== "off" ? "stuck" : sentKind;
   if (typeof raw.hasLoan !== "boolean" || typeof raw.rule.active !== "boolean") throw new Error("bad server response");
   if (typeof raw.approvals.giver !== "boolean" || typeof raw.approvals.taker !== "boolean") throw new Error("bad approvals");
   if (!isRecord(raw.limits)) throw new Error("bad limits in server response");

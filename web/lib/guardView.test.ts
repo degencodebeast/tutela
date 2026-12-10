@@ -359,6 +359,14 @@ describe("stock turned off for good", () => {
     expect(s).toMatchObject({ sw: "neither", word: "Guard cannot act", canAct: false, onDisabled: false, on: { kind: "fix", action: "changeStock" } });
     expect(s.banner?.text).toBe("The guard cannot act: this stock can no longer be guarded. Choose another stock.");
   });
+  it.each(STATUSES.filter((s) => s !== "off"))("status %s: the server's word that the stock is off wins over it, and nothing says that the guard can act", (status) => {
+    const v = view({ status: { kind: status }, cannotAct: "stockOff", ...(status === "waiting" ? { wait: { kind: "cooldown", endsAt: 1 } } : {}) });
+    const s = guardState(v);
+    expect(s).toMatchObject({ sw: "neither", word: "Guard cannot act", canAct: false });
+    expect(s.banner?.text).toContain("this stock can no longer be guarded");
+    expect(s.banner?.text).not.toMatch(/can act again|waiting|try again/i);
+    expect(v.wait).toBeNull();
+  });
   it("with no other stock: On is disabled and the banner says why", () => {
     const s = guardState(view({ status: { kind: "stuck" }, cannotAct: "stockOff" }));
     expect(s).toMatchObject({ sw: "neither", onDisabled: true });

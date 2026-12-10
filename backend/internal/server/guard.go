@@ -55,7 +55,8 @@ type guardResponse struct {
 	Holdings        []holdingJSON `json:"holdings"`
 	Status          statusJSON    `json:"status"`
 	StuckReason     string        `json:"stuckReason,omitempty"`
-	// CannotAct is "allowance", "stock", "cap", "waits" or "stockOff" when a refusal says why protect cannot run; absent otherwise.
+	// CannotAct is "allowance", "stock", "cap" or "waits" when a refusal says why protect cannot run, and "stockOff" with any
+	// status when the guarded stock is turned off or capped under the smallest repay; absent otherwise.
 	CannotAct string `json:"cannotAct,omitempty"`
 	// Wait is present while the guard waits for the cooldown or the window: a normal wait, not a fault.
 	Wait *waitJSON `json:"wait,omitempty"`
