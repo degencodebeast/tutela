@@ -42,12 +42,13 @@ function Bridge({ store }: { store: WalletStore }) {
     },
     onError: (code) => events.error(code),
   });
-  const { logout } = usePrivy();
+  const { logout, ready: privyReady } = usePrivy();
   useEffect(() => {
-    // Disconnect ends Privy's own session too, so nothing of it stays behind.
+    // Its window opens only once Privy is ready. Disconnect ends Privy's own session too, so nothing of it stays behind.
+    if (!privyReady) return;
     privyLoaded(() => connectWallet({ walletChainType: "ethereum-only" }), logout);
     return () => privyLoaded(null);
-  }, [connectWallet, logout]);
+  }, [connectWallet, logout, privyReady]);
   useEffect(() => {
     if (!ready) return;
     let live = true;

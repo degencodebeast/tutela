@@ -1,4 +1,5 @@
 import type { Eip1193 } from "./flows";
+import { privyGate } from "./privyGate";
 import { walletDriver } from "./walletDriver";
 import { createWalletStore, type WalletStore } from "./walletStore";
 
@@ -12,9 +13,9 @@ let site: WalletStore | null = null;
 // Privy loads only when it is needed: the user asks to connect, or a remembered wallet must be read again.
 let privyWanted = false;
 const wantHeard = new Set<() => void>();
-let privyOpen: (() => void) | null = null;
 let privyLogout: (() => Promise<void>) | null = null;
-let openWhenReady = false;
+/** How long Connect wallet waits for Privy to get ready before it says the window did not open. */
+const PRIVY_READY_MS = 15_000;
 
 function wantPrivy() {
   if (privyWanted) return;
@@ -31,21 +32,16 @@ export const privyNeeded = {
   },
 };
 
-/** Privy is on the page: `open` shows its connect window. A connect asked for while it loaded opens now. */
+const gate = privyGate(() => site, wantPrivy, PRIVY_READY_MS);
+
+/** Privy is on the page and ready: `open` shows its connect window. A connect asked for while it loaded opens now. */
 export function privyLoaded(open: (() => void) | null, logout: (() => Promise<void>) | null = null) {
-  privyOpen = open;
   privyLogout = logout;
-  if (open && openWhenReady) {
-    openWhenReady = false;
-    open();
-  }
+  gate.loaded(open);
 }
 
-function pick() {
-  if (privyOpen) return privyOpen();
-  openWhenReady = true;
-  wantPrivy();
-}
+/** Privy's code did not load. */
+export const privyFailed = () => gate.failedToLoad();
 
 /** The site's one store, in the browser. Null on the server. */
 export function siteWallet(): WalletStore | null {
@@ -62,7 +58,7 @@ export function siteWallet(): WalletStore | null {
     return site;
   }
   // Privy finds the wallets; the page never reads window.ethereum itself.
-  site = createWalletStore({ target: new EventTarget(), injected: () => null, storage, offered: true, setup: DRIVER.kind === "privy", pick, afterDisconnect: () => privyLogout?.() });
+  site = createWalletStore({ target: new EventTarget(), injected: () => null, storage, offered: true, setup: DRIVER.kind === "privy", pick: gate.pick, afterDisconnect: () => privyLogout?.() });
   site.start();
   if (DRIVER.kind === "privy" && site.remembers()) {
     wantPrivy();
