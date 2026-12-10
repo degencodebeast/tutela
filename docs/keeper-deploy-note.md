@@ -56,6 +56,35 @@ Waits are never failures: the volume budget window, the full cooldown, a budget 
 (for 120 s) "Waiting for prices to settle". Borrower causes (guard turned off, approval removed, stock or allowance under
 one minimum slice) mark the loan and raise no alert.
 
+## Load-balanced RPC providers
+
+Some providers answer each request from a different backend. Two rare cases follow from that. Both need two reads to
+reach different backends at the wrong moment.
+
+- On a restart, the keeper reads the latest and the pending nonce of its account. If the two reads reach different
+  backends, the pending count can look equal to the latest. Then the gap cancel is skipped and a second protect can follow
+  an earlier one that is still pending. See `recover` in `backend/internal/keeper/inflight.go` and `Nonces` in
+  `backend/internal/keeper/realchain.go`.
+- After a send with an unclear answer, the keeper looks up the transaction by its hash. A backend that never saw the
+  transaction says it is unknown. After two blocks the keeper treats the transaction as dropped and replaces it at the
+  same nonce. If the loan no longer needs protection, the keeper calls the nonce free and sends nothing. A later send then
+  reads the pending count from the backend that holds the first transaction, and uses the next nonce. Two protects can
+  then be in flight. See `dropped` and `resendDropped` in `inflight.go`, `Known` and `nextNonce` in `realchain.go`.
+
+What to do: where the provider offers one fixed node, use it for both `TUTELA_KEEPER_RPC_URL` and
+`TUTELA_KEEPER_BACKUP_RPC_URL`.
+
+The limit: the hosted keeper uses Alchemy, which is load-balanced. Both cases stay possible there. The usual cost is
+one wasted send. The guard checks every protect against its limits: the health factor against the trigger
+(`HealthAboveTrigger` in `contracts/src/TutelaGuard.sol`), the cooldown (`InCooldown`) and the window budget
+(`WindowBudgetUsed`). A second send is either refused, which costs gas only, or it is a valid extra protect inside the
+same limits as any protect. A protect can be cut, so the health factor can stay under the trigger after the first one.
+
+Cost of a refused send: no repo run measures a reverted protect. The nearest figure is a successful minimum-size
+protect: 1,333,346 gas plus an L1 fee of 508,634,543 wei, about 0.011 USDC at the pinned block (`FORK_FACTS.md`, "Tip X%
+and the gas of the real protect"). The guard refuses before it sells anything, so a refused send costs no more than that.
+To price it at another time, multiply the gas by the base fee plus the tip, add the L1 fee, and multiply by the ETH price.
+
 ## Before mainnet
 
 The mainnet shared config names no guard until the deploy step adds one. The keeper refuses to start without a guard
