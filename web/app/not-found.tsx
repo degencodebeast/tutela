@@ -2,10 +2,10 @@ import Link from "next/link";
 import { PageFrame } from "./PageFrame";
 import { Plate } from "./Plate";
 
-/** The 404 page: the shared frame and a plate with one heading, one plain sentence and two links. Next sends it with status 404. */
+/** The 404 page: the shared frame and a plate with one heading, one plain sentence and two links. Next sends it with status 404. The header shows a connected wallet only. */
 export default function NotFound() {
   return (
-    <PageFrame current={null}>
+    <PageFrame current={null} walletConnectedOnly>
       <main className="t-main">
         <Plate>
           <span className="t-big404">404</span>

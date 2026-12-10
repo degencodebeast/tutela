@@ -12,8 +12,8 @@ describe("SiteHeader", () => {
     expect(renderToStaticMarkup(<SiteHeader current={null} />)).toMatch(/<a [^>]*href="\/"[^>]*>Tutela<\/a>/);
   });
 
-  it("has a slot where a page puts the wallet chip", () => {
-    expect(renderToStaticMarkup(<SiteHeader current={null} />)).toContain('id="account-chip-slot"');
+  it("holds the site wallet itself, so every page that uses the header has the same wallet control", () => {
+    expect(renderToStaticMarkup(<SiteHeader current={null} />)).toContain('data-testid="header-wallet"');
   });
 
   it("lists Health, Your loan, Borrow and Verify, in that order", () => {
@@ -46,9 +46,9 @@ describe("SiteHeader", () => {
     expect(links.find((l) => l.label === "Your loan")?.href).toBe(`/loan/${addr}`);
   });
 
-  it("puts the wallet chip slot, then the Base mark, then the Light and Dark switch in one group, all before the nav", () => {
+  it("puts the wallet control, then the Base mark, then the Light and Dark switch in one group, all before the nav", () => {
     const html = renderToStaticMarkup(<SiteHeader current={null} />);
-    const slot = html.indexOf('id="account-chip-slot"');
+    const slot = html.indexOf('data-testid="header-wallet"');
     const base = html.indexOf('class="t-base"');
     const theme = html.indexOf('class="tl-themes"');
     expect(slot).toBeGreaterThan(0);

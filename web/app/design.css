@@ -83,9 +83,21 @@
 :root[data-theme="light"] .t-header .tl-tk-dark { background: transparent; color: #B1B7C3; border-color: #5B616E; font-weight: 600; box-shadow: none; }
 /* The wallet chip, the Base mark and the Light and Dark switch sit together at the right of the top row; the nav takes the second row. */
 .t-head-right { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
-/* The wallet chip in the page header (design: short address, mono, beside the Base label). the page fills the slot with a portal. */
-.t-chip-slot { display: contents; }
-.t-chip { font-family: "Overpass Mono", ui-monospace, monospace; font-size: 13px; padding: 7px 10px; border: 2px solid var(--edge); border-radius: 8px; background: var(--panel); white-space: nowrap; }
+/* The site wallet in the header (design: "Connect wallet", or the short address in mono beside the Base label). The chip opens a menu. */
+.t-head-wallet { position: relative; display: flex; }
+.t-chip { display: inline-flex; align-items: center; min-height: 44px; font-family: "Overpass Mono", ui-monospace, monospace; font-size: 13px; padding: 0 10px; border: 2px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); white-space: nowrap; cursor: pointer; }
+.t-connect { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); color: var(--ink); font: inherit; font-size: 14px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+.t-connect:disabled { color: var(--ink2); cursor: progress; }
+/* A small menu under its button (design: the landing page menu): the wallet list, or Copy address and Disconnect. */
+.t-menu-box { position: relative; }
+.t-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: max-content; min-width: 200px; max-width: calc(100vw - 32px); background: var(--well); border: 2px solid var(--edge); border-radius: 14px; box-shadow: 0 6px 0 var(--shadow); padding: 10px; display: grid; gap: 4px; }
+.t-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 16px; font-weight: 700; text-align: left; cursor: pointer; }
+.t-menu button:hover { background: var(--panel); }
+.t-menu img, .t-menu-noicon { display: block; flex: none; width: 24px; height: 24px; border-radius: 6px; }
+.t-menu-noicon { border: 2px solid var(--edge); }
+.t-menu-error { margin: 8px 0 0; font-size: 14px; }
+.t-header .t-menu-error { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: max-content; max-width: min(320px, calc(100vw - 32px)); margin: 0; padding: 10px 12px; background: var(--well); border: 2px solid var(--edge); border-radius: 10px; }
+.t-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .t-nav { display: flex; gap: 4px; flex: 1 1 100%; min-width: 0; margin-left: -12px; overflow-x: auto; }
 .t-nav a { display: grid; align-items: center; height: 44px; padding: 0 12px; border-bottom: 4px solid transparent; color: var(--ink2); font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .t-nav a[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
@@ -96,7 +108,8 @@
 @media (max-width: 479.98px) {
   .t-header { column-gap: 8px; }
   .t-head-right { gap: 6px; }
-  .t-chip { font-size: 12px; padding: 7px 6px; }
+  .t-chip { font-size: 12px; padding: 0 6px; }
+  .t-connect { font-size: 13px; padding: 0 10px; }
   .t-header .tl-tk { padding: 0 8px; font-size: 12px; }
   .t-base { padding: 6px 8px; }
   .t-base-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

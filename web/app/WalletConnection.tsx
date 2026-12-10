@@ -1,117 +1,54 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import type { Hex } from "viem";
-import { connect, describeFailure, reasonOf, sentence, switchChain, type Connection, type Eip1193, type Wallet } from "@/lib/flows";
+import type { Connection, Eip1193, Wallet } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
-import { shortAddress } from "@/lib/shortAddress";
+import { siteWallet } from "@/lib/walletStore";
+import { ConnectWallet } from "./ConnectWallet";
+import { useSiteWallet } from "./useSiteWallet";
 
+/** The wallet to read through (a receipt): the one chosen on this site, also after a disconnect, or the only one found. */
 export function providerOrNull(): Eip1193 | null {
-  return (window as { ethereum?: Eip1193 }).ethereum ?? null;
+  return siteWallet()?.provider() ?? null;
 }
 
 /**
- * The browser wallet for a loan page: it follows the wallet's account and network, and gives a `wallet` for the
- * flows only when the network is the loan's and the connected account owns the loan. Shared by the loan page and
- * the borrow screen, so both check the same things.
+ * The site's wallet, seen from a loan page: it gives a `wallet` for the flows only when the network is the loan's and the connected
+ * account owns the loan. Shared by the loan page and the borrow screen, so both check the same things. A send keeps its own copy of the
+ * wallet, so a disconnect or a wallet change after it never ends that send nor its lock: it only stops the next one.
  */
 export function useWalletConnection(view: GuardView, suffix: Hex) {
-  const [provider, setProvider] = useState<Eip1193 | null>(null);
-  const [conn, setConn] = useState<Connection | null>(null);
-  const [connectError, setConnectError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const p = providerOrNull();
-    if (!p) return;
-    setProvider(p);
-    const events = p as unknown as { on?: (e: string, f: (...a: never[]) => void) => void; removeListener?: (e: string, f: (...a: never[]) => void) => void };
-    const reload = () => {
-      p.request({ method: "eth_accounts" })
-        .then(async (accounts) => {
-          if (!Array.isArray(accounts) || accounts.length === 0) return setConn(null);
-          setConn(await connect(p));
-        })
-        .catch(() => setConn(null));
-    };
-    reload();
-    events.on?.("accountsChanged", reload);
-    events.on?.("chainChanged", reload);
-    return () => {
-      events.removeListener?.("accountsChanged", reload);
-      events.removeListener?.("chainChanged", reload);
-    };
-  }, []);
-
+  const { snap, store } = useSiteWallet();
+  const conn: Connection | null = snap.account !== null && snap.chainId !== null ? { account: snap.account, chainId: snap.chainId } : null;
+  const provider = conn ? (snap.chosen?.provider ?? null) : null;
   const onRightNetwork = conn !== null && conn.chainId === view.chainId;
   const isOwner = conn !== null && conn.account.toLowerCase() === view.address.toLowerCase();
   const walletReady = onRightNetwork && isOwner;
   const wallet: Wallet | null = provider && conn && walletReady ? { provider, account: conn.account, view, suffix } : null;
-
-  async function onConnect() {
-    const p = providerOrNull();
-    setConnectError(null);
-    if (!p) return setConnectError("No wallet found in this browser. Install a wallet that works with Base, then reload.");
-    try {
-      setProvider(p);
-      setConn(await connect(p));
-    } catch (err) {
-      setConnectError(describeFailure(err).kind === "rejected" ? "You rejected the connection in your wallet. Nothing changed." : `Could not connect: ${sentence(reasonOf(err))}`);
-    }
-  }
-
-  async function onSwitch() {
-    if (!provider) return;
-    try {
-      await switchChain(provider, view.chainId);
-      setConn(await connect(provider));
-    } catch (err) {
-      setConnectError(`Could not switch the network: ${sentence(reasonOf(err))}`);
-    }
-  }
-
-  return { provider, conn, connectError, onConnect, onSwitch, onRightNetwork, isOwner, walletReady, wallet };
+  const onSwitch = () => void store?.switchChain(view.chainId);
+  /** Opens the site's connect step (the header's wallet list when there are several wallets). */
+  const onConnect = () => store?.requestConnect();
+  return { provider, conn, connectError: snap.error, onConnect, onSwitch, onRightNetwork, isOwner, walletReady, wallet };
 }
 
 export type WalletConnection = ReturnType<typeof useWalletConnection>;
 
-/** The connected account as a short address in the page header (the design's wallet chip). */
-export function WalletChip({ account }: { account: string }) {
-  return (
-    <span className="t-chip" data-testid="wallet-chip" title={account}>
-      {shortAddress(account)}
-    </span>
-  );
-}
-
 /**
- * The wallet line: a wrong-owner note, a wrong-network note with its button, or the connect button. The connected account
- * goes into the header chip; a page whose header has no chip slot keeps the account in this line.
+ * The wallet line of a loan page: the connect button, a wrong-owner note, or a wrong-network note with its button. The connected account
+ * is in the header. Nothing shows when the wallet can act on this loan.
  */
 export function WalletBar({ w, address, compact = false }: { w: WalletConnection; address: string; compact?: boolean }) {
-  const { conn, isOwner, onRightNetwork, connectError, onConnect, onSwitch } = w;
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => setSlot(document.getElementById("account-chip-slot")), []);
+  const { conn, isOwner, onRightNetwork, connectError, onSwitch } = w;
   // A page that shows the connect button and the wrong-network banner itself passes compact: only the notes stay here.
-  const quiet = slot !== null && conn !== null && isOwner && (onRightNetwork || compact) && !connectError;
-  if (quiet) return createPortal(<WalletChip account={conn.account} />, slot);
+  if (conn !== null && isOwner && (onRightNetwork || compact) && !connectError) return null;
   return (
     <div className="t-wallet" data-testid="wallet-bar">
       {conn ? (
-        <>
-          {slot ? (
-            createPortal(<WalletChip account={conn.account} />, slot)
-          ) : (
-            <span>
-              Wallet <span className="mono">{conn.account}</span>
-            </span>
-          )}
-          {!isOwner ? <span role="status">This wallet is not the owner of this loan. Connect {address} to change it.</span> : null}
-        </>
+        !isOwner ? (
+          <span role="status">This wallet is not the owner of this loan. Connect {address} to change it.</span>
+        ) : null
       ) : compact ? null : (
-        <button type="button" className="t-key" onClick={onConnect}>
-          Connect wallet
-        </button>
+        <ConnectWallet className="t-key" />
       )}
       {conn && !onRightNetwork && !compact ? (
         <>
@@ -123,7 +60,7 @@ export function WalletBar({ w, address, compact = false }: { w: WalletConnection
           </button>
         </>
       ) : null}
-      {connectError ? <span role="alert">{connectError}</span> : null}
+      {conn && connectError ? <span role="alert">{connectError}</span> : null}
     </div>
   );
 }

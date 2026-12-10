@@ -16,6 +16,8 @@ export type WalletSnapshot = {
   error: string | null;
   /** False until the page knows whether a wallet is connected (the search for wallets and the first read are over). */
   ready: boolean;
+  /** A page asked for the connect step: the header opens its wallet list. */
+  picking: boolean;
 };
 
 /** Where the choice is kept (localStorage in the browser). */
@@ -42,7 +44,7 @@ function isInfo(v: unknown): v is WalletInfo {
  */
 export function createWalletStore(env: Env) {
   const announced: FoundWallet[] = [];
-  let snap: WalletSnapshot = { wallets: [], chosen: null, account: null, chainId: null, connecting: false, error: null, ready: false };
+  let snap: WalletSnapshot = { wallets: [], chosen: null, account: null, chainId: null, connecting: false, error: null, ready: false, picking: false };
   const heard = new Set<() => void>();
   // Each connect and disconnect starts a new turn; an answer from an older turn changes nothing.
   let turn = 0;
@@ -159,6 +161,18 @@ export function createWalletStore(env: Env) {
     refresh() {
       env.target.dispatchEvent(new Event("eip6963:requestProvider"));
       refreshList();
+    },
+    /** The connect step from any page: the one wallet's prompt, or the header's list when there are several. */
+    requestConnect() {
+      this.refresh();
+      const list = snap.wallets;
+      if (list.length === 1) return void this.connect(list[0]!);
+      if (list.length === 0) return set({ error: "No wallet found in this browser. Install a wallet that works with Base, then reload." });
+      set({ picking: true, error: null });
+    },
+    /** The header opened its list. */
+    picked() {
+      set({ picking: false });
     },
     /** Opens the prompt of `w`. On success it is the site's wallet. */
     async connect(w: FoundWallet) {

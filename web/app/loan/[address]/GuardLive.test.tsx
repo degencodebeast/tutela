@@ -7,7 +7,9 @@ import { find, mount } from "../../hookHarness";
 vi.mock("react", async (importOriginal) => (await import("../../hookHarness")).reactWithRuntime(await importOriginal<object>()));
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
-vi.mock("../../WalletConnection", () => ({ useWalletConnection: () => ({ wallet: { provider: {} }, walletReady: true }), WalletBar: () => null }));
+// The site's wallet as the panel sees it; a test can disconnect it.
+const site = vi.hoisted(() => ({ now: { wallet: { provider: {} } as object | null, walletReady: true } }));
+vi.mock("../../WalletConnection", () => ({ useWalletConnection: () => site.now, WalletBar: () => null }));
 vi.mock("./useEstimate", () => ({ useEstimate: () => ({ kind: "reading" }), useActiveEstimate: () => ({ kind: "reading" }) }));
 const sendRevoke = vi.fn();
 const sendSetup = vi.fn();
@@ -51,6 +53,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(T0);
   answer = body();
+  site.now = { wallet: { provider: {} }, walletReady: true };
   visibility = "visible";
   refresh.mockReset();
   sendRevoke.mockReset().mockResolvedValue("0x1");
@@ -362,6 +365,27 @@ describe("a transaction that was sent but whose result is not known", () => {
     await pass(p, 0);
     expect(hasNotice(p)).toBe(false);
     expect(testId(p, "guard-word")).toBe("Guard on");
+  });
+  it("a disconnect while the wallet prompt is open: the late hash still locks the page, and a connect again sends nothing", async () => {
+    let reject: (e: Error) => void = () => {};
+    sendRevoke.mockReturnValue(new Promise((_, r) => (reject = r)));
+    const p = await open();
+    await turnOff(p);
+    site.now = { wallet: null, walletReady: false };
+    await pass(p, 1_000);
+    reject(unknown());
+    await pass(p, 0);
+    expect(notice(p)).toMatchObject({ sent: { hash: HASH }, what: "The turn-off" });
+    expect(testId(p, "guard-word")).toBe("Guard state not known");
+    site.now = { wallet: { provider: {} }, walletReady: true };
+    await pass(p, 6_000);
+    expect(hasNotice(p)).toBe(true);
+    for (const label of ["Turn guard off", "Change rule"]) {
+      expect(disabled(p, label)).toBe(true);
+      button(p, label).onClick();
+      await p.settle();
+    }
+    expect(sendRevoke).toHaveBeenCalledTimes(1);
   });
   it("a turn-off that the user stopped waiting for is not sent when its signature comes late", async () => {
     let signed: () => void = () => {};

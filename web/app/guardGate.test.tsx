@@ -72,8 +72,9 @@ describe("loan routes while no guard is deployed (mainnet config)", () => {
     useMainnetWithoutGuard();
     const html = await renderToStaticMarkup(await LoanPage({ params: Promise.resolve({ address: loan.address }) }));
     expect(html).toContain("Not deployed yet");
-    // The header's Light and Dark switch is not a loan control: leave it out of the check.
-    expect(html.replace(/<div class="tl-themes"[\s\S]*?<\/div>/, "")).not.toMatch(/<form|<input|<button|<script|wallet/i);
+    // The header's Light and Dark switch and the site wallet are not loan controls: leave them out of the check.
+    const page = html.replace(/<div class="tl-themes"[\s\S]*?<\/div>/, "").replace(/<div class="t-head-wallet"[\s\S]*?<\/span><\/div>/, "");
+    expect(page).not.toMatch(/<form|<input|<button|<script|wallet/i);
     expect(html).not.toContain("Protect");
   });
 
