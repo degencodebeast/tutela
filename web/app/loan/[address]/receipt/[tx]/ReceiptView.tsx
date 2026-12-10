@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { basescanTxUrl, receiptRows } from "@/lib/receiptView";
-import type { Receipt } from "@/lib/loanApi";
+import type { HistoryState, Receipt } from "@/lib/loanApi";
 import { ReceiptLooking } from "../../ReceiptLooking";
 
 export function isTxHash(v: string): boolean {
@@ -65,12 +65,12 @@ export function ReceiptView({ address, receipt, mode }: { address: string; recei
 }
 
 /** An unknown transaction is looked for again for 60 s (ReceiptLooking) before the page says none was found: a new receipt is seconds away from the page. */
-export function ReceiptNotFound({ address }: { address: string }) {
+export function ReceiptNotFound({ address, history }: { address: string; history: HistoryState }) {
   return (
     <>
       <BackLink address={address} />
       <section className="t-panel t-msg" role="status">
-        <ReceiptLooking />
+        <ReceiptLooking history={history} />
       </section>
     </>
   );

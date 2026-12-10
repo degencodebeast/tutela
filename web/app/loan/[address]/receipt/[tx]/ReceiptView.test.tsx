@@ -51,17 +51,20 @@ describe("ReceiptView", () => {
 
 describe("ReceiptNotFound", () => {
   it("first says it is still looking, never that there is no receipt, and links back", async () => {
-    const out = await html(<ReceiptNotFound address={address} />);
+    const out = await html(<ReceiptNotFound address={address} history="complete" />);
     expect(out).toContain("Still looking for this receipt.");
     expect(out).not.toContain("No receipt found");
     expect(out).toContain(`href="/loan/${address}"`);
     expect(out).toContain("Back to your loan");
   });
-  it("keeps looking for 60 s (20 refreshes, 3 s apart) before it says none was found", () => {
+  it("keeps looking for 60 s (20 refreshes, 3 s apart); then says none found ONLY when the history is complete", () => {
     expect(LOOK_EVERY_MS * LOOK_TIMES).toBe(60_000);
-    expect(receiptLookText(0)).toContain("Still looking");
-    expect(receiptLookText(LOOK_TIMES - 1)).toContain("Still looking");
-    expect(receiptLookText(LOOK_TIMES)).toBe("No receipt found with this transaction for this loan.");
+    expect(receiptLookText(0, "complete")).toContain("Still looking");
+    expect(receiptLookText(LOOK_TIMES - 1, "complete")).toContain("Still looking");
+    expect(receiptLookText(LOOK_TIMES, "complete")).toBe("No receipt found with this transaction for this loan.");
+    const reading = receiptLookText(LOOK_TIMES, "reading");
+    expect(reading).toContain("Still reading past activity");
+    expect(reading).not.toContain("No receipt found");
   });
 });
 

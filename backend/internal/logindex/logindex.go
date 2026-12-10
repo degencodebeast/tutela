@@ -75,7 +75,7 @@ type Config struct {
 	// Confirm is the main node's word on one log (nil: every log is trusted at once). A log shows only once it is confirmed. A pass
 	// asks about at most ConfirmPerPass logs (default 20), each cut at ConfirmTimeout (default 5 s). A mismatch is not final: the
 	// log is asked again after RecheckEvery (default 30 s) and dropped at the MaxMismatch-th (default 3). At most MaxUnconfirmed
-	// logs (default 200) wait for a word; the rest are dropped with a log line.
+	// logs (default 200) may wait before the whole index stops being complete; none is ever dropped for that.
 	Confirm        func(ctx context.Context, l types.Log) Verdict
 	ConfirmPerPass int
 	ConfirmTimeout time.Duration
@@ -175,6 +175,7 @@ type Index struct {
 	mu          sync.RWMutex
 	entries     []*entry // oldest first by block, then log index
 	rejected    map[logID]bool
+	overloaded  bool // more logs wait for the main node than MaxUnconfirmed: the index is not complete
 	next        uint64
 	filled      bool
 	lastSuccess time.Time
@@ -246,7 +247,7 @@ func (i *Index) Status() Status {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	fresh := !i.lastSuccess.IsZero() && i.cfg.Now().Sub(i.lastSuccess) <= i.cfg.StaleAfter
-	return Status{Complete: i.filled && fresh, Next: i.next, LastSuccess: i.lastSuccess}
+	return Status{Complete: i.filled && fresh && !i.overloaded, Next: i.next, LastSuccess: i.lastSuccess}
 }
 
 // For lists the confirmed logs of one borrower, oldest first. The slice is the caller's own.
@@ -558,17 +559,12 @@ func (i *Index) confirmStep(ctx context.Context) {
 			due = append(due, e)
 		}
 	}
-	if over := len(waiting) - i.cfg.MaxUnconfirmed; over > 0 {
-		drop := map[*entry]bool{}
-		for _, e := range waiting[i.cfg.MaxUnconfirmed:] {
-			drop[e] = true
-			i.rejected[idOf(e.log)] = true
-		}
-		i.removeLocked(drop)
-		i.cfg.Logf("log index: %d unconfirmed logs over the cap of %d were dropped", over, i.cfg.MaxUnconfirmed)
-	}
+	// Nothing is dropped for a cap. Past MaxUnconfirmed waiting logs the whole index is not complete (see Status).
+	i.overloaded = len(waiting) > i.cfg.MaxUnconfirmed
 	if len(due) > i.cfg.ConfirmPerPass {
-		due = due[:i.cfg.ConfirmPerPass]
+		// The oldest first, with half the pass kept for the newest, so new logs do not wait behind a backlog.
+		front := (i.cfg.ConfirmPerPass + 1) / 2
+		due = append(due[:front:front], due[len(due)-(i.cfg.ConfirmPerPass-front):]...)
 	}
 	i.mu.Unlock()
 	for _, e := range due {

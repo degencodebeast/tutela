@@ -26,7 +26,7 @@ async function Body({ address, tx }: { address: `0x${string}` & { readonly __bra
   return (
     <>
       <ForkLabel />
-      {receipt === null ? <ReceiptNotFound address={address} /> : <ReceiptView address={address} receipt={receipt} mode={result.view.mode} />}
+      {receipt === null ? <ReceiptNotFound address={address} history={result.view.history} /> : <ReceiptView address={address} receipt={receipt} mode={result.view.mode} />}
     </>
   );
 }

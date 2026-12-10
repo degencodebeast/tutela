@@ -2,7 +2,6 @@ package logindex_test
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -129,25 +128,38 @@ func TestConfirm_isBoundedPerPass_andACallIsCutAtItsTimeout(t *testing.T) {
 	}
 }
 
-// Invented logs are capped: only MaxUnconfirmed stay pending, with one log line.
-func TestConfirm_capsTheUnconfirmedLogs(t *testing.T) {
+// Nothing is dropped for a cap. 251 real logs in one fill all show in the end; until then their borrower's page is pending and, past the
+// bound, the whole index is not complete.
+func TestConfirm_251RealLogsAllShowInTheEnd_andNothingSaysCompleteBefore(t *testing.T) {
 	var logs []types.Log
-	for k := 0; k < 30; k++ {
-		logs = append(logs, logAt(deploy+uint64(k)+1, 0, byte(k+1)))
+	f := &fakeConfirm{verdicts: map[common.Hash]logindex.Verdict{}}
+	for k := 0; k < 251; k++ {
+		tx := common.Hash{byte(k), byte(k >> 8), 1}
+		l := logAt(deploy+uint64(k)+1, 0, 0)
+		l.TxHash = tx
+		logs = append(logs, l)
+		f.verdicts[tx] = logindex.VerdictMatch
 	}
-	var lines []string
-	node := &fakeNode{head: deploy + 100, logs: logs}
-	f, c := &fakeConfirm{verdicts: map[common.Hash]logindex.Verdict{}}, &clock{time.Unix(1_000_000, 0)}
-	idx := confirmIndex(t, node, f, c, func(cfg *logindex.Config) {
-		cfg.MaxUnconfirmed = 5
-		cfg.Logf = func(format string, a ...any) { lines = append(lines, format) }
-	})
-	_ = idx.Sync(context.Background())
-	if got := idx.Pending(borrowerA); got != 5 {
-		t.Fatalf("%d pending, want the cap 5", got)
+	node := &fakeNode{head: deploy + 1_000, logs: logs}
+	c := &clock{time.Unix(1_000_000, 0)}
+	idx := confirmIndex(t, node, f, c, func(cfg *logindex.Config) { cfg.MaxUnconfirmed = 200 })
+	passes := 0
+	for ; passes < 100 && len(idx.For(borrowerA)) < 251; passes++ {
+		if err := idx.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if shown := len(idx.For(borrowerA)); shown < 251 && idx.Pending(borrowerA) == 0 {
+			t.Fatalf("pass %d: %d shown and none pending: a log vanished", passes, shown)
+		}
+		if idx.Pending(borrowerA) > 200 && idx.Status().Complete {
+			t.Fatalf("pass %d: complete while %d logs wait, past the bound", passes, idx.Pending(borrowerA))
+		}
 	}
-	if len(lines) == 0 || !strings.Contains(strings.Join(lines, "|"), "unconfirmed") {
-		t.Fatalf("no log line about the cap: %v", lines)
+	if len(idx.For(borrowerA)) != 251 {
+		t.Fatalf("%d logs shown after %d passes, want 251", len(idx.For(borrowerA)), passes)
+	}
+	if !idx.Status().Complete {
+		t.Fatal("not complete after every log was confirmed")
 	}
 }
 
