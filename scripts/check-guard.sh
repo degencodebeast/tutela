@@ -58,10 +58,20 @@ while read -r start length; do
   zeros="$(printf '%*s' $((length * 2)) '' | tr ' ' 0)"
   deployed="${deployed:0:$((start * 2))}${zeros}${deployed:$(((start + length) * 2))}"
 done < <(jq -r '[.deployedBytecode.immutableReferences[][]] | .[] | "\(.start) \(.length)"' "$ARTIFACT")
+# GUARD_STRIP_METADATA=1 is the fallback for a build made in another folder: its CBOR metadata tail (a hash of the build
+# location) differs while every executable byte is equal. The tail length is the last 2 bytes of the code, plus those 2
+# bytes. Both codes lose their tail after the mask; the values below are still read through the getters.
+code_label="code equals the build (immutables masked)"
+if [ "${GUARD_STRIP_METADATA:-}" = 1 ]; then
+  strip_tail() { local c="$1" n; n=$(( 16#${c: -4} + 2 )); printf '%s' "${c:0:$((${#c} - n * 2))}"; }
+  built="$(strip_tail "$built")"
+  deployed="$(strip_tail "$deployed")"
+  code_label="executable code equals the build (immutables masked, metadata tail stripped)"
+fi
 built_hash="$(printf '%s' "0x$built" | cast keccak)"
 deployed_hash="$(printf '%s' "0x$deployed" | cast keccak)"
 if [ "$built_hash" = "$deployed_hash" ]; then
-  echo "ok    code equals the build (immutables masked): $built_hash"
+  echo "ok    $code_label: $built_hash"
 else
   echo "WRONG code: build $built_hash, deployed $deployed_hash (immutables masked)"
   fail=1

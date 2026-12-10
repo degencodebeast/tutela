@@ -10,7 +10,7 @@ Source: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md
 
 ## Status
 
-The guard contract is deployed on Base mainnet at `0x4542E059B49391e515977D17F1E1E17bEcF8E493`. No loan is set up on it yet and the keeper does not run on mainnet yet. A mainnet row that needs one of those later steps says "filled at mainnet deploy" until it happens.
+The guard contract is deployed on Base mainnet at `0x4542E059B49391e515977D17F1E1E17bEcF8E493`. The deployed code passed the check against the build. No loan is set up on it, no protect has run and the keeper does not run on mainnet. A mainnet row that needs one of those says "filled at mainnet deploy".
 
 Source: the Status paragraph of [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md).
 

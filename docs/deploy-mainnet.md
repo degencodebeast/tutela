@@ -105,7 +105,13 @@ forge build
 GUARD_RPC_URL=<Base node> scripts/check-guard.sh <guard address> logs/guard-intended-mainnet.json
 ```
 
-Run the check against a build made from the checkout that deployed. A build in another folder gives another IPFS metadata hash in the tail of the code (32 bytes near the end of the code), so its masked hash differs from the deployed one even when every executable byte is equal; on 2026-12-10 a worktree build gave 0x73d47541...2077 against the deployed 0x2a5b1882...b4d8, and the only differing bytes were 22080 to 22111 of 22,123. If you must compare a build from another folder, strip that metadata tail from both codes and compare the executable bytes; this is the fallback, not the pass.
+Run the check against a build made from the checkout that deployed. A build in another folder gives another IPFS metadata hash in the tail of the code (32 bytes near the end of the code), so its masked hash differs from the deployed one even when every executable byte is equal; on 2026-12-10 a worktree build gave 0x73d47541...2077 against the deployed 0x2a5b1882...b4d8, and the only differing bytes were 22080 to 22111 of 22,123. Fallback for a build from another folder: set `GUARD_STRIP_METADATA=1`. The script then cuts the CBOR metadata tail from both codes after the immutable mask and compares the keccak of the rest, and still reads every value through its getter. The tail length is the last 2 bytes of the runtime code plus those 2 bytes: for the deployed guard they are `0x0033`, so 51 + 2 = 53 bytes, starting at byte 22070 of 22,123.
+
+```bash
+GUARD_STRIP_METADATA=1 GUARD_RPC_URL=<Base node> scripts/check-guard.sh <guard address> logs/guard-intended-mainnet.json
+```
+
+Pass: `ok    executable code equals the build (immutables masked, metadata tail stripped)`, 28 more `ok` lines, exit 0. This is the fallback, not the pass; the pass is the run from the checkout that deployed.
 
 Pass: `ok    code equals the build`, an `ok` line for each of the 28 values (spoke, giver, taker, morpho, usdc,
 feeRecipient, owner, pendingOwner = 0, the pool and slice cap of each of the 9 reserve ids, feeBps, minTip), and exit 0.

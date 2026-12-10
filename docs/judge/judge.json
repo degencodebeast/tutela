@@ -183,7 +183,40 @@
       [
         {
           "t": "text",
-          "v": "build hash on the final commit: filled at mainnet deploy"
+          "v": "deployed code, immutables masked, from a build in the checkout that deployed: "
+        },
+        {
+          "t": "code",
+          "v": "0x2a5b18828ae766ebfaa8f54b98b11adf011be67e6da0caebe9869640820db4d8"
+        },
+        {
+          "t": "text",
+          "v": ". Do not expect this hash from your own clone: a clone in another folder gets a different metadata tail and so a different full hash (for example "
+        },
+        {
+          "t": "code",
+          "v": "0x73d47541a2d0d73d50b4407b071cbe7e5da073a299ccb4bef67f3ff08e262077"
+        },
+        {
+          "t": "text",
+          "v": "). To compare from any clone, strip the metadata tail and keep the immutable mask: "
+        },
+        {
+          "t": "code",
+          "v": "GUARD_STRIP_METADATA=1"
+        },
+        {
+          "t": "text",
+          "v": ", see "
+        },
+        {
+          "t": "file",
+          "label": "docs/deploy-mainnet.md",
+          "path": "docs/deploy-mainnet.md"
+        },
+        {
+          "t": "text",
+          "v": ", step 4"
         }
       ]
     ],
@@ -209,11 +242,11 @@
         },
         {
           "t": "text",
-          "v": " (fork). A plain hash of the deployed code never matches the build, because the guard has 6 immutable values (49 byte ranges) that the constructor writes into the code. The script sets those ranges to zero in the deployed code, then compares; on the fork both hash to "
+          "v": " (fork). A plain hash of the deployed code never matches the build, because the guard has 6 immutable values (52 byte ranges) that the constructor writes into the code. The script sets those ranges to zero in the deployed code, then compares; on the fork both hash to "
         },
         {
           "t": "code",
-          "v": "0xb5ff541464cae48322c6a34ec8407491470d19dba179c026de49e75a915b3863"
+          "v": "0x73d47541a2d0d73d50b4407b071cbe7e5da073a299ccb4bef67f3ff08e262077"
         },
         {
           "t": "text",
@@ -280,7 +313,31 @@
       [
         {
           "t": "text",
-          "v": "mainnet check: filled at mainnet deploy. The script makes no mainnet RPC call: it runs on a local fork of Base taken at a block after the deploy"
+          "v": "mainnet check: "
+        },
+        {
+          "t": "code",
+          "v": "GUARD_RPC_URL=<Base node> scripts/check-guard.sh <guard> <intended file>"
+        },
+        {
+          "t": "text",
+          "v": " against the guard, built from the checkout that deployed: PASS, "
+        },
+        {
+          "t": "code",
+          "v": "ok code equals the build (immutables masked)"
+        },
+        {
+          "t": "text",
+          "v": " and all 28 values ok (deploy block 68,584,132). It reads Base, so it needs a node address. "
+        },
+        {
+          "t": "code",
+          "v": "check-deployed-code.sh"
+        },
+        {
+          "t": "text",
+          "v": " makes no mainnet RPC call: it runs on a local fork"
         }
       ]
     ],

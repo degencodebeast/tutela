@@ -73,6 +73,17 @@ answer_intended; echo 0xaabbccdd11223344eeff112211223344 > "$tmp/code"; run "$GU
 answer_intended; echo 0xaabbccdd11223344eeff112255667788 > "$tmp/code"; run "$GUARD" intended.json
 [ "$rc" = 1 ] && echo "$out" | grep -q '^WRONG code' && ok "a second reference with other bytes fails" || bad "a second reference with other bytes passed (rc $rc)"
 cp "$tmp/one-ref.json" "$tmp/out/TutelaGuard.sol/TutelaGuard.json"
+# Metadata tail: a build in another folder differs only in the CBOR tail (last 2 bytes = its length 3, so 5 bytes).
+printf '{"deployedBytecode":{"object":"0xaabbccdd00000000eeffa1a2a30003","immutableReferences":{"7":[{"start":4,"length":4}]}}}\n' \
+  > "$tmp/out/TutelaGuard.sol/TutelaGuard.json"
+runs() { out="$(cd "$tmp" && GUARD_STRIP_METADATA=1 GUARD_RPC_URL=http://node.invalid PATH="$tmp/fakebin:$PATH" ./scripts/check-guard.sh "$@" 2>&1)"; rc=$?; }
+answer_intended; echo 0xaabbccdd11223344eeffb1b2b30003 > "$tmp/code"; run "$GUARD" intended.json
+[ "$rc" = 1 ] && echo "$out" | grep -q '^WRONG code' && ok "a different tail fails without the strip flag" || bad "a different tail passed without the flag (rc $rc)"
+runs "$GUARD" intended.json
+[ "$rc" = 0 ] && echo "$out" | grep -q 'metadata tail stripped' && ok "a different tail passes with the strip flag" || bad "a different tail refused with the flag (rc $rc): $out"
+answer_intended; echo 0xaabbccdd11223344eefeb1b2b30003 > "$tmp/code"; runs "$GUARD" intended.json
+[ "$rc" = 1 ] && echo "$out" | grep -q '^WRONG code' && ok "a changed executable byte fails with the strip flag" || bad "a changed code byte passed with the flag (rc $rc)"
+cp "$tmp/one-ref.json" "$tmp/out/TutelaGuard.sol/TutelaGuard.json"
 # Bad input is refused before any chain read.
 answer_intended; : > "$FAKE_LOG"
 run 0x1234 intended.json; r1=$rc

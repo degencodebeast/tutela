@@ -17,8 +17,8 @@ Source: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md
 | What | Command | Result |
 | --- | --- | --- |
 | Guard address and verified source | `0x4542E059B49391e515977D17F1E1E17bEcF8E493` on Base mainnet | [Source verified on Basescan](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) |
-| Bytecode hash of the build | `forge build && forge inspect TutelaGuard deployedBytecode \| cast keccak` | build hash on the final commit: filled at mainnet deploy |
-| Check of the deployed code against the build | `FORK_PORT=<port> ./scripts/check-deployed-code.sh` after `./scripts/deploy-fork.sh` | mainnet check: filled at mainnet deploy |
+| Bytecode hash of the build | `forge build && forge inspect TutelaGuard deployedBytecode \| cast keccak` | deployed code, immutables masked, from a build in the checkout that deployed: `0x2a5b18828ae766ebfaa8f54b98b11adf011be67e6da0caebe9869640820db4d8`. Do not expect this hash from your own clone: a clone in another folder gets a different metadata tail and so a different full hash (for example `0x73d47541a2d0d73d50b4407b071cbe7e5da073a299ccb4bef67f3ff08e262077`). To compare from any clone, strip the metadata tail and keep the immutable mask (`GUARD_STRIP_METADATA=1`, step 4 of docs/deploy-mainnet.md in the repository) |
+| Check of the deployed code against the build | `FORK_PORT=<port> ./scripts/check-deployed-code.sh` after `./scripts/deploy-fork.sh` | mainnet check: `GUARD_RPC_URL=<Base node> scripts/check-guard.sh <guard> <intended file>` against the guard, built from the checkout that deployed: PASS, `ok code equals the build (immutables masked)` and all 28 values ok (deploy block 68,584,132). It reads Base, so it needs a node address |
 | Seams 1 and 2: contracts, server and keeper, on the fork | `./scripts/test.sh` (start the fork and deploy first) | run it |
 | Seam 3: the page, on the fork | `./scripts/page-path.sh` | run it |
 | Every measured fact and its test | [FORK_FACTS.md](https://github.com/degencodebeast/tutela/blob/main/FORK_FACTS.md), one command per row | see the file |
