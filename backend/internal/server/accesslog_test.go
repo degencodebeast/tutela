@@ -43,7 +43,7 @@ func (stubReader) ReadHealth(_ context.Context, _ common.Address) (loan.HealthVi
 	return loan.HealthView{}, nil
 }
 
-func (stubReader) ReadGuard(_ context.Context, _ common.Address) (loan.GuardView, error) {
+func (stubReader) ReadPageGuard(_ context.Context, _ common.Address) (loan.GuardView, error) {
 	return loan.GuardView{}, nil
 }
 

@@ -19,7 +19,7 @@ import (
 
 // GuardReader reads the guard's state for one loan, and the health factor after one withdraw or repay.
 type GuardReader interface {
-	ReadGuard(ctx context.Context, borrower common.Address) (loan.GuardView, error)
+	ReadPageGuard(ctx context.Context, borrower common.Address) (loan.GuardView, error)
 	ReadAfter(ctx context.Context, borrower common.Address, action string, reserveID int, amount *big.Int) (loan.AfterView, error)
 	// ReadBorrowAfter is the health factor after an optional deposit and a USDC borrow.
 	ReadBorrowAfter(ctx context.Context, borrower common.Address, amount *big.Int, deposit *loan.Deposit) (loan.AfterView, error)
@@ -55,8 +55,8 @@ type guardResponse struct {
 	Holdings        []holdingJSON `json:"holdings"`
 	Status          statusJSON    `json:"status"`
 	StuckReason     string        `json:"stuckReason,omitempty"`
-	// CannotAct is "allowance", "stock", "cap" or "waits" when a refusal says why protect cannot run, and "stockOff" with any
-	// status when the guarded stock is turned off or capped under the smallest repay; absent otherwise.
+	// CannotAct is "allowance", "stock", "cap" or "waits" when a refusal says why protect cannot run, and "stockOff" or
+	// "stockCapped" with any status when the guarded stock is turned off or capped under the smallest repay; absent otherwise.
 	CannotAct string `json:"cannotAct,omitempty"`
 	// Wait is present while the guard waits for the cooldown or the window: a normal wait, not a fault.
 	Wait *waitJSON `json:"wait,omitempty"`
@@ -136,7 +136,7 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 			return
 		}
 		started := time.Now()
-		view, err := reader.ReadGuard(r.Context(), borrower)
+		view, err := reader.ReadPageGuard(r.Context(), borrower)
 		if err != nil {
 			log.Printf("guard read failed for %s after %s: %v", borrower.Hex(), time.Since(started).Round(time.Millisecond), err)
 			chainReadFailed(w, r)

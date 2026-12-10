@@ -30,7 +30,7 @@ func (f fakeReader) ReadHealth(context.Context, common.Address) (loan.HealthView
 	return f.view, f.err
 }
 
-func (f fakeReader) ReadGuard(context.Context, common.Address) (loan.GuardView, error) {
+func (f fakeReader) ReadPageGuard(context.Context, common.Address) (loan.GuardView, error) {
 	return loan.GuardView{}, errors.New("not used")
 }
 

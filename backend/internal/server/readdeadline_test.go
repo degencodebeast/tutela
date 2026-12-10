@@ -30,7 +30,7 @@ func (hangReader) ReadAfter(ctx context.Context, _ common.Address, _ string, _ i
 	return loan.AfterView{}, ctx.Err()
 }
 
-func (hangReader) ReadGuard(ctx context.Context, _ common.Address) (loan.GuardView, error) {
+func (hangReader) ReadPageGuard(ctx context.Context, _ common.Address) (loan.GuardView, error) {
 	<-ctx.Done()
 	return loan.GuardView{}, ctx.Err()
 }

@@ -107,8 +107,10 @@ type GuardView struct {
 	Status        StatusResult
 	// StuckReason is the guard's own refusal while the health factor is under the trigger, or "".
 	StuckReason string
-	// CannotAct is what a loan-under-1 refusal needs ("allowance", "stock", "cap" or "waits"; "" for any other refusal), or
-	// "stockOff" at any health factor and with any status: the guarded stock is turned off or capped under the smallest repay.
+	// CannotAct is what a loan-under-1 refusal needs ("allowance", "stock", "cap" or "waits"; "" for any other refusal).
+	// ReadPageGuard also sets, at any health factor and with any status, "stockOff" (the guarded stock is turned off) or
+	// "stockCapped" (capped under the smallest repay: only a repay within the cap that reaches the target, or pays the
+	// whole debt, still goes through).
 	CannotAct string
 	// Wait is set while the guard refuses with InCooldown or WindowBudgetUsed: a normal wait, never a fault.
 	Wait *Wait
@@ -133,6 +135,28 @@ func (r *Reader) ReadGuard(ctx context.Context, borrower common.Address) (GuardV
 		return GuardView{}, fmt.Errorf("guard read: %w", rpcerr.Safe(err))
 	}
 	return g, nil
+}
+
+// ReadPageGuard is ReadGuard plus one read for the page: whether the guarded stock is turned off or capped under the smallest
+// repay. Above the trigger, and during a cooldown, the guard refuses before it looks at the cap, so only the cap itself tells.
+// The keeper reads with ReadGuard and does not make this call.
+func (r *Reader) ReadPageGuard(ctx context.Context, borrower common.Address) (GuardView, error) {
+	v, err := r.ReadGuard(ctx, borrower)
+	if err != nil || !v.Rule.Active {
+		return v, err
+	}
+	sliceCap, err := readUint(ctx, r.eth, r.cfg.GuardABI, r.cfg.Guard, "sliceCap", big.NewInt(int64(v.Rule.GuardedStock)))
+	if err != nil {
+		return GuardView{}, fmt.Errorf("guard read: %w", rpcerr.Safe(err))
+	}
+	// The owner can only lower a cap, so both stay that way.
+	switch {
+	case sliceCap.Sign() == 0:
+		v.CannotAct = "stockOff"
+	case sliceCap.Cmp(v.Limits.MinRepay) < 0:
+		v.CannotAct = "stockCapped"
+	}
+	return v, nil
 }
 
 func (r *Reader) readGuard(ctx context.Context, borrower common.Address) (GuardView, error) {
@@ -230,15 +254,6 @@ func (r *Reader) readRuleFigures(ctx context.Context, borrower common.Address, v
 			return err
 		}
 		v.StuckReason, v.CannotAct, v.Wait, v.ProtectPreview = reason, cause, wait, preview
-	}
-	// Read at any health factor: above the trigger, and during a cooldown, the guard refuses before it looks at the cap.
-	sliceCap, err := readUint(ctx, eth, cfg.GuardABI, cfg.Guard, "sliceCap", stock)
-	if err != nil {
-		return err
-	}
-	// The owner can only lower a cap, so a stock that is off (0) or capped under the smallest repay stays that way.
-	if sliceCap.Cmp(v.Limits.MinRepay) < 0 {
-		v.CannotAct = "stockOff"
 	}
 	in.AllowanceLeft, in.Supplied, in.MinSlice = v.AllowanceLeft, v.Supplied, v.MinSlice
 	in.PausedStock, in.OldFeedStock, in.StuckReason, in.Wait = paused, old, v.StuckReason, v.Wait
@@ -367,7 +382,8 @@ func stuckReason(reason string) string {
 
 // cannotActCause names what a refusal of a loan under 1 needs, for the page's switch: "allowance" and "stock" (the
 // borrower tops up or supplies), "cap" (the slice cap: the borrower repays), "waits" (the caller's amount and the
-// volume budget: they clear without the borrower), "stockOff" (the owner turned the stock off for good: the borrower\nchooses another stock). Any other refusal gives "".
+// volume budget: they clear without the borrower), "stockOff" (the owner turned the stock off for good: the borrower
+// chooses another stock). Any other refusal gives "".
 func cannotActCause(refusal string) string {
 	// The owner turned the stock off for good: a slice cap only goes down, so a cap of 0 never rises.
 	if strings.HasPrefix(refusal, "StockOff(") {

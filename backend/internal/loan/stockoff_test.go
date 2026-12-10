@@ -91,7 +91,9 @@ func (n *guardNode) answer(method string, args []byte) (words []*big.Int, refuse
 	}
 }
 
-func (n *guardNode) read(t *testing.T) GuardView {
+func (n *guardNode) read(t *testing.T) GuardView { return n.readWith(t, (*Reader).ReadPageGuard) }
+
+func (n *guardNode) readWith(t *testing.T, read func(*Reader, context.Context, common.Address) (GuardView, error)) GuardView {
 	t.Helper()
 	cfg, err := config.Load(forktest.RepoRoot())
 	if err != nil {
@@ -142,7 +144,7 @@ func (n *guardNode) read(t *testing.T) GuardView {
 		t.Fatal(err)
 	}
 	t.Cleanup(client.Close)
-	v, err := NewReader(client, cfg).ReadGuard(context.Background(), common.HexToAddress("0xb0b"))
+	v, err := read(NewReader(client, cfg), context.Background(), common.HexToAddress("0xb0b"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,9 +159,10 @@ func revertData(signature string, args ...int64) []byte {
 	return data
 }
 
-// The owner turned the guarded stock off (cap 0), or capped it under the smallest repay (5 USDC). A cap only goes down,
-// so the guard cannot act on it again: the page must know at any health factor, not only under the trigger.
-func TestReadGuard_aStockTurnedOffOrCappedUnderTheMinimum_cannotAct_atAnyHealthFactor(t *testing.T) {
+// The owner turned the guarded stock off (cap 0: the guard never acts on it again, a cap only goes down), or capped it under
+// the smallest repay (5 USDC: the guard acts only when a repay within the cap reaches the target or pays the whole debt).
+// The page must know at any health factor, not only under the trigger.
+func TestReadPageGuard_aStockTurnedOffOrCappedUnderTheMinimum_atAnyHealthFactor(t *testing.T) {
 	cooldown := revertData("InCooldown(uint256)", 1_800_000_500)
 	for _, c := range []struct {
 		name       string
@@ -169,7 +172,8 @@ func TestReadGuard_aStockTurnedOffOrCappedUnderTheMinimum_cannotAct_atAnyHealthF
 		wantStatus StatusKind
 	}{
 		{"healthy, turned off", 0, 130, nil, "stockOff", StatusOn},
-		{"healthy, one unit under the minimum", 4_999_999, 130, nil, "stockOff", StatusOn},
+		{"healthy, capped one unit under the minimum", 4_999_999, 130, nil, "stockCapped", StatusOn},
+		{"healthy, capped at one unit", 1, 130, nil, "stockCapped", StatusOn},
 		{"healthy, capped at the minimum", 5_000_000, 130, nil, "", StatusOn},
 		{"resting after a protect, turned off", 0, 110, cooldown, "stockOff", StatusWaiting},
 		{"resting after a protect, the stock is on", 5_000_000, 110, cooldown, "", StatusWaiting},
@@ -185,7 +189,7 @@ func TestReadGuard_aStockTurnedOffOrCappedUnderTheMinimum_cannotAct_atAnyHealthF
 }
 
 // With no rule there is no guarded stock to ask about.
-func TestReadGuard_noRule_readsNoSliceCap(t *testing.T) {
+func TestReadPageGuard_noRule_readsNoSliceCap(t *testing.T) {
 	n := &guardNode{ruleOff: true, healthE2: 130}
 	if v := n.read(t); v.CannotAct != "" || n.calls["sliceCap"] != 0 {
 		t.Errorf("cannotAct %q, %d slice cap reads", v.CannotAct, n.calls["sliceCap"])
@@ -193,12 +197,32 @@ func TestReadGuard_noRule_readsNoSliceCap(t *testing.T) {
 }
 
 // What one guard read costs at the node. An open page reads once a minute, so a change here changes the node's load.
-func TestReadGuard_costInNodeCalls(t *testing.T) {
+func TestReadPageGuard_costInNodeCalls(t *testing.T) {
 	healthy, low := &guardNode{sliceCap: 5_000_000, healthE2: 130}, &guardNode{sliceCap: 5_000_000, healthE2: 110, refusal: revertData("InCooldown(uint256)", 1_800_000_500)}
 	healthy.read(t)
 	low.read(t)
 	t.Logf("node calls per read: %d, and %d under the trigger", healthy.totalCalls, low.totalCalls)
 	if healthy.totalCalls > 60 || low.totalCalls > 61 {
 		t.Errorf("node calls per read: %d, and %d under the trigger", healthy.totalCalls, low.totalCalls)
+	}
+}
+
+// The keeper reads with ReadGuard: its node calls are the same as before the page needed the slice cap.
+func TestReadGuard_theKeepersRead_makesNoPageCall(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		node  *guardNode
+		calls int
+	}{
+		{"above the trigger", &guardNode{healthE2: 130}, 53},
+		{"under the trigger, waiting", &guardNode{healthE2: 110, refusal: revertData("InCooldown(uint256)", 1_800_000_500)}, 54},
+		{"no rule", &guardNode{ruleOff: true, healthE2: 130}, 25},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := c.node.readWith(t, (*Reader).ReadGuard)
+			if c.node.calls["sliceCap"] != 0 || c.node.totalCalls != c.calls || v.CannotAct != "" {
+				t.Errorf("%d slice cap reads, %d calls (want %d), cannotAct %q", c.node.calls["sliceCap"], c.node.totalCalls, c.calls, v.CannotAct)
+			}
+		})
 	}
 }

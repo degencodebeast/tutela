@@ -2,8 +2,15 @@ import type { Address } from "viem";
 import type { GuardTrust } from "./guardLive";
 import { boundsFromWad, defaultAllowance, type RuleBounds } from "./ruleInput";
 
-/** What a loan-under-1 refusal needs, from the server: the borrower tops up (allowance), supplies (stock) or repays (cap); or it clears by itself (waits). */
-export type CannotAct = "allowance" | "stock" | "cap" | "waits" | "stockOff";
+const CANNOT_ACT = ["allowance", "stock", "cap", "waits", "stockOff", "stockCapped"] as const;
+/**
+ * What a loan-under-1 refusal needs, from the server: the borrower tops up (allowance), supplies (stock) or repays (cap); or it clears by
+ * itself (waits). With any status of an active rule: the stock is off for good (stockOff), or its cap is under the smallest normal repay (stockCapped).
+ */
+export type CannotAct = (typeof CANNOT_ACT)[number];
+
+/** Statuses under which the guard would act, now or later, if its stock allowed it. */
+const MAY_ACT: readonly unknown[] = ["on", "waiting", "stockPaused", "pricesTooOld"];
 
 export type StatusKind =
   | "off"
@@ -115,7 +122,7 @@ export function parseGuardView(raw: unknown): GuardView {
   if (typeof sentKind !== "string" || !STATUS_KINDS.includes(sentKind as StatusKind)) throw new Error("bad status in server response");
   // The server reads whether the stock is off for every status. A stock that is off for good wins over any status of an active rule:
   // the guard will never act on it again, whatever it waits for now.
-  const kind = raw.cannotAct === "stockOff" && sentKind !== "off" ? "stuck" : sentKind;
+  const kind = (raw.cannotAct === "stockOff" && sentKind !== "off") || (raw.cannotAct === "stockCapped" && MAY_ACT.includes(sentKind)) ? "stuck" : sentKind;
   if (typeof raw.hasLoan !== "boolean" || typeof raw.rule.active !== "boolean") throw new Error("bad server response");
   if (typeof raw.approvals.giver !== "boolean" || typeof raw.approvals.taker !== "boolean") throw new Error("bad approvals");
   if (!isRecord(raw.limits)) throw new Error("bad limits in server response");
@@ -157,7 +164,7 @@ export function parseGuardView(raw: unknown): GuardView {
     }),
     status: { kind: kind as StatusKind, ...(typeof raw.status.stock === "string" ? { stock: raw.status.stock } : {}) },
     stuckReason: typeof raw.stuckReason === "string" ? raw.stuckReason : null,
-    cannotAct: raw.cannotAct === "allowance" || raw.cannotAct === "stock" || raw.cannotAct === "cap" || raw.cannotAct === "waits" || raw.cannotAct === "stockOff" ? raw.cannotAct : null,
+    cannotAct: CANNOT_ACT.find((c) => c === raw.cannotAct) ?? null,
     wait: parseWait_(raw, kind),
     protectPreview: parsePreview(raw.protectPreview),
   };
@@ -262,6 +269,12 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
           ? { text: "The guard cannot act: this stock can no longer be guarded. Choose another stock.", actions: ["changeStock"] }
           : { text: "The guard cannot act: this stock can no longer be guarded, and the loan has no other stock to guard.", actions: [] };
       }
+      if (v.cannotAct === "stockCapped") {
+        const why = "The guard may not act: its limit for this stock is under its smallest normal repay, so it acts only when a repay within that limit is enough.";
+        return v.holdings.some((h) => h.reserveId !== v.rule.stockReserveId)
+          ? { text: `${why} Choose another stock.`, actions: ["changeStock"] }
+          : { text: `${why} The loan has no other stock to guard.`, actions: [] };
+      }
       if (v.cannotAct === "waits") {
         return { text: "The guard is waiting: the loan is below 1 and this protect's repay is limited for now. It tries again.", actions: [] };
       }
@@ -331,7 +344,7 @@ export function plateFor(v: GuardView, liquidated = false): Plate {
 /** Which side of the switch is pressed: "neither" while the rule is on the chain but the guard cannot act until the borrower fixes it. */
 /** A stuck loan where the borrower has to act: top up, supply or repay. */
 function stuckCannotAct(v: GuardView): boolean {
-  return v.cannotAct === "allowance" || v.cannotAct === "stock" || v.cannotAct === "cap" || v.cannotAct === "stockOff";
+  return v.cannotAct === "allowance" || v.cannotAct === "stock" || v.cannotAct === "cap" || v.cannotAct === "stockOff" || v.cannotAct === "stockCapped";
 }
 
 export type SwitchState = "on" | "off" | "neither";
@@ -371,7 +384,7 @@ function guardWord(v: GuardView): string | null {
     case "notEnoughStock":
       return "Guard cannot act";
     case "stuck":
-      return stuckCannotAct(v) ? "Guard cannot act" : v.cannotAct === "waits" ? "Guard waiting" : "Guard on";
+      return v.cannotAct === "stockCapped" ? "Guard may not act" : stuckCannotAct(v) ? "Guard cannot act" : v.cannotAct === "waits" ? "Guard waiting" : "Guard on";
     case "stockPaused":
     case "pricesTooOld":
     case "waiting":
@@ -490,6 +503,7 @@ export function flowMessage(kind: FlowKind, text: string, gs: GuardState, ruleAc
     case "setup":
       if (!gs.known) return ruleActive ? "The transaction went through." : `The transaction went through. ${notReadYet}`;
       if (!ruleActive) return null;
+      if (gs.word === "Guard may not act") return "The transaction went through, but the guard may not act. The banner says why.";
       if (gs.sw !== "on") return "The transaction went through, but the guard cannot act yet. The banner says why.";
       return gs.word === "Guard waiting" ? "The guard is on and waiting. The banner says why." : text;
     case "turnOff":

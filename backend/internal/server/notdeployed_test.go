@@ -27,7 +27,7 @@ func (f failingReader) ReadHealth(context.Context, common.Address) (loan.HealthV
 	return loan.HealthView{}, nil
 }
 
-func (f failingReader) ReadGuard(context.Context, common.Address) (loan.GuardView, error) {
+func (f failingReader) ReadPageGuard(context.Context, common.Address) (loan.GuardView, error) {
 	f.t.Error("the guard route read the chain while no guard is deployed")
 	return loan.GuardView{}, errors.New("must not be called")
 }

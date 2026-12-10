@@ -74,7 +74,7 @@ type afterCall struct {
 	amount  *big.Int
 }
 
-func (g guardReader) ReadGuard(context.Context, common.Address) (loan.GuardView, error) {
+func (g guardReader) ReadPageGuard(context.Context, common.Address) (loan.GuardView, error) {
 	return g.guard, g.err
 }
 

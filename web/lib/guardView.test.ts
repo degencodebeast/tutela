@@ -444,3 +444,26 @@ describe("a state that is not known now is never shown as on", () => {
     expect(guardState(view({ status: { kind: "approvalsRemoved" } })).showPlan).toBe(false);
   });
 });
+
+describe("a guarded stock capped under the smallest repay", () => {
+  const capped = (over: Record<string, unknown> = {}) => view({ status: { kind: "on" }, cannotAct: "stockCapped", ...over });
+  it("says what is true: a small repay may still run, anything larger does not, and never Guard on", () => {
+    const s = guardState(capped());
+    expect(s).toMatchObject({ known: true, canAct: false, sw: "neither", word: "Guard may not act", showPlan: false });
+    expect(s.banner?.text).toBe(
+      "The guard may not act: its limit for this stock is under its smallest normal repay, so it acts only when a repay within that limit is enough. The loan has no other stock to guard.",
+    );
+    expect(s.banner?.text).not.toContain("cannot act");
+    expect(flowMessage("setup", "The guard is on.", s, true)).toBe("The transaction went through, but the guard may not act. The banner says why.");
+  });
+  it("offers another stock when the loan has one, also while the guard waits", () => {
+    const other = { reserveId: 0, symbol: "AAPLc", decimals: 8, supplied: "1", underlying: "0xb20000000000000000000078ee7ce2fE4908108C" };
+    const v = capped({ status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1_800_000_000 }, holdings: [...(body.holdings as unknown[]), other] });
+    expect(guardState(v).banner).toMatchObject({ actions: ["changeStock"] });
+    expect(guardState(v).word).toBe("Guard may not act");
+  });
+  it.each(["stopped", "approvalsRemoved", "notEnoughStock", "allowanceTooLow"])("%s is worse and keeps its own word", (kind) => {
+    expect(guardState(capped({ status: { kind } })).word).not.toBe("Guard may not act");
+    expect(guardState(capped({ status: { kind } })).canAct).toBe(false);
+  });
+});
