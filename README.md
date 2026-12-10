@@ -10,6 +10,16 @@ On Aave V4's stock market on Base, no loan automation we found works from a plai
 
 **Status.** The guard contract and its tests are done on a local copy of Base. Nothing here is on Base mainnet yet. Every row that needs mainnet says "filled at mainnet deploy". Terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr/](docs/adr/).
 
+## Verify in 2 minutes
+
+Three checks that need no setup. The first runs on the page. The other two stay empty until the mainnet deploy. The full table is under [Verify it yourself](#verify-it-yourself).
+
+| Check | What to open | What you should see | About how long |
+| --- | --- | --- | --- |
+| Replay the recorded drill | Open the /judge page. Go to "Replay the drill". Click "Next step" four times. | Five steps, each with a block, a health factor and an oracle price. The label says "recorded on a Base mainnet fork at block 62,300,000". Step 5 shows the receipt: the amount repaid, the fee, and the health factor before and after. | about 1 minute |
+| Verified guard source | filled at mainnet deploy | After the deploy: the Basescan page for the guard shows its source code as verified. | about 1 minute |
+| Mainnet protect receipt (builder test) | filled at mainnet deploy | After the first mainnet protect: a successful Basescan transaction. Its label says "builder test", and it is never counted as user traction. | about 30 seconds |
+
 ## Contents
 
 1. [Verify it yourself](#verify-it-yourself)

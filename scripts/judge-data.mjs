@@ -20,6 +20,7 @@ const outFile = new URL("../docs/judge/judge.json", import.meta.url);
 const repoUrl = existsSync(outFile) ? JSON.parse(readFileSync(outFile, "utf8")).repoUrl : undefined;
 const data = {
   ...(repoUrl === undefined ? {} : { repoUrl }),
+  quick: segs(tableAfter(readme, "## Verify in 2 minutes").rows),
   verify: segs(tableAfter(readme, "## Verify it yourself").rows),
   marketLabel: labelAfter("Market replay numbers."),
   market: segs(measured.rows),

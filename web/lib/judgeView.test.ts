@@ -50,10 +50,52 @@ describe("judge page data", () => {
   });
 });
 
+describe("the two-minute checks", () => {
+  const rows = tableAfter(readme, "## Verify in 2 minutes").rows;
+  it("has one quick row for each README row, replay first, source second, receipt third", () => {
+    const view = judgeView({});
+    expect(view.quick.length).toBe(rows.length);
+    expect(view.quick.length).toBe(3);
+    view.quick.forEach((row, i) => expect(row.check).toBe(rows[i]?.[0]));
+    expect(view.quick[0]?.check).toContain("drill");
+    expect(view.quick[1]?.check).toContain("source");
+    expect(view.quick[2]?.check).toContain("receipt");
+  });
+  it("keeps the two mainnet rows empty and labelled until their values exist", () => {
+    const view = judgeView({});
+    expect(JSON.stringify(view.quick)).not.toContain("basescan.org");
+    expect(JSON.stringify(view.quick[1]?.open)).toContain("filled at mainnet deploy");
+    expect(JSON.stringify(view.quick[2]?.open)).toContain("filled at mainnet deploy");
+    expect(JSON.stringify(judgeView({ guard }).quick[2])).not.toContain("basescan.org");
+  });
+  it("links the source and the receipt only when their values exist", () => {
+    const set = judgeView({ guard, protectTx: tx });
+    expect(JSON.stringify(set.quick[1])).toContain(`https://basescan.org/address/${guard}#code`);
+    expect(JSON.stringify(set.quick[2])).toContain(`https://basescan.org/tx/${tx}`);
+    expect(JSON.stringify(set.quick[2])).toContain("builder test");
+    expect(JSON.stringify(set.quick[0])).not.toContain("basescan.org");
+  });
+  it("gives each row what to open, what you should see and about how long", () => {
+    for (const r of judgeView({}).quick) {
+      expect(r.open.length).toBeGreaterThan(0);
+      expect(r.see.length).toBeGreaterThan(0);
+      expect(r.time).toMatch(/^about \d+ (second|minute)s?$/);
+    }
+  });
+  it("sits above the verify table in the README and links to it", () => {
+    const at = readme.indexOf("## Verify in 2 minutes");
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(readme.indexOf("## Verify it yourself"));
+    expect(at).toBeLessThan(readme.indexOf("## Contents"));
+    expect(readme.slice(at, readme.indexOf("## Verify it yourself"))).toContain("(#verify-it-yourself)");
+  });
+});
+
 describe("docs/judge/judge.json", () => {
   it("equals the README tables; run scripts/judge-data.mjs after a README change", () => {
     const json = JSON.parse(readFileSync(path.join(repo, "docs", "judge", "judge.json"), "utf8"));
     const segs = (rows: string[][]) => rows.map((r) => r.map(cellSegments));
+    expect(json.quick).toEqual(segs(tableAfter(readme, "## Verify in 2 minutes").rows));
     expect(json.verify).toEqual(segs(tableAfter(readme, "## Verify it yourself").rows));
     expect(json.market).toEqual(segs(tableAfter(readme, "## Measured numbers").rows));
     expect(json.fork).toEqual(segs(tableAfter(readme.slice(readme.indexOf("Fork measurements.")), "Fork measurements.").rows));

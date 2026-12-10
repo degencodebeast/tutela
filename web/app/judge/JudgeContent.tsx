@@ -73,6 +73,32 @@ export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: stri
       <p className="t-note">
         Every row is a command you can run or a link. Rows for mainnet say &quot;filled at mainnet deploy&quot; until the deploy.
       </p>
+      <section aria-labelledby="quick" className="t-judge-sec">
+        <h2 id="quick">Verify in 2 minutes</h2>
+        <p className="t-note">Three checks that need no setup. The two mainnet checks say &quot;filled at mainnet deploy&quot; until the deploy.</p>
+        <table className="t-judge-table">
+          <thead>
+            <tr>
+              <th scope="col">Check</th>
+              <th scope="col">What to open</th>
+              <th scope="col">What you should see</th>
+              <th scope="col">About how long</th>
+            </tr>
+          </thead>
+          <tbody>
+            {view.quick.map((r) => (
+              <tr key={r.check} data-quick-row>
+                <th scope="row">{r.check}</th>
+                <td>
+                  <Cell segments={r.open} repoUrl={repoUrl} />
+                </td>
+                <td>{r.see}</td>
+                <td>{r.time}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
       <section aria-labelledby="demo-order" className="t-judge-sec">
         <h2 id="demo-order">Why the guard runs on any market day</h2>
         <p>{view.weekdayFact}</p>

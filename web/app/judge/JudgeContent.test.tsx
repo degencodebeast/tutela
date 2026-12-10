@@ -37,4 +37,31 @@ describe("JudgeContent", () => {
     expect(out).toContain(`href="https://basescan.org/tx/${tx}"`);
     expect(out).toContain(`href="${repo}/blob/main/FORK_FACTS.md"`);
   });
+  it("opens with the two-minute block, above the table, the drill and the numbers", async () => {
+    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
+    const at = out.indexOf("Verify in 2 minutes");
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(out.indexOf('id="verify"'));
+    expect(at).toBeLessThan(out.indexOf('id="measured"'));
+    expect(at).toBeLessThan(out.indexOf('id="receipts"'));
+    expect(out.match(/data-quick-row/g)?.length).toBe(3);
+    expect(out).toContain("Replay the drill");
+    expect(out).toContain("about 1 minute");
+  });
+  it("shows no live link in the two mainnet rows while their values are empty", async () => {
+    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
+    const block = out.slice(out.indexOf("Verify in 2 minutes"), out.indexOf('id="verify"'));
+    const rows = block.split("</tr>").filter((r) => r.includes("data-quick-row"));
+    expect(rows.length).toBe(3);
+    for (const r of rows.slice(1)) {
+      expect(r).toContain("filled at mainnet deploy");
+      expect(r).not.toContain("<a ");
+    }
+  });
+  it("links the two mainnet rows once the values exist", async () => {
+    const out = await html(<JudgeContent view={judgeView({ guard, protectTx: tx })} repoUrl={undefined} />);
+    const block = out.slice(out.indexOf("Verify in 2 minutes"), out.indexOf('id="verify"'));
+    expect(block).toContain(`href="https://basescan.org/address/${guard}#code"`);
+    expect(block).toContain(`href="https://basescan.org/tx/${tx}"`);
+  });
 });

@@ -1,4 +1,84 @@
 {
+  "quick": [
+    [
+      [
+        {
+          "t": "text",
+          "v": "Replay the recorded drill"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "Open the /judge page. Go to \"Replay the drill\". Click \"Next step\" four times."
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "Five steps, each with a block, a health factor and an oracle price. The label says \"recorded on a Base mainnet fork at block 62,300,000\". Step 5 shows the receipt: the amount repaid, the fee, and the health factor before and after."
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "about 1 minute"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Verified guard source"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "After the deploy: the Basescan page for the guard shows its source code as verified."
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "about 1 minute"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "t": "text",
+          "v": "Mainnet protect receipt (builder test)"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "filled at mainnet deploy"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "After the first mainnet protect: a successful Basescan transaction. Its label says \"builder test\", and it is never counted as user traction."
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "about 30 seconds"
+        }
+      ]
+    ]
+  ],
   "verify": [
     [
       [
