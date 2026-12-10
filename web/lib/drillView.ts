@@ -53,6 +53,9 @@ function plainNote(note: string): string {
   return `${head}. ${plainRefusal(m[2] ?? "")}`;
 }
 
+/** The recorded step at which the rule is set on the page, which turns the guard on. */
+const RULE_SET_STEP = "rule set on the page";
+
 const WAD = 10n ** 18n;
 const wadOf = (decimal: string): bigint => {
   const [whole = "0", frac = ""] = decimal.split(".");
@@ -71,6 +74,8 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
   const prices = drill.steps.map((s) => BigInt(s.oraclePrice));
   const hi = prices.reduce((a, b) => (a > b ? a : b));
   const lo = prices.reduce((a, b) => (a < b ? a : b));
+  // The guard is on from the step that sets the rule on the page, and off before it (or always, if the recording has no such step).
+  const ruleAt = drill.steps.findIndex((s) => s.name === RULE_SET_STEP);
   const steps = drill.steps.map((s, i): DrillStep => {
     const note = "note" in s ? s.note : "keeper" in s ? s.keeper : null;
     const hf = BigInt(s.healthFactor);
@@ -86,8 +91,7 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
       note: note === undefined || note === null ? null : plainNote(note),
       status,
       railPercent: railPercent(hf),
-      // The first step is recorded with "guard off"; the rule is set on the page at the second, which turns the guard on.
-      guard: i === 0 ? "off" : "on",
+      guard: ruleAt >= 0 && i >= ruleAt ? "on" : "off",
     };
   });
   const last = Math.max(drill.steps.length - 1, 1);

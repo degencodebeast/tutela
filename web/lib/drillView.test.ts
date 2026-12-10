@@ -58,6 +58,13 @@ describe("drill replay view", () => {
     expect(drill.steps[0]?.note).toContain("guard off");
     expect(v.steps.map((s) => s.guard)).toEqual(["off", "on", "on", "on", "on"]);
   });
+  it("derives the switch from the recording: off until the rule-set step, on from it, whatever the order", () => {
+    const [staged, ruleSet, fell, settled, protectedStep] = drill.steps as [(typeof drill.steps)[number], (typeof drill.steps)[number], (typeof drill.steps)[number], (typeof drill.steps)[number], (typeof drill.steps)[number]];
+    const reordered = { ...drill, steps: [staged, fell, ruleSet, settled, protectedStep] } as typeof drill;
+    expect(drillView({}, reordered).steps.map((x) => x.guard)).toEqual(["off", "off", "on", "on", "on"]);
+    const none = { ...drill, steps: [staged, fell, settled] } as typeof drill;
+    expect(drillView({}, none).steps.map((x) => x.guard)).toEqual(["off", "off", "off"]);
+  });
   it("draws the price line from the five recorded prices only, with no trigger line", () => {
     const v = drillView({});
     expect(v.chart.points).toHaveLength(5);
