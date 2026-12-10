@@ -399,4 +399,9 @@ describe("flow messages never contradict the guard state", () => {
     expect(flowMessage("setup", "The guard is on.", guardState(view({})), false)).toBeNull();
     expect(flowMessage("setup", "The guard is on.", guardState(view({ status: { kind: "stockPaused" } })), true)).toBe("The guard is on and waiting. The banner says why.");
   });
+  it.each(["turnOff", "restart"] as const)("%s: while the page still shows the rule from before, it says that the turn-off went through", (kind) => {
+    const old = guardState(view({}));
+    expect(flowMessage(kind, "The guard is off.", old, true)).toBe("The turn-off went through. This page still shows the guard as it was before. Reload the page.");
+    expect(flowMessage(kind, "The guard is off.", old, false)).toBe("The guard is off.");
+  });
 });

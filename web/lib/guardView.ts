@@ -454,7 +454,8 @@ export function flowMessage(kind: FlowKind, text: string, gs: GuardState, ruleAc
       return gs.word === "Guard waiting" ? "The guard is on and waiting. The banner says why." : text;
     case "turnOff":
     case "restart":
-      return ruleActive ? null : text;
+      // The transaction went through, so a rule that still shows is an older read. Say so: "Guard on" never stands there alone.
+      return ruleActive ? "The turn-off went through. This page still shows the guard as it was before. Reload the page." : text;
     default:
       return text;
   }
