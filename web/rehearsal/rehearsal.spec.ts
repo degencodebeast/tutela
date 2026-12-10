@@ -173,7 +173,7 @@ test("2 health page to loan page; setup with the consent box and the estimate se
   await expect(page.getByTestId("guard-word")).toHaveText("Guard off", { timeout: 30_000 });
   await expect(page.getByTestId("trigger-warning")).toHaveCount(0);
   await expect(page.getByTestId("setup-estimate")).toHaveText(
-    /^Estimate: if your health factor drops to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and brings your health factor to about 1\.\d\d\. Aave's health math and a pool quote give this estimate; the real protect reads live prices\.$/,
+    /^Estimate: if your health factor drops to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and brings your health factor to about 1\.\d\d\. It uses current Aave and pool prices; live prices may differ\.$/,
     { timeout: 60_000 },
   );
   await connectWallet(page, l1);
@@ -297,7 +297,7 @@ test("6 repay and withdraw to zero debt, from the loan page", async ({ page }) =
 
   await page.getByRole("tab", { name: "Withdraw" }).click({ timeout: 30_000 });
   await page.getByRole("region", { name: "Repay, withdraw and deposit" }).getByRole("radio", { name: "NVDAc" }).click();
-  await page.getByRole("button", { name: /^All NVDAc supplied/ }).click();
+  await page.getByRole("button", { name: /^All NVDAc deposited/ }).click();
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–", { timeout: 30_000 });
   await page.getByRole("button", { name: "Withdraw stock" }).click();
   await expect.poll(() => chain<{ activeCollateralCount: string }>("account", "-borrower", l1).activeCollateralCount, { timeout: 60_000, message: "the stock is withdrawn" }).toBe("0");

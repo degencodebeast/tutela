@@ -177,7 +177,7 @@ test("top-up takes one signature and one transaction and the status becomes Guar
   await keepHashes(page);
 });
 
-test("change rule is one transaction with no signature; Top up is not offered while the allowance is fine", async ({ page }) => {
+test("change rule is one transaction with no signature; Raise limit is not offered while the guard limit is fine", async ({ page }) => {
   await openLoan(page);
   await connectWallet(page);
   await expect(page.getByTestId("guard-banner")).toHaveCount(0);

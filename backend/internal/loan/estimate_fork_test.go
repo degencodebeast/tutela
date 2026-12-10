@@ -87,7 +87,7 @@ func TestReadEstimate_allowanceBelowOneMinimumSlice_hasNoFigures_onFork(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if small.RepayUSD != nil || small.StockSold != nil || !strings.Contains(small.Reason, "cannot act at this allowance") {
+	if small.RepayUSD != nil || small.StockSold != nil || !strings.Contains(small.Reason, "cannot act at this guard limit") {
 		t.Errorf("0.01 NVDAc: reason %q repay %v, want no figures", small.Reason, small.RepayUSD)
 	}
 	t.Log(small.Reason)

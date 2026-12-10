@@ -314,7 +314,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     expect(sendRevoke).toHaveBeenCalledTimes(1);
   });
   it.each([
-    ["a banner's top-up", { status: { kind: "stopped" } }, "Turn it on again"],
+    ["a banner's top-up", { status: { kind: "stopped" } }, "Turn guard on"],
     ["a banner's turn-off", { status: { kind: "approvalsRemoved" } }, "Restore guard"],
   ])("turn-off: %s is locked too", async (_, over, label) => {
     sendRevoke.mockRejectedValue(unknown());

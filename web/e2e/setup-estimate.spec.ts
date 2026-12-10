@@ -14,7 +14,7 @@ test("the setup form shows the full estimate sentence, labelled estimate, and th
   const estimate = page.getByTestId("setup-estimate");
   // Not "Loading the estimate.": the read has answered.
   await expect(estimate).toHaveText(
-    /^Estimate: if your health factor drops to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and brings your health factor to about 1\.\d\d\. Aave's health math and a pool quote give this estimate; the real protect reads live prices\.$/,
+    /^Estimate: if your health factor drops to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and brings your health factor to about 1\.\d\d\. It uses current Aave and pool prices; live prices may differ\.$/,
     { timeout: 30_000 },
   );
   await expect(page.getByText("estimate", { exact: true }).first()).toBeVisible();
@@ -23,7 +23,7 @@ test("the setup form shows the full estimate sentence, labelled estimate, and th
 
   // 0.01 NVDAc is below one minimum slice: the guard cannot act, so the estimate sells nothing.
   await page.locator("#allowance").fill("0.01");
-  await expect(estimate).toHaveText(/^No estimate: the guard cannot act at this allowance: it is below one minimum slice \(\d+\.\d{2,8} NVDAc\)\.$/, { timeout: 30_000 });
+  await expect(estimate).toHaveText(/^No estimate: the guard cannot act at this guard limit: it is below the smallest sale \(\d+\.\d{2,8} NVDAc\)\.$/, { timeout: 30_000 });
   await expect(estimate).not.toContainText("sells up to");
   await expect(page.getByTestId("rule-statement")).toContainText("sells at most 0.01 NVDAc");
 

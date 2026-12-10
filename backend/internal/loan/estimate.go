@@ -88,7 +88,7 @@ func (r *Reader) ReadEstimate(ctx context.Context, borrower common.Address, rese
 	params.SliceCapUSDC = capUSDC
 	view.Estimate = health.EstimateProtect(in.Collateral, in.Debt, symbol, new(big.Rat).SetFrac(trigger, wad), new(big.Rat).SetFrac(target, wad), params)
 	if view.MinSlice != nil {
-		view.Reason = fmt.Sprintf("the guard cannot act at this allowance: it is below one minimum slice (%s %s)", trimDecimal(view.MinSlice.FloatString(int(view.StockDecimals))), symbol)
+		view.Reason = fmt.Sprintf("the guard cannot act at this guard limit: it is below the smallest sale (%s %s)", trimDecimal(view.MinSlice.FloatString(int(view.StockDecimals))), symbol)
 	}
 	return view, nil
 }

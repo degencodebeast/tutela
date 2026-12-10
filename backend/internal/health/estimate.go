@@ -140,7 +140,7 @@ func EstimateProtect(collateral []Collateral, debt Debt, symbol string, trigger,
 		}
 		minSlice := new(big.Rat).Quo(new(big.Rat).Mul(minRepay, needPerRepay), floorPrice)
 		if stockLimit.Cmp(minSlice) < 0 {
-			return Estimate{Reason: "the guard cannot act at this allowance: it is below one minimum slice", MinSlice: minSlice}
+			return Estimate{Reason: "the guard cannot act at this guard limit: it is below the smallest sale", MinSlice: minSlice}
 		}
 	}
 	limit(new(big.Rat).Quo(new(big.Rat).Mul(stockLimit, floorPrice), needPerRepay))

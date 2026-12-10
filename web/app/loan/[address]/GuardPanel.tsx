@@ -108,7 +108,7 @@ export function Rail({ view }: { view: GuardView }) {
 }
 
 const BANNER_LABELS: Record<BannerAction, (v: GuardView) => string> = {
-  turnOnAgain: () => "Turn it on again",
+  turnOnAgain: () => "Turn guard on",
   leaveOff: () => "Leave it off",
   offAndOn: () => "Restore guard",
   supplyMore: (v) => `Deposit more ${v.rule.stockSymbol}`,
