@@ -1,7 +1,6 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
-import { testWalletRefusal } from "./lib/walletDriver";
 
 /** The deepest folder that holds both paths. */
 function commonAncestor(a: string, b: string): string {
@@ -23,9 +22,12 @@ const root = commonAncestor(repoDir, modulesDir);
 // output trace (what a Vercel build ships) starts from it too.
 // The test wallet (the page tests' injected wallets in place of Privy) is for fork builds on this computer only: a build with the
 // mainnet config or on Vercel stops here. The flag is written into the build, so the server start check sees the same value.
+// The rule is written here, not imported: Next loads this file on its own and a relative import is not found on every load path.
+// lib/nextConfig.test.ts holds it to the same cases as lib/walletDriver.ts.
 const testWallet = process.env.TUTELA_TEST_WALLET === "1" ? "1" : "0";
-const refusal = testWalletRefusal({ testWallet, config: process.env.TUTELA_CONFIG, vercelEnv: process.env.VERCEL_ENV });
-if (refusal) throw new Error(refusal);
+if (testWallet === "1" && (process.env.TUTELA_CONFIG === "config/tutela.mainnet.json" || process.env.VERCEL_ENV)) {
+  throw new Error("TUTELA_TEST_WALLET=1 (the test wallet) is for fork builds on this computer only: never with the mainnet config, never on Vercel");
+}
 
 const nextConfig: NextConfig = {
   // Privy's card onramp screen (never opened here: wallet login only) imports @stripe/stripe-js, which is not installed.
