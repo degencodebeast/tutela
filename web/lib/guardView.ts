@@ -1,4 +1,5 @@
 import type { Address } from "viem";
+import type { GuardTrust } from "./guardLive";
 import { boundsFromWad, defaultAllowance, type RuleBounds } from "./ruleInput";
 
 /** What a loan-under-1 refusal needs, from the server: the borrower tops up (allowance), supplies (stock) or repays (cap); or it clears by itself (waits). */
@@ -269,6 +270,11 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
   }
 }
 
+/** The part of the state that decides what a protect would do. Two views with the same key get the same answer. */
+export function stateKey(v: GuardView): string {
+  return JSON.stringify([v.hasLoan, v.rule, v.status, v.cannotAct, v.stuckReason, v.protectPreview !== null]);
+}
+
 export type Plate = { tone: "under" | "near" | "healthy" | "stopped"; word: string };
 
 const WAD = 10n ** 18n;
@@ -411,7 +417,9 @@ export function turnOffPanelText(o: { restart: boolean; canAct: boolean }): { ti
 
 /** Everything the loan page draws about the guard's state, from one place: the switch, its word, the banner, what each side does, the cancel label. */
 export type GuardState = {
-  /** The guard acts, waits or tries again by itself. False where the borrower has to act or the guard is stopped. */
+  /** The last read may be shown as the guard's state now. False after a failed read, and from a transaction until a read that comes after it. */
+  known: boolean;
+  /** The guard acts, waits or tries again by itself. False where the borrower has to act, the guard is stopped or its state is not known. */
   canAct: boolean;
   sw: SwitchState;
   word: string | null;
@@ -422,13 +430,39 @@ export type GuardState = {
   onDisabled: boolean;
   /** The cancel button of the turn-off panel. */
   cancel: string;
+  /** What protect would do now may be shown. Never beside a guard that cannot act or whose state is not known. */
+  showPlan: boolean;
 };
 
-export function guardState(v: GuardView, oneProtectUnits: bigint | null = null): GuardState {
+/** The banner while the guard's state is not known. `readAt` is when the last good read started (milliseconds). */
+function unknownBanner(trust: Exclude<GuardTrust, "now">, readAt: number): Banner {
+  const text =
+    trust === "beforeChange"
+      ? "The guard's state is not known yet: the last read is from before your transaction. This page is reading it again."
+      : `The guard's state is not known now: this page could not read it again. Its last read was at ${utcText(Math.floor(readAt / 1000))}. It keeps trying.`;
+  return { text, actions: [] };
+}
+
+export function guardState(v: GuardView, oneProtectUnits: bigint | null = null, trust: GuardTrust = "now", readAt = 0): GuardState {
+  if (trust !== "now") {
+    return {
+      known: false,
+      canAct: false,
+      sw: "neither",
+      word: "Guard state not known",
+      banner: unknownBanner(trust, readAt),
+      on: { kind: "none" },
+      off: { kind: "turnOff", restart: false },
+      onDisabled: true,
+      cancel: turnOffPanelText({ restart: false, canAct: false }).cancel,
+      showPlan: false,
+    };
+  }
   const banner = bannerFor(v, oneProtectUnits);
   const sw = switchState(v);
   const on = pressSwitch(v, "on", banner);
   return {
+    known: true,
     canAct: sw === "on",
     sw,
     word: guardWord(v),
@@ -437,6 +471,7 @@ export function guardState(v: GuardView, oneProtectUnits: bigint | null = null):
     off: pressSwitch(v, "off", banner),
     onDisabled: sw !== "on" && on.kind === "none",
     cancel: turnOffPanelText({ restart: false, canAct: sw === "on" }).cancel,
+    showPlan: sw === "on",
   };
 }
 
@@ -447,15 +482,17 @@ export type FlowKind = "setup" | "topUp" | "changeRule" | "turnOff" | "restart";
  * rebuilt from the state, so it never contradicts the switch and never stays after the state changes. Null shows nothing.
  */
 export function flowMessage(kind: FlowKind, text: string, gs: GuardState, ruleActive: boolean): string | null {
+  const notReadYet = "This page has not read the guard again yet.";
   switch (kind) {
     case "setup":
+      if (!gs.known) return ruleActive ? "The transaction went through." : `The transaction went through. ${notReadYet}`;
       if (!ruleActive) return null;
       if (gs.sw !== "on") return "The transaction went through, but the guard cannot act yet. The banner says why.";
       return gs.word === "Guard waiting" ? "The guard is on and waiting. The banner says why." : text;
     case "turnOff":
     case "restart":
-      // The transaction went through, so a rule that still shows is an older read. Say so: "Guard on" never stands there alone.
-      return ruleActive ? "The turn-off went through. This page still shows the guard as it was before. Reload the page." : text;
+      if (!gs.known) return ruleActive ? `The turn-off went through. ${notReadYet}` : "The turn-off went through.";
+      return ruleActive ? "The turn-off went through, but a later read shows the guard on." : text;
     default:
       return text;
   }

@@ -62,6 +62,8 @@ export function reactWithRuntime<T extends object>(actual: T): T {
 export type Mounted = {
   /** The panel's latest output. */
   tree: () => ReactNode;
+  /** Draws the panel again, as when its parent draws it again: change the props object first. */
+  render: () => void;
   /** Runs the queued state changes and effects, and waits for the promises that are already resolved. */
   settle: () => Promise<void>;
   /** Runs every effect cleanup, as React does when the panel leaves the screen. */
@@ -100,6 +102,10 @@ export function mount<P>(panel: (props: P) => ReactElement, props: P): Mounted {
       }
     },
     tree: () => output,
+    render: () => {
+      f.dirty = true;
+      f.run();
+    },
     settle: async () => {
       for (let n = 0; n < 20; n++) {
         await Promise.resolve();

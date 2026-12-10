@@ -49,6 +49,7 @@ function useBorrowAfter(address: string, key: string | null, borrowUnits: bigint
  */
 export function BorrowPanel({
   view,
+  readAt,
   suffix,
   stocks,
   costRows,
@@ -56,6 +57,8 @@ export function BorrowPanel({
   feePercent,
 }: {
   view: GuardView;
+  /** When the page server read `view` (milliseconds). */
+  readAt?: number;
   suffix: Hex;
   stocks: StockReserve[];
   costRows: CostRow[];
@@ -296,7 +299,7 @@ export function BorrowPanel({
       {borrowed && view.hasLoan ? (
         <section aria-label="Turn the guard on" data-testid="guard-setup-offer">
           <p className="t-note">Your loan is open. Turn the guard on for it below, or skip this and come back from the loan page.</p>
-          <GuardPanel view={view} suffix={suffix} limitsText={limitsText} feePercent={feePercent} />
+          <GuardPanel view={view} readAt={readAt} suffix={suffix} limitsText={limitsText} feePercent={feePercent} />
         </section>
       ) : null}
     </>

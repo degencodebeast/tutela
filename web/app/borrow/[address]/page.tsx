@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { KeepLast } from "../../KeepLast";
 import { ForkLabel } from "../../ForkLabel";
 import { PageFrame } from "../../PageFrame";
 import { ReadingChain } from "../../ReadingChain";
@@ -18,30 +19,33 @@ import { guardLimits } from "@/lib/termsConfig";
 export const dynamic = "force-dynamic";
 
 async function Body({ address }: { address: `0x${string}` & { readonly __brand: "Address" } }) {
+  const readAt = Date.now();
   const [guard, info, config] = await Promise.all([fetchGuard(address), fetchBorrowInfo(address), readSharedConfig()]);
   const failure = guard.kind === "error" ? guard.message : info.kind === "error" ? info.message : null;
-  if (guard.kind === "error" || info.kind === "error") {
-    return (
-      <>
-        <ForkLabel />
-        <section className="t-panel t-msg" role="alert">
-          <p>{failure}</p>
-        </section>
-      </>
-    );
-  }
   const limits = guardLimits();
   return (
     <>
       <ForkLabel />
-      <BorrowPanel
-        view={guard.view}
-        suffix={builderCodeSuffix(config.builderCode.value)}
-        stocks={info.info.stocks}
-        costRows={costRows({ aprPercent: info.info.aprPercent, limits })}
-        limitsText={limitsSummary(limits)}
-        feePercent={percent(limits.feeBps)}
-      />
+      <KeepLast
+        failure={failure}
+        empty={
+          <section className="t-panel t-msg" role="alert">
+            <p>{failure}</p>
+          </section>
+        }
+      >
+        {guard.kind === "error" || info.kind === "error" ? null : (
+          <BorrowPanel
+            view={guard.view}
+            readAt={readAt}
+            suffix={builderCodeSuffix(config.builderCode.value)}
+            stocks={info.info.stocks}
+            costRows={costRows({ aprPercent: info.info.aprPercent, limits })}
+            limitsText={limitsSummary(limits)}
+            feePercent={percent(limits.feeBps)}
+          />
+        )}
+      </KeepLast>
     </>
   );
 }

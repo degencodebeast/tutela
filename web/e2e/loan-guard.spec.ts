@@ -375,7 +375,13 @@ test("turn guard off: one signature and one transaction", async ({ page }) => {
   await connectWallet(page);
   await page.getByRole("button", { name: "Turn guard off" }).click();
   await expect(page.getByTestId("flow-text")).toHaveText("Turn guard off: one signature and one transaction.");
+  // The page cannot read the guard again after the transaction: it never falls back to "Guard on".
+  await page.route("**/api/guard/**", (route) => route.abort());
   await page.getByRole("button", { name: "Turn guard off" }).last().click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The turn-off went through. This page has not read the guard again yet.", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard state not known");
+  await expect(page.getByRole("button", { name: "On", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.unroute("**/api/guard/**");
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard off", { timeout: 20_000 });
   // No live rule: no weekend warning and no button.

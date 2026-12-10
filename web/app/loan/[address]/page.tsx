@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { KeepLast } from "../../KeepLast";
 import { ForkLabel } from "../../ForkLabel";
 import { PageFrame } from "../../PageFrame";
 import { ReadingChain } from "../../ReadingChain";
@@ -21,13 +22,24 @@ import { readSharedConfig } from "@/lib/sharedConfig";
 export const dynamic = "force-dynamic";
 
 async function Body({ address }: { address: `0x${string}` & { readonly __brand: "Address" } }) {
+  const readAt = Date.now();
   const [result, guard, config, warning] = await Promise.all([fetchLoan(address), fetchGuard(address), readSharedConfig(), fetchWeekendWarning(address)]);
 
   if (result.kind === "error") {
     return (
-      <section className="t-panel t-msg" role="alert">
-        <p>{result.message}</p>
-      </section>
+      <>
+        <KeepLast
+          key="guard"
+          failure={result.message}
+          empty={
+            <section className="t-panel t-msg" role="alert">
+              <p>{result.message}</p>
+            </section>
+          }
+        >
+          {null}
+        </KeepLast>
+      </>
     );
   }
   if (result.view.kind === "noLoan") {
@@ -49,25 +61,33 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
   return (
     <>
       {placement === "first" ? liquidatedPanel : null}
-      {guard.kind === "error" ? (
-        <>
-          <ForkLabel />
-          <section className="t-panel t-msg" role="alert">
-            <p>{guard.message}</p>
-          </section>
-        </>
-      ) : (
-        <GuardPanel
-          view={guard.view}
-          suffix={builderCodeSuffix(config.builderCode.value)}
-          limitsText={limitsSummary(guardLimits())}
-          feePercent={percent(guardLimits().feeBps)}
-          warning={warning}
-          liquidated={result.view.liquidation !== null && result.view.kind !== "loan"}
-          afterHealth={placement === "afterHealth" ? liquidatedPanel : null}
-        />
-      )}
-      <ProtectLine view={result.view} />
+      <KeepLast
+        key="guard"
+        failure={guard.kind === "error" ? guard.message : null}
+        empty={
+          <>
+            <ForkLabel />
+            <section className="t-panel t-msg" role="alert">
+              <p>{guard.kind === "error" ? guard.message : null}</p>
+            </section>
+            <ProtectLine view={result.view} />
+          </>
+        }
+      >
+        {guard.kind === "error" ? null : (
+          <GuardPanel
+            view={guard.view}
+            readAt={readAt}
+            suffix={builderCodeSuffix(config.builderCode.value)}
+            limitsText={limitsSummary(guardLimits())}
+            feePercent={percent(guardLimits().feeBps)}
+            warning={warning}
+            liquidated={result.view.liquidation !== null && result.view.kind !== "loan"}
+            afterHealth={placement === "afterHealth" ? liquidatedPanel : null}
+            protect={{ line: <ProtectLine view={result.view} />, runs: result.view.kind === "loan" && result.view.protectCheck.kind === "wouldSucceed" }}
+          />
+        )}
+      </KeepLast>
       <Receipts receipts={result.view.receipts} history={result.view.history} mode={result.view.mode} address={address} />
     </>
   );

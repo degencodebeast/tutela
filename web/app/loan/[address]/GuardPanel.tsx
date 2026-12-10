@@ -26,8 +26,10 @@ import {
   turnOffPanelText,
   plateFor,
   ruleThresholds,
+  stateKey,
   type BannerAction,
   type GuardView,
+  type Plate,
 } from "@/lib/guardView";
 import {
   checkRule,
@@ -41,6 +43,8 @@ import {
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 import { afterSetRuleText, raiseEffectText, restToWalletText, stressReachesTrigger, stressStillReachesText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
 import { PauseWarning } from "./PauseWarning";
+import { guardTrust, type GuardChange } from "@/lib/guardLive";
+import { useLiveGuard } from "./useLiveGuard";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { setupStart } from "@/lib/setupStart";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
@@ -115,15 +119,20 @@ function initialDraft(view: GuardView): SetupDraft {
  * Nothing here looks live unless it is: a button that cannot run is disabled and says why.
  */
 export function GuardPanel({
-  view,
+  view: firstView,
+  readAt,
   suffix,
   limitsText,
   feePercent,
   warning = null,
   liquidated = false,
   afterHealth = null,
+  protect = null,
 }: {
+  /** The guard as the page server read it. The panel reads it again by itself while the tab is open. */
   view: GuardView;
+  /** When the page server read it (milliseconds). Missing: just now. */
+  readAt?: number;
   suffix: Hex;
   limitsText: string;
   /** The guard's fee cap in percent, from the same limits as the Terms page. */
@@ -133,8 +142,14 @@ export function GuardPanel({
   liquidated?: boolean;
   /** Shown right under the health card (the Liquidated panel), above the forms. */
   afterHealth?: React.ReactNode;
+  /** What a protect would do, as the page server read it with `view`. `runs`: it says that protect would run now. */
+  protect?: { line: React.ReactNode; runs: boolean } | null;
 }) {
   const router = useRouter();
+  const { read, readSoon } = useLiveGuard(firstView, readAt);
+  const view = read.view;
+  // The last transaction of this panel that turns the guard on or off. A read from before it never counts for the guard's state.
+  const [change, setChange] = useState<GuardChange | null>(null);
   // True once the page is interactive; the page tests wait for it before they click.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
@@ -168,17 +183,28 @@ export function GuardPanel({
     setSupplyHint(false);
   }, [view.status.kind, view.cannotAct]);
 
-  const refresh = useCallback(() => router.refresh(), [router]);
+  // Only after a transaction of the user. A read by the clock never refreshes the page: a refresh that fails can reload it, and forms are lost.
+  const refresh = useCallback(() => {
+    readSoon();
+    router.refresh();
+  }, [router, readSoon]);
 
   function fail(flow: Flow, err: unknown) {
     const f = describeFailure(err);
     setStep({ kind: "flow", flow, phase: f.kind, detail: f.text });
   }
 
+  /** A transaction went through: from here only a read that comes after it says whether the guard is on. */
+  function changed(kind: FlowKind) {
+    if (kind === "setup") setChange({ wantsActive: true, at: Date.now() });
+    if (kind === "turnOff" || kind === "restart") setChange({ wantsActive: false, at: Date.now() });
+  }
+
   function done(kind: FlowKind, text: string) {
     setStep(IDLE);
     setMessage({ kind, text });
     setNotice(null);
+    changed(kind);
     refresh();
   }
 
@@ -258,6 +284,7 @@ export function GuardPanel({
         );
         setStep(IDLE);
         setMessage({ kind: "restart", text: "The guard is off. Review the form and turn it on again." });
+        changed("restart");
         refresh();
         return;
       }
@@ -328,7 +355,7 @@ export function GuardPanel({
 
   /** A press of a switch side: a fix, a turn-off (plain or the two-step restore), or nothing. */
   function onSwitchPress(side: "on" | "off") {
-    const press = guardState(view, protectNeedUnits(activeEstimate, stockDecimals))[side];
+    const press = gs[side];
     if (press.kind === "turnOff") {
       afterOff.current = press.restart ? "restart" : null;
       return setStep({ kind: "flow", flow: "turnOff", phase: "confirm" });
@@ -360,8 +387,10 @@ export function GuardPanel({
 
   // ---- view ---------------------------------------------------------------------------------------------------
   const on = rule.active;
-  const plate = plateFor(view, liquidated);
-  const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals));
+  const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals), guardTrust(read, change), read.startedAt);
+  // The loan lost its debt while the tab was open: the page cannot say why (a repay, or a liquidation), so it never says "Healthy".
+  const debtGone = firstView.hasLoan && !view.hasLoan;
+  const plate: Plate = !gs.known ? { tone: "stopped", word: "Not current" } : debtGone ? { tone: "stopped", word: "No debt" } : plateFor(view, liquidated);
   const { banner, word } = gs;
   const shownMessage = message ? flowMessage(message.kind, message.text, gs, rule.active) : null;
   const flow = step.kind === "flow" ? step : null;
@@ -441,7 +470,7 @@ export function GuardPanel({
       </section>
       {afterHealth}
 
-      {banner && !dismissed ? (
+      {banner && (!dismissed || !gs.known) ? (
         <div className="t-banner" role="status" data-testid="guard-banner">
           <p id="guard-banner-text">{banner.text}</p>
           {banner.actions.map((a) => (
@@ -452,7 +481,13 @@ export function GuardPanel({
         </div>
       ) : null}
 
-      {warning && view.status.kind === "on" && warningApplies(warning, rule.trigger) ? (
+      {debtGone && gs.known ? (
+        <p className="t-alert" role="status" data-testid="loan-changed">
+          This loan has no debt now. Reload the page to see what changed.
+        </p>
+      ) : null}
+
+      {warning && gs.known && view.status.kind === "on" && warningApplies(warning, rule.trigger) ? (
         <PauseWarning
           warning={warning}
           rule={rule}
@@ -463,7 +498,7 @@ export function GuardPanel({
         />
       ) : null}
 
-      {supplyHint && !gs.canAct ? (
+      {supplyHint && gs.known && !gs.canAct ? (
         <p className="t-alert" role="status" data-testid="supply-hint">
           {`The supply form is open below. Supply more ${rule.stockSymbol} so the guard can act again.`}
         </p>
@@ -475,13 +510,13 @@ export function GuardPanel({
         </p>
       ) : null}
 
-      {confirmedRaise !== null && rule.trigger === (confirmedRaise / 100).toFixed(2) && afterRaise ? (
+      {gs.known && confirmedRaise !== null && rule.trigger === (confirmedRaise / 100).toFixed(2) && afterRaise ? (
         <p className="t-alert" role="status" data-testid="after-setrule">
           {afterRaise}
         </p>
       ) : null}
 
-      {restToWallet ? (
+      {gs.known && restToWallet ? (
         <p className="t-alert" role="status" data-testid="rest-to-wallet">
           {restToWallet}
         </p>
@@ -581,6 +616,7 @@ export function GuardPanel({
       <div ref={moneyRef} tabIndex={-1}>
         <MoneyPanel view={view} wallet={wallet} walletReady={walletReady} tab={moneyTab} onTab={setMoneyTab} onChanged={refresh} />
       </div>
+      {protect && gs.known && (gs.canAct || !protect.runs) && stateKey(view) === stateKey(firstView) ? protect.line : null}
     </>
   );
 }

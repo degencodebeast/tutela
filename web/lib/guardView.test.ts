@@ -98,7 +98,7 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   });
 });
 
-import { flowMessage, guardState, plateFor, turnOffPanelText } from "./guardView";
+import { flowMessage, guardState, plateFor, turnOffPanelText, utcText } from "./guardView";
 
 const switchState = (v: GuardView) => guardState(v).sw;
 const guardWord = (v: GuardView) => guardState(v).word;
@@ -399,9 +399,40 @@ describe("flow messages never contradict the guard state", () => {
     expect(flowMessage("setup", "The guard is on.", guardState(view({})), false)).toBeNull();
     expect(flowMessage("setup", "The guard is on.", guardState(view({ status: { kind: "stockPaused" } })), true)).toBe("The guard is on and waiting. The banner says why.");
   });
-  it.each(["turnOff", "restart"] as const)("%s: while the page still shows the rule from before, it says that the turn-off went through", (kind) => {
-    const old = guardState(view({}));
-    expect(flowMessage(kind, "The guard is off.", old, true)).toBe("The turn-off went through. This page still shows the guard as it was before. Reload the page.");
-    expect(flowMessage(kind, "The guard is off.", old, false)).toBe("The guard is off.");
+  it.each(["turnOff", "restart"] as const)("%s: until a later read, it says that the turn-off went through", (kind) => {
+    const before = guardState(view({}), null, "beforeChange");
+    expect(flowMessage(kind, "The guard is off.", before, true)).toBe("The turn-off went through. This page has not read the guard again yet.");
+    expect(flowMessage(kind, "The guard is off.", guardState(view({})), true)).toBe("The turn-off went through, but a later read shows the guard on.");
+    expect(flowMessage(kind, "The guard is off.", guardState(view({})), false)).toBe("The guard is off.");
+  });
+  it("setup: until a later read, it says only what the transaction did", () => {
+    expect(flowMessage("setup", "The guard is on.", guardState(view({}), null, "beforeChange"), false)).toBe("The transaction went through. This page has not read the guard again yet.");
+    expect(flowMessage("setup", "The guard is on.", guardState(view({}), null, "old"), true)).toBe("The transaction went through.");
+  });
+});
+
+describe("a state that is not known now is never shown as on", () => {
+  const unknown = (["old", "beforeChange"] as const).flatMap((trust) => STATUSES.map((status) => ({ trust, status })));
+  it.each(unknown)("$status, $trust: no side pressed, the word and the banner say not known, nothing claims that the guard acts", ({ trust, status }) => {
+    const v = view({ status: { kind: status }, ...(status === "waiting" ? { wait: { kind: "cooldown", endsAt: 1 } } : {}) });
+    const s = guardState(v, null, trust, 1_795_651_425_000);
+    expect(s).toMatchObject({ sw: "neither", word: "Guard state not known", known: false, canAct: false, cancel: "Cancel", onDisabled: true, showPlan: false });
+    expect(s.on).toEqual({ kind: "none" });
+    expect(s.off).toEqual({ kind: "turnOff", restart: false });
+    expect(s.banner?.actions).toEqual([]);
+    expect(s.banner?.text).toMatch(/^The guard's state is not known/);
+    expect(s.banner?.text).not.toMatch(/guard is (on|off|waiting)|can act/i);
+    for (const kind of ["setup", "turnOff", "restart"] as const) {
+      expect(flowMessage(kind, "The guard is on.", s, v.rule.active) ?? "").not.toMatch(/guard is (on|off)/i);
+    }
+  });
+  it("an old state says when it was read", () => {
+    expect(guardState(view({}), null, "old", 1_795_651_425_000).banner?.text).toBe(
+      `The guard's state is not known now: this page could not read it again. Its last read was at ${utcText(1_795_651_425)}. It keeps trying.`,
+    );
+  });
+  it("the guard's plan shows only while the guard acts", () => {
+    expect(guardState(view({})).showPlan).toBe(true);
+    expect(guardState(view({ status: { kind: "approvalsRemoved" } })).showPlan).toBe(false);
   });
 });
