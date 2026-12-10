@@ -63,8 +63,8 @@ address. That step also adds the deployment file to the image build context.
 
 ## Stop the keeper
 
-Use this when the keeper must stop: a wrong setting, a key concern, an RPC fault. A stop is safe. It does not move funds,
-and no loan is left in a bad state.
+Use this when the keeper must stop: a wrong setting, a key concern, an RPC fault. A stop moves no funds and changes no
+contract setting. While the keeper is stopped, its loans have no protection from it (see step 5).
 
 ### 1. Stop the container
 
@@ -73,10 +73,10 @@ Use `stop`, not `down` and not a plain kill:
 
     docker compose -f backend/keeper.compose.yml stop -t 30 keeper
 
-- The compose file reads `KEEPER_KEY_HOST_FILE`. Set it to any value in the shell first, or compose refuses the command.
+- The compose file reads `KEEPER_KEY_HOST_FILE`. Set it to any value in the shell first, or compose refuses the command. Unset it after the stop, so a dummy value cannot reach a later start.
 - Docker sends SIGTERM first and SIGKILL after the timeout. The default timeout is 10 s. `-t 30` gives the keeper more time.
 - `docker compose ... down` removes the container. Use it only when you want a new container on the next start.
-- Check with `docker compose -f backend/keeper.compose.yml ps keeper`. The state must not be "running".
+- Check with `docker compose -f backend/keeper.compose.yml ps -a keeper`. The state must be "exited", not "running".
 
 ### 2. What the keeper does on SIGTERM
 
@@ -90,7 +90,7 @@ Use `stop`, not `down` and not a plain kill:
 
 ### 3. Check for a pending transaction
 
-Read the keeper account's nonce at two block tags. The address is in the keeper's first log line ("keeper account 0x...").
+Read the keeper account's nonce at two block tags. The address is in the log line that starts "keeper account 0x...".
 Set `KEEPER_ADDRESS` and `NODE` (the node address) in your shell. Never write the node address in a command or a file.
 
     cast nonce "$KEEPER_ADDRESS" --block latest --rpc-url "$NODE"
@@ -127,5 +127,5 @@ These need a signed transaction. They are not part of the container stop.
   for amount 0, signed by the borrower. It sets the allowance to 0 and turns that borrower's rule off. After it, `protect`
   reverts with `RuleOff` for that borrower. The borrower's Giver and Taker approvals stay, because other apps can use them.
 - Owner: `lowerSliceCap(reserveId, 0)` on the guard. Only the owner can call it, and it turns off one stock, so call it once
-  for each stock. After it, `protect` for that stock reverts with `StockOff`. A cap can only be lowered, never raised, so
+  for each stock. After it, `protect` for that stock reverts with `StockOff`. The guard checks in this order: rule on (`RuleOff`), health factor under the trigger (`HealthAboveTrigger`), the full cooldown, then the cap (`StockOff`). A caller sees `StockOff` only when the earlier checks pass. A cap can only be lowered, never raised, so
   this stop is permanent for that stock on this guard. To protect that stock again, deploy a new guard.
