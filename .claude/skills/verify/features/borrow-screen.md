@@ -2,7 +2,8 @@
 
 ## Sub-features
 
-- Entry at `/borrow`: a connect prompt and no form. A connected wallet goes to `/borrow/<its address>`.
+- Entry at `/borrow`: a plate with the heading, the 1.40 limit, the eight stocks, the costs (the rate shows after connecting), `Connect wallet` and a link `Check a loan without a wallet`; no form. A connected wallet goes to `/borrow/<its address>`.
+- Two tabs on `/borrow/<address>`: `Deposit and borrow` and `Withdraw`. Both share one withdraw lock: while a withdraw or a borrow is in flight or its result is unknown, the other button stays off. Not connected, the main button is `Connect wallet`. A wrong network shows a banner with `Switch network` above the panel. `Turn on the guard for this loan` links to the loan page.
 - Deposit a stock and borrow USDC in one button (`Deposit and borrow`; only `Borrow` when nothing is deposited). The writes are the stock approval, the supply, the collateral switch (Aave does not turn it on at a supply) and the borrow.
 - `Health factor after` from a simulation of the deposit and the borrow, read again right before the first write.
 - The 1.4 page limit: a borrow that would end under 1.4 is blocked with `This would take your health factor under 1.4. Borrow less or add stock.`

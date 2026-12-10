@@ -413,9 +413,11 @@ export function BorrowPanel({
                 </div>
               ))}
             </dl>
+            {view.rule.active ? null : (
             <Link className="t-guardlink" href={`/loan/${view.address}`}>
               Turn on the guard for this loan
             </Link>
+            )}
           </div>
         </div>
         )}

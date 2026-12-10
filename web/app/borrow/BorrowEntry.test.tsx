@@ -17,6 +17,15 @@ describe("the borrow entry", () => {
     expect(html).toContain("Tutela fee: 0.7% of each repay.");
     expect(html).toContain("Tip to whoever runs a protect: up to 3% of each repay.");
   });
+  it("lists the eight stocks the market has, from the same list as the region page", () => {
+    const list = html.slice(html.indexOf('aria-label="Stock tokens"'));
+    for (const sym of ["AAPLc", "AMZNc", "GOOGLc", "METAc", "MSFTc", "NVDAc", "TSLAc", "SPCXc"]) expect(list).toContain(sym);
+    expect([...list.slice(0, list.indexOf("</ul>")).matchAll(/<li/g)]).toHaveLength(8);
+  });
+  it("puts the costs in a column of their own, next to the text, where the width allows", () => {
+    expect(html).toContain("t-entry-costs");
+    expect(html).toContain("t-entry-main");
+  });
   it("has one Connect wallet button and a real link to check a loan without a wallet", () => {
     expect([...html.matchAll(/>Connect wallet</g)]).toHaveLength(1);
     expect(html).toMatch(/<a [^>]*href="\/health"[^>]*>Check a loan without a wallet<\/a>/);

@@ -19,7 +19,7 @@ vi.mock("@/lib/flows", () => ({
 
 const { BorrowPanel } = await import("./BorrowPanel");
 
-const view = { address: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65", chainId: 8453, holdings: [], healthFactor: null, hasLoan: false } as unknown as GuardView;
+const view = { address: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65", chainId: 8453, holdings: [], healthFactor: null, hasLoan: false, rule: { active: false } } as unknown as GuardView;
 const stocks = [{ reserveId: 5, symbol: "NVDAc", decimals: 8, underlying: "0x0000000000000000000000000000000000000005" }] as unknown as StockReserve[];
 
 describe("BorrowPanel and the health factor after read", () => {

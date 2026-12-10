@@ -17,6 +17,7 @@ h1{font-size:28px;font-weight:900;line-height:1.1;letter-spacing:-0.01em;margin:
 h2{font-size:22px;font-weight:900;line-height:1.15;margin:0 0 12px}
 p,li{font-size:16px;line-height:1.55}
 p{margin:0 0 12px}
+.after{margin-top:28px}
 a{color:var(--ink);text-decoration:underline}
 a:hover{color:var(--hover)}
 a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
@@ -56,6 +57,9 @@ const SPOKE = "0x17905Db0e4A3514467539956c084180616AE7B8D";
 const RESERVE_IDS: ReadonlyArray<readonly [string, number]> = [
   ["AAPLc", 0], ["AMZNc", 1], ["GOOGLc", 2], ["METAc", 3], ["MSFTc", 4], ["NVDAc", 5], ["TSLAc", 6], ["SPCXc", 8],
 ];
+
+/** The stocks of the market, in reserve order, for pages that list them. */
+export const STOCK_SYMBOLS: readonly string[] = RESERVE_IDS.map(([symbol]) => symbol);
 
 /**
  * The no-site guard-off steps: one call from the borrower's wallet that sets the guard's withdraw allowance to 0, after
@@ -145,7 +149,7 @@ export function termsPageHtml({ basescanUrl, limits }: TermsInput): string {
 <ul>
 ${lines.map((l) => `<li>${l}</li>`).join("\n")}
 </ul>
-<p><a href="${basescanUrl}">Basescan</a> shows the contracts on the chain.</p>
+<p class="after"><a href="${basescanUrl}">Basescan</a> shows the contracts on the chain.</p>
 <p><a href="/region">Back</a></p></article>`,
   );
 }

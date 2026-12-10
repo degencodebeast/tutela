@@ -20,7 +20,7 @@ vi.mock("@/lib/flows", () => ({
 const { BorrowPanel } = await import("./BorrowPanel");
 
 const address = "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65";
-const view = { address, holdings: [], healthFactor: null, hasLoan: false } as unknown as GuardView;
+const view = { address, holdings: [], healthFactor: null, hasLoan: false, rule: { active: false } } as unknown as GuardView;
 const stocks = [{ reserveId: 5, symbol: "NVDAc", decimals: 8, underlying: "0x0000000000000000000000000000000000000005" }] as unknown as StockReserve[];
 const props = { view, suffix: "0x" as const, stocks, costRows: [], limitsText: "", feePercent: "0" };
 
@@ -48,6 +48,11 @@ describe("the borrow screen layout", () => {
     conn.current = { wallet: {}, walletReady: true, conn: {}, onRightNetwork: true };
     const link = find(mount(BorrowPanel, props).tree(), (p) => p.href === `/loan/${address}`).props as { children: unknown };
     expect(link.children).toBe("Turn on the guard for this loan");
+  });
+  it("shows no link to turn the guard on when the guard is already on", () => {
+    conn.current = { wallet: {}, walletReady: true, conn: {}, onRightNetwork: true };
+    const on = { ...props, view: { ...view, rule: { active: true } } as unknown as GuardView };
+    expect(all(mount(BorrowPanel, on).tree(), (p) => p.href === `/loan/${address}`)).toHaveLength(0);
   });
   it("shows the wrong-network banner above the panel, with a switch button", () => {
     const onSwitch = vi.fn();
