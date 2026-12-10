@@ -46,6 +46,10 @@ type Settings struct {
 	ScanBudget time.Duration
 	// LogAlertAfter is how long a failing rule scan lasts before the alert, once a first scan was complete.
 	LogAlertAfter time.Duration
+	// RuleOffLooks and RuleOffAfter: a loan is dropped only after its rule read inactive in this many looks over this many seconds of
+	// block time (an active read resets it): one lagging answer right after a RuleSet must not lose the loan.
+	RuleOffLooks int
+	RuleOffAfter uint64
 	// DropAfter is the block time, in seconds, that no node may know a sent transaction before it counts as dropped.
 	DropAfter uint64
 	// Debug logs a line for each cycle that is skipped because its block was already handled.
@@ -78,7 +82,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		StuckAfter: 3, Backoff: 30, BackoffMax: 600, SettleWindow: 120, Recheck: 30,
 		CutPercents: []int64{75, 70, 80}, SearchBudget: 20 * time.Second, DownAfter: 3,
-		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: DefaultScanRange, ScanOverlap: DefaultScanOverlap, ScanEvery: 5 * time.Second, ScanBudget: DefaultScanBudget, LogAlertAfter: time.Minute, DropAfter: DefaultDropAfter,
+		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: DefaultScanRange, ScanOverlap: DefaultScanOverlap, ScanEvery: 5 * time.Second, ScanBudget: DefaultScanBudget, LogAlertAfter: time.Minute, DropAfter: DefaultDropAfter, RuleOffLooks: 2, RuleOffAfter: 10,
 		WaitBlocks: DefaultWaitBlocks, MaxBumps: 3, CycleTimeout: DefaultCycleTimeout,
 	}
 }
@@ -105,9 +109,13 @@ type Keeper struct {
 
 	scanned      uint64 // the last block the rule scan covered
 	lastScan     time.Time
-	scanDone     bool               // the scan has reached the log node's head once since the start: only then is the set of rules complete
-	seen         map[ruleKey]uint64 // the logs read in the overlap, with their block number (to forget them later)
-	scanFailing  bool               // the last scan failed: one log line and one alert for the episode
+	scanDone     bool                        // the scan has reached the log node's head once since the start: only then is the set of rules complete
+	seen         map[ruleKey]seenLog         // the logs read in the overlap (to forget them later)
+	revokedAt    map[common.Address]uint64   // the block of the last Revoked hint: an older RuleSet is not applied again
+	off          map[common.Address]*offRead // loans whose rule reads inactive: looks and first block time
+	scanning     bool                        // a scan was cut by the time budget and resumes where it stopped (no overlap)
+	behindSince  time.Time
+	scanFailing  bool // the last scan failed: one log line and one alert for the episode
 	scanErr      error
 	scanSince    time.Time
 	scanRetryAt  time.Time
@@ -156,7 +164,7 @@ func New(chain Chain, set Settings, alerts Alerter, heartbeat Heartbeater, logf 
 		logf = func(string, ...any) {}
 	}
 	return &Keeper{chain: chain, set: set, alerts: alerts, heartbeat: heartbeat, logf: logf, now: time.Now,
-		watched: map[common.Address]bool{}, seen: map[ruleKey]uint64{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
+		watched: map[common.Address]bool{}, seen: map[ruleKey]seenLog{}, revokedAt: map[common.Address]uint64{}, off: map[common.Address]*offRead{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
 }
 
 // Status reports the keeper's view of one loan.
@@ -312,6 +320,17 @@ func (k *Keeper) alert(ctx context.Context, a Alert) {
 }
 
 // ruleKey names one log by its block and index, so a log read again in the overlap is applied once.
+type seenLog struct {
+	block    uint64
+	borrower common.Address
+}
+
+// offRead counts the looks in which a loan's rule read inactive.
+type offRead struct {
+	looks int
+	since uint64
+}
+
 type ruleKey struct {
 	hash  common.Hash // the block hash: after a reorg another log can have the same block number and index
 	index uint
@@ -330,7 +349,7 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 	if k.scanFailing && k.now().Before(k.scanRetryAt) {
 		return k.scanErr
 	}
-	if k.scanDone && !k.scanFailing && k.set.ScanEvery > 0 && !k.lastScan.IsZero() && k.now().Sub(k.lastScan) < k.set.ScanEvery {
+	if k.scanDone && !k.scanFailing && !k.scanning && k.set.ScanEvery > 0 && !k.lastScan.IsZero() && k.now().Sub(k.lastScan) < k.set.ScanEvery {
 		return nil // scanned a moment ago
 	}
 	k.lastScan = k.now()
@@ -349,7 +368,7 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 	} else {
 		k.floorEpisode = false
 	}
-	if k.scanned > 0 && k.set.ScanOverlap > 0 { // read the last blocks again: a late log is found, an old one is applied once
+	if k.scanned > 0 && k.set.ScanOverlap > 0 && !k.scanning { // once per full scan, read the last blocks again: a late log is found, an old one is applied once
 		if from > floor+k.set.ScanOverlap {
 			from -= k.set.ScanOverlap
 		} else {
@@ -362,6 +381,7 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 	for from <= head.Number {
 		if !first && k.set.ScanBudget > 0 && k.now().Sub(started) >= k.set.ScanBudget {
 			k.logf("the rule scan read up to block %d of %d; the cycle goes on with %d known rule(s) and the scan goes on next cycle", k.scanned, head.Number, len(k.watched))
+			k.scanning = true
 			break
 		}
 		first = false
@@ -377,13 +397,15 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 				if _, again := k.seen[key]; again {
 					continue
 				}
-				k.seen[key] = e.Block
+				k.seen[key] = seenLog{e.Block, e.Borrower}
 			}
 			// A log is a hint. A RuleSet adds a loan to read; a Revoked removes nothing here: the cycle's ruleOf read on the main
 			// node says whether the rule is on, and handle drops a loan whose rule is off. A hinted Revoked never drops a loan whose
 			// rule the main node still says is active.
-			if !e.Revoked {
-				k.watched[e.Borrower] = true
+			if e.Revoked {
+				k.revokedAt[e.Borrower] = max(k.revokedAt[e.Borrower], e.Block)
+			} else if e.Block == 0 || e.Block >= k.revokedAt[e.Borrower] {
+				k.watched[e.Borrower] = true // a RuleSet older than a Revoked hint was replaced by it and is not applied again
 			}
 		}
 		if covered < from { // the node that answered has nothing at or above from: it is at its head
@@ -395,10 +417,23 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 		reached = from > head.Number
 	}
 	if reached {
+		k.scanning, k.behindSince = false, time.Time{}
+		if k.scanAlerted && !k.scanFailing {
+			k.scanAlerted = false
+			k.alert(ctx, Alert{Kind: AlertLogsUp, Text: "The keeper's rule scan is near the head again."})
+		}
 		if !k.scanDone {
 			k.logf("the first rule scan is complete up to block %d: %d rule(s) are active", k.scanned, len(k.watched))
 		}
 		k.scanDone = true
+	}
+	if !reached { // a scan far from the head for LogAlertAfter counts as failing: an alert, and no heartbeat
+		if k.behindSince.IsZero() {
+			k.behindSince = k.now()
+		} else if !k.scanAlerted && k.now().Sub(k.behindSince) >= k.set.LogAlertAfter {
+			k.scanAlerted = true
+			k.alert(ctx, Alert{Kind: AlertLogsDown, Text: fmt.Sprintf("The keeper's rule scan is not keeping up: it is at block %d of %d. This is not \"no rules\": new rules may not be seen. It protects the %d loan(s) it knows.", k.scanned, head.Number, len(k.watched))})
+		}
 	}
 	k.scanOK(ctx)
 	k.prune()
@@ -411,9 +446,14 @@ func (k *Keeper) prune() {
 	if k.scanned > k.set.ScanOverlap {
 		low = k.scanned - k.set.ScanOverlap
 	}
-	for key, block := range k.seen {
-		if block < low {
+	for key, sl := range k.seen {
+		if sl.block < low {
 			delete(k.seen, key)
+		}
+	}
+	for b, block := range k.revokedAt {
+		if block < low {
+			delete(k.revokedAt, b)
 		}
 	}
 }
@@ -487,12 +527,28 @@ func (k *Keeper) handle(ctx context.Context, head Head, lr LoanRead, par **Param
 		return nil, errors.New("the batched read failed for this loan")
 	}
 	if !lr.Active {
+		// One inactive answer can lag a node behind the RuleSet that made the loan: it is dropped only after RuleOffLooks looks over
+		// RuleOffAfter seconds of block time (an active read resets the count).
+		o := k.off[b]
+		if o == nil {
+			o = &offRead{since: head.Time}
+			k.off[b] = o
+		}
+		o.looks++
+		if o.looks < k.set.RuleOffLooks || head.Time-min(head.Time, o.since) < k.set.RuleOffAfter {
+			k.decide(b, outUnknown, "its rule reads off; looking again before it stops watching")
+			return nil, nil
+		}
 		k.logf("loan %s: its rule is off now; the keeper stops watching it", b.Hex())
 		delete(k.watched, b)
 		delete(k.state, b)
+		delete(k.off, b)
+		// Its logs stay in seen: a RuleSet that is read again in the overlap must not bring it back and start a drop loop. A later
+		// RuleSet is another log with another key and is applied.
 		k.decide(b, outRecovered, "its rule is off; no longer watched")
 		return nil, nil
 	}
+	delete(k.off, b)
 	if !lr.HasLoan {
 		k.decide(b, outRecovered, "no debt")
 		return nil, nil
