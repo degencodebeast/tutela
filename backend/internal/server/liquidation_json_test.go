@@ -27,7 +27,7 @@ func TestLoanRoute_liquidationCarriesItsFields_withDistinctValues(t *testing.T) 
 	l := &loan.Liquidation{
 		TxHash: common.HexToHash("0xdef"), BlockNumber: 888, Liquidator: common.HexToAddress("0xdd1"),
 		CollateralReserveID: 5, DebtReserveID: 7, StockSymbol: "NVDAc", StockDecimals: 8,
-		DebtRepaid: big.NewInt(807_230_000), CollateralSeized: big.NewInt(784_500_000),
+		DebtRepaid: big.NewInt(807_230_000), CollateralSeized: big.NewInt(784_500_000), RestoredPremiumRay: mustBig("1230000000000000000000000"),
 	}
 	code, body := get(t, server.New(deployedCfg(), liquidationReader{liquidation: l}), "/api/loan/0x00000000000000000000000000000000000b0b02")
 	if code != http.StatusOK {
@@ -42,6 +42,7 @@ func TestLoanRoute_liquidationCarriesItsFields_withDistinctValues(t *testing.T) 
 	want := map[string]any{
 		"txHash": l.TxHash.Hex(), "blockNumber": float64(888), "liquidator": l.Liquidator.Hex(), "stockSymbol": "NVDAc",
 		"stockDecimals": float64(8), "debtRepaid": "807230000", "collateralSeized": "784500000",
+		"restoredPremiumRay": "1230000000000000000000000",
 	}
 	for k, v := range want {
 		if out.Liquidation[k] != v {
@@ -59,4 +60,12 @@ func TestLoanRoute_noLiquidation_isNull(t *testing.T) {
 	if string(out["liquidation"]) != "null" {
 		t.Fatalf("liquidation = %s, want null", out["liquidation"])
 	}
+}
+
+func mustBig(s string) *big.Int {
+	v, ok := new(big.Int).SetString(s, 10)
+	if !ok {
+		panic("bad number " + s)
+	}
+	return v
 }

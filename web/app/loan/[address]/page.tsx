@@ -7,6 +7,7 @@ import { ReadingChain } from "../../ReadingChain";
 import { LimitsBlock } from "../../LimitsBlock";
 import { NotDeployed } from "../NotDeployed";
 import { GuardPanel } from "./GuardPanel";
+import { GuardUnreadable } from "./GuardUnreadable";
 import { LoanHeading } from "./LoanHeading";
 import { LiquidatedPanel } from "./LiquidatedPanel";
 import { HistoryReading, Receipts } from "./Receipts";
@@ -64,15 +65,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
       <KeepLast
         key="guard"
         failure={guard.kind === "error" ? guard.message : null}
-        empty={
-          <>
-            <ForkLabel />
-            <section className="t-panel t-msg" role="alert">
-              <p>{guard.kind === "error" ? guard.message : null}</p>
-            </section>
-            <ProtectLine view={result.view} />
-          </>
-        }
+        empty={<GuardUnreadable message={guard.kind === "error" ? guard.message : null} liquidated={placement === "afterHealth" ? liquidatedPanel : null} line={<ProtectLine view={result.view} />} />}
       >
         {guard.kind === "error" ? null : (
           <GuardPanel

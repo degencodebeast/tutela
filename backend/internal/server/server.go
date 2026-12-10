@@ -47,6 +47,8 @@ type liquidationJSON struct {
 	StockDecimals    int    `json:"stockDecimals"`
 	DebtRepaid       string `json:"debtRepaid"`
 	CollateralSeized string `json:"collateralSeized"`
+	// RestoredPremiumRay is the premium debt the call restored, in ray (1e27 per USDC unit). DebtRepaid does not include it.
+	RestoredPremiumRay string `json:"restoredPremiumRay"`
 }
 
 type receiptJSON struct {
@@ -156,7 +158,7 @@ func toResponse(cfg config.Config, borrower common.Address, v loan.View) loanRes
 	if l := v.Liquidation; l != nil {
 		resp.Liquidation = &liquidationJSON{
 			TxHash: l.TxHash.Hex(), BlockNumber: l.BlockNumber, Liquidator: l.Liquidator.Hex(), StockSymbol: l.StockSymbol,
-			StockDecimals: int(l.StockDecimals), DebtRepaid: l.DebtRepaid.String(), CollateralSeized: l.CollateralSeized.String(),
+			StockDecimals: int(l.StockDecimals), DebtRepaid: l.DebtRepaid.String(), CollateralSeized: l.CollateralSeized.String(), RestoredPremiumRay: l.RestoredPremiumRay.String(),
 		}
 	}
 	for _, rc := range v.Receipts {

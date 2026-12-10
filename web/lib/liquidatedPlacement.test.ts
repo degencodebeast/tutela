@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { liquidatedPlacement, type LoanView } from "./loanApi";
 
-const liquidation = { txHash: "0x1", blockNumber: 1, liquidator: "0x2", stockSymbol: "NVDAc", stockDecimals: 8, debtRepaid: 1n, collateralSeized: 2n };
+const liquidation = { txHash: "0x1", blockNumber: 1, liquidator: "0x2", stockSymbol: "NVDAc", stockDecimals: 8, debtRepaid: 1n, collateralSeized: 2n, restoredPremiumRay: null };
 const check = { kind: "wouldSucceed" as const };
 
 describe("liquidatedPlacement", () => {

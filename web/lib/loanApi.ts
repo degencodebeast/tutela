@@ -44,6 +44,8 @@ export type Liquidation = {
   stockDecimals: number;
   debtRepaid: bigint;
   collateralSeized: bigint;
+  /** The premium debt the call restored, in ray (1e27 per USDC unit); null from a server that does not send it. `debtRepaid` does not include it. */
+  restoredPremiumRay: bigint | null;
 };
 
 export type ProtectCheck = { kind: "wouldSucceed" } | { kind: "wouldRevert"; reason: string };
@@ -116,6 +118,7 @@ function parseLiquidation(v: unknown): Liquidation | null {
     stockDecimals: v.stockDecimals,
     debtRepaid: receiptUnits(v, "debtRepaid"),
     collateralSeized: receiptUnits(v, "collateralSeized"),
+    restoredPremiumRay: typeof v.restoredPremiumRay === "string" ? receiptUnits(v, "restoredPremiumRay") : null,
   };
 }
 

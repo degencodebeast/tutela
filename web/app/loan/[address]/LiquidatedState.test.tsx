@@ -24,7 +24,7 @@ async function html(node: ReactNode): Promise<string> {
 const FORK = "Replay on a copy of Base";
 const liquidation: Liquidation = {
   txHash: `0x${"cd".repeat(32)}`, blockNumber: 62300200, liquidator: "0x2222222222222222222222222222222222222222", stockSymbol: "NVDAc", stockDecimals: 8,
-  debtRepaid: 900_000_000n, collateralSeized: 520_000_000n,
+  debtRepaid: 900_000_000n, collateralSeized: 520_000_000n, restoredPremiumRay: 0n,
 };
 const bounds = { minTrigger: 112, maxTrigger: 139, minTargetGap: 8, maxTarget: 160 };
 const view = (over: Partial<GuardView>) =>
@@ -60,6 +60,10 @@ describe("the liquidated loan page", () => {
   it("keeps the setup form for a loan with debt", async () => {
     const out = await html(page(view({ hasLoan: true, healthFactor: "1.30", healthFactorWad: 1_300_000_000_000_000_000n })));
     expect(out).toContain("Set up the guard");
+  });
+  it("with no debt after a liquidation the plate says No debt, not Liquidated", async () => {
+    const out = await html(page(view({})));
+    expect(out).toMatch(/data-testid="guard-plate"[^>]*>(?:<[^>]*>)*No debt/);
   });
   it("shows no debt as a small plate, not as the large health number", async () => {
     const out = await html(page(view({})));

@@ -12,7 +12,7 @@ async function html(node: ReactNode): Promise<string> {
 
 const liquidation: Liquidation = {
   txHash: `0x${"ab".repeat(32)}`, blockNumber: 888, liquidator: "0x2222222222222222222222222222222222222222", stockSymbol: "NVDAc", stockDecimals: 8,
-  debtRepaid: 807_230_000n, collateralSeized: 784_500_000n,
+  debtRepaid: 807_230_000n, collateralSeized: 784_500_000n, restoredPremiumRay: 3_500_000n * 10n ** 27n,
 };
 
 describe("LiquidatedPanel", () => {
@@ -21,9 +21,24 @@ describe("LiquidatedPanel", () => {
     expect(out).toContain('data-testid="liquidated"');
     expect(out).toContain("Liquidated");
     expect(out).toContain(liquidation.txHash);
-    expect(out).toContain("807.23 USDC");
+    expect(out).toContain("810.73 USDC");
     expect(out).toContain("7.845 NVDAc");
     expect(out).not.toContain("Replay on a copy of Base");
+  });
+  it("adds the premium debt the call restored to the debt repaid, rounded up", async () => {
+    const out = await html(<LiquidatedPanel liquidation={{ ...liquidation, restoredPremiumRay: 3_500_000n * 10n ** 27n + 1n }} mode="fork" />);
+    expect(out).toContain("810.730001 USDC");
+  });
+  it("from a server that does not send the premium says so, never a total", async () => {
+    const out = await html(<LiquidatedPanel liquidation={{ ...liquidation, restoredPremiumRay: null }} mode="fork" />);
+    expect(out).toContain("at least");
+    expect(out).toContain("807.23 USDC");
+    expect(out).toContain("premium");
+  });
+  it("does not claim that this liquidation is why there is no debt now", async () => {
+    const out = await html(<LiquidatedPanel liquidation={liquidation} mode="fork" />);
+    expect(out).toContain("cannot tell whether this is why the loan has no debt now");
+    expect(await html(<LiquidatedPanel liquidation={liquidation} mode="fork" earlier />)).not.toContain("cannot tell");
   });
   it("links Basescan on the real chain", async () => {
     const out = await html(<LiquidatedPanel liquidation={liquidation} mode="mainnet" />);

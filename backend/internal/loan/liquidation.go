@@ -36,6 +36,8 @@ type Liquidation struct {
 	StockDecimals       uint8
 	DebtRepaid          *big.Int
 	CollateralSeized    *big.Int
+	// RestoredPremiumRay is the premium debt the call restored, in ray (1e27 per USDC unit): the third word of the premium delta. DebtRepaid does not include it.
+	RestoredPremiumRay *big.Int
 }
 
 // Liquidations lists the spoke's LiquidationCall events for the borrower, from the deploy block, in bounded block ranges
@@ -87,5 +89,6 @@ func decodeLiquidation(l types.Log) (Liquidation, error) {
 		StockSymbol:         ReserveSymbol(collateral),
 		DebtRepaid:          word(2),
 		CollateralSeized:    word(7),
+		RestoredPremiumRay:  word(6),
 	}, nil
 }

@@ -101,6 +101,9 @@ func TestLiquidations_foundWithDistinctFields(t *testing.T) {
 	if l.DebtRepaid.Int64() != 807_230_000 || l.CollateralSeized.Int64() != 784_500_000 {
 		t.Errorf("debt %s collateral %s, want 807230000 and 784500000", l.DebtRepaid, l.CollateralSeized)
 	}
+	if l.RestoredPremiumRay == nil || l.RestoredPremiumRay.Int64() != 7004 {
+		t.Errorf("restored premium %v, want 7004 (the event's third premium word)", l.RestoredPremiumRay)
+	}
 	if l.CollateralReserveID != 5 || l.DebtReserveID != 7 || l.StockSymbol == "" {
 		t.Errorf("reserves %d and %d, symbol %q", l.CollateralReserveID, l.DebtReserveID, l.StockSymbol)
 	}

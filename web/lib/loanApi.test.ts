@@ -30,7 +30,7 @@ describe("parseLoanView: a liquidation", () => {
   const base = { address: "0x1111111111111111111111111111111111111111", mode: "fork", receipts: [], protectCheck: { wouldSucceed: false, revertReason: "RuleOff()" } };
   const liquidation = {
     txHash: `0x${"ab".repeat(32)}`, blockNumber: 888, liquidator: "0x2222222222222222222222222222222222222222", stockSymbol: "NVDAc", stockDecimals: 8,
-    debtRepaid: "807230000", collateralSeized: "784500000",
+    debtRepaid: "807230000", collateralSeized: "784500000", restoredPremiumRay: "3500000"+"0".repeat(27),
   };
   it("is parsed with each field its own value, in every kind", () => {
     for (const answer of [
@@ -39,8 +39,12 @@ describe("parseLoanView: a liquidation", () => {
       { ...base, hasLoan: true, hasCollateral: false, healthFactor: "1.24" },
     ]) {
       const view = parseLoanView({ ...answer, liquidation });
-      expect(view.liquidation).toEqual({ ...liquidation, debtRepaid: 807230000n, collateralSeized: 784500000n });
+      expect(view.liquidation).toEqual({ ...liquidation, debtRepaid: 807230000n, collateralSeized: 784500000n, restoredPremiumRay: 3_500_000n * 10n ** 27n });
     }
+  });
+  it("from a server that does not send the premium keeps it as not known", () => {
+    const { restoredPremiumRay: _omit, ...older } = liquidation;
+    expect(parseLoanView({ ...base, hasLoan: true, healthFactor: "1.10", liquidation: older }).liquidation?.restoredPremiumRay).toBeNull();
   });
   it("a null or missing liquidation is null", () => {
     expect(parseLoanView({ ...base, hasLoan: true, healthFactor: "1.10", liquidation: null }).liquidation).toBeNull();
