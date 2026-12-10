@@ -56,8 +56,7 @@ func TestSend_anAnswerThatIsNotAClearRefusal_isUnconfirmed_withTheSignedHashAndN
 		{-32000, "already known"}, // the pool holds this exact transaction
 		{-32000, "request timed out"},
 		{-32005, "limit exceeded"},
-		{-32000, "rejected: nonce too low"},                  // not the node's own text at the start: not on the list
-		{-32000, "max fee per gas less than block base fee"}, // an execution error, not a pool check: proves nothing
+		{-32000, "rejected: nonce too low"}, // not the node's own text at the start: not on the list
 	} {
 		t.Run(answer.msg, func(t *testing.T) {
 			chain, n := stubChain(t)
@@ -84,7 +83,8 @@ func TestSend_aClearRefusal_isNotTracked(t *testing.T) {
 		{-32000, "replacement transaction underpriced"},
 		{-32000, "transaction gas price below minimum: gas tip cap 1, minimum needed 2"},
 		{-32000, "intrinsic gas too low: gas 1, minimum needed 21000"},
-		{-32000, "nonce too low: next nonce 8, tx nonce 7"}, // and no receipt for the hash
+		{-32000, "max fee per gas less than block base fee: maxFeePerGas: 1, baseFee: 2"}, // and the node does not hold the hash
+		{-32000, "nonce too low: next nonce 8, tx nonce 7"},                               // and no receipt for the hash
 	} {
 		t.Run(answer.msg, func(t *testing.T) {
 			chain, n := stubChain(t)
@@ -150,4 +150,42 @@ func TestBackup_anInternalErrorOnTheFirstNode_isNotSentAgainOnTheBackup(t *testi
 	if sent.Hash != decodeRaw(t, first.raw[0]).Hash() || sent.Nonce != stubGuardNonce {
 		t.Errorf("returned %s nonce %d, want the first node's transaction", sent.Hash, sent.Nonce)
 	}
+}
+
+// "max fee per gas less than block base fee" is a refusal only when the node does not hold the signed hash: a node that
+// answers it and still holds the transaction (or cannot say) gives an UnconfirmedSend, never a send at the next nonce.
+func TestSend_feeCapUnderTheBaseFee_butTheNodeHoldsTheHash_orCannotSay_isUnconfirmed(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		lookup func(n *stubNode) func([]json.RawMessage) any
+	}{
+		{"holds it", func(n *stubNode) func([]json.RawMessage) any {
+			return func([]json.RawMessage) any { return json.RawMessage(mustJSON(t, decodeRaw(t, n.raw[0]))) }
+		}},
+		{"cannot say", func(*stubNode) func([]json.RawMessage) any {
+			return func([]json.RawMessage) any { return rpcFail{-32603, "internal error"} }
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			chain, n := stubChain(t)
+			n.on("eth_sendRawTransaction", func([]json.RawMessage) any {
+				return rpcFail{-32000, "max fee per gas less than block base fee: maxFeePerGas: 1, baseFee: 2"}
+			})
+			n.on("eth_getTransactionByHash", c.lookup(n))
+			sent, err := chain.Send(context.Background(), addr(1), false, big.NewInt(1))
+			var u *UnconfirmedSend
+			if !errors.As(err, &u) || sent.Hash != decodeRaw(t, n.raw[0]).Hash() || sent.Nonce != stubGuardNonce {
+				t.Fatalf("sent %s nonce %d err %v, want an UnconfirmedSend with the signed hash", sent.Hash, sent.Nonce, err)
+			}
+		})
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
