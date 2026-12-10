@@ -433,10 +433,11 @@ export function GuardPanel({
 
   // ---- view ---------------------------------------------------------------------------------------------------
   const on = rule.active;
-  const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals), guardTrust(read, change), read.startedAt);
+  const trust = guardTrust(read, change);
+  const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals), trust, read.startedAt);
   // The loan lost its debt while the tab was open: the page cannot say why (a repay, or a liquidation), so it never says "Healthy".
   const debtGone = firstView.hasLoan && !view.hasLoan;
-  const plate: Plate = !gs.known ? { tone: "stopped", word: "Not current" } : debtGone ? { tone: "stopped", word: "No debt" } : plateFor(view, liquidated);
+  const plate: Plate = !gs.known ? { tone: "stopped", word: trust === "checking" ? "Checking" : "Not current" } : debtGone ? { tone: "stopped", word: "No debt" } : plateFor(view, liquidated);
   const { banner, word } = gs;
   const shownMessage = message ? flowMessage(message.kind, message.text, gs, rule.active) : null;
   const flow = step.kind === "flow" ? step : null;
@@ -489,7 +490,7 @@ export function GuardPanel({
                     type="button"
                     aria-pressed={gs.sw === "on"}
                     disabled={!walletReady || gs.onDisabled}
-                    aria-describedby={gs.onDisabled ? "guard-banner-text" : undefined}
+                    aria-describedby={gs.onDisabled && banner ? "guard-banner-text" : undefined}
                     onClick={() => onSwitchPress("on")}
                   >
                     On

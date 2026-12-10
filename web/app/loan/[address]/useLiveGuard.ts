@@ -5,7 +5,7 @@ import { startGuardLive, type GuardLive, type GuardRead } from "@/lib/guardLive"
 import { parseGuardView, type GuardView } from "@/lib/guardView";
 
 /** One read of the guard through the page server. Throws when the guard could not be read. */
-async function loadGuard(address: string): Promise<GuardView> {
+export async function loadGuard(address: string): Promise<GuardView> {
   const res = await fetch(`/api/guard/${address}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`the guard could not be read (status ${res.status})`);
   const view = parseGuardView(await res.json());
@@ -14,23 +14,32 @@ async function loadGuard(address: string): Promise<GuardView> {
 }
 
 /**
- * The guard's state of an open loan tab: the read the page came with, then a new one about every minute while the tab is visible. A read
- * changes only what the page shows; it never reloads the page, so forms and wallet steps stay. `readAt` is when the page server read `first`.
+ * The guard's state of an open loan tab. The page comes with a read (`first`, read by the page server at `readAt`), but the browser may have
+ * kept that page, so this reads the guard itself at once, and then about every minute while the tab is visible. A read changes only what
+ * the page shows; it never reloads the page, so forms and wallet steps stay.
  */
-export function useLiveGuard(first: GuardView, readAt?: number): { read: GuardRead; readSoon: () => void } {
-  const [read, setRead] = useState<GuardRead>(() => ({ kind: "now", view: first, startedAt: readAt ?? Date.now() }));
+export function useLiveGuard(first: GuardView, readAt?: number): { read: GuardRead; readSoon: () => void; readNow: () => Promise<GuardView | null> } {
+  const [read, setRead] = useState<GuardRead>(() => ({ kind: "checking", view: first, startedAt: readAt ?? Date.now() }));
   const live = useRef<GuardLive | null>(null);
   useEffect(() => {
-    const guard = startGuardLive({ read, visible: document.visibilityState !== "hidden", load: () => loadGuard(first.address), onRead: setRead });
+    const visible = () => document.visibilityState !== "hidden";
+    const guard = startGuardLive({ read, visible: visible(), load: () => loadGuard(first.address), onRead: setRead });
     live.current = guard;
-    const onVisibility = () => guard.setVisible(document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", onVisibility);
+    // Any of these may be the first sign that the tab, the computer or the connection is back.
+    const onSign = () => guard.setVisible(visible());
+    document.addEventListener("visibilitychange", onSign);
+    for (const sign of ["focus", "pageshow", "online"]) window.addEventListener(sign, onSign);
     return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("visibilitychange", onSign);
+      for (const sign of ["focus", "pageshow", "online"]) window.removeEventListener(sign, onSign);
       guard.stop();
     };
     // The reader keeps its own state: it starts once for the loan of this page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first.address]);
-  return { read, readSoon: useCallback(() => live.current?.readSoon(), []) };
+  return {
+    read,
+    readSoon: useCallback(() => live.current?.readSoon(), []),
+    readNow: useCallback(() => live.current?.readNow() ?? Promise.resolve(null), []),
+  };
 }

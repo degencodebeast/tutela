@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { GuardView } from "@/lib/guardView";
 import type { Liquidation } from "@/lib/loanApi";
 
+// These tests draw the page on the server, where no read runs: the state is given as one that this page read just now.
+vi.mock("./useLiveGuard", () => ({ useLiveGuard: (view: object) => ({ read: { kind: "now", view, startedAt: Date.now() }, readSoon: () => {}, readNow: async () => null }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("../../WalletConnection", () => ({ useWalletConnection: () => ({ wallet: null, walletReady: false }), WalletBar: () => null }));
 

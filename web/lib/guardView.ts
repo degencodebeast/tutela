@@ -450,8 +450,9 @@ export type GuardState = {
   showPlan: boolean;
 };
 
-/** The banner while the guard's state is not known. `readAt` is when the last good read started (milliseconds). */
-function unknownBanner(trust: Exclude<GuardTrust, "now">, readAt: number): Banner {
+/** The banner while the guard's state is not known. None for the moment in which a page that just opened makes its first read. `readAt` is when the last good read started (milliseconds). */
+function unknownBanner(trust: Exclude<GuardTrust, "now">, readAt: number): Banner | null {
+  if (trust === "checking") return null;
   const text =
     trust === "beforeChange"
       ? "The guard's state is not known yet: the last read is from before your transaction. This page is reading it again."
@@ -465,7 +466,7 @@ export function guardState(v: GuardView, oneProtectUnits: bigint | null = null, 
       known: false,
       canAct: false,
       sw: "neither",
-      word: "Guard state not known",
+      word: trust === "checking" ? "Checking the guard" : "Guard state not known",
       banner: unknownBanner(trust, readAt),
       on: { kind: "none" },
       off: { kind: "turnOff", restart: false },

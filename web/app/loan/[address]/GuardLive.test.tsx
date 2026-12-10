@@ -41,6 +41,8 @@ const OFF = { rule: { active: false, trigger: "0.00", target: "0.00", stockReser
 let answer: Record<string, unknown> | "fail" | "hang";
 let visibility = "visible";
 let onVisibility: () => void = () => {};
+/** What the page does when the browser says focus, pageshow or online. */
+const signs: Record<string, () => void> = {};
 const reads = () => vi.mocked(fetch).mock.calls.length;
 
 beforeEach(() => {
@@ -59,6 +61,7 @@ beforeEach(() => {
     removeEventListener: () => (onVisibility = () => {}),
     getElementById: () => null,
   });
+  vi.stubGlobal("window", { addEventListener: (e: string, f: () => void) => (signs[e] = f), removeEventListener: (e: string) => delete signs[e] });
   vi.stubGlobal("fetch", vi.fn((url: string) => {
     expect(url).toBe(`/api/guard/${body().address}`);
     if (answer === "hang") return new Promise(() => {});
@@ -71,7 +74,18 @@ afterEach(() => {
 });
 
 type Panel = ReturnType<typeof mount>;
-const open = (first = body(), more: object = {}): Panel => mount(GuardPanel, { ...more, view: parseGuardView(first), readAt: T0, suffix: "0x", limitsText: "", feePercent: "0.1" });
+/** A page that the browser shows before it read the guard itself. */
+const arrive = (first = body(), more: object = {}): Panel => mount(GuardPanel, { ...more, view: parseGuardView(first), readAt: T0, suffix: "0x", limitsText: "", feePercent: "0.1" });
+/** An open page whose own first read says the same as the page that it came with. */
+async function open(first = body(), more: object = {}): Promise<Panel> {
+  const now = answer;
+  answer = first;
+  const p = arrive(first, more);
+  await pass(p, 0);
+  answer = now;
+  vi.mocked(fetch).mockClear();
+  return p;
+}
 /** Lets `ms` pass, then everything that is already answered arrive. */
 async function pass(p: Panel, ms: number) {
   await vi.advanceTimersByTimeAsync(ms);
@@ -103,9 +117,56 @@ async function turnOff(p: Panel) {
   await pass(p, 0);
 }
 
+describe("a claim needs a read by this page", () => {
+  it("a page that the browser kept never says Guard on before it read the guard itself", async () => {
+    answer = "hang";
+    const p = arrive();
+    for (const ms of [0, 5_000, 30_000]) {
+      await pass(p, ms);
+      expect(reads()).toBe(1);
+      expect(testId(p, "guard-word")).toBe("Checking the guard");
+      expect(testId(p, "guard-plate")).toBe("Checking");
+      expect(pressed(p, "On")).toBe(false);
+      expect(pressed(p, "Off")).toBe(false);
+    }
+    await pass(p, 10_000);
+    expect(testId(p, "guard-word")).toBe("Guard state not known");
+  });
+  it("an off rule is not claimed either", async () => {
+    answer = "hang";
+    expect(testId(arrive(body(OFF)), "guard-word")).toBe("Checking the guard");
+  });
+  it("the first read of this page decides, at once", async () => {
+    answer = body(OFF);
+    const p = arrive();
+    await pass(p, 0);
+    expect(testId(p, "guard-word")).toBe("Guard off");
+  });
+  it("eight hours pass with no event: any drawing of the page, and at most 5 s without one, ends the claim", async () => {
+    const p = await open();
+    answer = "hang";
+    vi.setSystemTime(T0 + 8 * 3_600_000);
+    p.render();
+    expect(testId(p, "guard-word")).toBe("Guard state not known");
+    const q = await open();
+    vi.setSystemTime(T0 + 16 * 3_600_000);
+    await pass(q, 5_000);
+    expect(testId(q, "guard-word")).toBe("Guard state not known");
+  });
+  it.each(["focus", "pageshow", "online"])("the browser's %s reads the guard at once", async (sign) => {
+    const p = await open();
+    await pass(p, 10_000);
+    signs[sign]!();
+    expect(reads()).toBe(1);
+    signs[sign]!();
+    await pass(p, 1_000);
+    expect(reads()).toBe(1);
+  });
+});
+
 describe("an open loan tab", () => {
   it("shows what changed on the chain without a reload, and never reloads the page itself", async () => {
-    const p = open();
+    const p = await open();
     expect(testId(p, "guard-word")).toBe("Guard on");
     answer = body({ status: { kind: "approvalsRemoved" }, approvals: { giver: false, taker: true } });
     await pass(p, 61_000);
@@ -113,7 +174,7 @@ describe("an open loan tab", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
   it("never keeps Guard on when the guard cannot be read again, and comes back when it can", async () => {
-    const p = open();
+    const p = await open();
     answer = "fail";
     await pass(p, 61_000);
     expect(testId(p, "guard-word")).toBe("Guard state not known");
@@ -127,7 +188,7 @@ describe("an open loan tab", () => {
     expect(testId(p, "guard-banner")).toBeNull();
   });
   it("reads nothing while hidden and reads at once when it returns", async () => {
-    const p = open();
+    const p = await open();
     visibility = "hidden";
     onVisibility();
     await pass(p, 3_600_000);
@@ -140,7 +201,7 @@ describe("an open loan tab", () => {
     expect(testId(p, "guard-word")).toBe("Guard state not known");
   });
   it("a read never resets a form that is being filled in, nor hides an open wallet step", async () => {
-    const p = open();
+    const p = await open();
     button(p, "Change rule").onClick();
     await p.settle();
     const form = () => find(p.tree(), (x) => x.onRuleDraft !== undefined).props as unknown as { onRuleDraft: (d: object) => void; ruleDraft: object; flow: { phase: string } };
@@ -152,7 +213,7 @@ describe("an open loan tab", () => {
     expect(form()).toMatchObject({ ruleDraft: { trigger: 121, target: 140 }, flow: { phase: "form" } });
   });
   it("a loan that lost its debt while the tab was open is never shown as healthy", async () => {
-    const p = open();
+    const p = await open();
     answer = body({ hasLoan: false, healthFactor: null, healthFactorWad: null, debtUnits: "0" });
     await pass(p, 61_000);
     expect(testId(p, "guard-plate")).toBe("No debt");
@@ -162,7 +223,7 @@ describe("an open loan tab", () => {
 
 describe("after a turn-off", () => {
   it.each(["hang", "fail"] as const)("when the next read is late or fails (%s), Guard on never shows", async (a) => {
-    const p = open();
+    const p = await open();
     answer = a;
     await turnOff(p);
     expect(sendRevoke).toHaveBeenCalledTimes(1);
@@ -173,7 +234,7 @@ describe("after a turn-off", () => {
     }
   });
   it("a first read from a node that is behind does not bring Guard on back", async () => {
-    const p = open();
+    const p = await open();
     await turnOff(p);
     await pass(p, 10_000);
     expect(reads()).toBeGreaterThan(1);
@@ -184,7 +245,7 @@ describe("after a turn-off", () => {
     expect(testId(p, "guard-message")).toBe("The guard is off.");
   });
   it("the cancel button does not say Keep guard on while the state is not known", async () => {
-    const p = open();
+    const p = await open();
     answer = "fail";
     await pass(p, 61_000);
     button(p, "Turn guard off").onClick();
@@ -207,7 +268,7 @@ describe("a transaction that was sent but whose result is not known", () => {
 
   it("turn-off: not a failure, no Keep guard on, the transaction stays on the screen, and the guard is read until it is known", async () => {
     sendRevoke.mockRejectedValue(unknown());
-    const p = open();
+    const p = await open();
     await turnOff(p);
     expect(notice(p)).toMatchObject({ sent: { hash: HASH }, what: "The turn-off was sent." });
     expect(testId(p, "guard-word")).toBe("Guard state not known");
@@ -224,7 +285,7 @@ describe("a transaction that was sent but whose result is not known", () => {
   });
   it("turn-off: pressing Turn guard off again never offers Keep guard on", async () => {
     sendRevoke.mockRejectedValue(unknown());
-    const p = open();
+    const p = await open();
     await turnOff(p);
     await pass(p, 90_000); // a later read still shows the guard on
     expect(testId(p, "guard-word")).toBe("Guard on");
@@ -235,7 +296,7 @@ describe("a transaction that was sent but whose result is not known", () => {
   });
   it("turn-off: the receipt says that it went through", async () => {
     sendRevoke.mockRejectedValue(unknown());
-    const p = open();
+    const p = await open();
     await turnOff(p);
     notice(p).onKnown("success");
     await p.settle();
@@ -244,7 +305,7 @@ describe("a transaction that was sent but whose result is not known", () => {
   });
   it("turn-off: the receipt says that it failed, and the next read is believed again", async () => {
     sendRevoke.mockRejectedValue(unknown());
-    const p = open();
+    const p = await open();
     await turnOff(p);
     notice(p).onKnown("failed");
     await pass(p, 6_000);
@@ -254,7 +315,7 @@ describe("a transaction that was sent but whose result is not known", () => {
   });
   it("a result that arrives later never closes a step that the user opened since", async () => {
     sendRevoke.mockRejectedValue(unknown());
-    const p = open();
+    const p = await open();
     await turnOff(p);
     button(p, "Change rule").onClick();
     await p.settle();
@@ -266,7 +327,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     const off = body({ ...OFF, rule: { ...OFF.rule, trigger: "1.15", target: "1.25" } });
     answer = off;
     sendSetup.mockRejectedValue(unknown());
-    const p = open(off);
+    const p = await open(off);
     const start = find(p.tree(), (x) => x.onStart !== undefined).props as unknown as { onStart: () => Promise<void> };
     await start.onStart();
     await p.settle();
@@ -284,7 +345,7 @@ describe("a transaction that was sent but whose result is not known", () => {
   });
   it("after a failed turn-off the cancel button does not say Keep guard on", async () => {
     sendRevoke.mockRejectedValue(new Error("the wallet broke"));
-    const p = open();
+    const p = await open();
     await turnOff(p);
     expect(flowPanel(p).flow.phase).toBe("failed");
     expect(flowPanel(p).canAct).toBe(false);
@@ -295,8 +356,8 @@ describe("what protect would do now is never shown beside a guard that cannot ac
   const plan = { protectPreview: { repay: "100000000", slice: "60000000", restToWallet: true } };
   const broken = { status: { kind: "approvalsRemoved" }, approvals: { giver: false, taker: true } };
   it("the frozen stock line", async () => {
-    expect(testId(open(body(plan)), "rest-to-wallet")).toContain("Protect still repays");
-    const p = open(body({ ...plan, ...broken }));
+    expect(testId(await open(body(plan)), "rest-to-wallet")).toContain("Protect still repays");
+    const p = await open(body({ ...plan, ...broken }));
     expect(testId(p, "guard-word")).toBe("Guard cannot act");
     expect(testId(p, "rest-to-wallet")).toBeNull();
     expect(text(p.tree())).not.toContain("Protect still repays");
@@ -306,7 +367,7 @@ describe("what protect would do now is never shown beside a guard that cannot ac
       paused: false, asOf: "2026-11-26T17:00:00Z", pauseStart: "2026-11-27T01:00:00Z", pauseEnd: "2026-11-30T01:00:00Z",
       healthFactorNow: "1.30", healthFactorAtEstimate: null, stress: { percent: "20", window: "w", healthFactorStressed: "1.04" },
     };
-    const p = open(body(), { warning });
+    const p = await open(body(), { warning });
     (find(p.tree(), (x) => typeof x.onRaise === "function").props as unknown as { onRaise: (t: number, g: number) => void }).onRaise(135, 145);
     await p.settle();
     answer = body({ ...plan, ...over, rule: { active: true, trigger: "1.35", target: "1.45", stockReserveId: 5, stockSymbol: "NVDAc" } });
@@ -317,11 +378,11 @@ describe("what protect would do now is never shown beside a guard that cannot ac
   });
   it.each([["runs", true], ["refuses", false]] as const)("the page server's protect check (%s)", async (_, runs) => {
     const protect = { line: "Protect line", runs };
-    expect(text(open(body(), { protect }).tree())).toContain("Protect line");
+    expect(text((await open(body(), { protect })).tree())).toContain("Protect line");
     // A refusal fits a guard that cannot act; "would run" does not.
-    expect(text(open(body(broken), { protect }).tree()).includes("Protect line")).toBe(!runs);
+    expect(text((await open(body(broken), { protect })).tree()).includes("Protect line")).toBe(!runs);
     // The state changed after the page server asked: its answer is old.
-    const p = open(body(), { protect });
+    const p = await open(body(), { protect });
     answer = body(OFF);
     await pass(p, 61_000);
     expect(text(p.tree())).not.toContain("Protect line");

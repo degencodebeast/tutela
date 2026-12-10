@@ -13,54 +13,74 @@ const MIN_GAP_MS = 5_000;
 const OLD_AFTER_MS = 120_000;
 /** Longer than the page server's own longest limit (30 s on a local copy of Base). */
 const READ_TIMEOUT_MS = 40_000;
-/** How far the page server's clock may be ahead of this computer's. */
+/** The age of the last read is looked at again this often: timers stop while a computer sleeps, and no event says that it woke up. */
+const LOOK_AT_CLOCK_MS = 5_000;
+/** How far a read's start may be ahead of this computer's clock. */
 const CLOCK_AHEAD_MS = 5_000;
 /** A read that started this long after a transaction cannot come from a node that is still behind it. */
 const SETTLED_MS = 60_000;
 
-/** The last good read of the guard. "old": a later read failed or did not answer, or too much time passed, so it may not be true now. */
-export type GuardRead = { kind: "now" | "old"; view: GuardView; startedAt: number };
+/**
+ * The last good read of the guard. "checking": it came with the page (the browser may have kept it), and this page has not read the guard
+ * itself yet. "old": a later read failed or did not answer, or too much time passed. Only "now" may be shown as the guard's state.
+ */
+export type GuardRead = { kind: "checking" | "now" | "old"; view: GuardView; startedAt: number };
 
 /** A sent transaction that turns the guard on or off: what a read must show to prove it, and when the page learned of it. */
 export type GuardChange = { wantsActive: boolean; at: number };
 
-/** Whether the last read may be shown as the guard's state: now, too old, or from before a transaction. */
-export type GuardTrust = "now" | "old" | "beforeChange";
+/** Whether the last read may be shown as the guard's state: now, not checked yet, too old, or from before a transaction. */
+export type GuardTrust = GuardRead["kind"] | "beforeChange";
 
+/** The age of a read by the clock on the wall, from its start: a read that was on its way while the computer slept is old when it arrives. */
+function tooOld(startedAt: number): boolean {
+  const age = Date.now() - startedAt;
+  return age > OLD_AFTER_MS || age < -CLOCK_AHEAD_MS;
+}
+
+/** Asked at every render, so it looks at the clock itself: "now" ends without any event. */
 export function guardTrust(read: GuardRead, change: GuardChange | null): GuardTrust {
   if (change !== null && read.view.rule.active !== change.wantsActive && read.startedAt < change.at + SETTLED_MS) return "beforeChange";
-  return read.kind;
+  return read.kind === "now" && tooOld(read.startedAt) ? "old" : read.kind;
 }
 
 export type GuardLive = {
+  /** The tab was shown, hidden, or may have woken up: a visible tab reads again unless it just did. */
   setVisible: (visible: boolean) => void;
   /** Reads at once, then often for two minutes: a transaction was sent. */
   readSoon: () => void;
+  /** A read that starts after this call, or null when it failed. */
+  readNow: () => Promise<GuardView | null>;
   stop: () => void;
 };
 
-/** Keeps the read of the guard fresh while the tab is visible. One read runs at a time; `onRead` hears of every change. */
+/** Reads the guard at once and keeps the read fresh while the tab is visible. One read runs at a time; `onRead` hears of every change. */
 export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () => Promise<GuardView>; onRead: (read: GuardRead) => void }): GuardLive {
   let read = o.read;
   let visible = o.visible;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let lastStart = read.startedAt;
+  let lastStart = -Infinity;
   let running = false;
   let again = false;
   let soonLeft = 0;
   let lastFailed = false;
+  // The callers of readNow. Those in `asked` wait for the next read to start, those in `served` for the running one to end.
+  let asked: Array<(view: GuardView | null) => void> = [];
+  let served: Array<(view: GuardView | null) => void> = [];
 
   const show = (next: GuardRead) => {
     read = next;
     o.onRead(next);
   };
   const markOld = () => {
-    if (read.kind === "now") show({ ...read, kind: "old" });
+    if (read.kind !== "old") show({ ...read, kind: "old" });
   };
-  const markOldByAge = () => {
-    const age = Date.now() - read.startedAt;
-    if (age > OLD_AFTER_MS || age < -CLOCK_AHEAD_MS) markOld();
+  const lookAtClock = () => {
+    if (read.kind === "now" && tooOld(read.startedAt)) markOld();
+  };
+  const answer = (view: GuardView | null) => {
+    for (const resolve of served.splice(0)) resolve(view);
   };
   const schedule = () => {
     clearTimeout(timer);
@@ -71,12 +91,14 @@ export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () 
   async function run() {
     clearTimeout(timer);
     if (stopped) return;
-    markOldByAge();
+    lookAtClock();
     if (running) {
       again = true;
       return;
     }
     running = true;
+    served = asked;
+    asked = [];
     const startedAt = Date.now();
     lastStart = startedAt;
     if (soonLeft > 0) soonLeft -= 1;
@@ -85,14 +107,18 @@ export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () 
     try {
       const view = await Promise.race([o.load(), tooLong]);
       lastFailed = false;
-      if (!stopped) show({ kind: "now", view, startedAt });
+      const late = tooOld(startedAt);
+      if (late) again = true;
+      if (!stopped) show({ kind: late ? "old" : "now", view, startedAt });
+      answer(late || stopped ? null : view);
     } catch {
       lastFailed = true;
       if (!stopped) markOld();
+      answer(null);
     }
     clearTimeout(timeout);
     running = false;
-    if (again && visible) {
+    if (again && (visible || asked.length > 0)) {
       again = false;
       void run();
     } else {
@@ -100,15 +126,14 @@ export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () 
     }
   }
 
-  markOldByAge();
-  if (read.kind === "old" && visible) void run();
-  else schedule();
+  const clock = setInterval(lookAtClock, LOOK_AT_CLOCK_MS);
+  if (visible) void run();
 
   return {
     setVisible(next) {
       visible = next;
       if (!visible) return clearTimeout(timer);
-      markOldByAge();
+      lookAtClock();
       if (Date.now() - lastStart >= MIN_GAP_MS) void run();
       else schedule();
     },
@@ -116,9 +141,19 @@ export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () 
       soonLeft = READ_SOON_TIMES;
       void run();
     },
+    readNow() {
+      if (stopped) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        asked.push(resolve);
+        void run();
+      });
+    },
     stop() {
       stopped = true;
       clearTimeout(timer);
+      clearInterval(clock);
+      served.push(...asked.splice(0));
+      answer(null);
     },
   };
 }
