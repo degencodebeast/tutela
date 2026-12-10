@@ -42,6 +42,8 @@ describe("the Verify page", () => {
     const out = await page();
     const at = out.indexOf('aria-labelledby="v3"');
     const sec = out.slice(at, out.indexOf("</section>", at));
+    expect(sec).toContain("The same two price falls of 15%, on two copies of the same loan.");
+    expect(sec).not.toContain("same price fall");
     expect(sec).toContain("Without the guard");
     expect(sec).toContain("0.93");
     expect(sec).toContain("Liquidated");
@@ -53,6 +55,17 @@ describe("the Verify page", () => {
     expect(sec).toContain("Health factor is how far a loan is from liquidation. Below 1.00, it can be liquidated.");
     expect(sec).not.toContain("<button");
   });
+  it("describes the recording as one fall of 15%, not the same fall as the comparison", async () => {
+    const out = await page();
+    expect(out).toContain("The test run is a recording of one price fall of 15% on a copy of Base, with the guard on. Step through our recorded test.");
+    expect(out).not.toContain("that same price fall");
+  });
+  it("opens the replay at the receipt step when asked, so the landing link works", async () => {
+    const out = await html(<JudgeContent view={verifyView(guardLimits())} drill={drillView({})} technicalHref={null} startAtReceipt />);
+    expect(out).toContain("Step 5 of 5");
+    expect(out).toContain("Health factor after");
+    expect(out).not.toMatch(/<button[^>]*aria-expanded="false"/);
+  });
   it("gives the test run a button that is a real control, and the landing anchor", async () => {
     const out = await page();
     expect(out).toContain('id="drill"');
@@ -61,7 +74,8 @@ describe("the Verify page", () => {
   });
   it("says the mainnet protect has not happened yet, in plain words, with no transaction link", async () => {
     const out = await page();
-    expect(out).toContain("not yet");
+    expect(out).toContain("Mainnet protect: not yet. None is recorded in this repository.");
+    expect(out).not.toContain("no protect has run");
     expect(out).not.toContain("basescan.org/tx/");
   });
   it("states the owner powers and each known limit from the shared data", async () => {
@@ -96,6 +110,13 @@ describe("the Verify page styles", () => {
     expect(rule(".tv-plate")).toContain("border-radius: 22px");
     expect(rule(".tv-rows")).toContain("border-radius: 18px");
     expect(rule(".tv-rows")).toContain("box-shadow: 0 6px 0 var(--shadow)");
+  });
+  it("lets every grid column shrink, so a long unbroken hash in the replay can never widen the page", () => {
+    for (const sel of [".tv-ver", ".tv-sec", ".tv-steps2"]) expect(rule(sel), sel).toMatch(/grid-template-columns: minmax\(0, 1fr\)/);
+    expect(rule(".tv-steps2 .tv-tag")).toContain("white-space: normal");
+    expect(rule(".tv-small")).toContain("overflow-wrap: anywhere");
+    expect(rule(".tv-dl dd")).toContain("overflow-wrap: anywhere");
+    expect(rule(".tv-stepline")).toContain("overflow-wrap: anywhere");
   });
   it("stacks the two cases and the two owner columns below 720 px", () => {
     const small = css.slice(css.indexOf("@media (max-width: 719.98px)"));

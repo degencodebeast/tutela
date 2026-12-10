@@ -1,11 +1,11 @@
 /* The Verify page (design export v5, screen verify). Colors come from the tokens in design.css; the key colors below are the same literals the loan page and the start page use. */
 .t-judge { --blue: #0000FF; }
-.tv-ver { display: grid; gap: 72px; overflow-wrap: break-word; }
-.tv-sec { display: grid; gap: 20px; }
+.tv-ver { display: grid; grid-template-columns: minmax(0, 1fr); gap: 72px; overflow-wrap: break-word; }
+.tv-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .tv-h1 { margin: 0; font-size: var(--h1); font-weight: 900; letter-spacing: -0.01em; line-height: 1.1; }
 .tv-h2 { margin: 0; font-size: var(--h3); font-weight: 900; line-height: 1.15; }
 .tv-p { margin: 0; font-size: 17px; line-height: 1.55; max-width: 62ch; }
-.tv-small { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink2); }
+.tv-small { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink2); overflow-wrap: anywhere; }
 .tv-small a { overflow-wrap: anywhere; }
 .tv-plate { position: relative; background: var(--panel); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); padding: var(--ppad); }
 .tv-screw { position: absolute; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--edge); background: var(--well); }
@@ -43,11 +43,13 @@
 .tutela .tv-btn1:hover { color: #FFFFFF; }
 .tv-btn2 { display: inline-grid; place-items: center; height: 46px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font: inherit; font-size: 15px; font-weight: 700; text-decoration: none; box-shadow: 0 4px 0 var(--shadow); cursor: pointer; white-space: nowrap; }
 .tv-btn2:disabled { background: transparent; color: var(--ink2); border: 2px dashed var(--ink2); box-shadow: none; cursor: not-allowed; }
+/* The recording's label is long: inside the replay it wraps between words instead of running past the plate. */
+.tv-steps2 .tv-tag { white-space: normal; justify-self: start; }
 .tv-btns { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.tv-steps2 { display: grid; gap: 12px; }
-.tv-stepline { margin: 0; font-size: 18px; }
+.tv-steps2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.tv-stepline { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 .tv-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 16px; }
-.tv-dl dd { margin: 0; }
+.tv-dl dd { margin: 0; overflow-wrap: anywhere; }
 .tv-dl > div { display: contents; }
 
 /* The owner */

@@ -13,7 +13,7 @@ async function html(node: ReactNode): Promise<string> {
 describe("DrillReplay", () => {
   it("starts closed: the plate, the sentence and the button, with no step yet", async () => {
     const out = await html(<DrillReplay view={drillView({})} />);
-    expect(out).toContain("The test run is a recording of that same price fall on a copy of Base, with the guard on. Step through our recorded test.");
+    expect(out).toContain("The test run is a recording of one price fall of 15% on a copy of Base, with the guard on. Step through our recorded test.");
     expect(out).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Replay the test run<\/button>/);
     expect(out).not.toContain("Step 1 of 5");
     expect(out).not.toContain("Next step");
@@ -28,7 +28,7 @@ describe("DrillReplay", () => {
   });
   it("says not yet for the mainnet protect, and links no transaction", async () => {
     const out = await html(<DrillReplay view={drillView({})} />);
-    expect(out).toContain("Mainnet protect: not yet.");
+    expect(out).toContain("Mainnet protect: not yet. None is recorded in this repository.");
     expect(out).not.toContain("basescan.org");
   });
   it("links the mainnet protect once it exists, labelled builder test", async () => {

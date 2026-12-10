@@ -36,7 +36,7 @@ export function DrillReplay({ view, initiallyOpen = false, startAtReceipt = fals
       </h2>
       <div className="tv-plate tv-drill">
         <Screws />
-        <p className="tv-p">The test run is a recording of that same price fall on a copy of Base, with the guard on. Step through our recorded test.</p>
+        <p className="tv-p">The test run is a recording of one price fall of 15% on a copy of Base, with the guard on. Step through our recorded test.</p>
         {open ? null : (
           <button type="button" className="tv-btn1" aria-expanded="false" aria-controls="drill-steps" onClick={() => setOpen(true)}>
             Replay the test run
@@ -85,7 +85,7 @@ export function DrillReplay({ view, initiallyOpen = false, startAtReceipt = fals
           Mainnet protect (builder test): <a href={view.mainnetReceipt.href}>{view.mainnetReceipt.hash}</a>
         </p>
       ) : (
-        <p className="tv-small">Mainnet protect: not yet. The guard is deployed on Base, and no protect has run there.</p>
+        <p className="tv-small">Mainnet protect: not yet. None is recorded in this repository.</p>
       )}
     </section>
   );

@@ -69,7 +69,7 @@ export function JudgeContent({ view, drill, technicalHref, startAtReceipt = fals
         <h2 id="v3" className="tv-h2">
           With and without the guard
         </h2>
-        <p className="tv-p">The same price fall, on two copies of the same loan.</p>
+        <p className="tv-p">The same two price falls of 15%, on two copies of the same loan.</p>
         <div className="tv-two">
           <Case name="Without the guard" outcome={compare.without} tag={compare.forkLabel} blue={false} />
           <Case name="With the guard" outcome={compare.with} tag={compare.forkLabel} blue />

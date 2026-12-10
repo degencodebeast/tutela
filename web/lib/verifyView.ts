@@ -14,9 +14,12 @@ export type VerifyView = {
   limits: { label: string; text: string }[];
 };
 
+/** The longest pool wait after a jump on the replay (AMZNc, 109 s): the README measured numbers, now in docs/technical-checks.md, which a test compares. */
+const LONGEST_POOL_WAIT_SECONDS = 109;
+
 /** What the owner can do: the three onlyOwner functions of TutelaGuard and its two step hand over. */
 const OWNER_CAN = [
-  "Lower the most the guard may sell in one go.",
+  "Lower the most the guard may sell in one go. A limit of 0 turns that stock off.",
   "Lower the fee.",
   "Change the smallest tip, within fixed limits.",
   "Hand over or give up ownership.",
@@ -56,7 +59,10 @@ export function verifyView(limits: GuardLimits): VerifyView {
         label: "Weekends",
         text: `The guard stops once the oldest stock price is ${FEED_AGE_HOURS} hours old. It starts again when trading reopens: Sunday 20:00 ET, or later after a Monday holiday.`,
       },
-      { label: "Sudden drops", text: `After a sudden drop, the guard waits about ${wait} for prices to settle.` },
+      {
+        label: "Sudden drops",
+        text: `After a sudden drop, the guard waits for prices to settle. After a single jump this takes about ${wait}; in our replay, pools took up to ${LONGEST_POOL_WAIT_SECONDS} seconds.`,
+      },
       {
         label: "Cost of selling",
         text: `A sale can lose up to ${percent(limits.bandCeilingBps)}% of the value of the stock sold if another trader jumps ahead of it.`,

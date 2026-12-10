@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import mainnet from "../../config/deployments/mainnet.json";
+import drill from "../../docs/drill/drill.json";
 import { guardCompare } from "./guardCompare";
 import { OWNER_POWERS } from "./limits";
 import { technicalChecksHref, verifyView } from "./verifyView";
@@ -10,6 +11,7 @@ import { guardLimits } from "./termsConfig";
 const root = path.join(import.meta.dirname, "..", "..");
 const guardSol = readFileSync(path.join(root, "contracts/src/TutelaGuard.sol"), "utf8");
 const BANNED = /guaranteed|\bsafe\b|safely|never liquidated|risk-free|\balways\b|\bnever\b/i;
+const technicalDoc = readFileSync(path.join(root, "docs/technical-checks.md"), "utf8");
 const view = verifyView(guardLimits());
 
 describe("the Verify page data", () => {
@@ -36,8 +38,9 @@ describe("the Verify page data", () => {
     expect(guardSol).toContain("function lowerFee(uint256 newFeeBps) external onlyOwner");
     expect(guardSol).toContain("function setMinTip(uint256 newMinTip) external onlyOwner");
     expect(guardSol).toContain("Renounce leaves no owner");
+    expect(guardSol).toContain("0 turns that stock off");
     expect(view.ownerCan).toEqual([
-      "Lower the most the guard may sell in one go.",
+      "Lower the most the guard may sell in one go. A limit of 0 turns that stock off.",
       "Lower the fee.",
       "Change the smallest tip, within fixed limits.",
       "Hand over or give up ownership.",
@@ -59,7 +62,11 @@ describe("the Verify page data", () => {
     const byLabel = Object.fromEntries(view.limits.map((l) => [l.label, l.text]));
     expect(byLabel["Weekends"]).toContain("25 hours old");
     expect(byLabel["Weekends"]).toContain("Sunday 20:00 ET, or later after a Monday holiday");
-    expect(byLabel["Sudden drops"]).toContain("about one minute");
+    // Exact: the 60 second price window gives about a minute after a single jump; the pool wait measured on the replay reaches 109 s (README measured numbers).
+    expect(byLabel["Sudden drops"]).toBe(
+      "After a sudden drop, the guard waits for prices to settle. After a single jump this takes about one minute; in our replay, pools took up to 109 seconds.",
+    );
+    expect(technicalDoc).toContain("109 s (AMZNc)");
     expect(byLabel["Cost of selling"]).toBe("A sale can lose up to 2.5% of the value of the stock sold if another trader jumps ahead of it.");
     expect(byLabel["Region block"]).toBe("It covers this website only. Anyone can still use the contracts directly.");
   });
@@ -69,6 +76,16 @@ describe("the Verify page data", () => {
   });
   it("uses no banned word", () => {
     for (const line of [...view.steps, ...view.ownerCan, ...view.ownerCannot, ...view.limits.map((l) => l.text)]) expect(line).not.toMatch(BANNED);
+  });
+});
+
+describe("the recorded test run", () => {
+  it("is one fall of 15%: the oracle price of the fell step is 85% of the staged step", () => {
+    const steps = drill.steps;
+    const staged = BigInt(steps[0]?.oraclePrice ?? "0");
+    const fell = BigInt(steps.find((s) => s.name === "fell")?.oraclePrice ?? "0");
+    expect(Number(fell * 10000n / staged) / 10000).toBeCloseTo(0.85, 3);
+    expect(steps.filter((s) => s.name === "fell")).toHaveLength(1);
   });
 });
 

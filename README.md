@@ -34,10 +34,10 @@ The Official Rules (section 7) say a panel scores "the criteria included on the 
 
 | Criterion | Evidence | Link |
 | --- | --- | --- |
-| Traction: real usage, verified onchain | Real protect count, with builder tests labelled and never counted | filled at mainnet deploy |
+| Traction: real usage, verified onchain | Real protect count, with builder tests labelled and never counted | not yet |
 | Product: utility, creativity, execution | The guard acts while the borrower is offline; every limit is stated below; every number has a test | [FORK_FACTS.md](FORK_FACTS.md), [contracts/test/](contracts/test/) |
 | Product: the page | Health page, borrow screen and loan page, each labelled when it shows fork data | [web/app/](web/app/) |
-| Build in public: dated progress posts | filled after the posts go out | filled after the posts go out |
+| Build in public: dated progress posts | not yet | not yet |
 
 ### Source verification
 
@@ -146,7 +146,7 @@ Each limit is stated on the page too.
 - A split or multiplier change on a stock without an Aave pause: the price average holds the floor at the real pool price, but Aave's wrong price may still invite liquidators.
 - Stock put back after a sale still counts against the Taker allowance (Aave counts the full withdrawal, about 2% more than sold per slice). The default allowance is all the guarded stock, and the loan page offers a top-up.
 - A fixed 2-minute window can let almost two caps repay within 1 second across a window edge. At block 62,300,000 (2026-11-25) no pool filled a second slice at the cap; at block 68,199,639 (2026-12-09), at the deploy caps, none did ([FORK_FACTS.md](FORK_FACTS.md), "The budget window" and "Deploy caps").
-- If another collateral stock of the loan is paused by Aave or its price feed is stale, Tutela refuses to act and shows why. A stranger can add a tiny amount to an empty stock of your loan to make this happen during an Aave pause. Turning off an unused stock as collateral prevents this: after a stranger supplies 1 unit, the collateral flag stays off and a pause of that stock does not stop protect. Fork-tested on a stand-in token ([contracts/test/TutelaGuardRefusals.t.sol](contracts/test/TutelaGuardRefusals.t.sol), `test_flagTurnedOff_*`); confirmed on mainnet: filled at mainnet deploy. Valuing a paused stock at 0 in sizing is a post-hackathon fix.
+- If another collateral stock of the loan is paused by Aave or its price feed is stale, Tutela refuses to act and shows why. A stranger can add a tiny amount to an empty stock of your loan to make this happen during an Aave pause. Turning off an unused stock as collateral prevents this: after a stranger supplies 1 unit, the collateral flag stays off and a pause of that stock does not stop protect. Fork-tested on a stand-in token ([contracts/test/TutelaGuardRefusals.t.sol](contracts/test/TutelaGuardRefusals.t.sol), `test_flagTurnedOff_*`); confirmed on mainnet: not yet. Valuing a paused stock at 0 in sizing is a post-hackathon fix.
 - Aave permits: a borrower who signs Aave permits for the guard outside the page, on another nonce key, can leave an allowance that a later revoke does not clear. The page uses one key.
 
 **Keeper and tip**
@@ -198,7 +198,7 @@ The Takeover Book and the buyer pool are a next step. They are in design only: n
 
 - Wallet address sanctions screening.
 - The Takeover Book and buyer pool above.
-- The keeper running on mainnet (filled at mainnet deploy).
+- The keeper running on mainnet (not yet).
 - The guard on mainnet, its verified source and the mainnet receipts above.
 - Setup estimate and receipts on the loan page.
 - The end-to-end rehearsal record, the demo video and the judge page.

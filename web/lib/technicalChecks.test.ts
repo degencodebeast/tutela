@@ -104,6 +104,9 @@ describe("README after the move", () => {
     expect(readme).not.toContain("(#measured-numbers)");
     expect(readme).not.toContain("(#mainnet-transactions)");
   });
+  it("has no row that says filled at", () => {
+    expect(readme).not.toMatch(/filled (at|after)/);
+  });
   it("keeps the sections other checks read", () => {
     for (const heading of ["## Owner powers", "## Stated limits", "## Replay of past liquidations", "### Source verification"]) expect(readme).toContain(heading);
   });

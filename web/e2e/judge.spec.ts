@@ -102,6 +102,50 @@ for (const width of [390, 1440]) {
   }
 }
 
+// The replay OPEN at every step must fit too: the step note holds a long unbroken hash, which once widened the page at a phone width.
+// Measured by element edges and by page width at each step, from a phone to a wide window.
+for (const width of [320, 390, 720, 768, 1024, 1440]) {
+  test.describe(`replay open, ${width} px`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    const fits = async (page: import("@playwright/test").Page, label: string) => {
+      const r = await page.evaluate(() => {
+        const main = document.querySelector("main") as HTMLElement;
+        const over: string[] = [];
+        for (const el of Array.from(main.querySelectorAll<HTMLElement>("*"))) {
+          const b = el.getBoundingClientRect();
+          if (b.width > 0 && b.right > window.innerWidth + 0.5) over.push(`${el.tagName}.${el.className} right ${Math.round(b.right)}`);
+          // Text that runs out of its own box (a line that cannot wrap) also widens the page, though the box itself fits.
+          if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline") over.push(`${el.tagName}.${el.className} text ${el.scrollWidth} in ${el.clientWidth}`);
+        }
+        const root = document.documentElement;
+        return { over, scrollWidth: root.scrollWidth, clientWidth: root.clientWidth };
+      });
+      expect(r.over, `${label}: elements past the right edge`).toEqual([]);
+      expect(r.scrollWidth, `${label}: the page scrolls sideways`).toBeLessThanOrEqual(r.clientWidth);
+    };
+
+    test("every step fits, from step 1 to the receipt", async ({ page }) => {
+      await page.goto("/judge");
+      await page.getByRole("button", { name: "Replay the test run" }).click();
+      for (let i = 1; i <= 5; i++) {
+        await expect(page.getByText(`Step ${i} of 5`)).toBeVisible();
+        await fits(page, `step ${i}`);
+        if (i < 5) await page.getByRole("button", { name: "Next step" }).click();
+      }
+      await page.screenshot({ path: `../logs/judge-open-${width}.png`, fullPage: true });
+    });
+
+    test("the receipt link from the start page opens the replay at step 5, and it fits", async ({ page }) => {
+      await page.goto("/judge?drill=receipt#drill");
+      await expect(page.getByText("Step 5 of 5")).toBeVisible();
+      await expect(page.getByText("Health factor after", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Start again" })).toBeEnabled();
+      await fits(page, "receipt link");
+    });
+  });
+}
+
 test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
   test("the replay still works and nothing animates", async ({ page }) => {
