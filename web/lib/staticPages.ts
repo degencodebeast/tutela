@@ -83,32 +83,32 @@ export const STOCK_SYMBOLS: readonly string[] = RESERVE_IDS.map(([symbol]) => sy
 function guardOffSteps(guard: GuardNote): string {
   const spender = {
     mainnet: () => `<code>${assertAddress(guard)}</code>`,
-    none: () => "<strong>Not deployed yet.</strong> The guard is not on Base mainnet yet, so there is nothing to turn off. Its address appears here when it is.",
-    fork: () => "<strong>Test run.</strong> This is a test run on a local fork, not Base mainnet. The mainnet guard address is not shown here.",
-    unreadable: () => "<strong>The address could not be read.</strong> Reload the page later. The guard may be on Base mainnet, so do not take this as a sign that none exists.",
+    none: () => "<strong>Not live on Base yet.</strong> The guard is not on Base yet, so there is nothing to turn off. Its address appears here after launch.",
+    fork: () => "<strong>Test run.</strong> This is a test run on a copy of Base, not real money. The live Base guard address is not shown here.",
+    unreadable: () => "<strong>The address could not be read.</strong> Reload the page later. The guard may be on Base, so do not take this as a sign that none exists.",
   }[guard.kind]();
   const rows = RESERVE_IDS.map(([stock, id]) => `<tr><td>${stock}</td><td>${id}</td></tr>`).join("\n");
   return `<section class="plate" aria-labelledby="off"><span class="screw s1" aria-hidden="true"></span><span class="screw s2" aria-hidden="true"></span><span class="screw s3" aria-hidden="true"></span><span class="screw s4" aria-hidden="true"></span><div>
 <h2 id="off">Turn the guard off without this site</h2>
-<p>The region block covers this site, not Base. If you have a guard, you can turn it off with one call from the wallet that holds the loan, for example on Basescan. The guard then cannot withdraw your stock, and every protect is refused.</p>
+<p>The region block covers this site, not Base. If you have a guard, you can turn it off with one transaction from the wallet that holds the loan, for example on Basescan. Once off, the guard cannot touch your stock, and every protect is refused.</p>
 <ol>
 <li>Contract: Aave's TakerPositionManager on Base, <code>${TAKER}</code>.</li>
 <li>Function: <code>approveWithdraw(address spoke, uint256 reserveId, address spender, uint256 amount)</code>.</li>
-<li>Arguments:
+<li>Values to enter:
 <ul>
-<li><code>spoke</code>: <code>${SPOKE}</code></li>
-<li><code>reserveId</code>: the reserve id of your guarded stock, from the table below</li>
-<li><code>spender</code>: ${spender}</li>
+<li><code>spoke</code> (Aave's stock market): <code>${SPOKE}</code></li>
+<li><code>reserveId</code>: the number of your guarded stock, from the table below</li>
+<li><code>spender</code> (the guard): ${spender}</li>
 <li><code>amount</code>: <code>0</code></li>
 </ul></li>
 </ol>
 <table>
-<thead><tr><th>Stock</th><th>Reserve id</th></tr></thead>
+<thead><tr><th>Stock</th><th>Stock number (reserveId)</th></tr></thead>
 <tbody>
 ${rows}
 </tbody>
 </table>
-<p>The rule stays stored in the guard, but with an allowance of 0 it cannot act. Do not use <code>setUserPositionManager</code> to remove the Taker for this: other apps that use the Taker for your loan stop working too.</p>
+<p>Your rule stays saved in the guard, but with a guard limit of 0 it cannot act. Do not use <code>setUserPositionManager</code> to remove the TakerPositionManager for this: other apps that use it for your loan stop working too.</p>
 </div></section>`;
 }
 

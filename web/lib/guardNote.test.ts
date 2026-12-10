@@ -67,22 +67,22 @@ describe("the blocked-page handlers", () => {
     vi.stubEnv("TUTELA_CONFIG", "config/tutela.mainnet.json");
     const { status, html } = await proxyBody();
     expect(status).toBe(451);
-    expect(html).toContain(`<code>spender</code>: <code>${MAINNET_GUARD}</code>`);
-    expect(html).not.toContain("Not deployed yet");
+    expect(html).toContain(`<code>spender</code> (the guard): <code>${MAINNET_GUARD}</code>`);
+    expect(html).not.toContain("Not live on Base yet");
   });
   it("GET /region, mainnet config: names the mainnet guard and does not say not deployed", async () => {
     vi.stubEnv("TUTELA_CONFIG", "config/tutela.mainnet.json");
     const html = await regionGet().text();
-    expect(html).toContain(`<code>spender</code>: <code>${MAINNET_GUARD}</code>`);
-    expect(html).not.toContain("Not deployed yet");
+    expect(html).toContain(`<code>spender</code> (the guard): <code>${MAINNET_GUARD}</code>`);
+    expect(html).not.toContain("Not live on Base yet");
   });
   it("proxy and /region, fork config: show a test-run text and no fork guard as a spender", async () => {
     vi.stubEnv("TUTELA_CONFIG", undefined);
     const forkGuard = (DEPLOYMENT_FILES["config/deployments/fork.json"] as { guard: string }).guard;
     for (const html of [(await proxyBody()).html, await regionGet().text()]) {
-      expect(html).toContain("This is a test run on a local fork, not Base mainnet");
+      expect(html).toContain("This is a test run on a copy of Base, not real money");
       expect(html).not.toContain(forkGuard);
-      expect(html).not.toContain("Not deployed yet");
+      expect(html).not.toContain("Not live on Base yet");
     }
   });
   it("proxy still fails closed when the config cannot be read", async () => {

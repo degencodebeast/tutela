@@ -90,28 +90,35 @@ describe("the region page: turn the guard off without this site", () => {
   });
   it("says not to remove the Taker as position manager, which breaks other apps", () => {
     const html = regionPageHtml("closed", NONE);
-    expect(html).toContain("Do not use <code>setUserPositionManager</code>");
+    expect(html).toContain("Do not use <code>setUserPositionManager</code> to remove the TakerPositionManager for this: other apps that use it for your loan stop working too.");
+    expect(html).toContain("with a guard limit of 0 it cannot act");
+    expect(html).toContain("Values to enter:");
+    expect(html).toContain("<code>spoke</code> (Aave's stock market): ");
+    expect(html).toContain("<code>reserveId</code>: the number of your guarded stock, from the table below");
+    expect(html).toContain("<th>Stock number (reserveId)</th>");
+    expect(html).toContain("Once off, the guard cannot touch your stock, and every protect is refused.");
+    expect(html).not.toMatch(/\b(allowance|Arguments|reserve id|mainnet|fork)\b/);
   });
   it("marks the spender as not deployed yet while there is no mainnet guard, with no address", () => {
     const html = regionPageHtml("closed", NONE);
-    expect(html).toContain("Not deployed yet");
+    expect(html).toContain("Not live on Base yet");
     expect(html).not.toContain("The exact steps are not written yet");
     const addresses = html.match(/0x[0-9a-fA-F]{40}/g) ?? [];
     expect(new Set(addresses)).toEqual(new Set([TAKER, SPOKE]));
   });
   it("shows the mainnet guard as the spender once there is one, with no placeholder", () => {
     const html = regionPageHtml("closed", { kind: "mainnet", guard: GUARD });
-    expect(html).toContain(`<code>spender</code>: <code>${GUARD}</code>`);
-    expect(html).not.toContain("Not deployed yet");
+    expect(html).toContain(`<code>spender</code> (the guard): <code>${GUARD}</code>`);
+    expect(html).not.toContain("Not live on Base yet");
   });
   it("says the address could not be read, never not deployed, when the record is unreadable", () => {
     const html = regionPageHtml("closed", { kind: "unreadable" });
     expect(html).toContain("The address could not be read.");
-    expect(html).not.toContain("Not deployed yet");
+    expect(html).not.toContain("Not live on Base yet");
   });
   it("says test run for a fork config, with no guard address", () => {
     const html = regionPageHtml("closed", { kind: "fork" });
-    expect(html).toContain("This is a test run on a local fork, not Base mainnet");
+    expect(html).toContain("This is a test run on a copy of Base, not real money");
     expect(new Set(html.match(/0x[0-9a-fA-F]{40}/g) ?? [])).toEqual(new Set([TAKER, SPOKE]));
   });
   it("refuses a guard value that is not an address", () => {
