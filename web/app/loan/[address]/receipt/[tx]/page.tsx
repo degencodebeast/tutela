@@ -6,7 +6,6 @@ import { ReadingChain } from "../../../../ReadingChain";
 import { NotDeployed } from "../../../NotDeployed";
 import { fetchLoan, isAddress } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
-import { HistoryRefresh } from "../../HistoryRefresh";
 import { BackLink, ReceiptNotFound, ReceiptView, findReceipt, isTxHash } from "./ReceiptView";
 
 export const dynamic = "force-dynamic";
@@ -27,8 +26,7 @@ async function Body({ address, tx }: { address: `0x${string}` & { readonly __bra
   return (
     <>
       <ForkLabel />
-      <HistoryRefresh active={receipt === null && result.view.history === "reading"} />
-      {receipt === null ? <ReceiptNotFound address={address} history={result.view.history} /> : <ReceiptView address={address} receipt={receipt} mode={result.view.mode} />}
+      {receipt === null ? <ReceiptNotFound address={address} /> : <ReceiptView address={address} receipt={receipt} mode={result.view.mode} />}
     </>
   );
 }

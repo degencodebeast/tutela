@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { renderToReadableStream } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -50,5 +53,16 @@ describe("the loan page for an address with no loan and no stock", () => {
     await stream.allReady;
     const out = await new Response(stream).text();
     expect(out).toContain('data-testid="liquidated"');
+  });
+  it("never refreshes itself: one failed read would destroy the guard form (a plain Check again link instead)", async () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    expect(readFileSync(path.join(here, "page.tsx"), "utf8")).not.toMatch(/HistoryRefresh|ReceiptLooking|router\.refresh/);
+    state.history = "reading";
+    state.withLiquidation = false;
+    const stream = await renderToReadableStream(await LoanPage({ params: Promise.resolve({ address: ADDRESS }) }));
+    await stream.allReady;
+    const out = await new Response(stream).text();
+    expect(out).toContain(`href="/loan/${ADDRESS}"`);
+    expect(out).toContain("Check again");
   });
 });

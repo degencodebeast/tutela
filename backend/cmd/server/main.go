@@ -103,14 +103,11 @@ func main() {
 		for k, url := range urls {
 			name := fmt.Sprintf("log %d", k+1)
 			node, err := dialLogNode(ctx, url)
-			if err == nil {
-				err = requireSameChain(ctx, node, ethclient.NewClient(client))
-			}
 			if err != nil {
 				log.Printf("log index: the %s node is not used: %v", name, err)
 				continue
 			}
-			logNodes = append(logNodes, node)
+			logNodes = append(logNodes, newCheckedNode(node, ethclient.NewClient(client)))
 		}
 		history := reader.EnableHistory(loan.HistoryOptions{LogNodes: logNodes, Range: rangeBlocks, Poll: poll, Logf: log.Printf})
 		go history.Run(ctx)

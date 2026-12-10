@@ -43,6 +43,8 @@ describe("Receipts", () => {
     expect(out).toContain("Still reading past activity.");
     expect(out).not.toContain("No receipts found");
     expect(out).toContain('data-testid="history-reading"');
+    expect(out).toContain(`href="/loan/${receipt.borrower}"`);
+    expect(out).toContain("Check again");
   });
   it("shows a receipt that was found before the history is complete, with the reading note", async () => {
     const out = await html(<Receipts receipts={[receipt]} history="reading" mode="fork" address={receipt.borrower} />);

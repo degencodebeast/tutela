@@ -34,10 +34,10 @@ function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: strin
 }
 
 /** The note while the server is still reading past activity. It is the only thing the page says then: never "No receipts found". */
-export function HistoryReading({ what }: { what: string }) {
+export function HistoryReading({ what, address }: { what: string; address: string }) {
   return (
     <p className="t-note" role="status" data-testid="history-reading">
-      Still reading past activity. {what}
+      Still reading past activity. {what} <Link href={`/loan/${address}`}>Check again</Link>
     </p>
   );
 }
@@ -49,7 +49,7 @@ export function Receipts({ receipts, history, mode, address }: { receipts: Recei
       <h2>Receipts</h2>
       {receipts.length === 0 ? (
         reading ? (
-          <HistoryReading what="Receipts show here when it is done." />
+          <HistoryReading what="Receipts show here when it is done." address={address} />
         ) : (
           <p className="t-note">No receipts found.</p>
         )
@@ -60,7 +60,7 @@ export function Receipts({ receipts, history, mode, address }: { receipts: Recei
               <ReceiptCard key={r.txHash} receipt={r} mode={mode} address={address} />
             ))}
           </ul>
-          {reading ? <HistoryReading what="More receipts may show soon." /> : null}
+          {reading ? <HistoryReading what="More receipts may show soon." address={address} /> : null}
         </>
       )}
     </section>

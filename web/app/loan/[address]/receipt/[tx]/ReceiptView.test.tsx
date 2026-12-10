@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Receipt } from "@/lib/loanApi";
 import { Receipts } from "../../Receipts";
 import ReceiptPage from "./page";
+import { LOOK_EVERY_MS, LOOK_TIMES, receiptLookText } from "../../ReceiptLooking";
 import { ReceiptNotFound, ReceiptView, findReceipt, isTxHash } from "./ReceiptView";
 
 async function html(node: ReactNode): Promise<string> {
@@ -49,20 +50,18 @@ describe("ReceiptView", () => {
 });
 
 describe("ReceiptNotFound", () => {
-  it("says the receipt is unknown in plain words and links back", async () => {
-    const out = await html(<ReceiptNotFound address={address} history="complete" />);
-    expect(out).toContain("No receipt found with this transaction for this loan.");
+  it("first says it is still looking, never that there is no receipt, and links back", async () => {
+    const out = await html(<ReceiptNotFound address={address} />);
+    expect(out).toContain("Still looking for this receipt.");
+    expect(out).not.toContain("No receipt found");
     expect(out).toContain(`href="/loan/${address}"`);
     expect(out).toContain("Back to your loan");
   });
-});
-
-describe("ReceiptNotFound while the history is still being read", () => {
-  it("says it is still reading, never that there is no receipt", async () => {
-    const out = await html(<ReceiptNotFound address={address} history="reading" />);
-    expect(out).toContain("Still reading past activity.");
-    expect(out).not.toContain("No receipt found with this transaction");
-    expect(out).toContain("Back to your loan");
+  it("keeps looking for 60 s (20 refreshes, 3 s apart) before it says none was found", () => {
+    expect(LOOK_EVERY_MS * LOOK_TIMES).toBe(60_000);
+    expect(receiptLookText(0)).toContain("Still looking");
+    expect(receiptLookText(LOOK_TIMES - 1)).toContain("Still looking");
+    expect(receiptLookText(LOOK_TIMES)).toBe("No receipt found with this transaction for this loan.");
   });
 });
 
@@ -100,15 +99,12 @@ describe("the receipt route", () => {
     expect(out).toContain("The server is not reachable.");
     expect(out).toContain("Back to your loan");
   });
-  it("an unknown transaction while the history is still being read is 'still reading', not 'no receipt'", async () => {
-    apiState.result = { kind: "ok", view: { kind: "noLoan", address, mode: "fork", history: "reading", liquidation: null, protectCheck: { kind: "wouldSucceed" } } };
-    const out = await html(await ReceiptPage(params("0x" + "cd".repeat(32))));
-    expect(out).toContain("Still reading past activity.");
-    expect(out).not.toContain("No receipt found with this transaction");
-  });
-  it("an unknown transaction after the history is complete is 'no receipt'", async () => {
-    apiState.result = { kind: "ok", view: { kind: "noLoan", address, mode: "fork", history: "complete", liquidation: null, protectCheck: { kind: "wouldSucceed" } } };
-    const out = await html(await ReceiptPage(params("0x" + "cd".repeat(32))));
-    expect(out).toContain("No receipt found with this transaction for this loan.");
+  it("an unknown transaction says it is still looking, whatever the history says (the receipt may be seconds away)", async () => {
+    for (const history of ["reading", "complete"]) {
+      apiState.result = { kind: "ok", view: { kind: "noLoan", address, mode: "fork", history, liquidation: null, protectCheck: { kind: "wouldSucceed" } } };
+      const out = await html(await ReceiptPage(params("0x" + "cd".repeat(32))));
+      expect(out).toContain("Still looking for this receipt.");
+      expect(out).not.toContain("No receipt found");
+    }
   });
 });

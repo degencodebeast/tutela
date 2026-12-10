@@ -72,6 +72,16 @@ type Config struct {
 	TinyCooldown time.Duration
 	// RefusalWait is the short wait after a range refusal, before the halved range is tried.
 	RefusalWait time.Duration
+	// Confirm is the main node's word on one log (nil: every log is trusted at once). A log shows only once it is confirmed. A pass
+	// asks about at most ConfirmPerPass logs (default 20), each cut at ConfirmTimeout (default 5 s). A mismatch is not final: the
+	// log is asked again after RecheckEvery (default 30 s) and dropped at the MaxMismatch-th (default 3). At most MaxUnconfirmed
+	// logs (default 200) wait for a word; the rest are dropped with a log line.
+	Confirm        func(ctx context.Context, l types.Log) Verdict
+	ConfirmPerPass int
+	ConfirmTimeout time.Duration
+	RecheckEvery   time.Duration
+	MaxMismatch    int
+	MaxUnconfirmed int
 	// DropOnRewind (a fork only) drops the logs above a main head that fell back by more than Overlap: a restarted fork. On Base a
 	// head that is behind is a lagging backend, so nothing is dropped.
 	DropOnRewind bool
@@ -121,6 +131,34 @@ func (ns *nodeState) succeeded() {
 	}
 }
 
+// Verdict is the main node's word on a log from a log node.
+type Verdict int
+
+const (
+	// VerdictUnknown: the main node could not say (an error). Asked again soon; it does not count as a mismatch.
+	VerdictUnknown Verdict = iota
+	VerdictMatch
+	// VerdictMismatch: the main node has no such log, or another one.
+	VerdictMismatch
+)
+
+// entry is one stored log and what is known about it.
+type entry struct {
+	log       types.Log
+	confirmed bool
+	lost      bool // a confirmed log that a later read of the log node did not return: asked of the main node again
+	bad       int
+	next      time.Time
+}
+
+type logID struct {
+	block uint64
+	hash  common.Hash
+	index uint
+}
+
+func idOf(l types.Log) logID { return logID{l.BlockNumber, l.BlockHash, l.Index} }
+
 // Index is safe for concurrent use.
 type Index struct {
 	cfg    Config
@@ -129,7 +167,8 @@ type Index struct {
 	nodes []*nodeState // the last one is the main node
 
 	mu          sync.RWMutex
-	logs        []types.Log // oldest first by block, then log index
+	entries     []*entry // oldest first by block, then log index
+	rejected    map[logID]bool
 	next        uint64
 	filled      bool
 	lastSuccess time.Time
@@ -161,13 +200,28 @@ func New(cfg Config) *Index {
 	if cfg.QueryTimeout <= 0 {
 		cfg.QueryTimeout = 10 * time.Second
 	}
+	if cfg.ConfirmPerPass <= 0 {
+		cfg.ConfirmPerPass = 20
+	}
+	if cfg.ConfirmTimeout <= 0 {
+		cfg.ConfirmTimeout = 5 * time.Second
+	}
+	if cfg.RecheckEvery <= 0 {
+		cfg.RecheckEvery = 30 * time.Second
+	}
+	if cfg.MaxMismatch <= 0 {
+		cfg.MaxMismatch = 3
+	}
+	if cfg.MaxUnconfirmed <= 0 {
+		cfg.MaxUnconfirmed = 200
+	}
 	if cfg.TinyQueries == 0 {
 		cfg.TinyQueries = 500
 	}
 	if cfg.TinyCooldown <= 0 {
 		cfg.TinyCooldown = 2 * time.Minute
 	}
-	idx := &Index{cfg: cfg, next: cfg.From}
+	idx := &Index{cfg: cfg, next: cfg.From, rejected: map[logID]bool{}}
 	for k, n := range cfg.Nodes {
 		name := "log"
 		if k == len(cfg.Nodes)-1 {
@@ -189,17 +243,31 @@ func (i *Index) Status() Status {
 	return Status{Complete: i.filled && fresh, Next: i.next, LastSuccess: i.lastSuccess}
 }
 
-// For lists the stored logs of one borrower, oldest first. The slice is the caller's own.
+// For lists the confirmed logs of one borrower, oldest first. The slice is the caller's own.
 func (i *Index) For(key common.Hash) []types.Log {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	var out []types.Log
-	for _, l := range i.logs {
-		if k, ok := i.cfg.Key(l); ok && k == key {
-			out = append(out, l)
+	for _, e := range i.entries {
+		if k, ok := i.cfg.Key(e.log); ok && k == key && e.confirmed {
+			out = append(out, e.log)
 		}
 	}
 	return out
+}
+
+// Pending counts the logs of one borrower that wait for the main node's word. While it is above 0, that borrower's history is not
+// complete.
+func (i *Index) Pending(key common.Hash) int {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	n := 0
+	for _, e := range i.entries {
+		if k, ok := i.cfg.Key(e.log); ok && k == key && !e.confirmed {
+			n++
+		}
+	}
+	return n
 }
 
 // Run keeps the index current until ctx ends. Pass it a context of its own (the process's), never a request's.
@@ -259,6 +327,7 @@ func (i *Index) Probe(ctx context.Context) {
 func (i *Index) Sync(ctx context.Context) error {
 	i.syncMu.Lock()
 	defer i.syncMu.Unlock()
+	defer i.confirmStep(ctx)
 	var err error
 	for k, ns := range i.nodes {
 		if ns.tiny {
@@ -383,63 +452,134 @@ func exclusiveEnd(head, margin uint64) uint64 {
 func failure(err error) error { return rpcerr.Safe(err) }
 
 // commit replaces the stored logs of blocks from..to with the logs the node answered, and moves the cursor to the block
-// after to (never back).
+// after to (never back). A confirmed log the node did not return stays, marked lost, until the main node says it is gone.
 func (i *Index) commit(from, to uint64, fresh []types.Log) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	kept := i.logs[:0:0]
-	for _, l := range i.logs {
-		if l.BlockNumber < from || l.BlockNumber > to {
-			kept = append(kept, l)
+	inWindow := map[logID]*entry{}
+	var kept []*entry
+	for _, e := range i.entries {
+		if e.log.BlockNumber < from || e.log.BlockNumber > to {
+			kept = append(kept, e)
+		} else {
+			inWindow[idOf(e.log)] = e
 		}
 	}
 	for _, l := range fresh {
-		if l.Removed || l.BlockNumber < from || l.BlockNumber > to {
+		if l.Removed || l.BlockNumber < from || l.BlockNumber > to || i.rejected[idOf(l)] {
 			continue
 		}
-		if _, ok := i.cfg.Key(l); ok {
-			kept = append(kept, l)
+		if _, ok := i.cfg.Key(l); !ok {
+			continue
+		}
+		if e, ok := inWindow[idOf(l)]; ok {
+			e.lost = false
+			kept = append(kept, e)
+			delete(inWindow, idOf(l))
+		} else if !containsID(kept, idOf(l)) {
+			kept = append(kept, &entry{log: l, confirmed: i.cfg.Confirm == nil})
+		}
+	}
+	for _, e := range inWindow {
+		if e.confirmed && i.cfg.Confirm != nil {
+			e.lost, e.next = true, time.Time{}
+			kept = append(kept, e)
 		}
 	}
 	sort.SliceStable(kept, func(a, b int) bool {
-		if kept[a].BlockNumber != kept[b].BlockNumber {
-			return kept[a].BlockNumber < kept[b].BlockNumber
+		if kept[a].log.BlockNumber != kept[b].log.BlockNumber {
+			return kept[a].log.BlockNumber < kept[b].log.BlockNumber
 		}
-		return kept[a].Index < kept[b].Index
+		return kept[a].log.Index < kept[b].log.Index
 	})
-	i.logs = dedupe(kept)
+	i.entries = kept
 	i.next = max(i.next, to+1)
+}
+
+func containsID(es []*entry, id logID) bool {
+	for _, e := range es {
+		if idOf(e.log) == id {
+			return true
+		}
+	}
+	return false
 }
 
 // dropFrom removes every stored log at block from or above. The caller holds i.mu.
 func (i *Index) dropFrom(block uint64) {
-	kept := i.logs[:0:0]
-	for _, l := range i.logs {
-		if l.BlockNumber < block {
-			kept = append(kept, l)
+	kept := i.entries[:0:0]
+	for _, e := range i.entries {
+		if e.log.BlockNumber < block {
+			kept = append(kept, e)
 		}
 	}
-	i.logs = kept
+	i.entries = kept
 }
 
-// dedupe keeps one log per (block number, block hash, log index) in a sorted slice.
-func dedupe(sorted []types.Log) []types.Log {
-	// The block hash is part of the key: after a reorg the same block number and log index can name another log.
-	type id struct {
-		block uint64
-		hash  common.Hash
-		index uint
+// confirmStep asks the main node about the logs that wait for its word: at most ConfirmPerPass, each cut at ConfirmTimeout, a
+// mismatch again only after RecheckEvery. It runs in the background pass, never in a page request.
+func (i *Index) confirmStep(ctx context.Context) {
+	if i.cfg.Confirm == nil {
+		return
 	}
-	seen := map[id]bool{}
-	out := sorted[:0]
-	for _, l := range sorted {
-		k := id{l.BlockNumber, l.BlockHash, l.Index}
-		if !seen[k] {
-			seen[k] = true
-			out = append(out, l)
+	now := i.cfg.Now()
+	i.mu.Lock()
+	var waiting, due []*entry
+	for _, e := range i.entries {
+		if !e.confirmed {
+			waiting = append(waiting, e)
+		}
+		if (!e.confirmed || e.lost) && !now.Before(e.next) {
+			due = append(due, e)
 		}
 	}
-	return out
+	if over := len(waiting) - i.cfg.MaxUnconfirmed; over > 0 {
+		drop := map[*entry]bool{}
+		for _, e := range waiting[i.cfg.MaxUnconfirmed:] {
+			drop[e] = true
+			i.rejected[idOf(e.log)] = true
+		}
+		i.removeLocked(drop)
+		i.cfg.Logf("log index: %d unconfirmed logs over the cap of %d were dropped", over, i.cfg.MaxUnconfirmed)
+	}
+	if len(due) > i.cfg.ConfirmPerPass {
+		due = due[:i.cfg.ConfirmPerPass]
+	}
+	i.mu.Unlock()
+	for _, e := range due {
+		if ctx.Err() != nil {
+			return
+		}
+		cctx, cancel := context.WithTimeout(ctx, i.cfg.ConfirmTimeout)
+		v := i.cfg.Confirm(cctx, e.log)
+		cancel()
+		i.mu.Lock()
+		switch v {
+		case VerdictMatch:
+			e.confirmed, e.lost, e.bad = true, false, 0
+		case VerdictMismatch:
+			if e.bad++; e.bad >= i.cfg.MaxMismatch {
+				i.rejected[idOf(e.log)] = true
+				i.removeLocked(map[*entry]bool{e: true})
+				i.cfg.Logf("log index: a log from a log node does not match the main node: dropped (block %d)", e.log.BlockNumber)
+			} else {
+				e.next = i.cfg.Now().Add(i.cfg.RecheckEvery)
+			}
+		default:
+			e.next = i.cfg.Now().Add(5 * time.Second)
+		}
+		i.mu.Unlock()
+	}
+}
+
+func (i *Index) removeLocked(drop map[*entry]bool) {
+	kept := i.entries[:0:0]
+	for _, e := range i.entries {
+		if !drop[e] {
+			kept = append(kept, e)
+		}
+	}
+	i.entries = kept
 }
 
 type kind string
@@ -472,7 +612,7 @@ func kindOf(err error) kind {
 	switch {
 	case strings.Contains(msg, "beyond current head"), strings.Contains(msg, "beyond head"), strings.Contains(msg, "after last block"), strings.Contains(msg, "past head"):
 		return kindPastHead
-	case strings.Contains(msg, "rate limit"), strings.Contains(msg, "too many requests"), strings.Contains(msg, "429"), strings.Contains(msg, "throttl"):
+	case strings.Contains(msg, "rate limit"), strings.Contains(msg, "too many requests"), strings.Contains(msg, "throttl"):
 		return kindRate
 	}
 	var rpcErr rpc.Error

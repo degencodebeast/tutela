@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -57,36 +58,46 @@ func chainStub(t *testing.T, id string) *ethclient.Client {
 	return c
 }
 
-func TestRequireSameChain(t *testing.T) {
-	main := chainStub(t, "0x2105")
-	if err := requireSameChain(t.Context(), chainStub(t, "0x2105"), main); err != nil {
-		t.Fatalf("same chain refused: %v", err)
-	}
-	if err := requireSameChain(t.Context(), chainStub(t, "0x1"), main); err == nil {
-		t.Fatal("a log node on another chain was accepted")
-	}
-}
-
-func TestLogURLs(t *testing.T) {
-	for _, tc := range []struct {
-		in      string
-		want    []string
-		wantErr bool
-	}{
-		{"", nil, false},
-		{"https://a.example/k1", []string{"https://a.example/k1"}, false},
-		{" https://a.example/k1 , https://b.example/k2 ", []string{"https://a.example/k1", "https://b.example/k2"}, false},
-		{"https://a.example/k1,,https://b.example/k2", nil, true},
-		{"https://a.example/k1,", nil, true},
-		{" ", nil, true},
-	} {
-		t.Setenv("TUTELA_LOG_RPC_URL", tc.in)
-		got, err := logURLs()
-		if (err != nil) != tc.wantErr || strings.Join(got, "|") != strings.Join(tc.want, "|") {
-			t.Errorf("%q: got %v, %v; want %v, error %v", tc.in, got, err, tc.want, tc.wantErr)
+// The chain check is lazy: a failed check (a 429 at start) only fails that call and is tried again; only a wrong chain id disables the
+// node for good.
+func TestCheckedNode_retriesAFailedCheck_andRefusesAWrongChainForGood(t *testing.T) {
+	var logID atomic.Value
+	var fail atomic.Bool
+	logID.Store("0x2105")
+	logSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
 		}
-		if err != nil && (strings.Contains(err.Error(), "a.example") || strings.Contains(err.Error(), "k1")) {
-			t.Errorf("%q: error holds the value: %v", tc.in, err)
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Method == "eth_chainId" && fail.Load() {
+			http.Error(w, "slow down", http.StatusTooManyRequests)
+			return
+		}
+		result := `"0x64"`
+		if req.Method == "eth_chainId" {
+			result = `"` + logID.Load().(string) + `"`
+		}
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":` + result + `}`))
+	}))
+	t.Cleanup(logSrv.Close)
+	logClient, err := ethclient.Dial(logSrv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := newCheckedNode(logClient, chainStub(t, "0x2105"))
+	fail.Store(true)
+	if _, err := node.BlockNumber(t.Context()); err == nil {
+		t.Fatal("a failed check must fail the call")
+	}
+	fail.Store(false)
+	if n, err := node.BlockNumber(t.Context()); err != nil || n != 100 {
+		t.Fatalf("after the node recovered: %d, %v", n, err)
+	}
+	node = newCheckedNode(logClient, chainStub(t, "0x1"))
+	for k := 0; k < 2; k++ {
+		if _, err := node.BlockNumber(t.Context()); err == nil {
+			t.Fatal("a wrong chain was accepted")
 		}
 	}
 }

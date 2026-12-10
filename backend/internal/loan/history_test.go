@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
@@ -38,8 +39,9 @@ type historyChain struct {
 	// logErr, when set, is the JSON-RPC error body every log query answers (a refusal).
 	logErr string
 	// txReceipts answers eth_getTransactionReceipt by lower-case transaction hash; a hash not in it answers null.
-	txReceipts map[string]string
-	methods    map[string]int
+	txReceipts   map[string]string
+	methods      map[string]int
+	hangReceipts bool
 }
 
 var reserveOutputs = func() abi.Arguments {
@@ -117,6 +119,12 @@ func (c *historyChain) client() *rpc.Client {
 			}
 			reply(c.call(common.Hex2Bytes(strings.TrimPrefix(msg[field].(string), "0x"))))
 		case "eth_getTransactionReceipt":
+			if c.hangReceipts {
+				c.mu.Unlock()
+				<-r.Context().Done()
+				c.mu.Lock()
+				return
+			}
 			if v, ok := c.txReceipts[strings.ToLower(req.Params[0].(string))]; ok {
 				reply(v)
 			} else {
@@ -360,9 +368,9 @@ func logTx(c *historyChain, i int) string {
 	return strings.ToLower(l["transactionHash"].(string))
 }
 
-// A log from a log node is a hint: it shows only after the main node's receipt of its transaction holds the same log. A log the main
-// node does not match is dropped; a main node that does not know the transaction yet holds it back and the history is not complete.
-func TestRead_logsFromALogNodeAreConfirmedAgainstTheMainNode(t *testing.T) {
+// A log from a log node is a hint: the background pass shows it only after the main node's receipt of its transaction holds the same
+// log. A page read makes no confirmation call. Only an unconfirmed log of THIS borrower makes THIS page "reading".
+func TestRead_logsFromALogNodeAreConfirmedInTheBackground_notInThePage(t *testing.T) {
 	logChain, cfg := newHistoryChain(t, 200)
 	logChain.addReceipt(cfg.DeployBlock+3, 1, 1.2e18)
 	logChain.addLiquidation(cfg.DeployBlock+4, 2)
@@ -377,33 +385,66 @@ func TestRead_logsFromALogNodeAreConfirmedAgainstTheMainNode(t *testing.T) {
 	if err := idx.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	asked := mainChain.methods["eth_getTransactionReceipt"]
+	if asked != 3 {
+		t.Fatalf("the pass asked %d receipts, want 3", asked)
+	}
 	v, err := reader.Read(context.Background(), histBorrower)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Receipts) != 1 || v.Receipts[0].BlockNumber != cfg.DeployBlock+3 {
-		t.Fatalf("receipts %+v, want only the confirmed one", v.Receipts)
+	if mainChain.methods["eth_getTransactionReceipt"] != asked {
+		t.Fatal("the page read made a confirmation call")
 	}
-	if v.Liquidation != nil {
-		t.Fatalf("a liquidation whose receipt does not match was shown: %+v", v.Liquidation)
+	if len(v.Receipts) != 1 || v.Receipts[0].BlockNumber != cfg.DeployBlock+3 || v.Liquidation != nil || v.HistoryComplete {
+		t.Fatalf("view %+v, want only the confirmed receipt and a history that is still reading", v)
 	}
-	if v.HistoryComplete {
-		t.Fatal("a log the main node cannot confirm yet must keep the history incomplete")
+	other, err := reader.Read(context.Background(), common.HexToAddress("0x000000000000000000000000000000000000ffff"))
+	if err != nil || !other.HistoryComplete {
+		t.Fatalf("another borrower: err %v complete %v: a pending log of one borrower must not hold another's page", err, other.HistoryComplete)
 	}
-	// once: a second read asks the main node nothing more about the confirmed or the dropped log
-	before := mainChain.methods["eth_getTransactionReceipt"]
-	if _, err := reader.Read(context.Background(), histBorrower); err != nil {
+}
+
+// A hung main node cannot fail the page: the page makes no confirmation call at all.
+func TestRead_aHungConfirmationNeverFailsThePage(t *testing.T) {
+	logChain, cfg := newHistoryChain(t, 200)
+	for k := 0; k < 40; k++ {
+		logChain.addReceipt(cfg.DeployBlock+uint64(k)+1, byte(k%15), 1.2e18)
+	}
+	mainChain, _ := newHistoryChain(t, 200)
+	mainChain.hangReceipts = true
+	reader := loan.NewReader(mainChain.client(), cfg)
+	idx := reader.EnableHistory(loan.HistoryOptions{LogNodes: []logindex.Node{ethclient.NewClient(logChain.client())}})
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_ = idx.Sync(ctx) // the pass may be cut; the page must not care
+	started := time.Now()
+	v, err := reader.Read(context.Background(), histBorrower)
+	if err != nil || v.HistoryComplete || !v.HasLoan {
+		t.Fatalf("err %v view %+v", err, v)
+	}
+	if time.Since(started) > time.Second {
+		t.Fatal("the page waited for a confirmation")
+	}
+}
+
+// A Receipt-shaped log from any contract but the guard (or a LiquidationCall from any but the spoke) is never stored.
+func TestRead_aLogFromTheWrongEmitterIsNeverStored(t *testing.T) {
+	chain, cfg := newHistoryChain(t, 100)
+	chain.addReceipt(cfg.DeployBlock+3, 1, 1.2e18)
+	chain.addLiquidation(cfg.DeployBlock+4, 2)
+	for k := range chain.logs {
+		chain.logs[k] = strings.Replace(chain.logs[k], `"address":"`+cfg.Guard.Hex(), `"address":"0x00000000000000000000000000000000deadbeef`, 1)
+		chain.logs[k] = strings.Replace(chain.logs[k], `"address":"`+cfg.Spoke.Hex(), `"address":"0x00000000000000000000000000000000deadbeef`, 1)
+	}
+	reader := loan.NewReader(chain.client(), cfg)
+	idx := reader.EnableHistory(loan.HistoryOptions{})
+	if err := idx.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if asked := mainChain.methods["eth_getTransactionReceipt"] - before; asked != 1 {
-		t.Fatalf("second read asked %d receipts, want 1 (only the unknown one again)", asked)
-	}
-	mainChain.mu.Lock()
-	mainChain.txReceipts[logTx(logChain, 2)] = logChain.receiptJSON(2, false)
-	mainChain.mu.Unlock()
-	v, _ = reader.Read(context.Background(), histBorrower)
-	if len(v.Receipts) != 2 || !v.HistoryComplete {
-		t.Fatalf("after the main node knows it: %d receipts complete=%v", len(v.Receipts), v.HistoryComplete)
+	v, err := reader.Read(context.Background(), histBorrower)
+	if err != nil || len(v.Receipts) != 0 || v.Liquidation != nil {
+		t.Fatalf("err %v view %+v: a log from the wrong emitter was shown", err, v)
 	}
 }
 
@@ -435,10 +476,11 @@ func TestCallCounts_ofAnIdlePassAndOfOnePageRead(t *testing.T) {
 	}
 }
 
-// A confirmed receipt is not deleted because the log node later answers empty (it omitted the log, or the chain went back): it stays while the
-// main node's receipt still holds it.
+// A confirmed receipt is not deleted because the log node later answers empty on an overlap re-read (Base): it stays while the main node's
+// receipt still holds it.
 func TestRead_aConfirmedReceiptSurvivesAnEmptyReReadWhileTheMainNodeHasIt(t *testing.T) {
 	logChain, cfg := newHistoryChain(t, 300)
+	cfg.Mode = config.ModeMainnet
 	logChain.addReceipt(cfg.DeployBlock+3, 1, 1.2e18)
 	mainChain, _ := newHistoryChain(t, 300)
 	mainChain.logs, mainChain.logBlock = logChain.logs, logChain.logBlock
@@ -453,14 +495,33 @@ func TestRead_aConfirmedReceiptSurvivesAnEmptyReReadWhileTheMainNodeHasIt(t *tes
 	}
 	logChain.mu.Lock()
 	logChain.logs, logChain.logBlock = nil, nil
-	logChain.head = cfg.DeployBlock + 20
+	logChain.head += 10
 	logChain.mu.Unlock()
 	mainChain.mu.Lock()
-	mainChain.head = cfg.DeployBlock + 20
+	mainChain.head += 10
 	mainChain.mu.Unlock()
 	_ = idx.Sync(context.Background())
 	v, err := reader.Read(context.Background(), histBorrower)
 	if err != nil || len(v.Receipts) != 1 {
 		t.Fatalf("err %v receipts %d, want the confirmed receipt kept", err, len(v.Receipts))
+	}
+}
+
+// "Complete" needs a good pass within a few polls: 10 s on Base, 3 s on a fork, and never shorter than 3 polls, so a slow allowed poll
+// cannot flip it for good.
+func TestHistoryStaleAfter(t *testing.T) {
+	for _, tc := range []struct {
+		mode config.Mode
+		poll time.Duration
+		want time.Duration
+	}{
+		{config.ModeMainnet, 2 * time.Second, 10 * time.Second},
+		{config.ModeFork, 250 * time.Millisecond, 3 * time.Second},
+		{config.ModeMainnet, time.Minute, 3 * time.Minute},
+		{config.ModeFork, 5 * time.Second, 15 * time.Second},
+	} {
+		if got := loan.HistoryStaleAfter(tc.mode, tc.poll); got != tc.want {
+			t.Errorf("%s %v: got %v, want %v", tc.mode, tc.poll, got, tc.want)
+		}
 	}
 }

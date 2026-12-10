@@ -7,8 +7,11 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
 )
@@ -54,21 +57,56 @@ func dialLogNode(ctx context.Context, url string) (*ethclient.Client, error) {
 	return ethclient.NewClient(client), nil
 }
 
-// requireSameChain refuses a log node that is on another chain than the main node: logs of the wrong chain must never count.
-// The error names no address.
-func requireSameChain(ctx context.Context, logNode, mainNode *ethclient.Client) error {
-	want, err := mainNode.ChainID(ctx)
+// checkedNode is a log node whose chain id is checked lazily, at its first use and again after a failed check: a 429 at start never drops
+// the node until restart. Only a chain id that differs from the main node's disables it, for good. Errors name no address.
+type checkedNode struct {
+	log, main *ethclient.Client
+	mu        sync.Mutex
+	verified  bool
+	wrong     bool
+}
+
+func newCheckedNode(log, main *ethclient.Client) *checkedNode {
+	return &checkedNode{log: log, main: main}
+}
+
+func (c *checkedNode) verify(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.wrong {
+		return errors.New("log node is on another chain than the main node")
+	}
+	if c.verified {
+		return nil
+	}
+	want, err := c.main.ChainID(ctx)
 	if err != nil {
 		return errors.New("main node chain id unreadable")
 	}
-	got, err := logNode.ChainID(ctx)
+	got, err := c.log.ChainID(ctx)
 	if err != nil {
 		return errors.New("log node chain id unreadable")
 	}
 	if got.Cmp(want) != 0 {
+		c.wrong = true
 		return errors.New("log node is on another chain than the main node")
 	}
+	c.verified = true
 	return nil
+}
+
+func (c *checkedNode) BlockNumber(ctx context.Context) (uint64, error) {
+	if err := c.verify(ctx); err != nil {
+		return 0, err
+	}
+	return c.log.BlockNumber(ctx)
+}
+
+func (c *checkedNode) FilterLogs(ctx context.Context, q ethereum.FilterQuery) ([]types.Log, error) {
+	if err := c.verify(ctx); err != nil {
+		return nil, err
+	}
+	return c.log.FilterLogs(ctx, q)
 }
 
 // logPoll reads TUTELA_LOG_POLL: the wait between log index passes, as a duration such as "2s". Unset gives 0, the default of the

@@ -9,7 +9,6 @@ import (
 	"log"
 	"math/big"
 	"strings"
-	"sync"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -101,11 +100,6 @@ type Reader struct {
 	eth     *ethclient.Client
 	cfg     config.Config
 	history *logindex.Index // set once by EnableHistory before the reader serves; nil: no history
-	// confirmLogs is set with the history when a log-only node serves it: its logs are hints (see confirmed).
-	confirmLogs   bool
-	confirmedLogs sync.Map // logKey -> bool
-	keptLogs      sync.Map // logKey -> types.Log: confirmed logs, kept when the index loses them
-	checkedAt     sync.Map // logKey -> time.Time of the last main-node check
 }
 
 func NewReader(client *rpc.Client, cfg config.Config) *Reader {
@@ -148,7 +142,7 @@ func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error
 		v.HealthFactor = data.HealthFactor
 	}
 	// Receipts and liquidations come from the log index: no log query runs here, and a log problem never fails the read.
-	receipts, liquidations, complete, histErr := r.historyOf(ctx, borrower)
+	receipts, liquidations, complete, histErr := r.historyOf(borrower)
 	if histErr != nil {
 		log.Printf("history decode failed: %v", histErr)
 	}
