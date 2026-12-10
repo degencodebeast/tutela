@@ -2,7 +2,6 @@ package keeper
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"math"
 	"strings"
@@ -11,53 +10,6 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 )
-
-// M1: invented RuleSet hints never delay or fail the known loans.
-func TestHints_aFloodIsBounded_andNeverFailsAKnownLoan(t *testing.T) {
-	r := newRig(t)
-	good := addr(1)
-	r.f.under(good)
-	r.f.batchErrOver = 100 // a combined read of known loans and a flood fails
-	for i := 0; i < 20_000; i++ {
-		var b common.Address
-		binary.BigEndian.PutUint32(b[:], uint32(i+1000))
-		r.f.events[12+uint64(i%80)] = append(r.f.events[12+uint64(i%80)], RuleEvent{Borrower: b})
-	}
-	r.tick(2)
-	if r.f.maxBatch > 100 {
-		t.Errorf("one read asked for %d loans: the flood joined the known loans' read", r.f.maxBatch)
-	}
-	if len(r.f.sent) != 1 {
-		t.Errorf("sent %d: the known loan was not protected through the flood", len(r.f.sent))
-	}
-	if len(r.k.Watched()) != 1 {
-		t.Errorf("%d watched: an invented hint became a watched loan", len(r.k.Watched()))
-	}
-	if countAlerts(r, AlertHintsDropped) != 1 {
-		t.Errorf("%d alerts for the dropped hints, want 1", countAlerts(r, AlertHintsDropped))
-	}
-}
-
-// A hint becomes a watched loan only after ruleOf on the main node says active; a hint that reads off waits, then is dropped with one line.
-func TestHints_becomeWatchedOnlyWhenTheRuleReadsActive(t *testing.T) {
-	r := newRig(t)
-	r.k.set.RuleOffLooks, r.k.set.RuleOffAfter = 2, 10
-	b := addr(7)
-	r.f.under(b)
-	good := r.f.loans[b]
-	off := good
-	off.Active = false
-	r.f.loans[b] = off
-	r.tick(2)
-	if len(r.k.Watched()) != 0 {
-		t.Fatal("a hint whose rule reads off was watched")
-	}
-	r.f.loans[b] = good
-	r.tick(2)
-	if got := r.k.Watched(); len(got) != 1 || got[0] != b {
-		t.Fatalf("watched %v after the rule read active", got)
-	}
-}
 
 // M3: a huge TUTELA_LOG_RANGE is refused at start, and the scan arithmetic does not overflow.
 func TestLogRange_hugeValueIsRefused_andDoesNotOverflowTheScan(t *testing.T) {

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/rpc"
@@ -153,27 +152,6 @@ func TestStaleLogNode_isSkipped_andNeverMakesTheFirstScanComplete(t *testing.T) 
 	}
 	if len(alerts2.got) != 1 || !strings.Contains(alerts2.got[0].Text, "behind") {
 		t.Errorf("alerts %+v, want one that says the log nodes are behind", alerts2.got)
-	}
-}
-
-// Fault 5a: after a reorg another log has the same block number and index; the block hash tells them apart.
-func TestReorg_aLogWithTheSameBlockAndIndexButAnotherHash_isApplied(t *testing.T) {
-	r := newRig(t)
-	a, b := addr(1), addr(2)
-	r.f.under(a)
-	r.f.under(b)
-	r.f.events[11] = nil
-	at := r.f.head.Number + 1 - 3
-	r.f.events[at] = []RuleEvent{{Borrower: a}}
-	r.tick(2)
-	r.f.events[at] = []RuleEvent{{Borrower: b, BlockHash: common.Hash{0xee}}} // the block was replaced
-	r.tick(2)
-	got := map[common.Address]bool{}
-	for _, w := range r.k.Watched() {
-		got[w] = true
-	}
-	if !got[a] || !got[b] {
-		t.Errorf("watched %v: the log of the replaced block was dropped as a repeat", r.k.Watched())
 	}
 }
 

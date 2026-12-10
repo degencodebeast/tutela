@@ -30,8 +30,8 @@ func TestInFlight_noSecondSendWhileTheFirstHasNoReceipt(t *testing.T) {
 	if len(r.f.sent) != 1 || len(r.f.replaced) != 0 || len(r.f.cancels) != 0 {
 		t.Fatalf("sent %d replaced %d cancels %d, want exactly one live send", len(r.f.sent), len(r.f.replaced), len(r.f.cancels))
 	}
-	if s := r.k.Status(b); s.Kind != KindWaiting {
-		t.Errorf("status %+v", s)
+	if sb, sc := r.k.Status(b), r.k.Status(c); sb.Kind != KindWaiting && sc.Kind != KindWaiting { // the newest hint is read first: either may go first
+		t.Errorf("status %+v %+v", sb, sc)
 	}
 }
 

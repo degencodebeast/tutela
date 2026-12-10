@@ -39,6 +39,10 @@ type Settings struct {
 	ScanRange uint64
 	// ScanOverlap is how many blocks each scan reads again below its cursor, so a log that a node indexes late is still found.
 	ScanOverlap uint64
+	// IdleEvery is how often one chunk of the idle borrowers (known, rule not active) is read; a new hint is read at the next cycle.
+	IdleEvery time.Duration
+	// MaxIdle caps the idle borrowers: at the cap the rule scan stops, with an alert and no heartbeat. Nothing is skipped.
+	MaxIdle int
 	// ScanEvery is the least wall time between two rule scans once the first is complete (a new rule is seen at most this late). The
 	// head and the loans are read every cycle; the logs are not needed that often.
 	ScanEvery time.Duration
@@ -77,18 +81,12 @@ const (
 	DefaultScanBudget = 10 * time.Second
 )
 
-// Hints: a RuleSet log is a hint. At most HintsPerCycle are read with the known loans in one cycle, and at most MaxPendingHints wait.
-const (
-	HintsPerCycle   = 40
-	MaxPendingHints = 1000
-)
-
 // DefaultSettings are the starting values.
 func DefaultSettings() Settings {
 	return Settings{
 		StuckAfter: 3, Backoff: 30, BackoffMax: 600, SettleWindow: 120, Recheck: 30,
 		CutPercents: []int64{75, 70, 80}, SearchBudget: 20 * time.Second, DownAfter: 3,
-		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: DefaultScanRange, ScanOverlap: DefaultScanOverlap, ScanEvery: 5 * time.Second, ScanBudget: DefaultScanBudget, LogAlertAfter: time.Minute, DropAfter: DefaultDropAfter, RuleOffLooks: 2, RuleOffAfter: 10,
+		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: DefaultScanRange, ScanOverlap: DefaultScanOverlap, ScanEvery: 5 * time.Second, IdleEvery: 5 * time.Second, MaxIdle: 100_000, ScanBudget: DefaultScanBudget, LogAlertAfter: time.Minute, DropAfter: DefaultDropAfter, RuleOffLooks: 2, RuleOffAfter: 10,
 		WaitBlocks: DefaultWaitBlocks, MaxBumps: 3, CycleTimeout: DefaultCycleTimeout,
 	}
 }
@@ -113,41 +111,48 @@ type Keeper struct {
 	logf         func(format string, args ...any)
 	now          func() time.Time
 
-	scanned      uint64 // the last block the rule scan covered
-	lastScan     time.Time
-	scanDone     bool                        // the scan has reached the log node's head once since the start: only then is the set of rules complete
-	seen         map[ruleKey]seenLog         // the logs read in the overlap (to forget them later)
-	revokedAt    map[common.Address]uint64   // the block of the last Revoked hint: an older RuleSet is not applied again
-	off          map[common.Address]*offRead // loans whose rule reads inactive: looks and first block time
-	pending      map[common.Address]*offRead // rule hints not yet read active on the main node
-	pendingOrder []common.Address
-	hintAlerted  bool
-	logNodeAlert bool
-	scanning     bool // a scan was cut by the time budget and resumes where it stopped (no overlap)
-	behindSince  time.Time
-	scanFailing  bool // the last scan failed: one log line and one alert for the episode
-	scanErr      error
-	scanSince    time.Time
-	scanRetryAt  time.Time
-	scanBackoff  time.Duration
-	scanAlerted  bool
-	started      bool
-	watched      map[common.Address]bool
-	state        map[common.Address]*loanState
-	lastHead     uint64
-	failedTicks  int
-	down         bool
-	lowGas       bool
-	lastBeat     time.Time
-	lastBalance  time.Time
-	inflight     *inflight
-	out          outcome
-	rechecking   bool // a recheck of an in-flight protect counts no failure toward N
-	decisions    map[common.Address]string
-	capAlerted   bool
-	floorEpisode bool // a clamp of the rule scan is under way: logged and alerted once, until a cycle needs none
-	recovery     []*recovering
-	recovered    bool
+	scanned  uint64 // the last block the rule scan covered
+	lastScan time.Time
+	scanDone bool                        // the scan has reached the log node's head once since the start: only then is the set of rules complete
+	off      map[common.Address]*offRead // watched loans whose rule reads inactive: looks and first block time
+	// Every borrower a RuleSet log named is in watched (rule active, read every cycle, first and alone) or in idle (every other, read apart
+	// in chunks). Nothing is ever forgotten: a move between the two is only a move.
+	idle          map[common.Address]idleKind
+	fresh         []common.Address // idle borrowers not read yet (newest last)
+	ring          []common.Address // idle borrowers read at least once, read again round robin
+	ringPos       int
+	lastIdle      time.Time
+	idleFailSince time.Time
+	idleFailAlert bool
+	idleFull      bool
+	moved         map[common.Address]time.Time // when the last "moved to idle" line was logged for a loan
+	alertAt       map[string]time.Time         // when an alert of a limited kind was last sent
+	logNodeAlert  bool
+	scanning      bool // a scan was cut by the time budget and resumes where it stopped (no overlap)
+	behindSince   time.Time
+	scanFailing   bool // the last scan failed: one log line and one alert for the episode
+	scanErr       error
+	scanSince     time.Time
+	scanRetryAt   time.Time
+	scanBackoff   time.Duration
+	scanAlerted   bool
+	started       bool
+	watched       map[common.Address]bool
+	state         map[common.Address]*loanState
+	lastHead      uint64
+	failedTicks   int
+	down          bool
+	lowGas        bool
+	lastBeat      time.Time
+	lastBalance   time.Time
+	inflight      *inflight
+	out           outcome
+	rechecking    bool // a recheck of an in-flight protect counts no failure toward N
+	decisions     map[common.Address]string
+	capAlerted    bool
+	floorEpisode  bool // a clamp of the rule scan is under way: logged and alerted once, until a cycle needs none
+	recovery      []*recovering
+	recovered     bool
 }
 
 // outcome is what the last look at a loan decided. A pending protect is cancelled only on a recovered loan or a refusal
@@ -174,7 +179,7 @@ func New(chain Chain, set Settings, alerts Alerter, heartbeat Heartbeater, logf 
 		logf = func(string, ...any) {}
 	}
 	return &Keeper{chain: chain, set: set, alerts: alerts, heartbeat: heartbeat, logf: logf, now: time.Now,
-		watched: map[common.Address]bool{}, seen: map[ruleKey]seenLog{}, revokedAt: map[common.Address]uint64{}, off: map[common.Address]*offRead{}, pending: map[common.Address]*offRead{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
+		watched: map[common.Address]bool{}, off: map[common.Address]*offRead{}, idle: map[common.Address]idleKind{}, moved: map[common.Address]time.Time{}, alertAt: map[string]time.Time{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
 }
 
 // Status reports the keeper's view of one loan.
@@ -232,23 +237,37 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	// A failed or unfinished rule scan never stops the cycle: the loans already known are still read and protected.
 	scanErr := k.syncRules(ctx, head)
 	borrowers := k.Watched()
-	hints := k.nextHints()
 	var loans []LoanRead
-	if len(borrowers)+len(hints) > 0 {
-		all := append(append([]common.Address(nil), borrowers...), hints...)
-		if loans, err = k.chain.Loans(ctx, all); err != nil && len(hints) > 0 {
-			// A flood of hints must never fail the read of the known loans: read them alone and try the hints another cycle.
-			k.logf("the read of the known loans and %d rule hint(s) failed (%v); reading the known loans alone", len(hints), err)
-			hints, loans, err = nil, nil, nil
-			if len(borrowers) > 0 {
-				loans, err = k.chain.Loans(ctx, borrowers)
-			}
-		}
-		if err != nil {
+	if len(borrowers) > 0 {
+		if loans, err = k.chain.Loans(ctx, borrowers); err != nil {
 			return k.readFailed(ctx, "loans", err)
 		}
-		loans = k.settleHints(head, loans, hints)
 	}
+	k.protectLoans(ctx, head, loans)
+	// The idle borrowers are read apart, after the watched loans are handled: a failure here never touches a watched loan.
+	promoted, idleErr := k.readIdle(ctx, head)
+	if len(promoted) > 0 && !k.busy() {
+		k.protectLoans(ctx, head, promoted) // a loan that reads active is handled in this cycle too, when no protect is in flight
+	}
+	if idleErr != nil {
+		if len(k.watched) == 0 {
+			return k.readFailed(ctx, "idle loans", idleErr) // nothing watched and the read fails: a failed cycle, never a quiet nil
+		}
+		k.idleFailed(ctx, idleErr)
+	} else if !k.idleFailSince.IsZero() {
+		k.idleFailSince, k.idleFailAlert = time.Time{}, false
+		k.logf("the idle loans are readable again")
+	}
+	k.lastHead, k.started = head.Number, true
+	k.healthy(ctx)
+	if scanErr != nil && !k.scanDone {
+		return scanErr // no complete scan yet: never a quiet "nothing to do"
+	}
+	return nil
+}
+
+// protectLoans decides what each loan needs and sends the protect of the one with the lowest health factor.
+func (k *Keeper) protectLoans(ctx context.Context, head Head, loans []LoanRead) {
 	var plans []*sendPlan
 	var par *Params
 	// One protect goes out per cycle, the one with the lowest health factor. Taking the loans in that order, the first plan
@@ -270,12 +289,6 @@ func (k *Keeper) Tick(ctx context.Context) error {
 	k.sendFirst(ctx, head, plans)
 	k.planned = false
 	k.logDecisions(head, loans)
-	k.lastHead, k.started = head.Number, true
-	k.healthy(ctx)
-	if scanErr != nil && !k.scanDone {
-		return scanErr // no complete scan yet: never a quiet "nothing to do"
-	}
-	return nil
 }
 
 // lowestHealthFirst is the loans by ascending health factor; a loan whose read failed goes last. The input is not changed.
@@ -321,7 +334,7 @@ func (k *Keeper) healthy(ctx context.Context) {
 			k.lowGas = false
 		}
 	}
-	if k.heartbeat != nil && k.scanDone && !k.scanAlerted && (k.lastBeat.IsZero() || k.now().Sub(k.lastBeat) >= k.set.HeartbeatEvery) {
+	if k.heartbeat != nil && k.scanDone && !k.scanAlerted && !k.idleFull && (k.lastBeat.IsZero() || k.now().Sub(k.lastBeat) >= k.set.HeartbeatEvery) {
 		if err := k.heartbeat.Beat(ctx); err != nil {
 			k.logf("heartbeat failed: %v", err)
 		} else {
@@ -330,7 +343,16 @@ func (k *Keeper) healthy(ctx context.Context) {
 	}
 }
 
+// limitedAlerts are the kinds that may flap: at most one of each in 10 minutes.
+var limitedAlerts = map[string]bool{AlertLogsDown: true, AlertLogsUp: true, AlertIdleDown: true, AlertIdleFull: true}
+
 func (k *Keeper) alert(ctx context.Context, a Alert) {
+	if limitedAlerts[a.Kind] {
+		if t, ok := k.alertAt[a.Kind]; ok && k.now().Sub(t) < 10*time.Minute {
+			return
+		}
+		k.alertAt[a.Kind] = k.now()
+	}
 	k.logf("ALERT %s: %s", a.Kind, a.Text)
 	if k.alerts == nil {
 		return
@@ -340,95 +362,154 @@ func (k *Keeper) alert(ctx context.Context, a Alert) {
 	}
 }
 
-// ruleKey names one log by its block and index, so a log read again in the overlap is applied once.
-type seenLog struct {
-	block    uint64
-	borrower common.Address
-}
+type idleKind int8
 
-// offRead counts the looks in which a loan's rule read inactive.
+const (
+	idleFresh idleKind = iota + 1 // not read yet
+	idleRing                      // read, and read again in turn
+)
+
+// offRead counts the looks in which a watched loan's rule read inactive.
 type offRead struct {
 	looks int
 	since uint64
 }
 
-type ruleKey struct {
-	hash  common.Hash // the block hash: after a reorg another log can have the same block number and index
-	index uint
+const (
+	idleChunk = 200 // borrowers in one idle read: one eth_call
+	idleShare = 100 // of them, the most that new ones may take while old ones wait
+)
+
+// addRule records a RuleSet log: the borrower is watched, or idle. It is idempotent. isNew: the log is above the scan cursor (not a
+// re-read of the overlap), so an idle borrower that is read in turn is read next. false: the idle set is full.
+func (k *Keeper) addRule(b common.Address, isNew bool) bool {
+	if k.watched[b] {
+		return true
+	}
+	switch k.idle[b] {
+	case 0:
+		if len(k.idle) >= k.set.MaxIdle {
+			return false
+		}
+		k.idle[b] = idleFresh
+		k.fresh = append(k.fresh, b)
+	case idleRing:
+		if isNew {
+			k.idle[b] = idleFresh
+			k.fresh = append(k.fresh, b)
+		}
+	}
+	return true
+}
+
+// moveToIdle makes a watched loan idle: only a move, it heals when its rule reads active. One log line, and not again within a minute.
+func (k *Keeper) moveToIdle(b common.Address, why string) {
+	delete(k.watched, b)
+	delete(k.state, b)
+	delete(k.off, b)
+	if k.idle[b] == 0 {
+		k.idle[b] = idleFresh
+		k.fresh = append(k.fresh, b)
+	}
+	if t, ok := k.moved[b]; !ok || k.now().Sub(t) >= time.Minute {
+		k.moved[b] = k.now()
+		k.logf("loan %s: %s; the keeper reads it apart until its rule reads active again", b.Hex(), why)
+	}
+}
+
+// pickIdle chooses the next chunk: the newest ones first, with a fair share left for the old ones (round robin).
+func (k *Keeper) pickIdle() (chunk, fromFresh []common.Address, ringPos int) {
+	freshMax := idleChunk
+	if len(k.ring) > 0 {
+		freshMax = idleChunk - idleShare
+	}
+	taken := map[common.Address]bool{}
+	for i := len(k.fresh) - 1; i >= 0 && len(fromFresh) < freshMax; i-- {
+		b := k.fresh[i]
+		if k.idle[b] == idleFresh && !taken[b] {
+			taken[b] = true
+			fromFresh = append(fromFresh, b)
+		}
+	}
+	chunk = append(chunk, fromFresh...)
+	ringPos = k.ringPos
+	for n := 0; n < len(k.ring) && len(chunk) < idleChunk; n++ {
+		b := k.ring[ringPos%len(k.ring)]
+		ringPos++
+		if k.idle[b] == idleRing && !taken[b] {
+			taken[b] = true
+			chunk = append(chunk, b)
+		}
+	}
+	return chunk, fromFresh, ringPos
+}
+
+// readIdle reads one chunk of the idle borrowers on the main node (one eth_call), every IdleEvery or at the next cycle after a new
+// hint. An active read moves the borrower to the watched loans at once; it is returned to be handled now.
+func (k *Keeper) readIdle(ctx context.Context, head Head) ([]LoanRead, error) {
+	if len(k.idle) == 0 {
+		return nil, nil
+	}
+	if len(k.fresh) == 0 && !k.lastIdle.IsZero() && k.now().Sub(k.lastIdle) < k.set.IdleEvery {
+		return nil, nil
+	}
+	k.lastIdle = k.now()
+	chunk, fromFresh, ringPos := k.pickIdle()
+	if len(chunk) == 0 {
+		return nil, nil
+	}
+	loans, err := k.chain.Loans(ctx, chunk)
+	if err != nil {
+		return nil, err
+	}
+	took := map[common.Address]bool{}
+	for _, b := range fromFresh {
+		took[b] = true
+		k.idle[b] = idleRing
+		k.ring = append(k.ring, b)
+	}
+	kept := k.fresh[:0]
+	for _, b := range k.fresh {
+		if k.idle[b] == idleFresh && !took[b] {
+			kept = append(kept, b)
+		}
+	}
+	k.fresh, k.ringPos = kept, ringPos
+	if len(k.ring) > 2*len(k.idle)+1000 { // forget the stale entries of the ring
+		live := k.ring[:0]
+		for _, b := range k.ring {
+			if k.idle[b] == idleRing {
+				live = append(live, b)
+			}
+		}
+		k.ring, k.ringPos = live, 0
+	}
+	var promoted []LoanRead
+	for _, lr := range loans {
+		if lr.ReadOK && lr.Active {
+			delete(k.idle, lr.Borrower)
+			k.watched[lr.Borrower] = true
+			promoted = append(promoted, lr)
+		}
+	}
+	return promoted, nil
+}
+
+// idleFailed: the idle read failed while loans are watched: they are not touched. One log line, and an alert if it lasts 60 s.
+func (k *Keeper) idleFailed(ctx context.Context, err error) {
+	if k.idleFailSince.IsZero() {
+		k.idleFailSince = k.now()
+		k.logf("cannot read the idle loans: %v; the %d watched loan(s) are not affected", err, len(k.watched))
+	}
+	if !k.idleFailAlert && k.now().Sub(k.idleFailSince) >= time.Minute {
+		k.idleFailAlert = true
+		k.alert(ctx, Alert{Kind: AlertIdleDown, Text: fmt.Sprintf("The keeper cannot read the loans that are not watched (their rule is not active, or not known to be). The %d loan(s) it watches are protected as before.", len(k.watched))})
+	}
 }
 
 // scanBehind says whether the rule scan still has work after the head did not move: it has not finished, or it is failing and
 // waits for a retry.
-func (k *Keeper) scanBehind() bool { return !k.scanDone || k.scanFailing }
-
-// addHint keeps a RuleSet hint until the main node's ruleOf read says whether the rule is on. false: it was not kept (the pending list
-// is full): one log line and one alert, never silent.
-func (k *Keeper) addHint(ctx context.Context, b common.Address) bool {
-	if k.watched[b] || k.pending[b] != nil {
-		return true
-	}
-	if len(k.pending) >= MaxPendingHints {
-		if !k.hintAlerted {
-			k.hintAlerted = true
-			k.logf("more than %d rule hints wait for a read on the main node; the extra ones are not kept", MaxPendingHints)
-			k.alert(ctx, Alert{Kind: AlertHintsDropped, Text: fmt.Sprintf("More than %d RuleSet hints wait for a read on the main node. The keeper does not keep the extra ones. The loans it already watches are unaffected.", MaxPendingHints)})
-		}
-		return false
-	}
-	k.pending[b] = &offRead{}
-	k.pendingOrder = append(k.pendingOrder, b)
-	return true
-}
-
-// nextHints takes up to HintsPerCycle pending hints, oldest first, to read with the known loans.
-func (k *Keeper) nextHints() []common.Address {
-	n := min(len(k.pendingOrder), HintsPerCycle)
-	out := append([]common.Address(nil), k.pendingOrder[:n]...)
-	k.pendingOrder = append(append([]common.Address(nil), k.pendingOrder[n:]...), out...) // the ones read go to the back
-	return out
-}
-
-// settleHints moves a hint whose rule reads active to the watched loans (it stays in loans, to be handled in this cycle); a hint whose
-// rule reads off waits, and is dropped, with one line, after RuleOffLooks looks over RuleOffAfter seconds of block time; a hint whose
-// read failed waits. Loans that were not hints pass through.
-func (k *Keeper) settleHints(head Head, loans []LoanRead, hints []common.Address) []LoanRead {
-	isHint := map[common.Address]bool{}
-	for _, b := range hints {
-		isHint[b] = true
-	}
-	out := loans[:0:0]
-	for _, lr := range loans {
-		b := lr.Borrower
-		o := k.pending[b]
-		if !isHint[b] || o == nil {
-			out = append(out, lr)
-			continue
-		}
-		switch {
-		case !lr.ReadOK:
-		case lr.Active:
-			delete(k.pending, b)
-			k.watched[b] = true
-			out = append(out, lr)
-		default:
-			if o.looks++; o.looks == 1 {
-				o.since = head.Time
-			}
-			if o.looks >= k.set.RuleOffLooks && head.Time-min(head.Time, o.since) >= k.set.RuleOffAfter {
-				k.logf("rule hint for %s dropped: its rule is not active on the main node", b.Hex())
-				delete(k.pending, b)
-			}
-		}
-	}
-	kept := k.pendingOrder[:0]
-	for _, b := range k.pendingOrder {
-		if k.pending[b] != nil {
-			kept = append(kept, b)
-		}
-	}
-	k.pendingOrder = kept
-	return out
-}
+func (k *Keeper) scanBehind() bool { return !k.scanDone || k.scanFailing || k.scanning }
 
 // syncRules reads the guard's RuleSet and Revoked events since the last scan, from the deploy block on a fresh start, so a
 // restart finds every active rule. It never returns before the cycle can go on with the rules it knows: an error is logged
@@ -436,6 +517,10 @@ func (k *Keeper) settleHints(head Head, loans []LoanRead, hints []common.Address
 // a start with no complete scan. Each scan reads again ScanOverlap blocks below its cursor, and the cursor never passes the
 // head of the node that answered the last query (the chain reports how far it read).
 func (k *Keeper) syncRules(ctx context.Context, head Head) error {
+	if k.idleFull && len(k.idle) >= k.set.MaxIdle {
+		return nil // the idle set is full: the scan waits, with its alert
+	}
+	k.idleFull = false
 	if k.scanFailing && k.now().Before(k.scanRetryAt) {
 		return k.scanErr
 	}
@@ -496,26 +581,20 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 			k.scanFailed(ctx, err)
 			return err
 		}
+		full := false
 		for _, e := range events {
-			if e.BlockHash != (common.Hash{}) {
-				key := ruleKey{e.BlockHash, e.Index}
-				if _, again := k.seen[key]; again {
-					continue
-				}
-				k.seen[key] = seenLog{e.Block, e.Borrower}
+			// A RuleSet adds its borrower (idempotent). A Revoked does nothing: ruleOf on the main node decides.
+			if !e.Revoked && !k.addRule(e.Borrower, e.Block > k.scanned) {
+				full = true
 			}
-			// A log is a hint. A RuleSet adds a loan to read; a Revoked removes nothing here: the cycle's ruleOf read on the main
-			// node says whether the rule is on, and handle drops a loan whose rule is off. A hinted Revoked never drops a loan whose
-			// rule the main node still says is active.
-			if e.Revoked {
-				k.revokedAt[e.Borrower] = max(k.revokedAt[e.Borrower], e.Block)
-			} else if e.Block == 0 || e.Block >= k.revokedAt[e.Borrower] {
-				// A RuleSet older than a Revoked hint was replaced by it and is not applied again. The hint is read on the main node
-				// before the loan is watched.
-				if !k.addHint(ctx, e.Borrower) && e.BlockHash != (common.Hash{}) {
-					delete(k.seen, ruleKey{e.BlockHash, e.Index}) // not kept: a later read of the overlap may add it
-				}
+		}
+		if full { // the cursor stays: nothing is skipped
+			if !k.idleFull {
+				k.idleFull = true
+				k.logf("%d idle borrowers: the cap is reached; the rule scan stops here", len(k.idle))
+				k.alert(ctx, Alert{Kind: AlertIdleFull, Text: fmt.Sprintf("The keeper knows %d borrowers that are not watched, the most it keeps. The rule scan stops at block %d. The loans it watches are protected as before.", len(k.idle), k.scanned)})
 			}
+			return nil
 		}
 		if covered < from { // the node that answered has nothing at or above from: it is at its head
 			reached = true
@@ -556,26 +635,7 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 		}
 	}
 	k.scanOK(ctx)
-	k.prune()
 	return nil
-}
-
-// prune forgets the logs below the overlap: they are never read again.
-func (k *Keeper) prune() {
-	low := uint64(0)
-	if k.scanned > k.set.ScanOverlap {
-		low = k.scanned - k.set.ScanOverlap
-	}
-	for key, sl := range k.seen {
-		if sl.block < low {
-			delete(k.seen, key)
-		}
-	}
-	for b, block := range k.revokedAt {
-		if block < low {
-			delete(k.revokedAt, b)
-		}
-	}
 }
 
 // scanFailed logs the failure once for the episode, alerts at once on a start with no complete scan (and after
@@ -659,13 +719,8 @@ func (k *Keeper) handle(ctx context.Context, head Head, lr LoanRead, par **Param
 			k.decide(b, outUnknown, "its rule reads off; looking again before it stops watching")
 			return nil, nil
 		}
-		k.logf("loan %s: its rule is off now; the keeper stops watching it", b.Hex())
-		delete(k.watched, b)
-		delete(k.state, b)
-		delete(k.off, b)
-		// Its logs stay in seen: a RuleSet that is read again in the overlap must not bring it back and start a drop loop. A later
-		// RuleSet is another log with another key and is applied.
-		k.decide(b, outRecovered, "its rule is off; no longer watched")
+		k.moveToIdle(b, "its rule reads off")
+		k.decide(b, outRecovered, "its rule reads off; read apart now")
 		return nil, nil
 	}
 	delete(k.off, b)
@@ -884,9 +939,7 @@ func (k *Keeper) refused(s *loanState, head Head, b common.Address, br BorrowerR
 		*s = loanState{status: Status{Kind: KindWatching}}
 	case res.Name == "RuleOff":
 		k.decide(b, outRecovered, "the guard says there is no rule on")
-		k.logf("loan %s: the guard says there is no rule on; the keeper stops watching it", b.Hex())
-		delete(k.watched, b)
-		delete(k.state, b)
+		k.moveToIdle(b, "the guard says there is no rule on")
 	case res.Name == "RepayBelowMinimum" && left.Cmp(p.MinRepay) < 0:
 		k.decide(b, outGuardRefusal, "the budget left is under the minimum repay; waiting for the next window")
 		k.wait(s, b, max(windowEnd, head.Time+1), "the budget left is under the minimum repay; waiting for the next window")

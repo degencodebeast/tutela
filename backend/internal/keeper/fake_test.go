@@ -129,11 +129,8 @@ func (f *fakeChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEven
 	}
 	var out []RuleEvent
 	for n := from; n <= to; n++ {
-		for i, e := range f.events[n] {
-			e.Block, e.Index = n, uint(i)
-			if e.BlockHash == (common.Hash{}) {
-				e.BlockHash = common.BigToHash(new(big.Int).SetUint64(n))
-			}
+		for _, e := range f.events[n] {
+			e.Block = n
 			out = append(out, e)
 		}
 	}
@@ -279,6 +276,7 @@ func newRig(t *testing.T) *rig {
 	set.HeartbeatEvery = 0
 	set.WaitBlocks = 10                       // the tests count in blocks; the production default (100) is checked in TestDefaultSettings_*
 	set.RuleOffLooks, set.RuleOffAfter = 1, 0 // most tests drop a loan on its first inactive read; the defaults are tested on their own
+	set.IdleEvery = 0                         // idle borrowers are read on every cycle in the tests
 	set.ScanEvery = 0                         // the tests scan on every cycle
 	set.DropAfter = 2                         // two looks, 2 s of block time apart (one block of dt 2): the production default (10 s) is checked on its own
 	r.k = New(f, set, r.alerts, r.beats, func(format string, args ...any) { r.logs = append(r.logs, sprintf(format, args...)) })

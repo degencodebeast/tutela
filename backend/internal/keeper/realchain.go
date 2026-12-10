@@ -571,7 +571,7 @@ func (c *RealChain) ruleEventsOn(ctx context.Context, cl *rpc.Client, from, to u
 			if len(l.Topics) < 2 {
 				return nil, 0, errors.New("a rule log has no borrower topic")
 			}
-			out = append(out, RuleEvent{Borrower: common.BytesToAddress(l.Topics[1].Bytes()), Revoked: l.Topics[0] == revoked.ID, Block: l.BlockNumber, Index: l.Index, BlockHash: l.BlockHash})
+			out = append(out, RuleEvent{Borrower: common.BytesToAddress(l.Topics[1].Bytes()), Revoked: l.Topics[0] == revoked.ID, Block: l.BlockNumber})
 		}
 		return out, hi, nil // one answered range per call: the keeper asks again from covered + 1
 	}

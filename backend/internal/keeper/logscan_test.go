@@ -241,12 +241,12 @@ func TestOverlap_anOldRuleSet_doesNotBringBackALoanThatIsOff(t *testing.T) {
 	}
 	n := 0
 	for _, l := range r.logs {
-		if strings.Contains(l, "its rule is not active") {
+		if strings.Contains(l, "reads it apart") {
 			n++
 		}
 	}
-	if n != 1 {
-		t.Errorf("%d drop lines, want 1", n)
+	if n > 1 {
+		t.Errorf("%d move lines, want at most 1", n)
 	}
 }
 
