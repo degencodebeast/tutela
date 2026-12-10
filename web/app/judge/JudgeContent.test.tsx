@@ -3,6 +3,8 @@ import { renderToReadableStream } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { JudgeContent } from "./JudgeContent";
 import { judgeView } from "@/lib/judgeView";
+import { OWNER_POWERS, knownLimits } from "@/lib/limits";
+import { guardLimits } from "@/lib/termsConfig";
 
 async function html(node: ReactNode): Promise<string> {
   const stream = await renderToReadableStream(node);
@@ -80,5 +82,18 @@ describe("JudgeContent", () => {
     expect(sec).toContain("2026-12-09");
     expect(sec).toContain("The guard cannot save every loan");
     expect(sec).not.toContain("<button");
+  });
+  it("states the owner powers and each known limit, from the one shared text", async () => {
+    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
+    const at = out.indexOf('id="owner-limits"');
+    expect(at).toBeGreaterThan(0);
+    const sec = out.slice(at, out.indexOf("</section>", at));
+    const esc = (t: string): string => t.replaceAll("&", "&amp;").replaceAll("'", "&#x27;").replaceAll('"', "&quot;");
+    expect(sec).toContain(">Owner powers</th>");
+    expect(sec).toContain(esc(OWNER_POWERS));
+    expect(sec).toContain(">Known limits</th>");
+    const lines = knownLimits(guardLimits());
+    for (const line of lines) expect(sec).toContain(esc(line));
+    expect(sec.match(/data-limit-line/g)?.length).toBe(lines.length);
   });
 });

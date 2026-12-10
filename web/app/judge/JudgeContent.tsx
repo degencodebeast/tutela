@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { FORK_BLOCK, FORK_NUMBERS_LABEL, MARKET_LABEL, RECEIPT_LABEL, type JudgeView } from "@/lib/judgeView";
 import type { Segment } from "@/lib/readmeTable";
 import { guardCompare } from "@/lib/guardCompare";
+import { OWNER_POWERS, knownLimits } from "@/lib/limits";
+import { guardLimits } from "@/lib/termsConfig";
 
 function Cell({ segments, repoUrl }: { segments: Segment[]; repoUrl: string | undefined }): ReactNode {
   return (
@@ -168,6 +170,29 @@ export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: stri
         </h3>
         <Numbers rows={view.fork} repoUrl={repoUrl} />
         <p className="t-note">Pool caps come from one block. Pool liquidity moves.</p>
+      </section>
+      <section aria-labelledby="owner-limits" className="t-judge-sec">
+        <h2 id="owner-limits">Owner powers and known limits</h2>
+        <table className="t-judge-table t-judge-kv">
+          <tbody>
+            <tr>
+              <th scope="row">Owner powers</th>
+              <td>{OWNER_POWERS}</td>
+            </tr>
+            <tr>
+              <th scope="row">Known limits</th>
+              <td>
+                <ul>
+                  {knownLimits(guardLimits()).map((line) => (
+                    <li key={line} data-limit-line>
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </section>
       <section aria-labelledby="receipts" className="t-judge-sec">
         <h2 id="receipts">Mainnet transactions</h2>

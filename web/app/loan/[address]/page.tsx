@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ForkLabel } from "../../ForkLabel";
 import { SiteHeader } from "../../SiteHeader";
 import { ReadingChain } from "../../ReadingChain";
+import { LimitsBlock } from "../../LimitsBlock";
 import { NotDeployed } from "../NotDeployed";
 import { GuardPanel } from "./GuardPanel";
 import { LoanHeading } from "./LoanHeading";
@@ -83,6 +84,7 @@ export default async function LoanPage({ params }: { params: Promise<{ address: 
         <Suspense fallback={<ReadingChain />}>
           <Body address={address} />
         </Suspense>
+        <LimitsBlock />
       </main>
     </div>
   );

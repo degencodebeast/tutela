@@ -1,0 +1,94 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import limitsFile from "../../docs/guard-limits.json";
+import { HOW_IT_WORKS, OWNER_POWERS, knownLimits } from "./limits";
+import { guardLimits } from "./termsConfig";
+
+const root = path.join(import.meta.dirname, "..", "..");
+const read = (file: string): string => readFileSync(path.join(root, file), "utf8");
+const guard = read("contracts/src/TutelaGuard.sol");
+const checks = read("contracts/src/CollateralChecks.sol");
+const readme = read("README.md");
+const clock = read("backend/internal/weekend/clock.go");
+
+const BANNED = /guaranteed|\bsafe\b|safely|never liquidated|risk-free|\balways\b|\bnever\b/i;
+
+describe("How it works", () => {
+  it("states what the contract does: anyone may call protect under the trigger, the floor, the put back, a receipt", () => {
+    expect(HOW_IT_WORKS).toContain("anyone can call protect");
+    expect(guard).toContain("anyone may call it for a loan whose rule is on and whose health factor is under the trigger");
+    expect(HOW_IT_WORKS).toContain("price floor");
+    expect(guard).toContain("function _readFloor(");
+    expect(HOW_IT_WORKS).toContain("puts the rest back into your loan");
+    expect(guard).toContain("_resupply(");
+    const protect = guard.slice(guard.indexOf("function protect("), guard.indexOf("function previewProtect("));
+    expect(HOW_IT_WORKS).toContain("receipt");
+    expect(protect).toContain("_emitReceipt(plan, healthFactorAfter)");
+    expect(protect).toContain("morpho.flashLoan(");
+  });
+  it("uses no banned word", () => {
+    expect(HOW_IT_WORKS).not.toMatch(BANNED);
+  });
+});
+
+describe("Known limits", () => {
+  const lines = knownLimits(guardLimits());
+  it("has four lines and no banned word", () => {
+    expect(lines).toHaveLength(4);
+    for (const l of lines) expect(l).not.toMatch(BANNED);
+  });
+  it("weekend line: 25 hours from the contract, the Sunday 20:00 ET reopen from the feed calendar, the README statement", () => {
+    expect(checks).toContain("MAX_FEED_AGE = 25 hours");
+    expect(clock).toContain("pause from Friday 20:00 to Sunday 20:00");
+    expect(readme).toContain("until the oldest feed passes 25 hours");
+    expect(readme).toContain("After that, protect is refused until the reopen.");
+    expect(lines[0]).toBe("On weekends the guard stops once the oldest price is 25 hours old, and starts again at the Sunday 20:00 ET reopen.");
+  });
+  it("sudden drop line: the minute is the contract's 60 second price window", () => {
+    expect(guard).toContain("uint32 public constant TWAP_WINDOW = 60;");
+    expect(readme).toContain("After a sudden drop, protect waits until the price average catches up, about one window after a single jump.");
+    expect(lines[1]).toBe("After a sudden drop, protect waits until the price average catches up, about one minute after a single jump.");
+  });
+  it("band line: the ceiling is the number in docs/guard-limits.json and in the contract", () => {
+    const bps = (limitsFile as Record<string, number>).bandCeilingBps!;
+    expect(guard).toContain(`BAND_CEILING_BPS = ${bps};`);
+    expect(readme).toContain(`${bps / 100}% of the slice sold`);
+    expect(lines[2]).toContain(`${bps / 100}% of the slice sold`);
+    expect(lines[2]).toContain("band ceiling");
+    expect(knownLimits({ bandCeilingBps: 300, feeBps: 10, tipMaxBps: 200 })[2]).toContain("3% of the slice sold");
+  });
+  it("region line: the README statement that the block covers the site, not the chain", () => {
+    expect(readme).toContain("The block covers the site, not the chain: the contracts stay open to anyone.");
+    expect(lines[3]).toBe("The region block covers this site, not the chain: the contracts stay open to anyone.");
+  });
+});
+
+describe("Owner powers", () => {
+  const onlyOwner = [...guard.matchAll(/function (\w+)\([^)]*\) external onlyOwner/g)].map((m) => m[1]);
+  it("the contract has exactly three owner functions, and the sentence names exactly their powers", () => {
+    expect(onlyOwner).toEqual(["lowerFee", "lowerSliceCap", "setMinTip"]);
+    expect(OWNER_POWERS).toContain("lower a slice cap");
+    expect(OWNER_POWERS).toContain("lower the fee");
+    expect(OWNER_POWERS).toContain("minimum tip");
+  });
+  it("the minimum tip bounds are the contract's and the README's", () => {
+    expect(guard).toContain("MIN_TIP_LOW = 0.05e6");
+    expect(guard).toContain("MIN_TIP_HIGH = 1e6");
+    expect(readme).toContain("between 0.05 and 1.00 USDC");
+    expect(OWNER_POWERS).toContain("between 0.05 and 1.00 USDC");
+  });
+  it("ownership is a two step transfer that the owner can give up", () => {
+    expect(guard).toContain("contract TutelaGuard is Ownable2Step");
+    expect(guard).toContain("Renounce leaves no owner");
+    expect(OWNER_POWERS).toContain("hand over or give up ownership");
+  });
+  it("the cannot list is the README's", () => {
+    expect(readme).toContain("The owner cannot raise a cap or the fee, change a pool or the fee recipient");
+    expect(readme).toContain("move funds or upgrade the contract.");
+    expect(OWNER_POWERS).toContain("cannot raise a cap or the fee, change a pool or the fee recipient, move funds or upgrade the contract");
+  });
+  it("uses no banned word", () => {
+    expect(OWNER_POWERS).not.toMatch(BANNED);
+  });
+});

@@ -3,6 +3,7 @@ import { Waitlist } from "../../Waitlist";
 import { AddressForm } from "../AddressForm";
 import { HealthResult } from "../HealthResult";
 import { WeekendPanel } from "../WeekendPanel";
+import { LimitsBlock } from "../../LimitsBlock";
 import { GapPanel } from "../GapPanel";
 import { fetchGaps } from "@/lib/gapApi";
 import { fetchHealth } from "@/lib/healthApi";
@@ -67,6 +68,7 @@ export default async function HealthPage({ params }: { params: Promise<{ address
       <main className="t-main">
         <AddressForm defaultValue={decoded} />
         <Body address={decoded} />
+        <LimitsBlock />
         <Waitlist url={waitlistUrl} />
       </main>
     </div>

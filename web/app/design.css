@@ -297,3 +297,13 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-rcard-fields > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); min-width: 0; }
 .t-rcard-fields dt { color: var(--ink2); }
 .t-rcard-fields dd { margin: 0; text-align: right; font-family: "Overpass Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
+
+/* How it works and Known limits on the health and loan pages */
+.t-how { display: grid; gap: 12px; padding-top: 56px; max-width: 760px; }
+.t-how h2 { margin: 0; font-size: var(--h3); font-weight: 900; }
+.t-how h2.t-how-limits { margin-top: 28px; }
+.t-how p { margin: 0; font-size: 16px; line-height: 1.55; text-wrap: pretty; }
+.t-how ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 15px; line-height: 1.45; }
+.t-how li { padding: 12px 14px; background: var(--panel); border-radius: 10px; }
+.t-judge-table ul { margin: 0; padding-left: 18px; }
+.t-judge-kv tbody th { white-space: nowrap; overflow-wrap: normal; width: 1%; }
