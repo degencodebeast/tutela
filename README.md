@@ -49,7 +49,7 @@ The Official Rules (section 7) say a panel scores "the criteria included on the 
 
 ### Loan test proof
 
-One test loan, made by the builder on Base mainnet. Each step gets its Basescan link after the live test. Every row is labelled "builder test" and is never counted as user traction. This table and the Verify page both read [docs/loan-test-proof.json](docs/loan-test-proof.json); a test keeps them equal.
+A test loan by the builder on Base mainnet. Each step links its transaction once it is recorded; until then it says not yet. Every row is labelled "builder test" and is never counted as user traction. This table and the Verify page both read [docs/loan-test-proof.json](docs/loan-test-proof.json); a test keeps them equal.
 
 | Step | What it shows | Basescan | Label |
 | --- | --- | --- | --- |

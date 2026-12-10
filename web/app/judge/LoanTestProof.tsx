@@ -11,7 +11,7 @@ export function LoanTestProof({ view }: { view: LoanTestProofView }) {
       <h2 id="vP" className="tv-h2">
         Loan test proof
       </h2>
-      <p className="tv-p">One test loan, made by the builder on Base mainnet. Each step links to its Basescan transaction once it is recorded. It is never counted as user traction.</p>
+      <p className="tv-p">A test loan by the builder on Base mainnet. Each step links its transaction once it is recorded; until then it says not yet. Every row is labelled "builder test" and is never counted as user traction.</p>
       <dl className="tv-proof">
         {view.rows.map((r) => (
           <div key={r.id}>
