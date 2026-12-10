@@ -26,9 +26,9 @@
 @media (min-width: 720px) {
   .tutela { --pad: 32px; --ppad: 24px; --pgap: 20px; --wpad: 20px; --hf: 132px; --stF: 18px; --cols: minmax(0, 1fr);
     --rowCols: 120px minmax(0, 2.2fr) minmax(0, 1.3fr) minmax(0, 1.3fr); --wkCols: 120px minmax(0, 1fr) minmax(0, 1fr); --gap: 36px; --h3: 24px;
-    --topCols: minmax(0, 1fr) 230px; --swW: 84px; --swH: 132px; --swJust: flex-start; --cols2: minmax(0, 1fr);
+    --topCols: minmax(0, 1fr) 230px; --swW: 84px; --swH: 132px; --swJust: center; --cols2: minmax(0, 1fr);
     --plateCols: repeat(3, minmax(0, 1fr)); --recCols: repeat(3, minmax(0, 1fr)); --vCols: 220px minmax(0, 1fr);
-    --h1: 34px; --rB: 36px; --rA: 56px; --rFieldCols: minmax(0, 1fr); }
+    --h1: 34px; --rB: 36px; --rA: 56px; --rFieldCols: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 1180px) {
   .tutela { --pad: 56px; --ppad: 32px; --pgap: 28px; --wpad: 24px; --hf: 184px; --stF: 20px;
@@ -186,7 +186,9 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 @media (max-width: 719.98px) {
   .t-pin { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 12px 16px; background: var(--plate); border-top: 2px solid var(--edge); }
   .t-pin .t-cta-btn { width: 100%; }
-  .t-form.t-has-pin { padding-bottom: 120px; }
+  /* The bar covers the end of the page and the controls under it: keep room for it there, and scroll focused fields clear of it. */
+  .t-main:has(.t-pin) { --pinH: 112px; padding-bottom: calc(var(--pinH) + 16px); }
+  html:has(.t-pin) { scroll-padding-bottom: calc(112px + 16px); }
 }
 .t-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .t-steps { margin-top: var(--secTop, 28px); max-width: 720px; gap: var(--stepGap, 18px); }

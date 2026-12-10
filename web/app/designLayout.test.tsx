@@ -16,28 +16,29 @@ function block(selector: string): string {
   return "";
 }
 
-const LAYOUT_TOKENS = ["topCols", "swW", "swH", "swJust", "cols2", "plateCols", "recCols", "vCols", "h1", "rB", "rA", "rFieldCols"];
+/** The value of every custom property a block sets, with the space after a comma dropped so "minmax(0, 1fr)" equals "minmax(0,1fr)". */
+function props(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of text.matchAll(/--([A-Za-z0-9]+):\s*([^;]+);/g)) out[m[1]!] = m[2]!.replace(/,\s+/g, ",").replace(/\s+/g, " ").trim();
+  return out;
+}
+
+const one = "minmax(0,1fr)";
+// The design's values for the layout tokens, per breakpoint. A token a breakpoint does not set keeps the value of the one below it
+// (phone, then 720 px and up, then 1180 px and up), as the design's own object does.
+const PHONE = { topCols: one, swW: "76px", swH: "108px", swJust: "flex-start", cols2: one, plateCols: `repeat(2,${one})`, recCols: `repeat(2,${one})`, vCols: one, h1: "28px", rB: "30px", rA: "44px", rFieldCols: one, rowCols: one };
+const TABLET = { topCols: `${one} 230px`, swW: "84px", swH: "132px", swJust: "center", cols2: one, plateCols: `repeat(3,${one})`, recCols: `repeat(3,${one})`, vCols: `220px ${one}`, h1: "34px", rB: "36px", rA: "56px", rFieldCols: `repeat(2,${one})`, rowCols: `120px minmax(0,2.2fr) minmax(0,1.3fr) minmax(0,1.3fr)` };
+const DESKTOP = { topCols: `${one} 340px`, swW: "96px", swH: "168px", swJust: "center", cols2: "minmax(0,5fr) minmax(0,6fr)", plateCols: `repeat(5,${one})`, recCols: `170px 150px repeat(4,${one})`, vCols: `300px ${one}`, h1: "40px", rB: "40px", rA: "64px", rFieldCols: `repeat(2,${one})`, rowCols: `200px minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)` };
 
 describe("layout tokens", () => {
-  for (const [name, selector] of [
-    ["phone", ".tutela {\n  --bg"],
-    ["tablet", "@media (min-width: 720px)"],
-    ["desktop", "@media (min-width: 1180px)"],
-  ] as const) {
-    it(`sets every layout token for ${name}`, () => {
-      const b = block(selector);
-      for (const t of LAYOUT_TOKENS) expect(b, `--${t} for ${name}`).toContain(`--${t}:`);
+  const phone = props(block(".tutela {\n  --bg"));
+  const tablet = { ...phone, ...props(block("@media (min-width: 720px)")) };
+  const desktop = { ...tablet, ...props(block("@media (min-width: 1180px)")) };
+  for (const [name, got, want] of [["phone", phone, PHONE], ["720 px and up", tablet, TABLET], ["1180 px and up", desktop, DESKTOP]] as const) {
+    it(`has the design's value of every layout token at ${name}`, () => {
+      for (const [token, value] of Object.entries(want)) expect(got[token], `--${token} at ${name}`).toBe(value);
     });
   }
-  it("gives the row grid four tracks on tablet and desktop", () => {
-    expect(block("@media (min-width: 720px)")).toContain("--rowCols: 120px minmax(0, 2.2fr) minmax(0, 1.3fr) minmax(0, 1.3fr)");
-    expect(block("@media (min-width: 1180px)")).toContain("--rowCols: 200px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)");
-  });
-  it("uses the design's values for the switch and the top grid", () => {
-    expect(block("@media (min-width: 1180px)")).toContain("--topCols: minmax(0, 1fr) 340px");
-    expect(block("@media (min-width: 1180px)")).toContain("--swH: 168px");
-    expect(block("@media (min-width: 720px)")).toContain("--topCols: minmax(0, 1fr) 230px");
-  });
 });
 
 describe("phone loan page", () => {
@@ -49,5 +50,9 @@ describe("phone loan page", () => {
     const b = block("@media (max-width: 719.98px) {\n  .t-pin");
     expect(b).toContain("position: fixed");
     expect(b).toContain("bottom: 0");
+  });
+  it("keeps room for the bar at the end of the page and scrolls focused fields clear of it", () => {
+    expect(block("@media (max-width: 719.98px) {\n  .t-pin")).toContain(".t-main:has(.t-pin) { --pinH: 112px; padding-bottom: calc(var(--pinH) + 16px); }");
+    expect(block("@media (max-width: 719.98px) {\n  .t-pin")).toContain("html:has(.t-pin) { scroll-padding-bottom: calc(112px + 16px); }");
   });
 });

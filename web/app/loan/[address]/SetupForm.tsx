@@ -133,7 +133,7 @@ export function SetupForm({
   const consentOk = !REQUIRE_CONSENT || draft.consent;
   const ready = canStart && stock !== undefined && rule.ok && allowance !== null && consentOk;
   return (
-    <section className="t-form t-has-pin" aria-label="Set up the guard">
+    <section className="t-form" aria-label="Set up the guard">
       <div className="t-fields">
         <h2>Set up the guard</h2>
         <div className="t-field">
