@@ -32,6 +32,8 @@ type Env = {
   injected: () => Eip1193 | null;
   storage: KeptStore;
   settleMs?: number;
+  /** How long the page waits for a remembered wallet to give its account before it shows Connect wallet (default 8 s). */
+  resumeMs?: number;
   /** The connect step of another library (Privy's window). Without it the header lists the wallets found here. */
   pick?: () => void;
   /** Runs after the site's own disconnect (Privy's logout). Its failure or a hang never holds the disconnect back. */
@@ -195,15 +197,28 @@ export function createWalletStore(env: Env) {
   }
 
   /** The page knows what it will find: the remembered wallet, if it is there, is read; otherwise nothing is connected. */
+  /** Ends the check: the page shows what it knows (no account, so Connect wallet), and a late answer still connects. */
+  const endWait = () => {
+    if (!snap.ready) set({ ready: true });
+  };
+
   function settle() {
-    if (settled) return;
+    // A second call (the page's own timer) ends a wait that is still open.
+    if (settled) return endWait();
     settled = true;
     refreshList();
     // The remembered wallet may be one that never announces itself (window.ethereum).
     const k = kept();
     const back = k !== null && k !== OFF && snap.chosen === null && !snap.connecting ? snap.wallets.find((w) => w.info.rdns === k.rdns) : undefined;
     if (back) void resume(back);
-    if (resuming) return void resuming.then(() => set({ ready: true }));
+    if (resuming) {
+      // A wallet that never answers must not hold the page at "Checking your wallet".
+      const limit = setTimeout(endWait, env.resumeMs ?? 8_000);
+      return void resuming.then(() => {
+        clearTimeout(limit);
+        endWait();
+      });
+    }
     set({ ready: true });
   }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanInfo, createWalletStore, NOT_SET_UP_TEXT, type KeptStore } from "./walletStore";
 
 const ALICE = "0x00000000000000000000000000000000000a11ce";
@@ -446,5 +446,38 @@ describe("disconnect with Privy loaded", () => {
       expect(store.getSnapshot()).toMatchObject({ account: null, connecting: false, error: null });
       expect(store.remembers()).toBe(false);
     }
+  });
+});
+
+describe("a remembered wallet that never answers", () => {
+  afterEach(() => vi.useRealTimers());
+  it("ends the check after the time limit: ready, no account, so Connect wallet shows", async () => {
+    vi.useFakeTimers();
+    const storage = memoryStorage();
+    storage.set("tutela:wallet", JSON.stringify({ rdns: "com.a" }));
+    const a = fakeWallet({ account: ALICE, shared: true });
+    a.hold = new Promise<void>(() => {});
+    const store = createWalletStore({ target: fakeWindow([{ uuid: "u1", name: "Wallet A", rdns: "com.a", wallet: a }]).target, injected: () => null, storage, settleMs: 1, resumeMs: 8_000 });
+    store.start();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(store.getSnapshot().ready).toBe(false);
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(store.getSnapshot()).toMatchObject({ ready: true, account: null, connecting: false });
+    store.requestConnect();
+    expect(store.getSnapshot().connecting).toBe(true);
+  });
+
+  it("a second call to settle (the page's own timer) ends the wait too", async () => {
+    const storage = memoryStorage();
+    storage.set("tutela:wallet", JSON.stringify({ rdns: "io.metamask" }));
+    const store = createWalletStore({ target: new EventTarget(), injected: () => null, storage, offered: true, pick: () => {}, resumeMs: 60_000 });
+    store.start();
+    const a = fakeWallet({ account: ALICE, shared: true });
+    a.hold = new Promise<void>(() => {});
+    store.offer([{ info: { uuid: "privy:io.metamask", name: "MetaMask", rdns: "io.metamask", icon: "" }, provider: a.provider }]);
+    store.settle();
+    expect(store.getSnapshot().ready).toBe(false);
+    store.settle();
+    expect(store.getSnapshot()).toMatchObject({ ready: true, account: null });
   });
 });
