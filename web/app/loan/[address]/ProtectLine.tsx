@@ -22,11 +22,16 @@ function ProtectCheckLine({ check }: { check: ProtectCheck }) {
 export function ProtectLine({ view }: { view: LoanView }) {
   if (view.kind === "noDebt") {
     // After a liquidation part of the stock was taken: the line says what is left, never that all of it is still there.
+    // While the history is still being read, "no liquidation found" does not mean there was none: the line says it cannot tell yet.
+    const text =
+      view.liquidation !== null
+        ? "No debt. A liquidation took part of your stock (see Liquidated above). The stock that is left is still supplied: you can withdraw it below."
+        : view.history === "reading"
+          ? "No debt. Some stock is still supplied: you can withdraw it below. This page is still reading past activity, so it cannot yet say whether a liquidation took part of your stock."
+          : "No debt. Your stock is still supplied: you can withdraw it below.";
     return (
       <p data-testid="no-debt" role="status">
-        {view.liquidation === null
-          ? "No debt. Your stock is still supplied: you can withdraw it below."
-          : "No debt. A liquidation took part of your stock (see Liquidated above). The stock that is left is still supplied: you can withdraw it below."}
+        {text}
       </p>
     );
   }

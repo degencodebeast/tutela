@@ -8,6 +8,7 @@ const liquidation = {
   debtRepaid: 900_000_000n, collateralSeized: 520_000_000n,
 };
 
+const state = vi.hoisted(() => ({ history: "complete", withLiquidation: true }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/sharedConfig", () => ({
   readSharedConfig: async () => ({ mode: "fork", forkLabel: FORK, guardDeployed: true, builderCode: { value: "0x", isTestValue: true } }),
@@ -18,7 +19,7 @@ vi.mock("@/lib/loanApi", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchLoan: async () => ({
     kind: "ok",
-    view: { kind: "noLoan", address: ADDRESS, mode: "fork", liquidation, protectCheck: { kind: "wouldRevert", reason: "RuleOff()" } },
+    view: { kind: "noLoan", address: ADDRESS, mode: "fork", history: state.history, liquidation: state.withLiquidation ? liquidation : null, protectCheck: { kind: "wouldRevert", reason: "RuleOff()" } },
   }),
 }));
 
@@ -31,5 +32,23 @@ describe("the loan page for an address with no loan and no stock", () => {
     const out = await new Response(stream).text();
     expect(out.split(FORK).length - 1).toBe(1);
     expect(out.indexOf(FORK)).toBeLessThan(out.indexOf('data-testid="liquidated"'));
+  });
+  it("while the history is still being read, says so and never implies nothing was liquidated", async () => {
+    state.history = "reading";
+    state.withLiquidation = false;
+    const stream = await renderToReadableStream(await LoanPage({ params: Promise.resolve({ address: ADDRESS }) }));
+    await stream.allReady;
+    const out = await new Response(stream).text();
+    expect(out).toContain("Still reading past activity.");
+    expect(out).toContain('data-testid="history-reading"');
+    expect(out).not.toContain('data-testid="liquidated"');
+  });
+  it("a liquidation found before the history is complete still shows", async () => {
+    state.history = "reading";
+    state.withLiquidation = true;
+    const stream = await renderToReadableStream(await LoanPage({ params: Promise.resolve({ address: ADDRESS }) }));
+    await stream.allReady;
+    const out = await new Response(stream).text();
+    expect(out).toContain('data-testid="liquidated"');
   });
 });

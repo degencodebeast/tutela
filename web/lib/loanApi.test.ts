@@ -50,3 +50,23 @@ describe("parseLoanView: a liquidation", () => {
     expect(() => parseLoanView({ ...base, hasLoan: true, healthFactor: "1.10", liquidation: { ...liquidation, debtRepaid: "x" } })).toThrow();
   });
 });
+
+describe("parseLoanView: the history state", () => {
+  const base = { address: "0x1111111111111111111111111111111111111111", mode: "fork", receipts: [], protectCheck: { wouldSucceed: false, revertReason: "RuleOff()" } };
+  it("is complete only when the server says complete, in every kind", () => {
+    for (const answer of [
+      { ...base, hasLoan: false, hasCollateral: true, healthFactor: null },
+      { ...base, hasLoan: false, hasCollateral: false, healthFactor: null },
+      { ...base, hasLoan: true, hasCollateral: false, healthFactor: "1.24" },
+    ]) {
+      expect(parseLoanView({ ...answer, history: "complete" }).history).toBe("complete");
+      expect(parseLoanView({ ...answer, history: "reading" }).history).toBe("reading");
+    }
+  });
+  it("an answer with no history, or a strange one, is still reading (never complete by default)", () => {
+    const answer = { ...base, hasLoan: true, hasCollateral: false, healthFactor: "1.24" };
+    expect(parseLoanView(answer).history).toBe("reading");
+    expect(parseLoanView({ ...answer, history: "done" }).history).toBe("reading");
+    expect(parseLoanView({ ...answer, history: null }).history).toBe("reading");
+  });
+});

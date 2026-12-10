@@ -48,11 +48,17 @@ export type Liquidation = {
 
 export type ProtectCheck = { kind: "wouldSucceed" } | { kind: "wouldRevert"; reason: string };
 
+/**
+ * Whether the server has read all past activity (receipts and liquidations). While it is "reading", an empty receipts list or a null liquidation
+ * means "not known yet", never "none": the page says it is still reading and never says "No receipts yet" or that nothing was liquidated.
+ */
+export type HistoryState = "complete" | "reading";
+
 export type LoanView =
-  | { kind: "noLoan"; address: string; mode: string; liquidation: Liquidation | null; protectCheck: ProtectCheck }
+  | { kind: "noLoan"; address: string; mode: string; history: HistoryState; liquidation: Liquidation | null; protectCheck: ProtectCheck }
   /** No debt, stock still supplied: a loan repaid in full, before the withdraw. */
-  | { kind: "noDebt"; address: string; mode: string; receipts: Receipt[]; liquidation: Liquidation | null; protectCheck: ProtectCheck }
-  | { kind: "loan"; address: string; mode: string; healthFactor: string; receipts: Receipt[]; liquidation: Liquidation | null; protectCheck: ProtectCheck };
+  | { kind: "noDebt"; address: string; mode: string; history: HistoryState; receipts: Receipt[]; liquidation: Liquidation | null; protectCheck: ProtectCheck }
+  | { kind: "loan"; address: string; mode: string; history: HistoryState; healthFactor: string; receipts: Receipt[]; liquidation: Liquidation | null; protectCheck: ProtectCheck };
 
 export type LoanResult = { kind: "ok"; view: LoanView } | { kind: "error"; message: string };
 
@@ -127,15 +133,18 @@ export function parseLoanView(raw: unknown): LoanView {
   const protectCheck = parseProtectCheck(raw.protectCheck);
   const liquidation = parseLiquidation(raw.liquidation);
   const mode = typeof raw.mode === "string" ? raw.mode : "";
+  // Only the word "complete" counts. An answer without it, or with another word, is still being read.
+  const history: HistoryState = raw.history === "complete" ? "complete" : "reading";
   if (!raw.hasLoan && raw.hasCollateral === true && Array.isArray(raw.receipts)) {
-    return { kind: "noDebt", address: raw.address, mode, receipts: raw.receipts.map(parseReceipt), liquidation, protectCheck };
+    return { kind: "noDebt", address: raw.address, mode, history, receipts: raw.receipts.map(parseReceipt), liquidation, protectCheck };
   }
-  if (!raw.hasLoan) return { kind: "noLoan", address: raw.address, mode, liquidation, protectCheck };
+  if (!raw.hasLoan) return { kind: "noLoan", address: raw.address, mode, history, liquidation, protectCheck };
   if (typeof raw.healthFactor !== "string" || !Array.isArray(raw.receipts)) throw new Error("bad server response");
   return {
     kind: "loan",
     address: raw.address,
     mode,
+    history,
     healthFactor: raw.healthFactor,
     receipts: raw.receipts.map(parseReceipt),
     liquidation,

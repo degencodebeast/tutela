@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { basescanTxUrl, receiptRows } from "@/lib/receiptView";
-import type { Receipt } from "@/lib/loanApi";
+import type { HistoryState, Receipt } from "@/lib/loanApi";
 
 export function isTxHash(v: string): boolean {
   return /^0x[0-9a-fA-F]{64}$/.test(v);
@@ -63,12 +63,13 @@ export function ReceiptView({ address, receipt, mode }: { address: string; recei
   );
 }
 
-export function ReceiptNotFound({ address }: { address: string }) {
+/** An unknown transaction is "no receipt" only when the history is complete. While the server is still reading, it may simply not be read yet. */
+export function ReceiptNotFound({ address, history }: { address: string; history: HistoryState }) {
   return (
     <>
       <BackLink address={address} />
-      <section className="t-panel t-msg" role="status">
-        <p>No receipt with this transaction for this loan.</p>
+      <section className="t-panel t-msg" role="status" data-testid={history === "reading" ? "history-reading" : undefined}>
+        {history === "reading" ? <p>Still reading past activity. This receipt may show in a moment.</p> : <p>No receipt with this transaction for this loan.</p>}
       </section>
     </>
   );

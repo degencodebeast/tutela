@@ -12,6 +12,7 @@ async function html(node: ReactNode): Promise<string> {
   return new Response(stream).text();
 }
 
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => {} }) }));
 const apiState = vi.hoisted(() => ({ result: null as unknown }));
 vi.mock("@/lib/loanApi", async (orig) => ({ ...(await orig<typeof import("@/lib/loanApi")>()), fetchLoan: async () => apiState.result }));
 
@@ -49,9 +50,18 @@ describe("ReceiptView", () => {
 
 describe("ReceiptNotFound", () => {
   it("says the receipt is unknown in plain words and links back", async () => {
-    const out = await html(<ReceiptNotFound address={address} />);
+    const out = await html(<ReceiptNotFound address={address} history="complete" />);
     expect(out).toContain("No receipt with this transaction for this loan.");
     expect(out).toContain(`href="/loan/${address}"`);
+    expect(out).toContain("Back to your loan");
+  });
+});
+
+describe("ReceiptNotFound while the history is still being read", () => {
+  it("says it is still reading, never that there is no receipt", async () => {
+    const out = await html(<ReceiptNotFound address={address} history="reading" />);
+    expect(out).toContain("Still reading past activity.");
+    expect(out).not.toContain("No receipt with this transaction");
     expect(out).toContain("Back to your loan");
   });
 });
@@ -70,7 +80,7 @@ describe("findReceipt and isTxHash", () => {
 
 describe("Receipts list", () => {
   it("links each receipt to its page", async () => {
-    const out = await html(<Receipts receipts={[receipt]} mode="fork" address={address} />);
+    const out = await html(<Receipts receipts={[receipt]} history="complete" mode="fork" address={address} />);
     expect(out).toContain(`href="/loan/${address}/receipt/${receipt.txHash}"`);
     expect(out).toContain("Open receipt");
   });
@@ -79,7 +89,7 @@ describe("Receipts list", () => {
 describe("the receipt route", () => {
   const params = (tx: string) => ({ params: Promise.resolve({ address, tx }) });
   it("shows the fork label in fork mode", async () => {
-    apiState.result = { kind: "ok", view: { kind: "loan", address, mode: "fork", healthFactor: "1.23", receipts: [receipt], liquidation: null, protectCheck: { kind: "wouldSucceed" } } };
+    apiState.result = { kind: "ok", view: { kind: "loan", address, mode: "fork", healthFactor: "1.23", receipts: [receipt], history: "complete", liquidation: null, protectCheck: { kind: "wouldSucceed" } } };
     const out = await html(await ReceiptPage(params(receipt.txHash)));
     expect(out).toMatch(/role="note"[^>]*>Replay on a copy of Base</);
     expect(out).toContain('aria-label="Protect receipt"');
@@ -89,5 +99,16 @@ describe("the receipt route", () => {
     const out = await html(await ReceiptPage(params(receipt.txHash)));
     expect(out).toContain("The server is not reachable.");
     expect(out).toContain("Back to your loan");
+  });
+  it("an unknown transaction while the history is still being read is 'still reading', not 'no receipt'", async () => {
+    apiState.result = { kind: "ok", view: { kind: "noLoan", address, mode: "fork", history: "reading", liquidation: null, protectCheck: { kind: "wouldSucceed" } } };
+    const out = await html(await ReceiptPage(params("0x" + "cd".repeat(32))));
+    expect(out).toContain("Still reading past activity.");
+    expect(out).not.toContain("No receipt with this transaction");
+  });
+  it("an unknown transaction after the history is complete is 'no receipt'", async () => {
+    apiState.result = { kind: "ok", view: { kind: "noLoan", address, mode: "fork", history: "complete", liquidation: null, protectCheck: { kind: "wouldSucceed" } } };
+    const out = await html(await ReceiptPage(params("0x" + "cd".repeat(32))));
+    expect(out).toContain("No receipt with this transaction for this loan.");
   });
 });

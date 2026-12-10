@@ -8,7 +8,8 @@ import { NotDeployed } from "../NotDeployed";
 import { GuardPanel } from "./GuardPanel";
 import { LoanHeading } from "./LoanHeading";
 import { LiquidatedPanel } from "./LiquidatedPanel";
-import { Receipts } from "./Receipts";
+import { HistoryReading, Receipts } from "./Receipts";
+import { HistoryRefresh } from "./HistoryRefresh";
 import { builderCodeSuffix } from "@/lib/builderCode";
 import { limitsSummary, percent } from "@/lib/guardLimits";
 import { guardLimits } from "@/lib/termsConfig";
@@ -38,6 +39,8 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
         <section className="t-panel t-msg" role="status">
           <p>This address has no loan on the spoke.</p>
         </section>
+        {result.view.history === "reading" && result.view.liquidation === null ? <HistoryReading what="A liquidation may show here when it is done." /> : null}
+        <HistoryRefresh active={result.view.history === "reading"} />
         <ProtectLine view={result.view} />
       </>
     );
@@ -67,7 +70,8 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
         />
       )}
       <ProtectLine view={result.view} />
-      <Receipts receipts={result.view.receipts} mode={result.view.mode} address={address} />
+      <Receipts receipts={result.view.receipts} history={result.view.history} mode={result.view.mode} address={address} />
+      <HistoryRefresh active={result.view.history === "reading"} />
     </>
   );
 }

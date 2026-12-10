@@ -19,23 +19,38 @@ const receipt: Receipt = {
 
 describe("Receipts", () => {
   it("keeps the first line and shows all fifteen fields", async () => {
-    const out = await html(<Receipts receipts={[receipt]} mode="fork" address={receipt.borrower} />);
+    const out = await html(<Receipts receipts={[receipt]} history="complete" mode="fork" address={receipt.borrower} />);
     expect(out).toContain("Receipt: protect by");
     expect(out).toContain("health factor after");
     expect(out.match(/data-testid="receipt-field"/g)).toHaveLength(15);
     expect(out).toContain("2.9954 NVDAc");
   });
   it("links the transaction on Basescan on the real chain", async () => {
-    const out = await html(<Receipts receipts={[receipt]} mode="mainnet" address={receipt.borrower} />);
+    const out = await html(<Receipts receipts={[receipt]} history="complete" mode="mainnet" address={receipt.borrower} />);
     expect(out).toContain(`href="https://basescan.org/tx/${receipt.txHash}"`);
     expect(out).not.toContain("only on the fork");
   });
   it("says a replay has no Basescan page, and links nothing", async () => {
-    const out = await html(<Receipts receipts={[receipt]} mode="fork" address={receipt.borrower} />);
+    const out = await html(<Receipts receipts={[receipt]} history="complete" mode="fork" address={receipt.borrower} />);
     expect(out).not.toContain("basescan.org");
     expect(out).toContain("It has no Basescan page.");
   });
   it("says there are no receipts yet for an empty list", async () => {
-    expect(await html(<Receipts receipts={[]} mode="fork" address={receipt.borrower} />)).toContain("No receipts yet.");
+    expect(await html(<Receipts receipts={[]} history="complete" mode="fork" address={receipt.borrower} />)).toContain("No receipts yet.");
+  });
+  it("says it is still reading, and never says no receipts yet, while the history is not complete", async () => {
+    const out = await html(<Receipts receipts={[]} history="reading" mode="fork" address={receipt.borrower} />);
+    expect(out).toContain("Still reading past activity.");
+    expect(out).not.toContain("No receipts yet");
+    expect(out).toContain('data-testid="history-reading"');
+  });
+  it("shows a receipt that was found before the history is complete, with the reading note", async () => {
+    const out = await html(<Receipts receipts={[receipt]} history="reading" mode="fork" address={receipt.borrower} />);
+    expect(out).toContain("Receipt: protect by");
+    expect(out).toContain("Still reading past activity");
+    expect(out).not.toContain("No receipts yet");
+  });
+  it("a complete history shows no reading note", async () => {
+    expect(await html(<Receipts receipts={[receipt]} history="complete" mode="fork" address={receipt.borrower} />)).not.toContain("history-reading");
   });
 });

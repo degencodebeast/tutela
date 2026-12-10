@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { basescanTxUrl, receiptRows } from "@/lib/receiptView";
-import type { Receipt } from "@/lib/loanApi";
+import type { HistoryState, Receipt } from "@/lib/loanApi";
 
 /** One protect receipt: the sentence the page has always shown, every field of the event, and the Basescan link on the real chain. */
 function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: string; address: string }) {
@@ -33,18 +33,35 @@ function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: strin
   );
 }
 
-export function Receipts({ receipts, mode, address }: { receipts: Receipt[]; mode: string; address: string }) {
+/** The note while the server is still reading past activity. It is the only thing the page says then: never "No receipts yet". */
+export function HistoryReading({ what }: { what: string }) {
+  return (
+    <p className="t-note" role="status" data-testid="history-reading">
+      Still reading past activity. {what}
+    </p>
+  );
+}
+
+export function Receipts({ receipts, history, mode, address }: { receipts: Receipt[]; history: HistoryState; mode: string; address: string }) {
+  const reading = history === "reading";
   return (
     <section className="t-section" aria-label="Receipts">
       <h2>Receipts</h2>
       {receipts.length === 0 ? (
-        <p className="t-note">No receipts yet.</p>
+        reading ? (
+          <HistoryReading what="Receipts show here when it is done." />
+        ) : (
+          <p className="t-note">No receipts yet.</p>
+        )
       ) : (
-        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 12 }}>
-          {receipts.map((r) => (
-            <ReceiptCard key={r.txHash} receipt={r} mode={mode} address={address} />
-          ))}
-        </ul>
+        <>
+          <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 12 }}>
+            {receipts.map((r) => (
+              <ReceiptCard key={r.txHash} receipt={r} mode={mode} address={address} />
+            ))}
+          </ul>
+          {reading ? <HistoryReading what="More receipts may show soon." /> : null}
+        </>
       )}
     </section>
   );

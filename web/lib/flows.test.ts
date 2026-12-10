@@ -90,7 +90,7 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
           }
           return { status: "0x1", transactionHash: word(1n), blockNumber: "0x2", blockHash: word(2n), transactionIndex: "0x0", from: account, to: account, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: "0x", type: "0x2", contractAddress: null };
         case "eth_blockNumber":
-          return toHex(2 + blocks++); // a new block on every poll, as Base makes one every 2 s
+          return toHex(2 + blocks++); // a new block on every poll, as Base makes one every 0.2 s
         case "eth_getTransactionByHash":
           return { hash: word(1n), nonce: "0x1", blockHash: null, blockNumber: null, transactionIndex: null, from: account, to: account, value: "0x0", gas: "0x1", input: "0x", type: "0x2", gasPrice: "0x1", maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x1", chainId: "0x2105", v: "0x0", r: word(1n), s: word(1n), yParity: "0x0", accessList: [] };
         case "eth_chainId":
@@ -342,7 +342,7 @@ describe("a write goes out only on the expected chain and for the owner, checked
   });
 });
 
-describe("receipt polling follows the chain's block time (Base makes a block every 2 s)", () => {
+describe("receipt polling follows the chain's block time (Base makes a block every 0.2 s)", () => {
   it("finds the receipt within about a second after it appears, not after viem's 4 s default", async () => {
     const { wallet } = fakeWallet({ missingReceipts: 2 });
     const started = Date.now();

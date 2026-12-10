@@ -17,7 +17,7 @@ vi.mock("@/lib/gapApi", () => ({ fetchGaps: async () => ({ kind: "error", messag
 vi.mock("@/lib/healthApi", () => ({ fetchHealth: async () => ({ kind: "ok", view: { kind: "noLoan" } }) }));
 vi.mock("@/lib/loanApi", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  fetchLoan: async () => ({ kind: "ok", view: { kind: "noLoan", address: ADDRESS, mode: "fork", liquidation: null, protectCheck: { kind: "wouldRevert", reason: "RuleOff()" } } }),
+  fetchLoan: async () => ({ kind: "ok", view: { kind: "noLoan", address: ADDRESS, mode: "fork", history: "complete", liquidation: null, protectCheck: { kind: "wouldRevert", reason: "RuleOff()" } } }),
 }));
 
 const { LimitsBlock } = await import("./LimitsBlock");
