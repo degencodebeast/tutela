@@ -109,7 +109,10 @@ for (const colorScheme of ["light", "dark"] as const) {
 test("every control shows a 3 px focus ring", async ({ page }) => {
   await page.goto(`/health/${stagedBorrower}`);
   for (const target of [page.getByLabel("Base address"), page.getByRole("button", { name: "Check loan" }), page.getByRole("link", { name: "Protect this loan" })]) {
+    // focus() waits only for the element to be attached, so wait for it to be shown first, then check that it holds focus. A failure then says which step broke.
+    await expect(target).toBeVisible();
     await target.focus();
+    await expect(target).toBeFocused();
     const outline = await target.evaluate((el) => {
       const s = getComputedStyle(el);
       return { width: s.outlineWidth, style: s.outlineStyle, offset: s.outlineOffset };
