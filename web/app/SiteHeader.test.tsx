@@ -67,3 +67,27 @@ describe("header rules in design.css", () => {
     expect(rule(".t-nav")).toMatch(/flex: 1 1 100%/);
   });
 });
+
+describe("narrow header", () => {
+  const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
+  it("keeps the Base word readable to screen readers while hiding it on narrow screens", () => {
+    const html = renderToStaticMarkup(<SiteHeader current={null} />);
+    expect(html).toContain('<span class="t-base-word">Base</span>');
+    expect(css).toMatch(/@media \(max-width: 479\.98px\) \{[\s\S]*?\.t-base-word \{[^}]*clip: rect\(0 0 0 0\)/);
+  });
+  it("uses tighter gaps and a smaller chip below 480 px so chip, Base mark and theme button fit one row at 320", () => {
+    expect(css).toMatch(/@media \(max-width: 479\.98px\) \{[\s\S]*?\.t-header \{[^}]*column-gap: 8px/);
+    expect(css).toMatch(/@media \(max-width: 479\.98px\) \{[\s\S]*?\.t-head-right \{[^}]*gap: 6px/);
+    expect(css).toMatch(/@media \(max-width: 479\.98px\) \{[\s\S]*?\.t-chip \{[^}]*font-size: 12px/);
+  });
+  it("lets the nav shrink and scroll inside itself instead of widening the page", () => {
+    expect(css).toMatch(/\.t-nav \{[^}]*overflow-x: auto/);
+  });
+});
+
+describe("nav at 320 px", () => {
+  it("trims the nav item padding below 360 px so all four items fit without scrolling", () => {
+    const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
+    expect(css).toMatch(/@media \(max-width: 359\.98px\) \{ \.t-nav a \{ padding: 0 8px; \} \}/);
+  });
+});

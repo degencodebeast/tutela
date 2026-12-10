@@ -23,7 +23,7 @@ export function SiteHeader({ current = null, loanAddress }: { current?: NavPage 
         <span className="t-base">
           <img className="light-only" src="/assets/base-square-blue.png" alt="" width={14} height={14} />
           <img className="dark-only" src="/assets/base-square-white.png" alt="" width={14} height={14} />
-          Base
+          <span className="t-base-word">Base</span>
         </span>
         <ThemeToggle />
       </div>

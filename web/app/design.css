@@ -69,12 +69,21 @@
 .t-theme svg { display: block; }
 /* The wallet chip, the Base mark and the theme button sit together at the right of the top row; the nav takes the second row. */
 .t-head-right { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
-.t-nav { display: flex; gap: 4px; flex: 1 1 100%; min-width: 0; }
+.t-nav { display: flex; gap: 4px; flex: 1 1 100%; min-width: 0; overflow-x: auto; }
 .t-nav a { display: grid; align-items: center; height: 44px; padding: 0 12px; border-bottom: 4px solid transparent; color: var(--ink2); font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .t-nav a[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
 .t-nav a:focus { outline-offset: -3px; }
 /* Below 720 px the 44 px theme button makes the top row taller than the design; trim the header so the loan pages keep their first-screen fit. */
 @media (max-width: 719.98px) { .t-header { padding-top: 8px; row-gap: 0; } }
+/* Below 480 px the header row is tight: smaller gaps and chip, and the Base word is kept for screen readers only (the mark stays). */
+@media (max-width: 479.98px) {
+  .t-header { column-gap: 8px; }
+  .t-head-right { gap: 6px; }
+  .t-chip { font-size: 12px; padding: 7px 6px; }
+  .t-base { padding: 6px 8px; }
+  .t-base-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@media (max-width: 359.98px) { .t-nav a { padding: 0 8px; } }
 .t-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 64px; padding: 18px var(--pad); border-top: 2px solid var(--edge); font-size: 13px; color: var(--ink2); }
 .t-footer-base { display: flex; align-items: center; gap: 8px; }
 .t-footer img { display: block; }
