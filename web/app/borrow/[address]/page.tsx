@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { CopyAddressButton } from "../../CopyAddressButton";
 import { KeepLast } from "../../KeepLast";
 import { ForkLabel } from "../../ForkLabel";
 import { PageFrame } from "../../PageFrame";
@@ -58,10 +59,15 @@ export default async function BorrowPage({ params }: { params: Promise<{ address
   return (
     <PageFrame current="borrow" loanAddress={address}>
       <main className="t-main">
-        <h1 style={{ overflowWrap: "anywhere", fontSize: 20, margin: "0 0 4px" }}>
-          Borrow <span className="mono t-addr-long">{address}</span>
-          <span className="mono t-addr-short">{shortAddress(address)}</span>
-        </h1>
+        <div className="t-addr-head">
+          <h1 style={{ fontSize: 20, margin: 0 }}>
+            Borrow{" "}
+            <span className="mono" title={address}>
+              {shortAddress(address)}
+            </span>
+          </h1>
+          <CopyAddressButton address={address} />
+        </div>
         <Suspense fallback={<ReadingChain />}>
           <Body address={address} />
         </Suspense>
