@@ -101,23 +101,47 @@ def row(name, repay, passMax, over, at=(), left=None, mn=MIN):
 
 def grid():
     rows = []
+    # A subset of kinds for the pairs: a size cause, a guard error, and each way a revert can carry no guard error.
+    pair_kinds = ["FeeAtCeiling", "InCooldown", "empty", "Error", "assert", "unknown"]
     for tag, repay in SCALES.items():
-        deep = row("", repay, repay // 40, "Oversell")
-        shallow = row("", repay, repay * 3 // 10, "Oversell")
-        searched = model(deep)[2]
-        n = len(searched)
-        places = sorted({0, 1, 2, n // 2, n - 2, n - 1} & set(range(n)))
-        cands = model(shallow)[3]
-        for k in KINDS:
-            rows.append(row(f"{tag}-every-size-above-the-edge-is-{k}", repay, repay * 4 // 10, k))
-            rows.append(row(f"{tag}-first-call-is-{k}", repay, repay * 4 // 10, "Oversell", [(repay, k)]))
-            for i in places:
-                rows.append(row(f"{tag}-search-try-{i + 1}-of-{n}-is-{k}", repay, repay // 40, "Oversell", [(searched[i], k)]))
-            for j, share in enumerate(CUTS):
-                earlier = [(cands[i], "Oversell") for i in range(j)]
-                rows.append(row(f"{tag}-cut-{share}-is-{k}-later-cuts-pass", repay, repay * 3 // 10, "Oversell", earlier + [(cands[j], k)]))
-                later = [(cands[i], "Oversell") for i in range(j + 1, 3)]
-                rows.append(row(f"{tag}-cut-{share}-is-{k}-later-cuts-refused", repay, repay * 3 // 10, "Oversell", earlier + [(cands[j], k)] + later))
+        for over in CAUSES:
+            deep = row("", repay, repay // 40, over)
+            shallow = row("", repay, repay * 3 // 10, over)
+            searched = model(deep)[2]
+            n = len(searched)
+            places = sorted({0, 1, 2, n // 2, n - 2, n - 1} & set(range(n)))
+            cands = model(shallow)[3]
+            largest = cands and max(cands)
+            o = "" if over == "Oversell" else "-after-saleshort"
+            for k in KINDS:
+                if over == "Oversell":
+                    rows.append(row(f"{tag}-every-size-above-the-edge-is-{k}", repay, repay * 4 // 10, k))
+                rows.append(row(f"{tag}-first-call-is-{k}{o}", repay, repay * 4 // 10, over, [(repay, k)]))
+                for i in places:
+                    rows.append(row(f"{tag}-search-try-{i + 1}-of-{n}-is-{k}{o}", repay, repay // 40, over, [(searched[i], k)]))
+                # A refusal below a size that passed: the search must not go there.
+                for s in sorted({s for s in model(shallow)[2] if result_of(shallow, s) == "pass"} | {largest}):
+                    for d in (2, 4):
+                        rows.append(row(f"{tag}-below-the-pass-{s // d}-is-{k}{o}", repay, repay * 3 // 10, over, [(s // d, k)]))
+                for j, share in enumerate(CUTS):
+                    earlier = [(cands[i], "Oversell") for i in range(j)]
+                    rows.append(row(f"{tag}-cut-{share}-is-{k}-later-cuts-pass{o}", repay, repay * 3 // 10, over, earlier + [(cands[j], k)]))
+                    later = [(cands[i], "Oversell") for i in range(j + 1, 3)]
+                    rows.append(row(f"{tag}-cut-{share}-is-{k}-later-cuts-refused{o}", repay, repay * 3 // 10, over, earlier + [(cands[j], k)] + later))
+            # Two cuts refused by kinds that are not size causes (each ordered pair), the third cut passing or refused.
+            for k1 in pair_kinds:
+                for k2 in pair_kinds:
+                    for (x, y) in ((0, 1), (0, 2), (1, 2)):
+                        z = 3 - x - y
+                        at = [(cands[x], k1), (cands[y], k2)]
+                        rows.append(row(f"{tag}-cuts-{CUTS[x]}-{CUTS[y]}-are-{k1}-{k2}-the-rest-pass{o}", repay, repay * 3 // 10, over, at))
+                        rows.append(row(f"{tag}-cuts-{CUTS[x]}-{CUTS[y]}-are-{k1}-{k2}-the-rest-refused{o}", repay, repay * 3 // 10, over, at + [(cands[z], "Oversell")]))
+    # A small repay: the minimum repay near or above half of it, at several passing edges.
+    for repay in (5_000_001, 7_500_000, 9_999_999, 10_000_000, 10_000_001, 12_000_000, 15_000_000, 20_000_000, 40_000_000):
+        for edge_name, edge in (("below-min", MIN - 1), ("min", MIN), ("above-min", MIN + 1), ("half", repay // 2), ("all", repay - 1)):
+            for over in CAUSES:
+                rows.append(row(f"small-repay-{repay}-passes-up-to-{edge_name}-{over}", repay, edge, over))
+                rows.append(row(f"small-repay-{repay}-passes-up-to-{edge_name}-{over}-then-a-guard-error-at-half", repay, edge, over, [(repay // 2, "FeeAtCeiling")]))
     return rows
 
 
@@ -134,9 +158,10 @@ def main():
              "passMax": f["passMax"], "over": f["over"], "at": f["at"]}
         r["send"] = model(r)[0]
         rows.append(r)
-    out = {"about": fixed["about"], "rows": rows + grid()}
-    json.dump(out, sys.stdout, indent=1)
-    sys.stdout.write("\n")
+    rows += grid()
+    sys.stdout.write('{\n "about": ' + json.dumps(fixed["about"]) + ',\n "rows": [\n')
+    sys.stdout.write(",\n".join("  " + json.dumps(r) for r in rows))
+    sys.stdout.write("\n ]\n}\n")
 
 
 if __name__ == "__main__":

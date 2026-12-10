@@ -118,6 +118,10 @@ drift go-halving-goes-on-after-a-non-guard-revert go 's/(\t\tif )!sizeCauses\[r\
 drift go-unknown-is-a-cause     go  's/\{"Oversell": true, "SaleShort": true\}/{"Oversell": true, "SaleShort": true, "unknown": true}/'
 drift go-70pc-cut-only-stops    go  's/(\t\tlast = r\n)/$1\t\tif len(cands) > 1 \&\& c == cands[1] \&\& !sizeCauses[r.Name] {\n\t\t\treturn k.refused(s, head, b, br, p, left, windowEnd, r), nil\n\t\t}\n/'
 drift go-first-step-only-stops  go  's/(\t\tif )!sizeCauses\[r\.Name\] \{\n(\t\t\treturn k\.refused)/$1!sizeCauses[r.Name] \&\& size.Cmp(new(big.Int).Rsh(plan.Repay, 1)) != 0 {\n$2/'
+drift go-search-goes-on-after-the-first-pass go 's/\t\t\tlargest = size\n\t\t\tbreak\n/\t\t\tif largest == nil {\n\t\t\t\tlargest = size\n\t\t\t}\n\t\t\tcontinue\n/'
+drift go-search-start-raised-to-the-minimum go 's/for size := new\(big\.Int\)\.Rsh\(plan\.Repay, 1\); size\.Cmp/start := new(big.Int).Rsh(plan.Repay, 1)\n\tif start.Cmp(p.MinRepay) < 0 \&\& plan.Repay.Cmp(p.MinRepay) > 0 {\n\t\tstart = new(big.Int).Set(p.MinRepay)\n\t}\n\tfor size := start; size.Cmp/'
+drift go-after-saleshort-a-non-cause-goes-on go 's/\t\tif !sizeCauses\[r\.Name\] \{\n(\t\t\treturn k\.refused\(s, head, b, br, p, left, windowEnd, r\), nil\n\t\t\}\n)/\t\tif !sizeCauses[r.Name] \&\& prev != "SaleShort" {\n$1\t\tprev = r.Name\n/; s/var largest \*big\.Int\n/var largest *big.Int\n\tprev := sim.Name\n/'
+drift go-two-non-cause-cuts-stop go 's/(\tfor _, c := range cands \{\n)/\todd := 0\n$1/; s/(\t\tlast = r\n)/$1\t\tif !sizeCauses[r.Name] {\n\t\t\todd++\n\t\t\tif odd == 2 {\n\t\t\t\treturn k.refused(s, head, b, br, p, left, windowEnd, r), nil\n\t\t\t}\n\t\t}\n/'
 # the forge mirror
 drift sol-causes-widened        sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == TutelaGuard.FeeAtCeiling.selector;/'
 drift sol-cause-by-bytes        sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == bytes4(keccak256("FeeAtCeiling(uint256,uint256)"));/'
@@ -144,5 +148,7 @@ drift sol-cut-loop-stops-on-refusal sol 's/\(bool passes,\) = tryAt\(cands\[i\]\
 drift sol-70pc-cut-only-stops   sol 's/\(bool passes,\) = tryAt\(cands\[i\]\);/(bool passes, bytes4 cwhy) = tryAt(cands[i]);\n            if (i == 1 \&\& !passes \&\& !_isSizeCause(cwhy)) return (0, largest, tries);/'
 drift sol-first-step-only-stops sol 's/if \(!_isSizeCause\(why\)\) return \(0, 0, tries\);/if (!_isSizeCause(why) \&\& size == uncut \/ 2) return (0, 0, tries);/'
 drift sol-unknown-is-a-cause    sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == bytes4(0xfeedbeef);/'
+drift sol-search-goes-on-after-the-first-pass sol 's/largest = size;\s*break;/if (largest == 0) largest = size;\n                continue;/'
+drift sol-two-non-cause-cuts-stop sol 's/uint256 n;\n/uint256 n;\n        uint256 odd;\n/; s/\(bool passes,\) = tryAt\(cands\[i\]\);/(bool passes, bytes4 cwhy) = tryAt(cands[i]);\n            if (!passes \&\& !_isSizeCause(cwhy) \&\& ++odd == 2) return (0, largest, tries);/'
 
 exit "$fail"

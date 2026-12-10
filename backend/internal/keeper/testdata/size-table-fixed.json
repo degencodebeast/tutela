@@ -305,6 +305,61 @@
      "result": "assert"
     }
    ]
+  },
+  {
+   "name": "probe-p5-noncause-below-the-first-pass",
+   "budgetLeft": 1000000000,
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 125000000,
+     "result": "FeeAtCeiling"
+    }
+   ]
+  },
+  {
+   "name": "probe-p6-minimum-between-half-and-uncut",
+   "budgetLeft": 9000000,
+   "repay": 9000000,
+   "minRepay": 5000000,
+   "passMax": 6000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "probe-p7-saleshort-then-noncause",
+   "budgetLeft": 1000000000,
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 100000000,
+   "over": "SaleShort",
+   "at": [
+    {
+     "size": 250000000,
+     "result": "FeeAtCeiling"
+    }
+   ]
+  },
+  {
+   "name": "probe-p9-two-noncause-cuts-then-80pc-passes",
+   "budgetLeft": 1000000000,
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "FeeAtCeiling"
+    },
+    {
+     "size": 175000000,
+     "result": "empty"
+    }
+   ]
   }
  ]
 }
