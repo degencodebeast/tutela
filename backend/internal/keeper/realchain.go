@@ -69,10 +69,14 @@ type RealChain struct {
 	mu     sync.Mutex
 	active int
 
-	logClients []*rpc.Client // optional log-only nodes (see SetLogClients)
-	logMu      sync.Mutex
-	logTimeout time.Duration // bound of one log query on one node (0: DefaultLogTimeout)
-	spans      map[*rpc.Client]*spanState
+	logClients   []*rpc.Client // optional log-only nodes (see SetLogClients)
+	logMu        sync.Mutex
+	now          func() time.Time // the clock of the node cool-downs (nil: time.Now)
+	checkTimeout time.Duration    // bound of the whole startup check (0: DefaultCheckTimeout)
+	logTimeout   time.Duration    // bound of one log query on one node (0: DefaultLogTimeout)
+	spans        map[*rpc.Client]*spanState
+	cool         map[*rpc.Client]*coolState
+	logDown      time.Time // since when a log node has been failing (zero: none is)
 
 	pinMu  sync.Mutex // guards pin and pinned; never held across a request
 	pin    uint64     // the nonce of a clearly refused send: the next Send uses it while the latest nonce is <= it (see nextNonce)
@@ -201,6 +205,12 @@ func (c *RealChain) CheckLogRange(ctx context.Context, rng uint64, logf func(str
 		nodes = append(nodes, node{role, cl})
 	}
 	set, revoked := c.cfg.GuardABI.Events["RuleSet"], c.cfg.GuardABI.Events["Revoked"]
+	bound := c.checkTimeout
+	if bound == 0 {
+		bound = DefaultCheckTimeout
+	}
+	ctx, stop := context.WithTimeout(ctx, bound) // the whole check, so the first cycle never waits long
+	defer stop()
 	for _, n := range nodes {
 		cctx, cancel := context.WithTimeout(ctx, c.opTimeout)
 		e := ethclient.NewClient(n.cl)
@@ -305,6 +315,10 @@ func (c *RealChain) spanOf(cl *rpc.Client) uint64 {
 	c.logMu.Lock()
 	defer c.logMu.Unlock()
 	if st := c.spans[cl]; st != nil && st.span != 0 {
+		if c.clock().Sub(st.at) >= spanRetryAfter {
+			st.span, st.good = 0, 0 // try the configured size again; a real limit shrinks it once more
+			return math.MaxUint64
+		}
 		return st.span
 	}
 	return math.MaxUint64
@@ -318,7 +332,7 @@ func (c *RealChain) shrink(cl *rpc.Client, n uint64) {
 	if c.spans == nil {
 		c.spans = map[*rpc.Client]*spanState{}
 	}
-	c.spans[cl] = &spanState{span: max(n, 1)}
+	c.spans[cl] = &spanState{span: max(n, 1), at: c.clock()}
 }
 
 const growAfter = 50
@@ -343,6 +357,13 @@ func (c *RealChain) grow(cl *rpc.Client, full uint64) {
 type spanState struct {
 	span uint64 // 0: no limit
 	good int
+	at   time.Time // when it was shrunk
+}
+
+// coolState is the cool-down of a log node after a failure: it is not asked until `until`, and each failure doubles the wait (to 60 s).
+type coolState struct {
+	fails int
+	until time.Time
 }
 
 const (
@@ -354,7 +375,20 @@ const (
 	logLagBlocks = 50
 )
 
+// DefaultCheckTimeout bounds the whole startup log check.
+const DefaultCheckTimeout = 5 * time.Second
+
 var errSmallRange = errors.New("a node's log range is too small for this catch-up")
+
+func (c *RealChain) clock() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+// spanRetryAfter: a node whose range was shrunk is asked at the configured size again after this long.
+const spanRetryAfter = 2 * time.Minute
 
 // logNodes lists the nodes a log read may use, in order: the log nodes, then the main nodes starting at the active one. It reads the
 // active index and never changes it: a main node that only refuses logs must not move the reads and the sends to the backup.
@@ -394,19 +428,25 @@ func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEven
 		if ctx.Err() != nil {
 			break
 		}
+		if c.coolingDown(cl) {
+			continue
+		}
 		tried++
 		nctx, cancel := context.WithTimeout(ctx, bound)
 		out, covered, err := c.ruleEventsOn(nctx, cl, from, to)
 		cancel()
 		switch {
 		case err == nil:
+			c.logNodeOK(cl)
 			return out, covered, nil
 		case errors.Is(err, ErrLogBehind):
 			behind++
+			c.logNodeFailed(cl)
 		case errors.Is(err, errSmallRange):
 			small++
 		default:
 			lastErr = err
+			c.logNodeFailed(cl)
 		}
 	}
 	switch {
@@ -418,6 +458,60 @@ func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEven
 		return nil, from - 1, errSmallRange
 	}
 	return nil, from - 1, errors.New("no node answered the log query")
+}
+
+func (c *RealChain) isLogNode(cl *rpc.Client) bool {
+	for _, x := range c.logClients {
+		if x == cl {
+			return true
+		}
+	}
+	return false
+}
+
+// coolingDown says whether a log node failed lately and is not asked yet. Main nodes are never skipped.
+func (c *RealChain) coolingDown(cl *rpc.Client) bool {
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	st := c.cool[cl]
+	return c.isLogNode(cl) && st != nil && c.clock().Before(st.until)
+}
+
+func (c *RealChain) logNodeFailed(cl *rpc.Client) {
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	if !c.isLogNode(cl) {
+		return
+	}
+	if c.cool == nil {
+		c.cool = map[*rpc.Client]*coolState{}
+	}
+	st := c.cool[cl]
+	if st == nil {
+		st = &coolState{}
+		c.cool[cl] = st
+	}
+	st.fails++
+	st.until = c.clock().Add(min(time.Duration(1<<min(st.fails, 6))*time.Second, time.Minute))
+	if c.logDown.IsZero() {
+		c.logDown = c.clock()
+	}
+}
+
+func (c *RealChain) logNodeOK(cl *rpc.Client) {
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	if c.isLogNode(cl) {
+		delete(c.cool, cl)
+		c.logDown = time.Time{}
+	}
+}
+
+// LogNodesDown says whether the log node has been failing for at least d while the main nodes still answer.
+func (c *RealChain) LogNodesDown(d time.Duration) bool {
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	return len(c.logClients) > 0 && !c.logDown.IsZero() && c.clock().Sub(c.logDown) >= d
 }
 
 // ruleEventsOn is one range read on one node.

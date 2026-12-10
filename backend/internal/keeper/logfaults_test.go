@@ -79,6 +79,8 @@ func TestLogRange_isPerNode_andASmallNodeIsSkippedForALongCatchUp(t *testing.T) 
 		logWidth = max(logWidth, to-from+1)
 		return []any{}
 	})
+	clock := time.Unix(6_000_000, 0)
+	chain.now = func() time.Time { return clock }
 	ctx := context.Background()
 	for range 30 { // the log node is down: the main node answers 10 blocks at a time, and may not be hammered
 		_, _, _ = chain.RuleEvents(ctx, 11, 10_010)
@@ -86,6 +88,7 @@ func TestLogRange_isPerNode_andASmallNodeIsSkippedForALongCatchUp(t *testing.T) 
 	if mainAsked > 40 {
 		t.Errorf("the 10-block main node was asked %d times for a catch-up of a million blocks", mainAsked)
 	}
+	clock = clock.Add(10 * time.Minute) // past the cool-down of the log node
 	failLog = false
 	if _, cov, err := chain.RuleEvents(ctx, 11, 10_010); err != nil || cov != 10_010 || logWidth < 10_000 {
 		t.Errorf("covered %d widest %d err %v: the log node's range was shrunk by the main node's refusals", cov, logWidth, err)

@@ -267,7 +267,7 @@ func (k *Keeper) advanceRecovery(ctx context.Context, head Head) {
 		if r.sentBlock == 0 {
 			r.sentBlock = head.Number
 		}
-		if head.Number-r.sentBlock >= k.set.WaitBlocks {
+		if head.Number >= r.sentBlock && head.Number-r.sentBlock >= k.set.WaitBlocks { // a node that lags can give a lower head
 			next, err := k.chain.Cancel(ctx, r.sent)
 			switch {
 			case errors.Is(err, ErrCostCap):

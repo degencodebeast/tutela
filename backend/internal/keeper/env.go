@@ -25,6 +25,9 @@ const (
 	CycleTimeoutVar = "TUTELA_KEEPER_CYCLE_TIMEOUT_SECONDS" // per read operation and per cycle, default 120
 )
 
+// MaxLogRange is the largest TUTELA_LOG_RANGE: no node serves more, and a larger value only risks an overflow.
+const MaxLogRange = 100_000
+
 // Env is what the keeper reads from the environment at start, besides the main RPC address.
 type Env struct {
 	KeyFile      string
@@ -63,8 +66,8 @@ func ReadEnv(get func(string) string) (Env, error) {
 	}
 	if v := get(LogRangeVar); v != "" {
 		n, ok := new(big.Int).SetString(v, 10)
-		if !ok || n.Sign() <= 0 || !n.IsUint64() {
-			return Env{}, fmt.Errorf("%s must be a whole number of blocks above 0", LogRangeVar)
+		if !ok || n.Sign() <= 0 || !n.IsUint64() || n.Uint64() > MaxLogRange {
+			return Env{}, fmt.Errorf("%s must be a whole number of blocks from 1 to %d", LogRangeVar, MaxLogRange)
 		}
 		e.LogRange = n.Uint64()
 	}

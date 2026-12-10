@@ -57,6 +57,9 @@ type fakeChain struct {
 	ruleErr      error  // the log query fails
 	logHead      uint64 // the head of the log node (0: it is at the head the keeper reads)
 	scanHook     func() // runs on each log query
+	scanBlock    bool   // a log query waits for its context to end
+	maxBatch     int    // the largest batch of borrowers one Loans read was asked for
+	batchErrOver int    // a Loans read of more borrowers than this fails (0: never)
 }
 
 type simCall struct {
@@ -103,8 +106,15 @@ func (f *fakeChain) Head(context.Context) (Head, error) {
 	return f.head, f.headErr
 }
 func (f *fakeChain) DeployBlock() uint64 { return f.deploy }
-func (f *fakeChain) RuleEvents(_ context.Context, from, to uint64) ([]RuleEvent, uint64, error) {
+func (f *fakeChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEvent, uint64, error) {
 	f.scans = append(f.scans, [2]uint64{from, to})
+	if f.scanBlock && len(f.scans) > 1 {
+		select {
+		case <-ctx.Done():
+			return nil, 0, ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
 	if f.scanHook != nil {
 		f.scanHook()
 	}
@@ -131,6 +141,10 @@ func (f *fakeChain) RuleEvents(_ context.Context, from, to uint64) ([]RuleEvent,
 }
 func (f *fakeChain) Loans(_ context.Context, bs []common.Address) ([]LoanRead, error) {
 	f.loansCalls++
+	f.maxBatch = max(f.maxBatch, len(bs))
+	if f.batchErrOver > 0 && len(bs) > f.batchErrOver {
+		return nil, errors.New("rpc transport error")
+	}
 	if f.onLoans != nil {
 		f.onLoans()
 	}

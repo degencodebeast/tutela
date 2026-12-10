@@ -44,4 +44,6 @@ const (
 	// AlertLogsDown: the rule scan cannot read the guard logs (at once on a fresh start, after a while later). AlertLogsUp ends it.
 	AlertLogsDown = "logs-down"
 	AlertLogsUp   = "logs-up"
+	// AlertHintsDropped: more rule hints wait than the keeper keeps; the extra ones were not kept.
+	AlertHintsDropped = "hints-dropped"
 )

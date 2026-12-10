@@ -34,7 +34,7 @@ capabilities, 256 MB of memory and half a CPU. Start it with the values below in
 | `TUTELA_KEEPER_WAIT_BLOCKS` | Blocks a sent protect may stay without a receipt before the keeper replaces or cancels it. Default 100: Base makes a block about every 0.2 s, so 100 blocks are about 20 s. |
 | `TUTELA_LOG_RPC_URL` | Optional. A node that answers `eth_getLogs` (and the head that limits each log range) first, then the main nodes. It never gets a send, a nonce, a receipt, a gas estimate, a simulation or any other read. Empty means the main nodes. |
 | `TUTELA_KEEPER_POLL_SECONDS` | How often the keeper looks for a new block, in whole seconds. Default 1. A longer poll saves provider calls and delays the reaction by up to that many seconds (a block is 0.2 s; the TWAP window is 60 s). |
-| `TUTELA_LOG_RANGE` | Most blocks in one log query. A whole number above 0. Default 10000. A node that refuses a range as too large is asked again with half of it, and the smaller size is kept. Empty means the default. |
+| `TUTELA_LOG_RANGE` | Most blocks in one log query. A whole number from 1 to 100000. Default 10000. A node that refuses a range as too large is asked again with half of it, and the smaller size is kept. Empty means the default. |
 
 The key file must be owned by uid 65532 with mode 0400. The keeper refuses to start if the mode is wider. The key is
 never in an environment value, a config file, a log line or an error. The URLs can hold tokens; no log line or error
@@ -64,7 +64,7 @@ looks 0.4 s apart are not enough: a node that is a little behind can lack the ha
 | Idle, no log node | 34.3 CU, 3.0M CU a day | none |
 | One loan, no log node | 60.3 CU, 5.2M CU a day | none |
 
-The backup node gets none while the main node answers. CU are from the provider's table of cost per call. A month of the one-loan row on the main node is about 120M CU at 1 s, 40M at 3 s and 24M at 5 s: on a 30M CU plan set `TUTELA_KEEPER_POLL_SECONDS` to 5 or more. One protect adds a burst (the guard read of the loan, the size search of up to 23 `eth_call`, gas, fee and nonce reads and one send), about 1,000 to 1,700 CU over a few seconds; calls run one after another, so it stays under 300 CU a second.
+The backup node gets none while the main node answers. CU are from the provider's table of cost per call. A month of the one-loan row on the main node is about 120M CU at 1 s, 40M at 3 s and 24M at 5 s: on a 30M CU plan set `TUTELA_KEEPER_POLL_SECONDS` to 5 or more. One protect adds a burst of calls (the guard read of the loan, a size search of up to 23 `eth_call`, gas, fee and nonce reads and one send). That burst was not measured against a per-second limit.
 
 ## The rule scan
 
@@ -74,6 +74,8 @@ the keeper never moves its cursor past that head). Each scan reads again the las
 is applied once. The logs are hints: a `RuleSet` adds a loan to read, and a `Revoked` removes nothing. The `ruleOf` read on the main node, which every cycle makes for each watched loan, says whether the rule is on, so a hinted `Revoked` never drops a loan whose rule the main node still shows as active. The scan runs at most every 5 s once the first scan is complete. At start the keeper makes one log query at the configured range to each node (log, main, backup) and logs, by role and never by address, a node that cannot serve that range. Node answers are told apart: a refusal of the range size halves the range (it grows back after 50 full-size queries); "range extends beyond the current head block" lowers the end once; a 429 or any other error backs off. None is read as "no events", and none moves the cursor.
 
 Each node has its own range: a refusal by one node never changes another's. A node far behind the end asked for (50 blocks or more), or whose range would need over 1000 queries to catch up, is passed over, and the next node (then the main nodes, never changing which main node sends) answers. Each node has a 5 s bound and a whole log read 10 s. If every node is behind, the scan is not complete: an error with its own alert text, and no heartbeat. At start a log node on another chain is dropped. A `Revoked`/`RuleSet` log is told from a log of a replaced block by its block hash and index.
+
+A `RuleSet` log is a hint: it waits in a list (at most 1000; more are logged and alerted, never dropped silently) and at most 40 hints are read on the main node with the known loans in one call. If that read fails, the known loans are read alone. A hint becomes a watched loan only when `ruleOf` reads active; one that reads off is dropped after 2 looks over 10 s of block time, with one log line. A log node that fails or times out is skipped for a growing cool-down (2 s up to 60 s), and one alert says it is down while the main node answers. A node whose range was shrunk is asked at the full size again after 2 minutes. The startup check is bounded to 5 s in all.
 
 A failed log query does not stop the cycle: the keeper goes on with the rules it knows, logs the failure once, retries
 with a back-off from 1 s to 30 s, and raises `logs-down` if it lasts 60 s (`logs-up` when it ends). On a start with no complete scan it

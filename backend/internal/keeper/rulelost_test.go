@@ -43,8 +43,8 @@ func TestRuleOff_aRevokedRule_isDroppedOnce_andStaysDropped(t *testing.T) {
 	r.f.events[r.f.head.Number] = []RuleEvent{{Borrower: b, Revoked: true}}
 	r.tick(2)
 	r.tick(2)
-	if len(r.k.Watched()) != 1 {
-		t.Fatal("dropped on the first inactive read")
+	if len(r.k.Watched()) != 0 {
+		t.Fatal("a hint whose rule reads off was watched")
 	}
 	for range 40 {
 		r.tick(2)
@@ -54,7 +54,7 @@ func TestRuleOff_aRevokedRule_isDroppedOnce_andStaysDropped(t *testing.T) {
 	}
 	n := 0
 	for _, l := range r.logs {
-		if strings.Contains(l, "its rule is off now") {
+		if strings.Contains(l, "its rule is not active") {
 			n++
 		}
 	}
