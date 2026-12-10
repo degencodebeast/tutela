@@ -42,6 +42,8 @@ type liquidationFact struct {
 	// DebtRepaid (USDC units) and StockSeized (stock units) are read from the spoke's own LiquidationCall log, not from the page's path.
 	DebtRepaid  string `json:"debtRepaid,omitempty"`
 	StockSeized string `json:"stockSeized,omitempty"`
+	// PremiumRestoredRay is the premium debt the call also restored, in ray, from the same log (word 6).
+	PremiumRestoredRay string `json:"premiumRestoredRay,omitempty"`
 }
 
 func usd(v, unit *big.Int) string {
@@ -150,6 +152,9 @@ func (e *env) liquidate(args []string) error {
 	if f.DebtRepaid, f.StockSeized, err = liquidationAmounts(receipt.Logs, e.cfg.Spoke); err != nil {
 		return err
 	}
+	if f.PremiumRestoredRay, err = liquidationPremiumRay(receipt.Logs, e.cfg.Spoke); err != nil {
+		return err
+	}
 	return e.out.Encode(f)
 }
 
@@ -184,4 +189,16 @@ func liquidationAmounts(logs []*types.Log, spoke common.Address) (debt, stock st
 		return word(2), word(7), nil
 	}
 	return "", "", errors.New("the liquidation receipt has no LiquidationCall log")
+}
+
+// liquidationPremiumRay is the premium debt restored by the spoke's LiquidationCall (the third word of the premium delta), in ray.
+func liquidationPremiumRay(logs []*types.Log, spoke common.Address) (string, error) {
+	topic := crypto.Keccak256Hash([]byte("LiquidationCall(uint256,uint256,address,address,bool,uint256,uint256,(int256,int256,uint256),uint256,uint256,uint256)"))
+	for _, l := range logs {
+		if l.Address != spoke || len(l.Topics) != 4 || l.Topics[0] != topic || len(l.Data) != 32*10 {
+			continue
+		}
+		return new(big.Int).SetBytes(l.Data[32*6 : 32*7]).String(), nil
+	}
+	return "", errors.New("the liquidation receipt has no LiquidationCall log")
 }

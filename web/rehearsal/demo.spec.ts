@@ -147,12 +147,15 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   const panel = page.getByTestId("liquidated");
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await expect(panel.getByTestId("liquidated-tx")).toHaveText(lq.txHash);
-  await expect(panel.getByTestId("liquidated-debt")).toHaveText(`${amountText(BigInt(lq.debtRepaid), 6, 6)} USDC`);
+  // The page adds the restored premium (ray, rounded up to a USDC unit) to the debt repaid.
+  const ray = 10n ** 27n;
+  const repaidWithPremium = BigInt(lq.debtRepaid) + (BigInt(lq.premiumRestoredRay) + ray - 1n) / ray;
+  await expect(panel.getByTestId("liquidated-debt")).toHaveText(`${amountText(repaidWithPremium, 6, 6)} USDC`);
   await expect(panel.getByTestId("liquidated-stock")).toHaveText(`${amountText(BigInt(lq.stockSeized), 8, 6)} NVDAc`);
   // The fork label is on the page once (the health card carries it); the panel does not repeat it.
   await expect(page.getByText("Replay on a copy of Base")).toHaveCount(1);
-  // The health card says Liquidated in place of the Healthy badge, and the panel is on the first screen, under the health card.
-  await expect(page.getByTestId("guard-plate")).toHaveText("Liquidated");
+  // The health card says Liquidation found in place of the Healthy badge (the page cannot tell that this liquidation is why there is no debt now).
+  await expect(page.getByTestId("guard-plate")).toHaveText("Liquidation found");
   await expect(page.getByText("Healthy", { exact: true })).toHaveCount(0);
   // The panel is above the health card and inside the first 800 px of a 1280 x 800 window.
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -177,7 +180,7 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   values.collateralUsdBeforeAfter = `${lq.collateralUsdBefore} to ${lq.collateralUsdAfter}`;
   values.liquidationTx = lq.txHash;
   say(`Step 4: the same loan, the same two falls, no guard. Health factor ${hf(second.healthFactor!)}, under 1.00.`);
-  say(`Step 4: the page says Liquidated: debt repaid ${amountText(BigInt(lq.debtRepaid), 6, 6)} USDC, stock taken ${amountText(BigInt(lq.stockSeized), 8, 6)} NVDAc.`);
+  say(`Step 4: the page says Liquidation found: debt repaid ${amountText(repaidWithPremium, 6, 6)} USDC, stock taken ${amountText(BigInt(lq.stockSeized), 8, 6)} NVDAc.`);
   say(`Step 4: a liquidator called Aave. Debt ${lq.debtUsdBefore} USD became ${lq.debtUsdAfter}. Collateral ${lq.collateralUsdBefore} USD became ${lq.collateralUsdAfter}. Transaction ${lq.txHash}.`);
   say(`Step 4: the protected loan in step 3 was at ${hf(beat3HealthAfterFirstLeg)} after the guard acted.`);
 });

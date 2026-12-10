@@ -19,7 +19,7 @@ const SUFFIX = builderCodeSuffix(sharedConfig.builderCode.value).slice(2).toLowe
 export type Snap = { block: number; time: number; oraclePrice: string; poolPrice: string; borrower?: string; healthFactor?: string; borrowCount?: string };
 export type ReceiptFields = Record<string, string>;
 export type ReceiptOut = { txHash: string; blockNumber: number; fields: ReceiptFields };
-export type Liquidation = { healthBefore: string; healthAfter: string; debtUsdBefore: string; debtUsdAfter: string; collateralUsdBefore: string; collateralUsdAfter: string; debtClosed: boolean; txHash: string; liquidator: string; debtRepaid: string; stockSeized: string };
+export type Liquidation = { healthBefore: string; healthAfter: string; debtUsdBefore: string; debtUsdAfter: string; collateralUsdBefore: string; collateralUsdAfter: string; debtClosed: boolean; txHash: string; liquidator: string; debtRepaid: string; stockSeized: string; premiumRestoredRay: string };
 
 export function chain<T = unknown>(...args: string[]): T {
   const out = execFileSync(path.join(BIN, "rehearse"), args, { encoding: "utf8", timeout: 10 * 60_000, stdio: ["ignore", "pipe", "pipe"], env: process.env });
