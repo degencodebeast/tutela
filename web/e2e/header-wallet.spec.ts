@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./capture";
-import { connectInHeader, installWallet, setWallet, wallet, walletAt } from "./wallet";
+import { chosenBefore, connectInHeader, installWallet, recordBeforeReady, setWallet, textsBeforeReady, wallet, walletAt } from "./wallet";
 
 // The site's one wallet in the header: connect, the wallet list when several wallets announce themselves (EIP-6963), the chip menu
 // (keyboard, focus, screen reader), and a disconnect that holds over a reload. The stub wallets answer on their own (chain 0x2105,
@@ -240,7 +240,7 @@ test("wrong network at load: the header shows the chip and names the wrong netwo
   await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
   await expect(banner(page).getByTestId("wrong-network-badge")).toHaveText("Wrong network");
   await page.getByTestId("wallet-chip").click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Switch to Base", "Copy address", "Change wallet", "Disconnect"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Copy address", "Change wallet", "Switch to Base", "Disconnect"]);
   await page.getByRole("menuitem", { name: "Switch to Base" }).click();
   await expect(banner(page).getByTestId("wrong-network-badge")).toHaveCount(0);
   expect((await wallet(page)).chain).toBe(BASE);
@@ -321,6 +321,101 @@ for (const width of [390, 1440]) {
       expect(menu!.x).toBeGreaterThanOrEqual(0);
       expect(menu!.x + menu!.width).toBeLessThanOrEqual(width);
       await page.screenshot({ path: `../logs/header-wallet-${width}-${colorScheme}.png` });
+    });
+  }
+}
+
+test("the top row: Base, the theme button, then the wallet at the far right", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE });
+  await page.goto("/health");
+  await ready(page);
+  const banner = page.getByRole("banner");
+  const base = await banner.locator(".t-base").boundingBox();
+  const theme = await banner.getByTestId("theme-button").boundingBox();
+  const connect = await connectButton(page).boundingBox();
+  expect(base && theme && connect).toBeTruthy();
+  expect(base!.x).toBeLessThan(theme!.x);
+  expect(theme!.x).toBeLessThan(connect!.x);
+  await connectInHeader(page, ALICE);
+  const chip = await page.getByTestId("wallet-chip").boundingBox();
+  expect(theme!.x).toBeLessThan(chip!.x);
+});
+
+test("the theme button: one 44 px button that names its action and switches the theme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/health");
+  const button = page.getByRole("banner").getByTestId("theme-button");
+  await expect(page.getByRole("banner").getByRole("button", { name: "Light" })).toHaveCount(0);
+  await expect(button).toHaveAccessibleName("Switch to dark mode");
+  const box = await button.boundingBox();
+  expect(box && [Math.round(box.width), Math.round(box.height)]).toEqual([44, 44]);
+  await button.click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(button).toHaveAccessibleName("Switch to light mode");
+  const after = await button.boundingBox();
+  expect(after && [Math.round(after.x), Math.round(after.width)]).toEqual([Math.round(box!.x), 44]);
+  await page.reload();
+  await expect(page.getByRole("banner").getByTestId("theme-button")).toHaveAccessibleName("Switch to light mode");
+});
+
+for (const path of ["/health", "/loan", "/borrow"]) {
+  test(`no flicker on ${path}: with a wallet chosen before, nothing for no wallet shows while the wallet is checked`, async ({ page }) => {
+    await chosenBefore(page);
+    await installWallet(page, ALICE, { chain: BASE, remember: true, slowAccounts: 1_500 });
+    await recordBeforeReady(page);
+    await page.goto(path);
+    await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE), { timeout: 15_000 });
+    const before = await textsBeforeReady(page);
+    expect(before.length).toBeGreaterThan(0);
+    for (const t of before) {
+      expect(t).not.toContain("Connect wallet");
+      expect(t).not.toContain("Connect your wallet to see your loan");
+      expect(t).not.toContain("Borrow USDC against your stock");
+    }
+    if (path !== "/health") expect(before.some((t) => t.includes("Checking your wallet"))).toBe(true);
+    if (path === "/loan") await expect(page).toHaveURL(new RegExp(`/loan/${ALICE}$`, "i"));
+  });
+}
+
+test("the header keeps the button's width while the wallet is checked", async ({ page }) => {
+  await chosenBefore(page);
+  await installWallet(page, ALICE, { chain: BASE, remember: true, slowAccounts: 3_000 });
+  await page.goto("/health");
+  const wait = page.getByTestId("wallet-wait");
+  await expect(wait).toBeVisible();
+  const w = await wait.boundingBox();
+  await page.getByTestId("wallet-chip").waitFor({ timeout: 15_000 });
+  await page.getByTestId("wallet-chip").click();
+  await page.getByRole("menuitem", { name: "Disconnect" }).click();
+  const c = await connectButton(page).boundingBox();
+  expect(Math.round(w!.width)).toBe(Math.round(c!.width));
+});
+
+test("/borrow/<wallet>: the heading shows the short address with a copy button, never the full 42 characters", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(`/borrow/${ALICE}`);
+  const h1 = page.getByRole("heading", { level: 1 });
+  await expect(h1).toContainText(short(ALICE).source.replace(/^\^|\$$/g, "").replace(/\\\./g, "."), { ignoreCase: true });
+  await expect(h1).not.toContainText(ALICE.slice(2), { ignoreCase: true });
+  await page.getByRole("main").getByRole("button", { name: "Copy the address" }).click();
+  expect((await page.evaluate(() => navigator.clipboard.readText())).toLowerCase()).toBe(ALICE.toLowerCase());
+  await expect(page.getByRole("main").getByRole("status").filter({ hasText: "Address copied." })).toHaveCount(1);
+});
+
+// Shots of the header for review: not connected and connected, at a phone, a large phone and a desktop width, light and dark.
+for (const width of [320, 390, 1440]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`header shots at ${width} px, ${colorScheme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await page.emulateMedia({ colorScheme });
+      await installWallet(page, ALICE, { chain: BASE });
+      await page.goto("/health");
+      await ready(page);
+      await page.getByRole("banner").screenshot({ path: `../logs/header-${width}-${colorScheme}-off.png` });
+      await connectInHeader(page, ALICE);
+      await page.getByRole("banner").screenshot({ path: `../logs/header-${width}-${colorScheme}-on.png` });
+      const w = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(w).toBeLessThanOrEqual(width);
     });
   }
 }

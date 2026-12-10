@@ -44,6 +44,8 @@ export type WalletLook = {
   chain?: string;
   /** Remember the shared account over a reload, as a real wallet does (default false: each page load starts unshared). */
   remember?: boolean;
+  /** Answer eth_accounts this many ms late, as a slow wallet or Privy loading does. */
+  slowAccounts?: number;
 };
 
 /** A wallet for the page: it signs and sends on Anvil as `account`, and can be told to reject, fail or sit on another chain. */
@@ -117,6 +119,7 @@ export async function installWallet(page: Page, account: string, look: WalletLoo
               if (look.remember) localStorage.removeItem(`${key}:shared`);
               return null;
             case "eth_accounts":
+              if (look.slowAccounts) await new Promise((r) => setTimeout(r, look.slowAccounts));
               return state.accounts ? [state.account] : [];
             case "eth_chainId":
               return state.chain ?? (await forward("eth_chainId", []));
@@ -195,4 +198,33 @@ export const walletAt = (page: Page, key: string) => page.evaluate((k) => (windo
 export async function connectInHeader(page: Page, account: string) {
   await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
   await page.getByTestId("wallet-chip").filter({ hasText: account.slice(0, 6) }).waitFor();
+}
+
+/**
+ * Records, from the first byte of the page, every text the page shows while the header's wallet is not ready yet. A wallet page must
+ * show only a neutral "Checking your wallet" state then, never a connect step nor a page for no wallet.
+ */
+export async function recordBeforeReady(page: Page) {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __beforeReady: string[] }).__beforeReady = seen;
+    const look = () => {
+      const head = document.querySelector('[data-testid="header-wallet"]');
+      if (head?.getAttribute("data-ready") === "true") return;
+      if (document.body) seen.push(document.body.innerText);
+    };
+    new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+}
+
+export async function textsBeforeReady(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __beforeReady: string[] }).__beforeReady);
+}
+
+/** A wallet the user chose on this site earlier: the site remembers it and the wallet still shares the account. Call it before installWallet. */
+export async function chosenBefore(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem("tutela:wallet", JSON.stringify({ rdns: "injected" }));
+    localStorage.setItem("__wallet:shared", "1");
+  });
 }

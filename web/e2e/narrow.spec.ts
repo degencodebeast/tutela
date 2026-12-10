@@ -93,7 +93,7 @@ for (const width of [320, 360, 390]) {
           const w = await widths(page);
           expect(w.clientWidth).toBe(width);
           expect(w.scrollWidth, `document wider than the window; widest: ${w.widest}`).toBeLessThanOrEqual(w.clientWidth);
-          const themes = await page.locator(".tl-themes").first().boundingBox();
+          const themes = await page.getByRole("banner").getByTestId("theme-button").boundingBox();
           expect(themes && themes.x + themes.width).toBeLessThanOrEqual(width);
           await page.screenshot({ path: `../logs/narrow-header-${state.replace(" ", "-")}-${width}-${colorScheme}.png` });
         });
