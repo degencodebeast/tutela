@@ -45,5 +45,6 @@ describe("a withdrawal with an unknown result stops a borrow of the same loan", 
     const b = all(tree, (p) => p.className === "t-cta-btn");
     expect(b).toHaveLength(1);
     expect(b[0]?.disabled).toBe(true);
+    expect(all(tree, (p) => p["data-testid"] === "borrow-other-open")).toHaveLength(1);
   });
 });

@@ -60,6 +60,10 @@ describe("the Withdraw tab uses the loan's shared withdraw lock", () => {
     expect(sendWithdraw).toHaveBeenCalledWith(send.wallet, 5, 50_000_000n);
     expect(props.setBusy).toHaveBeenCalledWith(true);
   });
+  it("says why while a borrow is open", () => {
+    const { panel } = setup({ blocked: true });
+    expect(find(panel.tree(), (p) => p["data-testid"] === "withdraw-other-open").props).toBeTruthy();
+  });
   it("shows Connect wallet in place of the disabled button when no wallet is connected", () => {
     const { panel } = setup({ wallet: null, walletReady: false, connected: false });
     expect(button(panel, "Connect wallet")).toBeTruthy();

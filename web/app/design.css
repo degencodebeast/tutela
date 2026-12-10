@@ -106,7 +106,7 @@
   .t-chip { padding: 7px 4px; }
 }
 /* At 359 px and below the Base mark leaves the top row so the name, the wallet chip and the switch stay on one line. */
-@media (max-width: 359.98px) { .t-nav a { padding: 0 8px; } .t-base { display: none; } }
+@media (max-width: 359.98px) { .t-nav { margin-left: -8px; } .t-nav a { padding: 0 8px; } .t-base { display: none; } }
 .t-footer { margin-top: 64px; border-top: 2px solid var(--edge); font-size: 13px; color: var(--ink2); }
 .t-footer-in { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; width: 100%; max-width: 1328px; margin: 0 auto; padding: 18px var(--pad); }
 .t-footer-base { display: flex; align-items: center; gap: 8px; }
@@ -200,9 +200,9 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-alert p { margin: 0 0 8px; }
 .t-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); padding-top: 32px; align-items: start; }
 @media (min-width: 1180px) { .t-form { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } }
-.t-fields { display: grid; gap: 26px; }
+.t-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 26px; }
 .t-fields h2, .t-section h2 { margin: 0; font-size: var(--h3); font-weight: 900; }
-.t-field { display: grid; gap: 4px; }
+.t-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .t-field .line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .t-field label, .t-field .lbl { font-size: 15px; font-weight: 700; }
 .t-field .big { font-size: 32px; font-weight: 900; line-height: 1; }

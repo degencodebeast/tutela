@@ -351,9 +351,13 @@ export function BorrowPanel({
                 <p className="t-note">The server returned no stock to deposit.</p>
               ) : !walletReady ? (
                 <p className="t-note">Connect your wallet on the right network to continue.</p>
-              ) : !consentOk ? (
+              ) : withdrawBusy || withdrawLock.unknown !== null ? (
+                <p className="t-note" data-testid="borrow-other-open">
+                  A withdraw of this loan is open. Wait for its result.
+                </p>
+) : !consentOk ? (
                 <p className="t-note">Tick the box above to continue.</p>
-              ) : gate.reason && !underLimit && !borrowed ? (
+                            ) : gate.reason && !underLimit && !borrowed ? (
                 <p className="t-note" data-testid="borrow-reason">
                   {gate.reason}
                 </p>

@@ -98,7 +98,7 @@ describe("narrow header", () => {
 describe("nav at 320 px", () => {
   it("trims the nav item padding below 360 px so all four items fit without scrolling", () => {
     const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
-    expect(css).toMatch(/@media \(max-width: 359\.98px\) \{ \.t-nav a \{ padding: 0 8px; \}/);
+    expect(css).toMatch(/@media \(max-width: 359\.98px\) \{ \.t-nav \{ margin-left: -8px; \} \.t-nav a \{ padding: 0 8px; \}/);
   });
 });
 
@@ -120,5 +120,12 @@ describe("phone rules come after the rules they change", () => {
     expect(start).toBeGreaterThan(0);
     expect(lastPlain(sel)).toBeGreaterThanOrEqual(0);
     expect(lastPlain(sel)).toBeLessThan(start);
+  });
+});
+
+describe("nav text edge", () => {
+  it("keeps the first item's text at the logo edge below 360 px, where the items have 8 px padding", () => {
+    const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
+    expect(css).toMatch(/\(max-width: 359\.98px\) \{ \.t-nav \{ margin-left: -8px; \}/);
   });
 });

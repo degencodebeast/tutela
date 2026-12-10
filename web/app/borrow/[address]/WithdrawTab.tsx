@@ -186,7 +186,7 @@ export function WithdrawTab({
               ) : null}
             </>
           )}
-          {connected && !walletReady ? <p className="t-note">Connect your wallet on the right network to continue.</p> : gate.reason && !underLimit ? <p className="t-note">{gate.reason}</p> : null}
+          {connected && !walletReady ? <p className="t-note">Connect your wallet on the right network to continue.</p> : blocked ? <p className="t-note" data-testid="withdraw-other-open">A borrow of this loan is open. Wait for its result.</p> : gate.reason && !underLimit ? <p className="t-note">{gate.reason}</p> : null}
         </div>
         {unknown && !busy ? (
           <UnknownResult
