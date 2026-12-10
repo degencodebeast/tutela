@@ -46,6 +46,8 @@ export type Wallet = {
   suffix: Hex;
   /** Hears of each transaction when the wallet gives its hash, and null when its result is known. The page keeps it, so it outlives the page. */
   onSent?: (sent: SentTx | null) => void;
+  /** Hears that the wallet is asked to send now: until it answers, a transaction may go out with no hash known to the page. */
+  onAsking?: (step: SentTx["step"]) => void;
   /** Seconds since the epoch on this computer; tests replace it. */
   nowSeconds?: () => number;
 };
@@ -298,7 +300,7 @@ function refusedBeforeSend(err: unknown): boolean {
  * The wallet, and whether it was asked to send. It is asked once: after an error viem may ask again with `wallet_sendTransaction`, and that
  * is let through only when the wallet does not know the first method.
  */
-function askedToSend(provider: Eip1193): { provider: Eip1193; asked: () => boolean } {
+function askedToSend(provider: Eip1193, onAsking: () => void): { provider: Eip1193; asked: () => boolean } {
   let asked = false;
   let unknownMethod = false;
   return {
@@ -306,7 +308,10 @@ function askedToSend(provider: Eip1193): { provider: Eip1193; asked: () => boole
     provider: {
       async request(a) {
         if (a.method === "wallet_sendTransaction" && !unknownMethod) throw Object.assign(new Error("not asked again"), { code: -32601 });
-        if (a.method === "eth_sendTransaction" || a.method === "wallet_sendTransaction") asked = true;
+        if (a.method === "eth_sendTransaction" || a.method === "wallet_sendTransaction") {
+          asked = true;
+          onAsking();
+        }
         try {
           return await provider.request(a);
         } catch (err) {
@@ -320,7 +325,7 @@ function askedToSend(provider: Eip1193): { provider: Eip1193; asked: () => boole
 }
 
 async function send(w: Wallet, to: Address, data: Hex, txStep: SentTx["step"] = "main"): Promise<Hex> {
-  const { provider, asked } = askedToSend(w.provider);
+  const { provider, asked } = askedToSend(w.provider, () => w.onAsking?.(txStep));
   const { pub, wallet } = clients({ ...w, provider });
   await assertReady(w);
   let hash: Hex;

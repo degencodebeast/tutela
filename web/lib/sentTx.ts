@@ -71,6 +71,14 @@ export function didNotMove(before: bigint, now: bigint, amount: bigint): boolean
   return now >= before && (now - before) * 100n <= amount;
 }
 
+/**
+ * Kept while the wallet asks the user to approve a send: if the page goes away (a reload) before the wallet answers, the transaction may
+ * still go out with no hash known to the page. The page that comes back shows it like a send that gave no answer.
+ */
+export function askingNote(step: SentTx["step"]): SentTx {
+  return { hash: null, reason: "this page was left while your wallet asked you to approve it", step };
+}
+
 /** The user stopped waiting for the wallet: there is no hash, and the transaction may still be sent. */
 export const NO_ANSWER: SentTx = { hash: null, reason: "it gave no answer", step: "main" };
 

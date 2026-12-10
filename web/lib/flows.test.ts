@@ -496,3 +496,19 @@ describe("a transaction that was sent but whose result is not known", () => {
     expect(describeFailure(err)).toEqual({ kind: "failed", text: "The transaction failed: The transaction failed on the chain." });
   });
 });
+
+describe("the page hears when the wallet is asked to send", () => {
+  it("right before each send, with its step, and before the wallet answers", async () => {
+    const { wallet, sent } = fakeWallet();
+    const asked: { step: string; sentBefore: number }[] = [];
+    await sendWithdraw({ ...wallet, onAsking: (step) => asked.push({ step, sentBefore: sent.length }) }, 5, 400_000n);
+    expect(asked).toEqual([{ step: "main", sentBefore: 0 }]);
+  });
+  it("never when the wallet is on the wrong chain, as nothing is asked", async () => {
+    const { wallet, live } = fakeWallet();
+    live.chain = "0x1";
+    const asked: string[] = [];
+    await expect(sendWithdraw({ ...wallet, onAsking: (step) => asked.push(step) }, 5, 1n)).rejects.toThrow();
+    expect(asked).toEqual([]);
+  });
+});

@@ -5,11 +5,12 @@ import { find, mount } from "../../hookHarness";
 vi.mock("react", async (importOriginal) => (await import("../../hookHarness")).reactWithRuntime(await importOriginal<object>()));
 const sendRepay = vi.fn();
 const sendWithdraw = vi.fn();
+const sendSupply = vi.fn();
 vi.mock("@/lib/flows", () => ({
   SENT_FAILED_TEXT: "The transaction failed on the chain. Nothing changed.",
   describeFailure: (e: unknown) => (e as { failure?: unknown }).failure ?? ((e as { code?: unknown }).code === 4001 ? { kind: "rejected", text: "rejected" } : undefined) ?? { kind: "failed", text: String(e) },
   sendRepay: (...a: unknown[]) => sendRepay(...a),
-  sendSupply: vi.fn(),
+  sendSupply: (...a: unknown[]) => sendSupply(...a),
   sendWithdraw: (...a: unknown[]) => sendWithdraw(...a),
   usdcBalance: vi.fn(async () => 10n ** 12n),
 }));
@@ -26,6 +27,7 @@ describe("MoneyPanel and the health factor after read", () => {
     vi.stubGlobal("fetch", fetchMock);
     sendRepay.mockReset();
     sendWithdraw.mockReset();
+    sendSupply.mockReset();
     const kept = new Map<string, string>();
     vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
   });
@@ -212,7 +214,7 @@ describe("MoneyPanel and the health factor after read", () => {
   });
 
   /** The panel on one tab with "1" in the box, ready to send. */
-  const ready = async (tab: "repay" | "withdraw", readNow: () => Promise<GuardView | null>, wallet: object = {}) => {
+  const ready = async (tab: "repay" | "withdraw" | "supply", readNow: () => Promise<GuardView | null>, wallet: object = {}) => {
     const stocked = { ...view, holdings: [{ reserveId: 0, symbol: "AAPLc", decimals: 0, supplied: 10n }] } as unknown as GuardView;
     const p = mount(MoneyPanel, { view: stocked, wallet: wallet as never, walletReady: true, tab, onTab: vi.fn(), onChanged: vi.fn(), readNow });
     (find(p.tree(), (x) => x.id === "money-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
@@ -281,6 +283,27 @@ describe("MoneyPanel and the health factor after read", () => {
     await w.p.settle();
     expect(w.cta().disabled).toBe(true);
     expect(w.notice().sent.hash).toBeNull();
+  });
+  it.each([["repay", null], ["supply", null], ["withdraw", "withdraw twice"]] as const)("a reload while the wallet asks (%s) locks the page that comes back, with the same way out as today", async (tab, twice) => {
+    const asking = async (w: { onAsking?: (step: "main") => void }) => {
+      w.onAsking?.("main");
+      await new Promise(() => {});
+    };
+    for (const m of [sendRepay, sendWithdraw, sendSupply]) m.mockImplementation(asking);
+    const t = await ready(tab, async () => supplied(10n));
+    void t.cta().onClick();
+    await t.p.settle();
+    expect(() => t.notice()).toThrow(); // the form that asked says to confirm in the wallet, not that the result is not known
+    t.p.unmount();
+    const again = await ready(tab, async () => supplied(10n));
+    expect(again.notice()).toMatchObject({ twice, sent: { hash: null } });
+    expect(again.cta().disabled).toBe(true);
+    if (twice !== null) return;
+    // A repay or a supply only lowers the risk: "Unlock now" frees the form at once, as today.
+    (again.notice() as unknown as { onUnlock: (c: boolean) => void }).onUnlock(false);
+    await again.p.settle();
+    expect(() => again.notice()).toThrow();
+    expect(again.cta().disabled).toBe(false);
   });
   it.each([["repay", null], ["withdraw", "withdraw twice"]] as const)("a hung wallet prompt (%s) has a way out, and nothing is sent after it", async (tab, twice) => {
     const requests: string[] = [];
