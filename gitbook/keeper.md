@@ -2,7 +2,7 @@
 
 A keeper is a program that watches loans and calls protect. Tutela runs one. Anyone may run another. Protect is open to any caller, and the caller gets the tip.
 
-Source: [GLOSSARY.md](https://github.com/degencodebeast/tutela/blob/main/GLOSSARY.md), "Keeper"; [docs/keeper-deploy-note.md](https://github.com/degencodebeast/tutela/blob/main/docs/keeper-deploy-note.md). The keeper is not running on mainnet yet: filled at mainnet deploy.
+Source: [GLOSSARY.md](https://github.com/degencodebeast/tutela/blob/main/GLOSSARY.md), "Keeper"; [docs/keeper-deploy-note.md](https://github.com/degencodebeast/tutela/blob/main/docs/keeper-deploy-note.md). The keeper runs on mainnet since 2026-12-10.
 
 ## How it runs
 

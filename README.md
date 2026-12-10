@@ -8,7 +8,7 @@ On Aave V4's stock market on Base, no loan automation we found works from a plai
 
 <!-- TODO (mainnet): add the two liquidation counts to the line above after a fresh recount. -->
 
-**Status.** The guard contract is deployed on Base mainnet at `0x4542E059B49391e515977D17F1E1E17bEcF8E493`, and its source is verified on Basescan. The deployed code passed the check against the build and all 28 constructor values passed. No loan is set up on it, no protect has run and the keeper does not run on mainnet. Each row that needs one of those says "not yet" in [docs/technical-checks.md](docs/technical-checks.md). Terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr/](docs/adr/). Source: [github.com/degencodebeast/tutela](https://github.com/degencodebeast/tutela).
+**Status.** The guard contract is deployed on Base mainnet at `0x4542E059B49391e515977D17F1E1E17bEcF8E493`, and its source is verified on Basescan. The deployed code passed the check against the build and all 28 constructor values passed. The keeper runs on mainnet since 2026-12-10. No protect has run on mainnet yet. Each row that needs one says "not yet" in [docs/technical-checks.md](docs/technical-checks.md). Terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr/](docs/adr/). Source: [github.com/degencodebeast/tutela](https://github.com/degencodebeast/tutela).
 
 ## Technical checks
 
@@ -198,8 +198,6 @@ The Takeover Book and the buyer pool are a next step. They are in design only: n
 
 - Wallet address sanctions screening.
 - The Takeover Book and buyer pool above.
-- The keeper running on mainnet (not yet).
-- The guard on mainnet, its verified source and the mainnet receipts above.
-- Setup estimate and receipts on the loan page.
-- The end-to-end rehearsal record, the demo video and the judge page.
+- A mainnet protect and its receipt (not yet).
+- The demo video.
 - Valuing a paused stock at 0 in sizing.
