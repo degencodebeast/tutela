@@ -110,7 +110,6 @@ export function MoneyPanel({
   useEffect(() => {
     if (view.debtUnits === 0n && tab === "repay" && idle) {
       setAmount("");
-      setMessage(null);
       onTab("withdraw");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,3 +1,4 @@
+import { plainInside } from "./plainRefusal";
 import {
   concatHex,
   createPublicClient,
@@ -131,8 +132,13 @@ export function sentence(reason: string): string {
 /** A short, readable reason for a failed wallet call. Never the full viem trace. */
 export function reasonOf(err: unknown): string {
   const e = err as { shortMessage?: unknown; message?: unknown } | null;
-  if (typeof e?.shortMessage === "string") return e.shortMessage;
-  if (typeof e?.message === "string") return e.message.split("\n")[0] ?? "unknown error";
+  const raw = [e?.shortMessage, e?.message].find((x): x is string => typeof x === "string");
+  if (raw === undefined) return "unknown error";
+  // A guard error name in the message (a custom error of the contract) never reaches the screen.
+  for (const text of [e?.shortMessage, e?.message]) {
+    if (typeof text === "string" && plainInside(text) !== text) return plainInside(text);
+  }
+  return typeof e?.shortMessage === "string" ? e.shortMessage : (raw.split("\n")[0] ?? "unknown error");
   return "unknown error";
 }
 

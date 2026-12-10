@@ -117,6 +117,15 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
   return { wallet, sent, signed, live };
 }
 
+describe("a guard error name in a wallet message", () => {
+  it("is replaced by plain words in what the page shows for a failed call", () => {
+    const err = Object.assign(new Error("long trace"), { shortMessage: "The contract function reverted with custom error 'RuleOff()'" });
+    expect(reasonOf(err)).toBe("The guard is off for this loan, so protect cannot run.");
+    const out = describeFailure(err);
+    expect(out.text).toBe("The transaction failed: The guard is off for this loan, so protect cannot run.");
+  });
+});
+
 describe("setup: two signatures and one transaction", () => {
   it("signs the managers then the permit on nonce key 0, and sends one setup call that ends with the Builder Code", async () => {
     const { wallet, sent, signed } = fakeWallet();

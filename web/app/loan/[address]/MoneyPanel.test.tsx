@@ -175,6 +175,24 @@ describe("MoneyPanel and the health factor after read", () => {
     expect(onTab).toHaveBeenCalledWith("withdraw");
     expect((find(p.tree(), (x) => x.id === "money-amount").props as { value: string }).value).toBe("");
   });
+  it("a repay that took the debt to 0 keeps its done message across the move to Withdraw", async () => {
+    sendRepay.mockResolvedValue("0x1");
+    const owing = { ...view, debtUnits: 10_000_000n, holdings: [] } as unknown as GuardView;
+    const props = { view: owing, wallet: {} as never, walletReady: true, tab: "repay" as const, onTab: vi.fn(), onChanged: vi.fn(), readNow: async () => owing };
+    const p = mount(MoneyPanel, props);
+    (find(p.tree(), (x) => x.id === "money-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "10" } });
+    await p.settle();
+    vi.advanceTimersByTime(300);
+    await p.settle();
+    await (find(p.tree(), (x) => x.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
+    await p.settle();
+    const msg = () => find(p.tree(), (x) => x["data-testid"] === "money-message").props.children;
+    expect(msg()).toContain("Repay done");
+    props.view = { ...owing, debtUnits: 0n } as unknown as GuardView;
+    p.render();
+    await p.settle();
+    expect(msg()).toContain("Repay done");
+  });
   it("never moves the tab while a send is open", async () => {
     sendRepay.mockRejectedValue(unknown("main"));
     const owing = { ...view, debtUnits: 10_000_000n, holdings: [] } as unknown as GuardView;
