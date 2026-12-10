@@ -6,7 +6,7 @@ import { ReadingChain } from "../../../../ReadingChain";
 import { NotDeployed } from "../../../NotDeployed";
 import { fetchLoan, isAddress } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
-import { ReceiptNotFound, ReceiptView, findReceipt, isTxHash } from "./ReceiptView";
+import { BackLink, ReceiptNotFound, ReceiptView, findReceipt, isTxHash } from "./ReceiptView";
 
 export const dynamic = "force-dynamic";
 
@@ -14,9 +14,12 @@ async function Body({ address, tx }: { address: `0x${string}` & { readonly __bra
   const result = await fetchLoan(address);
   if (result.kind === "error") {
     return (
-      <section className="t-panel t-msg" role="alert">
-        <p>{result.message}</p>
-      </section>
+      <>
+        <BackLink address={address} />
+        <section className="t-panel t-msg" role="alert">
+          <p>{result.message}</p>
+        </section>
+      </>
     );
   }
   const receipt = result.view.kind === "noLoan" ? null : findReceipt(result.view.receipts, tx);

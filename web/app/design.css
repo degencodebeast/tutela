@@ -288,10 +288,10 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-rcard-hf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; background: var(--slot); border-radius: 14px; padding: 6px; }
 .t-rcard-hf > div { display: grid; gap: 2px; padding: 12px; border-radius: 9px; }
 .t-rcard-hf span:first-child { font-size: 12px; white-space: nowrap; }
-.t-rcard-hf .before { border: 1.5px solid var(--ink2); color: var(--stopped); }
+.t-rcard-hf .before { border: 1.5px solid #5B616E; color: #B1B7C3; }
 .t-rcard-hf .before .n { font-size: 22px; font-weight: 800; line-height: 1; }
-.t-rcard-hf .after { background: var(--well); color: var(--ink); box-shadow: 0 4px 0 var(--keyShadow); }
-.t-rcard-hf .after span:first-child { color: var(--ink2); }
+.t-rcard-hf .after { background: #FFFFFF; color: #0A0B0D; box-shadow: 0 4px 0 var(--keyShadow); }
+.t-rcard-hf .after span:first-child { color: #5B616E; }
 .t-rcard-hf .after .n { font-size: 28px; font-weight: 900; line-height: 1; }
 .t-rcard-fields { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 0 24px; font-size: 13px; }
 .t-rcard-fields > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); min-width: 0; }

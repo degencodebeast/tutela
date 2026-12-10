@@ -10,7 +10,7 @@ export function findReceipt(receipts: Receipt[], tx: string): Receipt | null {
   return receipts.find((r) => r.txHash.toLowerCase() === tx.toLowerCase()) ?? null;
 }
 
-function BackLink({ address }: { address: string }) {
+export function BackLink({ address }: { address: string }) {
   return (
     <Link href={`/loan/${address}`} className="t-back" data-testid="back-to-loan">
       Back to your loan

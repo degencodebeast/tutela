@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { renderToReadableStream } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Receipt } from "@/lib/loanApi";
 import { Receipts } from "../../Receipts";
+import ReceiptPage from "./page";
 import { ReceiptNotFound, ReceiptView, findReceipt, isTxHash } from "./ReceiptView";
 
 async function html(node: ReactNode): Promise<string> {
@@ -10,6 +11,9 @@ async function html(node: ReactNode): Promise<string> {
   await stream.allReady;
   return new Response(stream).text();
 }
+
+const apiState = vi.hoisted(() => ({ result: null as unknown }));
+vi.mock("@/lib/loanApi", async (orig) => ({ ...(await orig<typeof import("@/lib/loanApi")>()), fetchLoan: async () => apiState.result }));
 
 const address = "0x0000000000000000000000000000000000B0b002";
 const receipt: Receipt = {
@@ -33,6 +37,7 @@ describe("ReceiptView", () => {
     expect(out).toContain(`href="/loan/${address}"`);
     expect(out).toContain("Back to your loan");
     expect(out).toContain(`href="https://basescan.org/tx/${receipt.txHash}"`);
+    expect(out).not.toContain("replay on a copy of Base");
   });
   it("labels a replay and links nothing to Basescan", async () => {
     const out = await html(<ReceiptView address={address} receipt={receipt} mode="fork" />);
@@ -68,5 +73,21 @@ describe("Receipts list", () => {
     const out = await html(<Receipts receipts={[receipt]} mode="fork" address={address} />);
     expect(out).toContain(`href="/loan/${address}/receipt/${receipt.txHash}"`);
     expect(out).toContain("Open receipt");
+  });
+});
+
+describe("the receipt route", () => {
+  const params = (tx: string) => ({ params: Promise.resolve({ address, tx }) });
+  it("shows the fork label in fork mode", async () => {
+    apiState.result = { kind: "ok", view: { kind: "loan", address, mode: "fork", healthFactor: "1.23", receipts: [receipt], liquidation: null, protectCheck: { kind: "wouldSucceed" } } };
+    const out = await html(await ReceiptPage(params(receipt.txHash)));
+    expect(out).toMatch(/role="note"[^>]*>Replay on a copy of Base</);
+    expect(out).toContain('aria-label="Protect receipt"');
+  });
+  it("keeps the back link when the API is down", async () => {
+    apiState.result = { kind: "error", message: "The server is not reachable." };
+    const out = await html(await ReceiptPage(params(receipt.txHash)));
+    expect(out).toContain("The server is not reachable.");
+    expect(out).toContain("Back to your loan");
   });
 });
