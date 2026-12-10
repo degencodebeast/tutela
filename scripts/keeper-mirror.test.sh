@@ -6,13 +6,16 @@
 # contracts/test/KeeperSizeTable.t.sol. Each side prints one "size-table <row> <size|none>" line per row and checks the
 # row's expected size. This check fails when either side fails or when the two sides' lines differ.
 # Then it proves itself: each known drift (an edit of one side, in a copy outside the repository) must fail the check.
-# No chain and no network. KEEPER_GO and MIRROR_SOL may name another file to check in place of that side.
+# The table is made by scripts/gen-size-table.py (a grid of refusal kinds x places in the search x two scales, with
+# the expected size of each row from the generator's own model); the first step of this check is that the committed
+# table equals the generator's output (scripts/gen-size-table.test.sh). No chain and no network. KEEPER_GO and MIRROR_SOL may name another file to check in place of that side.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/.." && pwd)"
 keeper_rel="internal/keeper/keeper.go"
 mirror_rel="contracts/test/pools/KeeperSizeMirror.sol"
 table="$repo/backend/internal/keeper/testdata/size-table.json"
+"$here/gen-size-table.test.sh" || exit 1
 rows="$(jq '.rows | length' "$table")"
 fail=0
 tmp="$(mktemp -d)"
@@ -112,6 +115,9 @@ drift go-halving-minimum-minus-1 go 's/size\.Cmp\(p\.MinRepay\) >= 0/new(big.Int
 drift go-cut-minimum-minus-1    go  's/if c\.Cmp\(p\.MinRepay\) >= 0 \{/if new(big.Int).Add(c, big.NewInt(1)).Cmp(p.MinRepay) >= 0 {/'
 drift go-cut-loop-stops-on-refusal go 's/(\t\tlast = r\n)/$1\t\tif !sizeCauses[r.Name] {\n\t\t\treturn k.refused(s, head, b, br, p, left, windowEnd, r), nil\n\t\t}\n/'
 drift go-halving-goes-on-after-a-non-guard-revert go 's/(\t\tif )!sizeCauses\[r\.Name\] \{/$1!sizeCauses[r.Name] \&\& (guardError(r.Name) || r.Empty) {/'
+drift go-unknown-is-a-cause     go  's/\{"Oversell": true, "SaleShort": true\}/{"Oversell": true, "SaleShort": true, "unknown": true}/'
+drift go-70pc-cut-only-stops    go  's/(\t\tlast = r\n)/$1\t\tif len(cands) > 1 \&\& c == cands[1] \&\& !sizeCauses[r.Name] {\n\t\t\treturn k.refused(s, head, b, br, p, left, windowEnd, r), nil\n\t\t}\n/'
+drift go-first-step-only-stops  go  's/(\t\tif )!sizeCauses\[r\.Name\] \{\n(\t\t\treturn k\.refused)/$1!sizeCauses[r.Name] \&\& size.Cmp(new(big.Int).Rsh(plan.Repay, 1)) != 0 {\n$2/'
 # the forge mirror
 drift sol-causes-widened        sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == TutelaGuard.FeeAtCeiling.selector;/'
 drift sol-cause-by-bytes        sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == bytes4(keccak256("FeeAtCeiling(uint256,uint256)"));/'
@@ -135,5 +141,8 @@ drift sol-cut-minimum-minus-1   sol 's/if \(c >= minRepay\)/if (c + 1 >= minRepa
 drift sol-first-call-at-uncut   sol 's/tryAt\(left\);/tryAt(uncut);/'
 drift sol-halves-by-three-above-3e9 sol 's/size = uncut \/ 2;/size = uncut > 3e9 ? uncut \/ 3 : uncut \/ 2;/'
 drift sol-cut-loop-stops-on-refusal sol 's/\(bool passes,\) = tryAt\(cands\[i\]\);/(bool passes, bytes4 cwhy) = tryAt(cands[i]);\n            if (!passes \&\& !_isSizeCause(cwhy)) return (0, largest, tries);/'
+drift sol-70pc-cut-only-stops   sol 's/\(bool passes,\) = tryAt\(cands\[i\]\);/(bool passes, bytes4 cwhy) = tryAt(cands[i]);\n            if (i == 1 \&\& !passes \&\& !_isSizeCause(cwhy)) return (0, largest, tries);/'
+drift sol-first-step-only-stops sol 's/if \(!_isSizeCause\(why\)\) return \(0, 0, tries\);/if (!_isSizeCause(why) \&\& size == uncut \/ 2) return (0, 0, tries);/'
+drift sol-unknown-is-a-cause    sol 's/refusal == TutelaGuard\.SaleShort\.selector;/refusal == TutelaGuard.SaleShort.selector || refusal == bytes4(0xfeedbeef);/'
 
 exit "$fail"

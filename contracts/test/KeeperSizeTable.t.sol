@@ -5,59 +5,79 @@ import {Test, console} from "forge-std/Test.sol";
 import {TutelaGuard} from "../src/TutelaGuard.sol";
 import {KeeperSizeMirror} from "./pools/KeeperSizeMirror.sol";
 
-/// The forge mirror of the keeper's size search runs the shared table (backend/internal/keeper/testdata/size-table.json)
-/// that the Go keeper's own test runs too; each row's simulated results come from the table, so no chain is needed.
-/// scripts/keeper-mirror.test.sh compares the "size-table" lines of both sides.
+/// The forge mirror of the keeper's size search runs the shared table (backend/internal/keeper/testdata/size-table.json,
+/// made by scripts/gen-size-table.py) that the Go keeper's own test runs too; each row's simulated results come from the
+/// table, so no chain is needed. scripts/keeper-mirror.test.sh compares the "size-table" lines of both sides.
 contract KeeperSizeTableTest is Test, KeeperSizeMirror {
     string internal constant TABLE = "backend/internal/keeper/testdata/size-table.json";
 
-    string internal json;
-    string internal row;
-
-    function test_mirrorSendsWhatTheSharedTableSays() public {
-        json = vm.readFile(TABLE);
-        uint256 rows;
-        for (; vm.keyExistsJson(json, _row(rows)); ++rows) {
-            row = _row(rows);
-            string memory name = vm.parseJsonString(json, string.concat(row, ".name"));
-            uint256 repay = vm.parseJsonUint(json, string.concat(row, ".repay"));
-            uint256 minRepay = vm.parseJsonUint(json, string.concat(row, ".minRepay"));
-            uint256 want = vm.parseJsonUint(json, string.concat(row, ".send"));
-            string memory leftKey = string.concat(row, ".budgetLeft");
-            uint256 left = vm.keyExistsJson(json, leftKey) ? vm.parseJsonUint(json, leftKey) : repay;
-            (uint256 send,,) = _keeperSizeWith(left, repay, minRepay, _tableTry);
-            console.log(string.concat("size-table ", name, " ", send == 0 ? "none" : vm.toString(send)));
-            assertEq(send, want, name);
-        }
-        assertGt(rows, 0, "the size table has rows");
+    /// One simulated result that the row names for one size. Field names are in the order the JSON decoder sorts them.
+    struct Step {
+        string result;
+        uint256 size;
     }
 
-    function _row(uint256 i) internal pure returns (string memory) {
-        return string.concat(".rows[", vm.toString(i), "]");
+    /// One row of the table (fields sorted by name, as the JSON decoder wants them).
+    struct Row {
+        Step[] at;
+        uint256 budgetLeft;
+        uint256 minRepay;
+        string name;
+        string over;
+        uint256 passMax;
+        uint256 repay;
+        uint256 send;
+    }
+
+    // The row being run, as the simulated call reads it.
+    uint256 internal passMax;
+    bytes4 internal overSelector;
+    uint256[] internal atSize;
+    bytes4[] internal atSelector;
+    bool[] internal atPasses;
+
+    function test_mirrorSendsWhatTheSharedTableSays() public {
+        vm.pauseGasMetering(); // the table has many rows; the check is of sizes, not of gas
+        Row[] memory rows = abi.decode(vm.parseJson(vm.readFile(TABLE), ".rows"), (Row[]));
+        assertGt(rows.length, 0, "the size table has rows");
+        for (uint256 i; i < rows.length; ++i) {
+            Row memory r = rows[i];
+            passMax = r.passMax;
+            overSelector = _selector(r.over);
+            delete atSize;
+            delete atSelector;
+            delete atPasses;
+            for (uint256 j; j < r.at.length; ++j) {
+                atSize.push(r.at[j].size);
+                atPasses.push(_is(r.at[j].result, "pass"));
+                atSelector.push(atPasses[j] ? bytes4(0) : _selector(r.at[j].result));
+            }
+            (uint256 send,,) = _keeperSizeWith(r.budgetLeft, r.repay, r.minRepay, _tableTry);
+            console.log(string.concat("size-table ", r.name, " ", send == 0 ? "none" : vm.toString(send)));
+            assertEq(send, r.send, r.name);
+        }
     }
 
     /// The row's simulated result for one size: its entry in `at`, else `over` above passMax, else a pass.
     function _tableTry(uint256 size) internal view returns (bool ok, bytes4 refusal) {
-        string memory result = "pass";
-        if (size > vm.parseJsonUint(json, string.concat(row, ".passMax"))) {
-            result = vm.parseJsonString(json, string.concat(row, ".over"));
-        }
-        for (uint256 j; vm.keyExistsJson(json, string.concat(row, ".at[", vm.toString(j), "]")); ++j) {
-            string memory at = string.concat(row, ".at[", vm.toString(j), "]");
-            if (vm.parseJsonUint(json, string.concat(at, ".size")) == size) {
-                result = vm.parseJsonString(json, string.concat(at, ".result"));
+        ok = size <= passMax;
+        refusal = ok ? bytes4(0) : overSelector;
+        for (uint256 j; j < atSize.length; ++j) {
+            if (atSize[j] == size) {
+                ok = atPasses[j];
+                refusal = atSelector[j];
             }
         }
-        if (_is(result, "pass")) return (true, bytes4(0));
-        return (false, _selector(result));
     }
 
-    /// Every error of the guard by name, "empty" for a revert with no data (no selector), and "Error" and "Panic" for the
-    /// two reverts that are not guard errors.
+    /// Every error of the guard by name; "empty" for a revert with no data (no selector); "Error" for Error(string) (a
+    /// revert string, or any Panic but code 1: keeper.go names both "Error"); "assert" for Panic(0x01); "unknown" for a
+    /// selector that is in no ABI (a made-up one).
     function _selector(string memory name) internal pure returns (bytes4) {
         if (_is(name, "empty")) return bytes4(0);
-        if (_is(name, "Error")) return 0x08c379a0; // Error(string): a revert that is not a guard error
-        if (_is(name, "Panic")) return 0x4e487b71; // Panic(uint256)
+        if (_is(name, "Error")) return 0x08c379a0;
+        if (_is(name, "assert")) return 0x4e487b71;
+        if (_is(name, "unknown")) return 0xfeedbeef;
         if (_is(name, "NotYourSignature")) return TutelaGuard.NotYourSignature.selector;
         if (_is(name, "WrongPositionManagers")) return TutelaGuard.WrongPositionManagers.selector;
         if (_is(name, "WrongPermit")) return TutelaGuard.WrongPermit.selector;

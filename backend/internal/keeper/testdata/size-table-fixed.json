@@ -1,0 +1,310 @@
+{
+ "about": "Shared input table for the keeper's size search. backend/internal/keeper/sizetable_test.go runs keeper.go size() on each row and contracts/test/KeeperSizeTable.t.sol runs the forge mirror (contracts/test/pools/KeeperSizeMirror.sol); both must send `send` (0: nothing). scripts/keeper-mirror.test.sh runs both and compares. A size's simulated result: its entry in `at`, else `over` above passMax, else a pass. The first simulation is at `budgetLeft` (default: `repay`); the search starts from `repay`, the plan's repay. A result is `pass`, `empty` (a revert with no data), `Error` or `Panic` (a revert that is not a guard error) or a guard error name. A change of the size search changes this table and both sides together.",
+ "rows": [
+  {
+   "name": "uncut-passes",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 1000000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "oversell-search-then-75pc",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "saleshort-is-a-size-cause",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "SaleShort",
+   "at": []
+  },
+  {
+   "name": "75pc-refused-70pc-sent-not-80pc",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "Oversell"
+    }
+   ]
+  },
+  {
+   "name": "only-80pc-passes",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "Oversell"
+    },
+    {
+     "size": 175000000,
+     "result": "Oversell"
+    }
+   ]
+  },
+  {
+   "name": "every-cut-refused-nothing-sent",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "Oversell"
+    },
+    {
+     "size": 175000000,
+     "result": "Oversell"
+    },
+    {
+     "size": 200000000,
+     "result": "Oversell"
+    }
+   ]
+  },
+  {
+   "name": "no-search-passes",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 1000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "every-cut-under-the-minimum-sends-the-largest",
+   "repay": 12000000,
+   "minRepay": 5000000,
+   "passMax": 6000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "search-tries-a-size-equal-to-the-minimum",
+   "repay": 10000000,
+   "minRepay": 5000000,
+   "passMax": 5000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "a-cut-equal-to-the-minimum-is-tried",
+   "repay": 12500000,
+   "minRepay": 5000000,
+   "passMax": 6250000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "search-never-tries-under-the-minimum",
+   "repay": 9000000,
+   "minRepay": 5000000,
+   "passMax": 4500000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "odd-repay-75pc-rounds-down",
+   "repay": 1000000199,
+   "minRepay": 5000000,
+   "passMax": 400000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "odd-repay-70pc-rounds-down",
+   "repay": 1000000199,
+   "minRepay": 5000000,
+   "passMax": 250000049,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500036,
+     "result": "Oversell"
+    }
+   ]
+  },
+  {
+   "name": "odd-repay-80pc-rounds-down",
+   "repay": 1000000199,
+   "minRepay": 5000000,
+   "passMax": 250000049,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500036,
+     "result": "Oversell"
+    },
+    {
+     "size": 175000034,
+     "result": "Oversell"
+    }
+   ]
+  },
+  {
+   "name": "search-size-one-under-the-minimum-is-not-tried",
+   "repay": 40000000,
+   "minRepay": 5000001,
+   "passMax": 5000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "cut-one-under-the-minimum-is-dropped",
+   "repay": 40000000,
+   "minRepay": 15000001,
+   "passMax": 20000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "cut-equal-to-the-minimum-is-kept",
+   "repay": 40000000,
+   "minRepay": 15000000,
+   "passMax": 20000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "budget-left-above-the-plan-repay-searches-below-the-plan-repay",
+   "budgetLeft": 1000000000,
+   "repay": 800000001,
+   "minRepay": 5000000,
+   "passMax": 300000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "budget-left-refused-while-the-plan-repay-would-pass",
+   "budgetLeft": 1000000000,
+   "repay": 800000001,
+   "minRepay": 5000000,
+   "passMax": 900000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "uncut-passes-at-the-budget-left",
+   "budgetLeft": 1000000000,
+   "repay": 800000001,
+   "minRepay": 5000000,
+   "passMax": 1000000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "search-finds-the-edge-within-one-minimum",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 700000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "search-edge-odd-sizes",
+   "repay": 1000000199,
+   "minRepay": 5000000,
+   "passMax": 654321987,
+   "over": "SaleShort",
+   "at": []
+  },
+  {
+   "name": "search-stops-at-the-try-bound",
+   "repay": 50000000000000,
+   "minRepay": 5000000,
+   "passMax": 30000000000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "search-bound-with-nothing-passing",
+   "repay": 50000000000000,
+   "minRepay": 5000000,
+   "passMax": 6000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "search-passes-only-at-the-minimum",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 5000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "search-edge-below-two-minimums",
+   "repay": 40000000,
+   "minRepay": 5000000,
+   "passMax": 9999999,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "deployed-cap-scale-searches-from-the-plan-repay",
+   "repay": 50000000123,
+   "minRepay": 5000000,
+   "passMax": 20000000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "deployed-cap-scale-137e9",
+   "repay": 137000000001,
+   "minRepay": 5000000,
+   "passMax": 50000000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "deployed-cap-scale-422e9",
+   "repay": 422000000003,
+   "minRepay": 5000000,
+   "passMax": 100000000000,
+   "over": "SaleShort",
+   "at": []
+  },
+  {
+   "name": "just-over-3e9-searches-the-same",
+   "repay": 3000000001,
+   "minRepay": 5000000,
+   "passMax": 1000000000,
+   "over": "Oversell",
+   "at": []
+  },
+  {
+   "name": "each-cut-refused-by-another-kind-sends-nothing",
+   "repay": 1000000000,
+   "minRepay": 5000000,
+   "passMax": 250000000,
+   "over": "Oversell",
+   "at": [
+    {
+     "size": 187500000,
+     "result": "FeeAtCeiling"
+    },
+    {
+     "size": 175000000,
+     "result": "empty"
+    },
+    {
+     "size": 200000000,
+     "result": "assert"
+    }
+   ]
+  }
+ ]
+}
