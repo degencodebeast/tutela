@@ -119,3 +119,30 @@ func TestLogList_mainAtATenBlockRange_isNotTheNormalPathWhileALogNodeIsListed(t 
 		t.Errorf("main was asked %d more log queries (errors %d): a 10-block main became the normal path", asked-before, errs)
 	}
 }
+
+// A healthy node at a range that is not far too small is never skipped, however far the cursor is from the head: 30 days of blocks,
+// a node that serves 10,000 blocks and a configured range of 100,000. The scan goes on from the cursor.
+func TestHealthyNode_isNotSkippedForALongCatchUp(t *testing.T) {
+	chain, n := stubChain(t)
+	chain.cfg.DeployBlock = 90
+	head := uint64(90 + 13_000_000)
+	n.value("eth_blockNumber", hexutil.EncodeUint64(head))
+	n.on("eth_getLogs", func(p []json.RawMessage) any {
+		from, to := logRange(t, p)
+		if to-from+1 > 10_000 {
+			return rpcFail{code: -32701, msg: "exceed maximum block range"}
+		}
+		return []any{}
+	})
+	from := uint64(90)
+	for calls := 0; from <= head; calls++ {
+		if calls > 5000 {
+			t.Fatal("no end")
+		}
+		_, cov, err := chain.RuleEvents(context.Background(), from, min(from+99_999, head))
+		if err != nil {
+			t.Fatalf("at block %d of %d: %v", from, head, err)
+		}
+		from = cov + 1
+	}
+}

@@ -535,12 +535,16 @@ func (c *RealChain) ruleEventsOn(ctx context.Context, cl *rpc.Client, from, to u
 	if end < from {
 		return nil, from - 1, nil
 	}
-	limit := uint64(maxCatchUpQueries)
-	if len(c.logClients) > 0 && !c.isLogNode(cl) {
-		limit = maxFallbackQueries // a log node is listed: a small-range main node is a fallback for a short read, not the normal path
-	}
-	if sp := c.spanOf(cl); sp != math.MaxUint64 && (head-from+1)/sp > limit {
-		return nil, 0, errSmallRange
+	// A node is skipped (never tried) only when a refusal made its range far too small: under 2% of the range asked and a catch-up of
+	// too many queries; or, for a main node while a log node is listed, when its shrunk range needs more than a few queries (it is a
+	// fallback for a short read, not the normal path). A node at a range that is a fair part of what is asked goes on from the cursor,
+	// within the budget, however far it is.
+	if sp := c.spanOf(cl); sp != math.MaxUint64 {
+		queries := (head - from + 1) / sp
+		fallback := len(c.logClients) > 0 && !c.isLogNode(cl)
+		if (sp < (to-from+1)/50 && queries > maxCatchUpQueries) || (fallback && queries > maxFallbackQueries) {
+			return nil, 0, errSmallRange
+		}
 	}
 	lowered := false
 	for {
