@@ -85,9 +85,9 @@ for (const width of [320, 1440]) {
         await expect(section.locator("#drill-steps")).toBeFocused();
         await expect(section.getByText("recorded on a Base mainnet fork at block 62,300,000", { exact: true })).toBeVisible();
         await expect(section.getByText("Step 1 of 5")).toBeVisible();
+        await page.keyboard.press("Tab");
+        await expect(section.getByRole("button", { name: "Next step" })).toBeFocused();
         for (let i = 2; i <= 5; i++) {
-          await page.keyboard.press("Tab");
-          await expect(section.getByRole("button", { name: "Next step" })).toBeFocused();
           await page.keyboard.press("Enter");
           await expect(section.getByText(`Step ${i} of 5`)).toBeVisible();
         }
