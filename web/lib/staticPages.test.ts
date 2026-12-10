@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GuardNote } from "./guardNote";
-import { regionPageHtml, termsPageHtml, type TermsInput } from "./staticPages";
+import { GITHUB_URL, US_LINE, X_URL } from "./footerData";
+import { regionPageHtml, staticFooterHtml, termsPageHtml, type TermsInput } from "./staticPages";
 
 // Distinct values, so a swap between any two numbers fails: 1.11%, 0.22%, 3.33%.
 const terms: TermsInput = {
@@ -15,6 +16,26 @@ function links(html: string): string[] {
 
 const NONE: GuardNote = { kind: "none" };
 
+describe("the footer of the region and Terms pages", () => {
+  it("carries the landing footer links and notice as plain text, with no script", () => {
+    expect(GITHUB_URL).toBe("");
+    for (const html of [regionPageHtml("closed", NONE), termsPageHtml(terms)]) {
+      const footer = html.slice(html.indexOf("<footer"), html.indexOf("</footer>"));
+      expect(footer).toContain("Built on Base");
+      expect(footer).toMatch(/<a href="\/terms">Terms<\/a>/);
+      expect(footer).toContain(`<a href="${X_URL}">X</a>`);
+      expect(footer).toContain(US_LINE);
+      expect(footer).not.toContain("GitHub");
+      expect(html.indexOf("</main>")).toBeLessThan(html.indexOf("<footer"));
+      expect(html).not.toMatch(/<script|<img/i);
+    }
+  });
+  it("adds GitHub only for an https address", () => {
+    expect(staticFooterHtml("https://github.com/example/repo")).toContain('<a href="https://github.com/example/repo">GitHub</a>');
+    expect(staticFooterHtml("http://github.com/x")).not.toContain("GitHub");
+  });
+});
+
 describe("the region page", () => {
   it("gives the normal text for a closed place", () => {
     const html = regionPageHtml("closed", NONE);
@@ -24,13 +45,13 @@ describe("the region page", () => {
   it("says the location is unconfirmed, and does not say the visitor is in the US", () => {
     const html = regionPageHtml("unconfirmed", NONE);
     expect(html).toContain("We could not confirm your location");
-    expect(html).not.toMatch(/United States|you are in/i);
+    expect(html.slice(0, html.indexOf("<footer"))).not.toMatch(/United States|you are in/i);
   });
   it("says the region could not be confirmed, and does not say the visitor is in a closed place", () => {
     const html = regionPageHtml("region-unconfirmed", NONE);
     expect(html).toContain("We could not confirm your region");
     expect(html).not.toContain("We could not confirm your location");
-    expect(html).not.toMatch(/United States|you are in/i);
+    expect(html.slice(0, html.indexOf("<footer"))).not.toMatch(/United States|you are in/i);
   });
   it("links the name to the start page with a plain anchor", () => {
     for (const html of [regionPageHtml("closed", NONE), termsPageHtml(terms)]) {
@@ -132,10 +153,10 @@ describe("the Terms page", () => {
     expect(html).toContain("at most 0.1% of the repay");
     expect(html).toContain("at most 2% of the repay");
   });
-  it("links only to the start page, the region page and the Basescan address it is given", () => {
-    expect(links(termsPageHtml(terms)).sort()).toEqual(["/", "/region", "https://basescan.org"]);
+  it("links only to the start page, the region page, the footer links and the Basescan address it is given", () => {
+    expect(links(termsPageHtml(terms)).sort()).toEqual(["/", "/region", "/terms", "https://basescan.org", X_URL].sort());
     const url = "https://basescan.org/address/0x1111111111111111111111111111111111111111";
-    expect(links(termsPageHtml({ ...terms, basescanUrl: url })).sort()).toEqual(["/", "/region", url]);
+    expect(links(termsPageHtml({ ...terms, basescanUrl: url })).sort()).toEqual(["/", "/region", "/terms", url, X_URL].sort());
   });
 });
 

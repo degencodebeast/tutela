@@ -6,13 +6,7 @@ import type { GuardLimits } from "./staticPages";
 /** The eight stocks the guard works with (the same list as the loan page and the guard-off steps). */
 export const STOCKS = ["AAPLc", "AMZNc", "GOOGLc", "METAc", "MSFTc", "NVDAc", "TSLAc", "SPCXc"] as const;
 
-export const X_URL = "https://x.com/use_tutela";
-
-/** The public repository address. Empty while the repository is private: every GitHub link on the start page is then hidden. */
-export const GITHUB_URL = "";
-
-/** The line the start page shows about the closed regions. It matches the region page and the Terms. */
-export const US_LINE = "Not available in the United States or in countries under US sanctions.";
+export { footerLinks, GITHUB_URL, US_LINE, X_URL } from "./footerData";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const WAD = /^\d{1,30}$/;
@@ -46,14 +40,5 @@ export function controlPoints(limits: GuardLimits): string[] {
     `A sale can be up to ${percent(limits.bandCeilingBps)}% below the market price.`,
     "Turn it off any time.",
     `It costs ${percent(limits.feeBps)}% of what it repays, plus a tip of up to ${percent(limits.tipMaxBps)}%.`,
-  ];
-}
-
-/** The footer links in order. GitHub appears only for an https address. */
-export function footerLinks(github: string): { label: string; href: string }[] {
-  return [
-    { label: "Terms", href: "/terms" },
-    ...(/^https:\/\/\S+$/.test(github) ? [{ label: "GitHub", href: github }] : []),
-    { label: "X", href: X_URL },
   ];
 }

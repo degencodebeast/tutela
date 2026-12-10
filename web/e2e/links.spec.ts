@@ -58,3 +58,17 @@ test("the page nav: Your loan, Borrow, Verify, Loan health, and Loan health open
   await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Loan health" }).click();
   await expect(page).toHaveURL(/\/health$/);
 });
+
+test("the footer on every page carries Terms, X and the closed-regions line, with the same links as the start page", async ({ page, request }) => {
+  const US = "Not available in the United States or in countries under US sanctions.";
+  for (const start of [...pages, "/no-such-page-96"]) {
+    await page.goto(start);
+    const footer = page.locator("footer").last();
+    await expect(footer.getByRole("link", { name: "Terms", exact: true }), `Terms on ${start}`).toHaveAttribute("href", "/terms");
+    await expect(footer.getByRole("link", { name: "X", exact: true }), `X on ${start}`).toHaveAttribute("href", "https://x.com/use_tutela");
+    await expect(footer, `closed-regions line on ${start}`).toContainText(US);
+    await expect(footer, `Built on Base on ${start}`).toContainText("Built on Base");
+    expect((await footer.getByRole("link", { name: "GitHub" }).count()) === 0 || (await footer.getByRole("link", { name: "GitHub" }).getAttribute("href"))?.startsWith("https://")).toBe(true);
+  }
+  expect((await request.get("/terms", { maxRedirects: 0 })).status()).toBe(200);
+});

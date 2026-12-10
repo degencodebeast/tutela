@@ -1,3 +1,4 @@
+import { footerLinks, GITHUB_URL, US_LINE } from "./footerData";
 import type { GuardNote } from "./guardNote";
 import type { BlockReason } from "./siteBlock";
 
@@ -10,6 +11,12 @@ const CSS = `
 body{margin:0;background:var(--bg);color:var(--ink);font-family:Overpass,system-ui,sans-serif;font-variant-numeric:tabular-nums;line-height:1.5;min-height:100vh}
 header,main{display:block;width:100%;max-width:1328px;margin:0 auto;padding-left:16px;padding-right:16px}
 header{padding-top:8px}
+footer{width:100%;max-width:1328px;margin:0 auto;padding-left:16px;padding-right:16px;border-top:2px solid var(--edge);padding-top:12px;padding-bottom:32px;font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:0 24px}
+footer p{margin:0;font-size:15px}
+footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:700;text-decoration:none}
+footer a:hover{text-decoration:underline}
+footer .built{font-weight:700}
+footer .us{flex:1 1 100%;color:var(--ink2)}
 .mark{display:inline-flex;align-items:center;min-height:44px;font-weight:900;font-size:26px;letter-spacing:-0.01em}
 a.mark{color:var(--ink);text-decoration:none}
 main{padding-top:14px;padding-bottom:48px;display:grid;gap:32px;align-content:start}
@@ -40,14 +47,20 @@ ol ul li{display:list-item;font-size:16px}
 ol ul li::before{content:none}
 table{border-collapse:collapse;margin:8px 0 16px;background:var(--well)}
 th,td{border:1px solid var(--line2);padding:4px 12px;text-align:left;font-size:16px}
-@media (min-width:720px){header,main{padding-left:56px;padding-right:56px}header{padding-top:14px}main{padding-top:20px}h1{font-size:40px}.plate{padding:32px}}
+@media (min-width:720px){header,main,footer{padding-left:56px;padding-right:56px}header{padding-top:14px}main{padding-top:20px}h1{font-size:40px}.plate{padding:32px}}
 `;
+
+/** The same footer items as the app footer, as plain text and links with no script and no image. */
+export function staticFooterHtml(github: string = GITHUB_URL): string {
+  const links = footerLinks(github).map((l) => `<a href="${l.href}">${l.label}</a>`).join("\n");
+  return `<footer><p class="built">Built on Base</p>\n${links}\n<p class="us">${US_LINE}</p></footer>`;
+}
 
 function document(title: string, body: string): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${title}</title><style>${CSS}</style></head>
-<body><header><a class="mark" href="/">Tutela</a></header><main>${body}</main></body></html>`;
+<body><header><a class="mark" href="/">Tutela</a></header><main>${body}</main>${staticFooterHtml()}</body></html>`;
 }
 
 const REGION_TITLE = "Tutela is not available in your region";

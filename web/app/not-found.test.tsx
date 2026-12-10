@@ -12,6 +12,13 @@ describe("not-found page", () => {
     expect(html).toContain('aria-label="Pages"');
     expect(html).toContain("<footer");
   });
+  it("has the same footer items as the start page", () => {
+    const footer = html.slice(html.indexOf("<footer"));
+    expect(footer).toContain("Built on Base");
+    expect(footer).toContain('href="/terms"');
+    expect(footer).toContain('href="https://x.com/use_tutela"');
+    expect(footer).toContain("Not available in the United States or in countries under US sanctions.");
+  });
   it("shows the 404 tag, one heading, one plain sentence and two real links on a plate", () => {
     expect(main).toContain("404");
     expect([...main.matchAll(/<h1/g)]).toHaveLength(1);

@@ -2,7 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { US_LINE } from "@/lib/landing";
 import { PageFrame } from "./PageFrame";
+import { SiteFooter } from "./SiteFooter";
 
 describe("PageFrame", () => {
   const html = renderToStaticMarkup(
@@ -21,6 +23,17 @@ describe("PageFrame", () => {
     expect(footer).toContain("Tutela");
     expect(footer).toContain("base-square-blue.png");
     expect(footer).toContain("base-square-white.png");
+  });
+  it("carries the landing footer items: Terms, X, and the closed-regions line, and no GitHub link while the address is empty", () => {
+    const footer = html.slice(html.indexOf("<footer"));
+    expect(footer).toMatch(/<a [^>]*href="\/terms"[^>]*>Terms<\/a>/);
+    expect(footer).toMatch(/<a [^>]*href="https:\/\/x\.com\/use_tutela"[^>]*>X<\/a>/);
+    expect(footer).toContain(US_LINE);
+    expect(footer).not.toContain("GitHub");
+  });
+  it("shows a GitHub link in the footer when an https address is given", () => {
+    const footer = renderToStaticMarkup(<SiteFooter github="https://github.com/example/repo" />);
+    expect(footer).toMatch(/<a [^>]*href="https:\/\/github\.com\/example\/repo"[^>]*>GitHub<\/a>/);
   });
   it("keeps the footer text in a column that lines up with the page", () => {
     expect(html).toContain('<div class="t-footer-in">');

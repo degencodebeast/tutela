@@ -1,5 +1,7 @@
-/** The page footer from the design. */
-export function SiteFooter() {
+import { footerLinks, GITHUB_URL, US_LINE } from "@/lib/footerData";
+
+/** The page footer from the design: the top line, then the start page footer's links and closed-regions line. */
+export function SiteFooter({ github = GITHUB_URL }: { github?: string }) {
   return (
     <footer className="t-footer">
       <div className="t-footer-in">
@@ -9,6 +11,14 @@ export function SiteFooter() {
         Built on Base
       </span>
       <span>Tutela</span>
+      </div>
+      <div className="t-footer-in t-footer-more">
+        {footerLinks(github).map((l) => (
+          <a key={l.label} href={l.href}>
+            {l.label}
+          </a>
+        ))}
+        <span className="t-footer-us">{US_LINE}</span>
       </div>
     </footer>
   );
