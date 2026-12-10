@@ -4,30 +4,48 @@ import type { BlockReason } from "./siteBlock";
 /** Self-contained HTML for the region page and the Terms page: inline CSS, no scripts, no build assets. */
 
 const CSS = `
-:root{--bg:#FFFFFF;--ink:#0A0B0D;--ink2:#5B616E;--line:#DEE1E7;--focus:#0A0B0D;--hover:#0000FF;--tag-bg:#0A0B0D;--tag-ink:#FFFFFF}
-@media (prefers-color-scheme:dark){:root{--bg:#0A0B0D;--ink:#FFFFFF;--ink2:#B1B7C3;--line:#32353D;--focus:#FFFFFF;--hover:#4684FF;--tag-bg:#FFFFFF;--tag-ink:#0A0B0D}}
+:root{--bg:#FFFFFF;--panel:#DEE1E7;--well:#FFFFFF;--edge:#0A0B0D;--shadow:#B1B7C3;--keyShadow:#B1B7C3;--ink:#0A0B0D;--ink2:#5B616E;--line:#DEE1E7;--line2:#B1B7C3;--focus:#0A0B0D;--hover:#0000FF}
+@media (prefers-color-scheme:dark){:root{--bg:#0A0B0D;--panel:#1E2025;--well:#0A0B0D;--edge:#5B616E;--shadow:#000000;--keyShadow:#A0A6B1;--ink:#FFFFFF;--ink2:#B1B7C3;--line:#32353D;--line2:#32353D;--focus:#FFFFFF;--hover:#4684FF}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:Overpass,system-ui,sans-serif;font-variant-numeric:tabular-nums;line-height:1.5}
-main{max-width:720px;margin:0 auto;padding:32px 16px}
-h1{font-size:28px;font-weight:800;margin:0 0 16px}
-h2{font-size:22px;font-weight:700;margin:32px 0 8px}
-p,li{font-size:16px}
-ol,ul{padding-left:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Overpass,system-ui,sans-serif;font-variant-numeric:tabular-nums;line-height:1.5;min-height:100vh}
+header,main{display:block;width:100%;max-width:1328px;margin:0 auto;padding-left:16px;padding-right:16px}
+header{padding-top:8px}
+.mark{display:inline-flex;align-items:center;min-height:44px;font-weight:900;font-size:26px;letter-spacing:-0.01em}
+main{padding-top:14px;padding-bottom:48px;display:grid;gap:32px;align-content:start}
+.text{max-width:760px}
+h1{font-size:28px;font-weight:900;line-height:1.1;letter-spacing:-0.01em;margin:0 0 16px}
+h2{font-size:22px;font-weight:900;line-height:1.15;margin:0 0 12px}
+p,li{font-size:16px;line-height:1.55}
+p{margin:0 0 12px}
 a{color:var(--ink);text-decoration:underline}
 a:hover{color:var(--hover)}
 a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.tag{display:inline-block;background:var(--tag-bg);color:var(--tag-ink);font-weight:700;font-size:14px;padding:2px 8px;margin:0 0 16px}
-code{font-family:ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
-table{border-collapse:collapse;margin:8px 0 16px}
-th,td{border:1px solid var(--line);padding:4px 12px;text-align:left;font-size:16px}
-@media (min-width:720px){main{padding:56px 32px}h1{font-size:34px}}
+code{font-family:"Overpass Mono",ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
+.plate{position:relative;background:var(--panel);border:2px solid var(--edge);border-radius:22px;box-shadow:0 8px 0 var(--shadow);padding:30px 18px}
+.plate>div{max-width:760px}
+.screw{position:absolute;width:12px;height:12px;border-radius:50%;border:2px solid var(--edge);background:var(--well)}
+.s1{left:10px;top:10px}.s2{right:10px;top:10px}.s3{left:10px;bottom:10px}.s4{right:10px;bottom:10px}
+ol{list-style:none;margin:0 0 12px;padding:0;counter-reset:s}
+ol>li{counter-increment:s;position:relative;padding:16px 0 16px 58px;border-top:1px solid var(--line2)}
+ol>li:first-child{border-top:0}
+ol>li::before{content:counter(s);position:absolute;left:0;top:14px;display:grid;place-items:center;width:40px;height:40px;background:#FFFFFF;color:#0A0B0D;border:2px solid #0A0B0D;border-radius:9px;font-weight:900;font-size:18px;box-shadow:0 4px 0 var(--keyShadow)}
+ul{padding-left:24px}
+.text ul{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.text ul li{display:flex;gap:12px;align-items:baseline;font-size:17px;line-height:1.5}
+.text ul li::before{content:"";flex:none;width:10px;height:10px;border-radius:2px;background:var(--ink);transform:translateY(-2px)}
+ol ul{list-style:disc;display:block;padding-left:24px;margin:8px 0 0}
+ol ul li{display:list-item;font-size:16px}
+ol ul li::before{content:none}
+table{border-collapse:collapse;margin:8px 0 16px;background:var(--well)}
+th,td{border:1px solid var(--line2);padding:4px 12px;text-align:left;font-size:16px}
+@media (min-width:720px){header,main{padding-left:56px;padding-right:56px}header{padding-top:14px}main{padding-top:20px}h1{font-size:40px}.plate{padding:32px}}
 `;
 
 function document(title: string, body: string): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${title}</title><style>${CSS}</style></head>
-<body><main>${body}</main></body></html>`;
+<body><header><span class="mark">Tutela</span></header><main>${body}</main></body></html>`;
 }
 
 const REGION_TITLE = "Tutela is not available in your region";
@@ -52,7 +70,8 @@ function guardOffSteps(guard: GuardNote): string {
     unreadable: () => "<strong>The address could not be read.</strong> Reload the page later. The guard may be on Base mainnet, so do not take this as a sign that none exists.",
   }[guard.kind]();
   const rows = RESERVE_IDS.map(([stock, id]) => `<tr><td>${stock}</td><td>${id}</td></tr>`).join("\n");
-  return `<h2>Turn the guard off without this site</h2>
+  return `<section class="plate" aria-labelledby="off"><span class="screw s1" aria-hidden="true"></span><span class="screw s2" aria-hidden="true"></span><span class="screw s3" aria-hidden="true"></span><span class="screw s4" aria-hidden="true"></span><div>
+<h2 id="off">Turn the guard off without this site</h2>
 <p>The block covers this site, not the chain. If you have a guard, you can turn it off with one call from the wallet that holds the loan, for example on Basescan. The guard then cannot withdraw your stock, and every protect is refused.</p>
 <ol>
 <li>Contract: Aave's TakerPositionManager on Base, <code>${TAKER}</code>.</li>
@@ -71,7 +90,8 @@ function guardOffSteps(guard: GuardNote): string {
 ${rows}
 </tbody>
 </table>
-<p>The rule stays stored in the guard, but with an allowance of 0 it cannot act. Do not use <code>setUserPositionManager</code> to remove the Taker for this: other apps that use the Taker for your loan stop working too.</p>`;
+<p>The rule stays stored in the guard, but with an allowance of 0 it cannot act. Do not use <code>setUserPositionManager</code> to remove the Taker for this: other apps that use the Taker for your loan stop working too.</p>
+</div></section>`;
 }
 
 function assertAddress(note: GuardNote): string {
@@ -90,8 +110,8 @@ export function regionPageHtml(reason: BlockReason, guard: GuardNote): string {
   }[reason];
   return document(
     REGION_TITLE,
-    `${lead}
-<p>Read the <a href="/terms">Terms</a>.</p>
+    `<div class="text">${lead}
+<p>Read the <a href="/terms">Terms</a>.</p></div>
 ${guardOffSteps(guard)}`,
   );
 }
@@ -121,12 +141,12 @@ export function termsPageHtml({ basescanUrl, limits }: TermsInput): string {
   ];
   return document(
     "Tutela Terms",
-    `<h1>Terms</h1>
+    `<article class="text"><h1>Terms</h1>
 <ul>
 ${lines.map((l) => `<li>${l}</li>`).join("\n")}
 </ul>
 <p><a href="${basescanUrl}">Basescan</a> shows the contracts on the chain.</p>
-<p><a href="/region">Back</a></p>`,
+<p><a href="/region">Back</a></p></article>`,
   );
 }
 

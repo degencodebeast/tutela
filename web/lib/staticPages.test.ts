@@ -133,3 +133,26 @@ describe("the Terms page", () => {
     expect(links(termsPageHtml({ ...terms, basescanUrl: url })).sort()).toEqual(["/region", url]);
   });
 });
+
+describe("the layout of the region page and the Terms page", () => {
+  const region = regionPageHtml("closed", NONE);
+  const termsHtml = termsPageHtml(terms);
+  it("shows the site name in a header that is not a link, on both pages", () => {
+    for (const html of [region, termsHtml]) {
+      expect(html).toMatch(/<header[^>]*><span class="mark">Tutela<\/span><\/header>/);
+    }
+  });
+  it("lines the header and the page up on one 1328 px column", () => {
+    expect(region).toMatch(/header,main\{[^}]*max-width:1328px/);
+  });
+  it("puts the guard-off steps on a plate with numbered steps, the table inside it", () => {
+    const plate = region.slice(region.indexOf('<section class="plate"'), region.indexOf("</section>"));
+    expect(plate).toContain("<h2 id=\"off\">Turn the guard off without this site</h2>");
+    expect(plate).toContain("<ol>");
+    expect(plate).toContain("<table>");
+    expect(region).toMatch(/counter-increment/);
+  });
+  it("keeps the pages plain: no script, no link tag, no image, no external stylesheet", () => {
+    for (const html of [region, termsHtml]) expect(html).not.toMatch(/<script|<link|<img|@import|url\(/i);
+  });
+});
