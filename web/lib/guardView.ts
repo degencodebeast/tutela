@@ -269,9 +269,8 @@ export function plateFor(v: GuardView, liquidated = false): Plate {
       return { tone: "near", word: "Not enough stock" };
     case "allowanceTooLow":
       return { tone: "near", word: "Allowance too low" };
-    case "stuck":
-      return { tone: "near", word: "Protect stuck" };
     case "on":
+    case "stuck":
     case "waiting":
     case "off": {
       const { trigger, target } = ruleThresholds(v);
@@ -295,6 +294,7 @@ export function guardWord(v: GuardView): string | null {
     case "stopped":
       return "Guard stopped";
     case "on":
+    case "stuck":
     case "stockPaused":
     case "pricesTooOld":
     case "waiting":

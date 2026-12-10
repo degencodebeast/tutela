@@ -67,3 +67,16 @@ describe("the liquidated loan page", () => {
     expect(out).not.toContain("t-msg");
   });
 });
+
+describe("the protect stuck page", () => {
+  const stuck = view({
+    hasLoan: true, healthFactor: "1.25", healthFactorWad: 1_252_900_000_000_000_000n, status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)",
+    rule: { active: true, trigger: "1.15", target: "1.25", stockReserveId: 5, stockSymbol: "NVDAc" },
+  });
+  it("shows the plate from the health factor and the stuck words only in the banner", async () => {
+    const out = await html(<GuardPanel view={stuck} suffix="0x" limitsText="" feePercent="0.1" />);
+    expect(out).toMatch(/data-testid="guard-plate"[^>]*>(?:<[^>]*>)*Healthy/);
+    expect(out).not.toContain("Protect stuck");
+    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*could not: RepayBelowMinimum\(repay=1\)/);
+  });
+});

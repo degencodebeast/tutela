@@ -123,6 +123,26 @@ describe("plateFor", () => {
     expect(plateFor(view({ status: { kind: "notEnoughStock" } }))).toEqual({ tone: "near", word: "Not enough stock" });
     expect(plateFor(view({ status: { kind: "stopped" } }))).toEqual({ tone: "stopped", word: "Guard stopped" });
   });
+  it("in the stuck state the plate follows the health factor, never says Protect stuck", () => {
+    const stuck = (wad: string) => view({ healthFactorWad: wad, status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)" });
+    expect(plateFor(stuck("1252900000000000000"))).toEqual({ tone: "healthy", word: "Healthy" });
+    expect(plateFor(stuck("1200000000000000000"))).toEqual({ tone: "near", word: "Near trigger" });
+    expect(plateFor(stuck("1100000000000000000"))).toEqual({ tone: "under", word: "Under trigger" });
+    expect(bannerFor(stuck("1252900000000000000"))?.text).toContain("could not");
+    expect(guardWord(stuck("1252900000000000000"))).toBe("Guard on");
+  });
+  it("keeps the other problem states' plates as they are", () => {
+    const k = (kind: string) => plateFor(view({ healthFactorWad: "1300000000000000000", status: { kind } }));
+    expect(k("approvalsRemoved")).toEqual({ tone: "near", word: "Guard cannot act" });
+    expect(k("notEnoughStock")).toEqual({ tone: "near", word: "Not enough stock" });
+    expect(k("allowanceTooLow")).toEqual({ tone: "near", word: "Allowance too low" });
+    expect(k("stopped")).toEqual({ tone: "stopped", word: "Guard stopped" });
+    expect(k("stockPaused")).toEqual({ tone: "stopped", word: "Stock paused" });
+    expect(k("pricesTooOld")).toEqual({ tone: "stopped", word: "Prices too old" });
+    expect(k("on")).toEqual({ tone: "healthy", word: "Healthy" });
+    expect(plateFor(view({ healthFactorWad: "1300000000000000000", status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1 } }))).toEqual({ tone: "healthy", word: "Healthy" });
+    expect(k("off")).toEqual({ tone: "healthy", word: "Healthy" });
+  });
   it("shows Guard on beside the switch only when it is on, paused, too old or stopped", () => {
     expect(guardWord(view({}))).toBe("Guard on");
     expect(guardWord(view({ status: { kind: "stockPaused" } }))).toBe("Guard on");
