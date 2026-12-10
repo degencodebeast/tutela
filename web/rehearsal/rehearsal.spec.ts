@@ -158,7 +158,7 @@ test("2 health page to loan page; setup with the consent box and the estimate se
   if (!process.env.REHEARSAL_UNPINNED) {
     // The pinned run has the fixed paused clock: every row, with the label that says it is an estimate. A latest-block run has the real clock, so only the panel is checked.
     await expect(weekend.getByTestId("weekend-row")).toHaveCount(8);
-    await expect(weekend.getByText("estimate from perps, not a stock trade", { exact: true })).toBeVisible();
+    await expect(weekend.getByText("Estimate from stock futures, not a stock trade.", { exact: true })).toBeVisible();
   }
   const gap = page.getByRole("region", { name: "Biggest overnight price move" });
   await expect(gap.getByTestId("gap-row")).toHaveCount(8);

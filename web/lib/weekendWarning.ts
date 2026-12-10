@@ -131,9 +131,9 @@ export function etText(iso: string): string {
 export function warningText(w: WeekendWarning, trigger: string): string {
   const s = w.stress;
   if (w.paused || s === null) {
-    return `Aave's stock prices are paused until ${etText(w.pauseEnd)}. On weekend perp prices, your health factor would be about ${w.healthFactorAtEstimate ?? "unknown"}. This is an estimate, not Aave's number. Your trigger is ${trigger}. Aave's health factor does not change until the reopen, so the guard waits for it. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. Past moves do not limit future ones.`;
+    return `Aave's stock prices are paused until ${etText(w.pauseEnd)}. On weekend futures prices, your health factor would be about ${w.healthFactorAtEstimate ?? "unknown"}. This is an estimate, not Aave's number. Your trigger is ${trigger}. Aave's health factor does not change until the reopen, so the guard waits for it. If the reopen price passes your liquidation line at once, a liquidator can act before the guard. Past moves do not limit future ones.`;
   }
-  const text = `Aave's stock prices pause at ${etText(w.pauseStart)} and resume at ${etText(w.pauseEnd)}. Your health factor at ${etText(w.asOf)} is ${w.healthFactorNow}. If your stocks reopened ${s.percent}% lower (the largest reopen fall of any of the 8 stocks, ${s.window}), it would be ${s.healthFactorStressed}. Your trigger is ${trigger}. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. A higher trigger makes the guard act while prices are still live. Past moves do not limit future ones.`;
+  const text = `Aave's stock prices pause at ${etText(w.pauseStart)} and resume at ${etText(w.pauseEnd)}. Your health factor at ${etText(w.asOf)} is ${w.healthFactorNow}. If your stocks reopened ${s.percent}% lower (the largest reopen fall of any of the 8 stocks, ${s.window}), it would be ${s.healthFactorStressed}. Your trigger is ${trigger}. If the reopen price passes your liquidation line at once, a liquidator can act before the guard. A higher trigger makes the guard act while prices are still live. Past moves do not limit future ones.`;
   const stressed = parseHundredths(s.healthFactorStressed);
   return stressed !== null && stressed < 100 ? `${text} After that fall, this loan could be liquidated at the reopen.` : text;
 }
@@ -179,5 +179,5 @@ export function afterSetRuleText(
 /** The line for a guarded stock Aave takes no new supply of: the guard's preview says the unsold rest of a protect goes to the borrower's wallet. */
 export function restToWalletText(preview: ProtectPreview | null, symbol: string): string | null {
   if (preview === null || !preview.restToWallet) return null;
-  return `Aave takes no new ${symbol} supply right now. Protect still repays, but the unsold ${symbol} goes to the borrower's wallet, not back into the loan.`;
+  return `Aave takes no new ${symbol} deposits right now. Protect still repays, but the unsold ${symbol} goes to the borrower's wallet, not back into the loan.`;
 }

@@ -4,7 +4,7 @@ import type { WeekendResult } from "@/lib/weekendApi";
 
 function missingText(symbols: string[]): string {
   const price = symbols.length === 1 ? "its Aave price" : "their Aave price";
-  return `No weekend estimate for ${symbols.join(", ")}. The health factor at the estimate keeps ${price}.`;
+  return `No weekend estimate for ${symbols.join(", ")}. The estimated health factor uses ${price}.`;
 }
 
 function WeekendRow({ stock }: { stock: WeekendStock }) {
@@ -67,7 +67,7 @@ export function WeekendPanel({ result }: { result: WeekendResult }) {
           ) : null}
           {view.guard !== null && view.guard.canAct ? (
             <p className="t-wk-line" data-testid="weekend-guard-needs">
-              The guard also needs a rule that is on, an allowance, and a stock that Aave has not paused.
+              The guard also needs a rule that is on, a guard limit, and a stock that Aave has not paused.
             </p>
           ) : null}
           <div className="t-wk-labels">
@@ -87,12 +87,12 @@ export function WeekendPanel({ result }: { result: WeekendResult }) {
           ) : null}
           {view.healthFactorAtEstimate !== null ? (
             <div className="t-wk-hf">
-              <span>Health factor at the estimate</span>
+              <span>Estimated health factor</span>
               <strong data-testid="weekend-health-factor">{view.healthFactorAtEstimate}</strong>
             </div>
           ) : null}
           <a className="t-link-btn" href="#margin-line" data-testid="weekend-margin-link">
-            Margin line at Aave&apos;s price
+            How far stocks can fall at Aave&apos;s price
           </a>
         </section>
       );

@@ -159,7 +159,7 @@ describe("warning words", () => {
   });
   it("is the ticket text before the pause, with every value from the server", () => {
     expect(warningText(warn(before), "1.20")).toBe(
-      "Aave's stock prices pause at Friday 20:00 ET and resume at Sunday 20:00 ET. Your health factor at Friday 15:00 ET is 1.41. If your stocks reopened 12.5% lower (the largest reopen fall of any of the 8 stocks, test window), it would be 1.19. Your trigger is 1.20. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. A higher trigger makes the guard act while prices are still live. Past moves do not limit future ones.",
+      "Aave's stock prices pause at Friday 20:00 ET and resume at Sunday 20:00 ET. Your health factor at Friday 15:00 ET is 1.41. If your stocks reopened 12.5% lower (the largest reopen fall of any of the 8 stocks, test window), it would be 1.19. Your trigger is 1.20. If the reopen price passes your liquidation line at once, a liquidator can act before the guard. A higher trigger makes the guard act while prices are still live. Past moves do not limit future ones.",
     );
   });
   it("names the pause times the server gives, not a fixed weekend", () => {
@@ -173,7 +173,7 @@ describe("warning words", () => {
   });
   it("is the ticket text during the pause, with the perp estimate and no claim that prices are live", () => {
     expect(warningText(warn(during), "1.20")).toBe(
-      "Aave's stock prices are paused until Sunday 20:00 ET. On weekend perp prices, your health factor would be about 1.17. This is an estimate, not Aave's number. Your trigger is 1.20. Aave's health factor does not change until the reopen, so the guard waits for it. If the reopen price passes your liquidation line in one update, a liquidator can act before the guard. Past moves do not limit future ones.",
+      "Aave's stock prices are paused until Sunday 20:00 ET. On weekend futures prices, your health factor would be about 1.17. This is an estimate, not Aave's number. Your trigger is 1.20. Aave's health factor does not change until the reopen, so the guard waits for it. If the reopen price passes your liquidation line at once, a liquidator can act before the guard. Past moves do not limit future ones.",
     );
   });
   it("never uses safe, guaranteed, insured or protected, and never says will about the weekend", () => {
@@ -195,7 +195,7 @@ describe("no calendar logic in the page", () => {
 describe("restToWalletText", () => {
   it("names the stock and says the unsold rest goes to the wallet when the preview flags it", () => {
     expect(restToWalletText({ repay: 1n, slice: 2n, restToWallet: true }, "NVDAc")).toBe(
-      "Aave takes no new NVDAc supply right now. Protect still repays, but the unsold NVDAc goes to the borrower's wallet, not back into the loan.",
+      "Aave takes no new NVDAc deposits right now. Protect still repays, but the unsold NVDAc goes to the borrower's wallet, not back into the loan.",
     );
   });
   it("shows nothing for an unflagged preview or none", () => {

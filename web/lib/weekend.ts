@@ -4,7 +4,7 @@ import { etText } from "./weekendWarning";
 // Pure pieces of the weekend line: parsing the server's answer and the words on the page. No secrets, no fetch.
 
 /** The two labels, exactly the spec's words (spec 4.7). */
-export const WEEKEND_LABELS = ["estimate from perps, not a stock trade", "the perp price lags on large moves"] as const;
+export const WEEKEND_LABELS = ["Estimate from stock futures, not a stock trade.", "Futures prices lag during large moves."] as const;
 
 export type WeekendSource = "perp" | "chainlink" | "none";
 

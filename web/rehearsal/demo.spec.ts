@@ -64,7 +64,7 @@ test("beat 1: the health page opens on the liquidation price; the weekend margin
   say("All 47 Base liquidations from 2026-09-25 to 2026-11-20 fell on weekdays. None fell on a Saturday or a Sunday.");
   // The second half of step 1: the weekend margin line.
   await expect(page.getByTestId("weekend-panel")).toBeVisible();
-  say("Step 1, second half: the weekend line shows the margin if stock prices pause over the weekend. It is an estimate from perps, not a stock trade.");
+  say("Step 1, second half: the weekend line shows the margin if stock prices pause over the weekend. It is an estimate from stock futures, not a stock trade.");
   await page.screenshot({ path: path.join(LOGS, "demo-1-health.png"), fullPage: true });
 });
 

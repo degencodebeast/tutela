@@ -28,12 +28,13 @@ describe("WeekendPanel", () => {
   it("shows both labels, each stock's paused price and estimate, and the health factor at the estimate", async () => {
     const out = await html(<WeekendPanel result={closed} />);
     expect(out).toContain("The US market is closed. Aave&#x27;s stock prices are paused.");
-    expect(out).toContain("estimate from perps, not a stock trade");
-    expect(out).toContain("the perp price lags on large moves");
+    expect(out).toContain("Estimate from stock futures, not a stock trade.");
+    expect(out).toContain("Futures prices lag during large moves.");
     expect(out).toContain("$1,180.00");
     expect(out).toContain("$1,173.70 (−3.5%)");
     expect(out).toContain("no weekend estimate for this stock");
-    expect(out).toContain("Health factor at the estimate");
+    expect(out).toContain("Estimated health factor");
+    expect(out).toContain("How far stocks can fall at Aave&#x27;s price");
     expect(out).toContain(">1.95<");
     expect(out).toContain("updated 2 min ago");
     expect(out).toContain("in your loan");
@@ -42,7 +43,7 @@ describe("WeekendPanel", () => {
   it("says the prices are fresh enough for the guard until the stop time, and names what else the guard needs", async () => {
     const out = await html(<WeekendPanel result={closed} />);
     expect(out).toContain("Aave&#x27;s prices are fresh enough for the guard until Saturday 21:00 ET, when the oldest price is 25 hours old.");
-    expect(out).toContain("The guard also needs a rule that is on, an allowance, and a stock that Aave has not paused.");
+    expect(out).toContain("The guard also needs a rule that is on, a guard limit, and a stock that Aave has not paused.");
     expect(out).not.toContain("The guard can still act");
     expect(out).toContain("stock prices are paused");
   });
@@ -88,14 +89,14 @@ describe("WeekendPanel", () => {
     if (closed.kind !== "ok" || closed.view.kind !== "paused") throw new Error("fixture");
     const unheld = { symbol: "TSLAc", aavePriceUsd: "400.00", estimatePriceUsd: null, source: "none" as const, changePercent: null, held: false, ageSeconds: null };
     const out = await html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, stocks: [...closed.view.stocks, unheld] } }} />);
-    expect(out).toContain("No weekend estimate for AAPLc. The health factor at the estimate keeps its Aave price.");
+    expect(out).toContain("No weekend estimate for AAPLc. The estimated health factor uses its Aave price.");
     expect(out).not.toContain("No weekend estimate for AAPLc, TSLAc");
   });
   it("shows no health factor at the estimate when the server sends none", async () => {
     if (closed.kind !== "ok" || closed.view.kind !== "paused") throw new Error("fixture");
     const out = await html(<WeekendPanel result={{ kind: "ok", view: { ...closed.view, healthFactorAtEstimate: null } }} />);
-    expect(out).not.toContain("Health factor at the estimate");
-    expect(out).toContain("estimate from perps, not a stock trade");
+    expect(out).not.toContain("Estimated health factor");
+    expect(out).toContain("Estimate from stock futures, not a stock trade.");
   });
   it("says the stock prices are live, never paused, and shows no estimate or label", async () => {
     const out = await html(<WeekendPanel result={{ kind: "ok", view: { kind: "live" } }} />);
@@ -103,7 +104,7 @@ describe("WeekendPanel", () => {
     expect(out).not.toContain("paused");
     expect(out).not.toContain("frozen");
     expect(out).not.toContain("US market");
-    expect(out).not.toContain("estimate from perps");
+    expect(out).not.toContain("Estimate from stock futures");
   });
   it("shows one plain line when the read failed, and nothing for an address with no loan", async () => {
     expect(await html(<WeekendPanel result={{ kind: "error", message: "The weekend line could not be read right now." }} />)).toContain(

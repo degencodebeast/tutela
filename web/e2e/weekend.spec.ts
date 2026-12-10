@@ -34,8 +34,8 @@ test("the weekend panel lists all 8 stocks with both labels, the paused price, t
   const panel = page.getByTestId("weekend-panel");
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("The US market is closed. Aave's stock prices are paused.");
-  await expect(panel.getByText("estimate from perps, not a stock trade", { exact: true })).toBeVisible();
-  await expect(panel.getByText("the perp price lags on large moves", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Estimate from stock futures, not a stock trade.", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Futures prices lag during large moves.", { exact: true })).toBeVisible();
   const rows = panel.getByTestId("weekend-row");
   await expect(rows).toHaveCount(8);
   await expect(panel.getByText("in your loan")).toHaveCount(1);

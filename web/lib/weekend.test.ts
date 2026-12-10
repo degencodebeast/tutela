@@ -51,7 +51,7 @@ describe("estimateText", () => {
 
 describe("labels", () => {
   it("are the spec words", () => {
-    expect(WEEKEND_LABELS).toEqual(["estimate from perps, not a stock trade", "the perp price lags on large moves"]);
+    expect(WEEKEND_LABELS).toEqual(["Estimate from stock futures, not a stock trade.", "Futures prices lag during large moves."]);
   });
 });
 

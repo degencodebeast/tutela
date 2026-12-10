@@ -231,7 +231,7 @@ test("the warning with a trigger the button would not raise: the server's number
     // The largest reopen fall leaves the loan (about 1.10) above 1.00: no liquidation line.
     expect(text).not.toContain("could be liquidated at the reopen");
   } else {
-    expect(text).toMatch(/^Aave's stock prices are paused until \w+ \d\d:\d\d ET\. On weekend perp prices, your health factor would be about \d\.\d\d\. This is an estimate, not Aave's number\./);
+    expect(text).toMatch(/^Aave's stock prices are paused until \w+ \d\d:\d\d ET\. On weekend futures prices, your health factor would be about \d\.\d\d\. This is an estimate, not Aave's number\./);
     expect(text).toContain("so the guard waits for it.");
   }
   await expect(page.getByTestId("raise-trigger")).toHaveCount(0);
