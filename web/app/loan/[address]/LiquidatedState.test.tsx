@@ -7,6 +7,9 @@ import type { Liquidation } from "@/lib/loanApi";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("../../WalletConnection", () => ({ useWalletConnection: () => ({ wallet: null, walletReady: false }), WalletBar: () => null }));
 
+const estimateNow = vi.hoisted(() => ({ value: { kind: "reading" } as unknown }));
+vi.mock("./useEstimate", () => ({ useEstimate: () => ({ kind: "reading" }), useActiveEstimate: () => estimateNow.value }));
+
 const { GuardPanel } = await import("./GuardPanel");
 const { LiquidatedPanel } = await import("./LiquidatedPanel");
 
@@ -85,14 +88,18 @@ describe("the allowance nearly used banner", () => {
   const on = view({
     hasLoan: true, healthFactor: "1.25", healthFactorWad: 1_252_900_000_000_000_000n, status: { kind: "on" },
     rule: { active: true, trigger: "1.15", target: "1.25", stockReserveId: 5, stockSymbol: "NVDAc" },
-    allowanceLeft: 150_000_000n, protectPreview: { repay: 265_088_717n, slice: 261_068_190n, restToWallet: false },
+    allowanceLeft: 150_000_000n,
   });
-  it("shows the amounts and a Top up allowance button when the allowance is nearly used", async () => {
+  const ok = { kind: "ok", symbol: "NVDAc", priceAtTrigger: "172.50", repayUsdc: "461.95", stockSold: "2.61068190", healthFactorAfter: "1.25" };
+  it("shows the amounts and a Top up allowance button when the estimate is above the allowance", async () => {
+    estimateNow.value = ok;
     const out = await html(<GuardPanel view={on} suffix="0x" limitsText="" feePercent="0.1" />);
-    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*Allowance left: 1\.5 NVDAc\. One protect needs 2\.6106819 NVDAc\.[\s\S]*Top up allowance/);
+    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*Allowance left: 1\.5 NVDAc\. One protect needs about 2\.6106819 NVDAc\.[\s\S]*Top up allowance/);
   });
-  it("shows no banner when the allowance covers a protect", async () => {
-    const out = await html(<GuardPanel view={{ ...on, allowanceLeft: 1_000_000_000n }} suffix="0x" limitsText="" feePercent="0.1" />);
-    expect(out).not.toContain('data-testid="guard-banner"');
+  it("shows no banner when the allowance covers the estimate, or while the estimate is read", async () => {
+    estimateNow.value = ok;
+    expect(await html(<GuardPanel view={{ ...on, allowanceLeft: 1_000_000_000n }} suffix="0x" limitsText="" feePercent="0.1" />)).not.toContain('data-testid="guard-banner"');
+    estimateNow.value = { kind: "reading" };
+    expect(await html(<GuardPanel view={on} suffix="0x" limitsText="" feePercent="0.1" />)).not.toContain('data-testid="guard-banner"');
   });
 });

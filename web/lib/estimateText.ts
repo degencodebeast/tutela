@@ -1,4 +1,4 @@
-import { formatHundredths } from "./ruleInput";
+import { formatHundredths, parseAllowance } from "./ruleInput";
 
 /** What the page shows for the setup estimate. */
 export type EstimateState =
@@ -60,4 +60,9 @@ export function estimateKey(reserveId: number, trigger: number, target: number, 
 export function estimatePath(address: string, reserveId: number, trigger: number, target: number, allowance: bigint | null): string {
   const base = `/api/estimate/${address}?reserve=${reserveId}&trigger=${estimateWad(trigger)}&target=${estimateWad(target)}`;
   return allowance === null ? base : `${base}&allowance=${allowance}`;
+}
+
+/** The estimated stock one protect sells, in token units; null when the estimate has no figure or the figure has more decimals than the token. */
+export function protectNeedUnits(state: EstimateState, decimals: number): bigint | null {
+  return state.kind === "ok" ? parseAllowance(state.stockSold, decimals) : null;
 }

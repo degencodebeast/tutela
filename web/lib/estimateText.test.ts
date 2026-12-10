@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateKey, estimatePath, estimateSentence, estimateWad, parseEstimateBody } from "./estimateText";
+import { estimateKey, protectNeedUnits, estimatePath, estimateSentence, estimateWad, parseEstimateBody } from "./estimateText";
 
 const body = { stockSymbol: "NVDAc", priceAtTrigger: "150.00", repayUsdc: "439.64", stockSold: "2.99540000", healthFactorAfter: "1.49", capped: false, mode: "fork" };
 
@@ -49,5 +49,14 @@ describe("the allowance is part of the question", () => {
   it("puts the allowance in token units into the request, and leaves it out when none is typed", () => {
     expect(estimatePath("0xabc", 5, 115, 125, 1_000_000n)).toBe("/api/estimate/0xabc?reserve=5&trigger=1150000000000000000&target=1250000000000000000&allowance=1000000");
     expect(estimatePath("0xabc", 5, 115, 125, null)).not.toContain("allowance");
+  });
+});
+
+describe("protectNeedUnits", () => {
+  it("turns the estimated stock sold into token units, and is null without a figure", () => {
+    expect(protectNeedUnits(parseEstimateBody(body), 8)).toBe(299_540_000n);
+    expect(protectNeedUnits({ kind: "reading" }, 8)).toBeNull();
+    expect(protectNeedUnits({ kind: "error" }, 8)).toBeNull();
+    expect(protectNeedUnits({ kind: "none", reason: "x" }, 8)).toBeNull();
   });
 });

@@ -194,15 +194,15 @@ function waitText(wait: Wait | null): string {
 }
 
 /** The one banner for a status (ticket 17 wording). "Top up" shows only when the allowance is the cause. */
-export function bannerFor(v: GuardView): Banner | null {
+export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): Banner | null {
   const stock = v.rule.stockSymbol;
   switch (v.status.kind) {
     case "on": {
       const decimals = v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8;
-      // Nearly used: the allowance left is under what the next protect would sell, so that protect could not run in full.
-      if (v.protectPreview !== null && v.allowanceLeft < v.protectPreview.slice) {
+      // Nearly used: the allowance left is under the estimated stock one protect at the trigger sells (an estimate, so the text says "about").
+      if (oneProtectUnits !== null && v.allowanceLeft < oneProtectUnits) {
         return {
-          text: `Allowance left: ${stockText(v.allowanceLeft, decimals)} ${stock}. One protect needs ${stockText(v.protectPreview.slice, decimals)} ${stock}.`,
+          text: `Allowance left: ${stockText(v.allowanceLeft, decimals)} ${stock}. One protect needs about ${stockText(oneProtectUnits, decimals)} ${stock}.`,
           actions: ["topUpAllowance"],
         };
       }

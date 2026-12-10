@@ -153,17 +153,22 @@ describe("plateFor", () => {
 });
 
 describe("allowance nearly used banner", () => {
-  const preview = { repay: "265088717", slice: "261068190", restToWallet: false };
-  it("shows when the guard is on and the allowance left is below what one protect sells", () => {
-    const b = bannerFor(view({ allowanceLeft: "150000000", protectPreview: preview }));
-    expect(b?.text).toBe("Allowance left: 1.5 NVDAc. One protect needs 2.6106819 NVDAc.");
+  const need = 261_068_190n;
+  it("shows when the guard is on and the allowance left is below the estimated stock one protect sells", () => {
+    const b = bannerFor(view({ allowanceLeft: "150000000" }), need);
+    expect(b?.text).toBe("Allowance left: 1.5 NVDAc. One protect needs about 2.6106819 NVDAc.");
     expect(b?.actions).toEqual(["topUpAllowance"]);
   });
-  it("stays away when the allowance covers one protect, when no protect would run, or in another status", () => {
-    expect(bannerFor(view({ allowanceLeft: "261068190", protectPreview: preview }))).toBeNull();
-    expect(bannerFor(view({ allowanceLeft: "150000000", protectPreview: null }))).toBeNull();
-    expect(bannerFor(view({ status: { kind: "off" }, allowanceLeft: "150000000", protectPreview: preview }))).toBeNull();
-    expect(bannerFor(view({ status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1795651425 }, allowanceLeft: "150000000", protectPreview: preview }))?.actions).toEqual([]);
+  it("stays away when the allowance covers the estimate, when there is no estimate, or in another status", () => {
+    expect(bannerFor(view({ allowanceLeft: "261068190" }), need)).toBeNull();
+    expect(bannerFor(view({ allowanceLeft: "150000000" }), null)).toBeNull();
+    expect(bannerFor(view({ status: { kind: "off" }, allowanceLeft: "150000000" }), need)).toBeNull();
+    expect(bannerFor(view({ status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1795651425 }, allowanceLeft: "150000000" }), need)?.actions).toEqual([]);
+  });
+  it("never shows together with the allowance too low state", () => {
+    const b = bannerFor(view({ status: { kind: "allowanceTooLow" }, allowanceLeft: "150000000", minSlice: "2617949000" }), need);
+    expect(b?.actions).toEqual(["topUp"]);
+    expect(b?.text).not.toContain("One protect needs");
   });
 });
 

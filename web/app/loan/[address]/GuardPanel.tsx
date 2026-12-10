@@ -42,8 +42,8 @@ import { PauseWarning } from "./PauseWarning";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { setupStart } from "@/lib/setupStart";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
-import { useEstimate } from "./useEstimate";
-import { estimateSentence, type EstimateState } from "@/lib/estimateText";
+import { useActiveEstimate, useEstimate } from "./useEstimate";
+import { estimateSentence, protectNeedUnits, type EstimateState } from "@/lib/estimateText";
 
 type Flow = "setup" | "turnOff" | "topUp" | "changeRule";
 type Phase = "check" | "checkFail" | "sig1" | "sig2" | "send" | "confirm" | "form" | "working" | "rejected" | "failed";
@@ -196,6 +196,10 @@ export function GuardPanel({
   const draftAllowance = draftStock ? parseAllowance(draft.allowance, draftStock.decimals) : null;
   // The setup estimate follows the draft's own stock, trigger, target and allowance; it is read only while setup is on screen.
   const estimate = useEstimate(view.address, draft.reserveId, draft.trigger, draft.target, draftAllowance, !view.rule.active && view.holdings.length > 0);
+  // The active rule's own estimate, read only while the guard is on and the status is plain "on".
+  const activeEstimate = useActiveEstimate(
+    view.address, rule.stockReserveId, Math.round(Number(rule.trigger) * 100), Math.round(Number(rule.target) * 100), view.rule.active && view.status.kind === "on",
+  );
 
   async function signFirst() {
     if (!wallet) return;
@@ -265,7 +269,10 @@ export function GuardPanel({
   function openTopUp() {
     setTopUpText(defaultAllowance(view.supplied, stockDecimals));
     setStep({ kind: "flow", flow: "topUp", phase: "form" });
-    setTimeout(() => flowRef.current?.scrollIntoView({ block: "start" }), 0);
+    setTimeout(() => {
+      flowRef.current?.scrollIntoView({ block: "start" });
+      document.getElementById("topup")?.focus({ preventScroll: true });
+    }, 0);
   }
 
   async function topUp() {
@@ -339,7 +346,7 @@ export function GuardPanel({
   const on = rule.active;
   const plate = plateFor(view, liquidated);
   const word = guardWord(view);
-  const banner = bannerFor(view);
+  const banner = bannerFor(view, protectNeedUnits(activeEstimate, stockDecimals));
   const stopped = view.status.kind === "stopped";
   const flow = step.kind === "flow" ? step : null;
 
