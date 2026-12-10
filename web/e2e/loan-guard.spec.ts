@@ -146,8 +146,10 @@ test("setup takes two signatures and one transaction; an allowance under one sli
   await expect(page.getByTestId("plate-allowance")).toHaveText("0.01 NVDAc", { timeout: 20_000 });
   // Fork case 3: allowance below one minimum slice.
   await expect(page.getByTestId("guard-plate")).toHaveText("Allowance too low", { timeout: 20_000 });
-  await expect(page.getByTestId("guard-banner")).toContainText("The guard is off: its allowance (0.01 NVDAc) is below one minimum slice (", { timeout: 20_000 });
-  await expect(page.getByTestId("guard-word")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId("guard-banner")).toContainText("The guard cannot act: its allowance (0.01 NVDAc) is below one minimum slice (", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard cannot act", { timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "On", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Off", exact: true })).toHaveAttribute("aria-pressed", "false");
   const state = await wallet(page);
   expect(state.signed).toBe(2);
   expect(state.hashes).toHaveLength(1);
@@ -310,9 +312,9 @@ test("fork case 1: approvals removed shows its own status and Turn off and on ag
   await openLoan(page);
   await connectWallet(page);
   await expect(page.getByTestId("guard-plate")).toHaveText("Guard cannot act", { timeout: 20_000 });
-  await expect(page.getByTestId("guard-word")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByTestId("guard-banner")).toContainText(
-    "The guard is off: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Allowance after: 10 NVDAc.",
+    "The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Allowance after: 10 NVDAc.",
   );
   await page.getByRole("button", { name: "Turn off and on again" }).click();
   await page.getByRole("button", { name: "Turn guard off" }).click();
@@ -334,7 +336,7 @@ test("fork case 1b: the Taker approval removed alone says the guard is off and w
   await connectWallet(page);
   await expect(page.getByTestId("guard-plate")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByTestId("guard-banner")).toContainText(
-    "The guard is off: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Allowance after: 10 NVDAc.",
+    "The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Allowance after: 10 NVDAc.",
   );
   await page.getByRole("button", { name: "Turn off and on again" }).click();
   await page.getByRole("button", { name: "Turn guard off" }).click();
@@ -355,9 +357,9 @@ test("fork case 2: stock below one minimum slice shows Not enough stock, with Su
   await page.getByRole("radio", { name: "AAPLc" }).click();
   await runSetup(page, null);
   await expect(page.getByTestId("guard-plate")).toHaveText("Not enough stock", { timeout: 20_000 });
-  await expect(page.getByTestId("guard-word")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId("guard-word")).toHaveText("Guard cannot act", { timeout: 20_000 });
   const banner = page.getByTestId("guard-banner");
-  await expect(banner).toContainText("Not enough AAPLc left for the next rescue. Supply more AAPLc or choose another guarded stock.", { timeout: 20_000 });
+  await expect(banner).toContainText("The guard cannot act: not enough AAPLc left for the next rescue. Supply more AAPLc or choose another guarded stock.", { timeout: 20_000 });
   await expect(banner.getByRole("button", { name: "Supply more AAPLc" })).toBeVisible({ timeout: 20_000 });
   await expect(banner.getByRole("button", { name: "Change guarded stock" })).toBeVisible({ timeout: 20_000 });
   await expect(banner.getByRole("button", { name: "Top up" })).toHaveCount(0, { timeout: 20_000 });

@@ -74,18 +74,18 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   it("approvals removed names the old trigger and target and the default allowance after", () => {
     const b = bannerFor(view({ status: { kind: "approvalsRemoved" }, approvals: { giver: false, taker: true } }));
     expect(b?.text).toBe(
-      "The guard is off: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.15 and target 1.25 stay. Allowance after: 10 NVDAc.",
+      "The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger 1.15 and target 1.25 stay. Allowance after: 10 NVDAc.",
     );
     expect(b?.actions).toEqual(["offAndOn"]);
   });
   it("not enough stock offers Supply more or Change guarded stock", () => {
     const b = bannerFor(view({ status: { kind: "notEnoughStock" } }));
-    expect(b?.text).toBe("Not enough NVDAc left for the next rescue. Supply more NVDAc or choose another guarded stock.");
+    expect(b?.text).toBe("The guard cannot act: not enough NVDAc left for the next rescue. Supply more NVDAc or choose another guarded stock.");
     expect(b?.actions).toEqual(["supplyMore", "changeStock"]);
   });
   it("allowance too low is the only status that offers Top up", () => {
     const b = bannerFor(view({ status: { kind: "allowanceTooLow" }, allowanceLeft: "500000000", minSlice: "2617949000" }));
-    expect(b?.text).toBe("The guard is off: its allowance (5 NVDAc) is below one minimum slice (26.17949 NVDAc). Top it up to turn it on again.");
+    expect(b?.text).toBe("The guard cannot act: its allowance (5 NVDAc) is below one minimum slice (26.17949 NVDAc). Top it up so it can act again.");
     expect(b?.actions).toEqual(["topUp"]);
     for (const kind of ["on", "off", "stopped", "approvalsRemoved", "notEnoughStock", "stockPaused", "pricesTooOld", "stuck"]) {
       expect(bannerFor(view({ status: { kind } }))?.actions ?? []).not.toContain("topUp");
@@ -93,12 +93,12 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   });
   it("market causes have a banner and no action", () => {
     expect(bannerFor(view({ status: { kind: "stockPaused", stock: "NVDAc" } }))).toMatchObject({ text: "Aave paused NVDAc. The guard is waiting.", actions: [] });
-    expect(bannerFor(view({ status: { kind: "pricesTooOld", stock: "NVDAc" } }))?.text).toContain("over 25 hours old");
+    expect(bannerFor(view({ status: { kind: "pricesTooOld", stock: "NVDAc" } }))?.text).toBe("The guard is waiting: the price of NVDAc is over 25 hours old, so it cannot act yet. On weekends this lasts until the Sunday 20:00 ET reopen.");
     expect(bannerFor(view({ status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)" }))?.text).toContain("RepayBelowMinimum(repay=1)");
   });
 });
 
-import { guardWord, plateFor } from "./guardView";
+import { guardWord, plateFor, switchState } from "./guardView";
 
 describe("plateFor", () => {
   const hf = (wad: string, rule: Partial<{ active: boolean }> = {}, status = "on") =>
@@ -145,9 +145,9 @@ describe("plateFor", () => {
   });
   it("shows Guard on beside the switch only when it is on, paused, too old or stopped", () => {
     expect(guardWord(view({}))).toBe("Guard on");
-    expect(guardWord(view({ status: { kind: "stockPaused" } }))).toBe("Guard on");
+    expect(guardWord(view({ status: { kind: "stockPaused" } }))).toBe("Guard waiting");
     expect(guardWord(view({ status: { kind: "stopped" } }))).toBe("Guard stopped");
-    expect(guardWord(view({ status: { kind: "allowanceTooLow" } }))).toBeNull();
+    expect(guardWord(view({ status: { kind: "allowanceTooLow" } }))).toBe("Guard cannot act");
     expect(guardWord(view({ status: { kind: "off" } }))).toBeNull();
   });
 });
@@ -179,5 +179,28 @@ describe("protectPreview", () => {
     expect(view({ protectPreview: { repay: "265088718", slice: "181236126", restToWallet: true } }).protectPreview).toEqual({ repay: 265_088_718n, slice: 181_236_126n, restToWallet: true });
     expect(() => view({ protectPreview: { repay: "1", slice: "1", restToWallet: "yes" } })).toThrow();
     expect(() => view({ protectPreview: { repay: "x", slice: "1" } })).toThrow();
+  });
+});
+
+describe("the guard switch tells the truth (switchState)", () => {
+  const s = (kind: string) => switchState(view({ status: { kind } }));
+  it("presses neither side while the guard cannot act and the rule is still on the chain", () => {
+    for (const kind of ["approvalsRemoved", "allowanceTooLow", "notEnoughStock"]) {
+      expect(s(kind)).toBe("neither");
+      expect(guardWord(view({ status: { kind } }))).toBe("Guard cannot act");
+    }
+  });
+  it("presses Off when stopped, On when it acts, waits or tries again", () => {
+    expect(s("stopped")).toBe("off");
+    for (const kind of ["on", "stuck", "stockPaused", "pricesTooOld"]) expect(s(kind)).toBe("on");
+    expect(switchState(view({ status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1 } }))).toBe("on");
+  });
+  it("never shows On beside a banner that says the guard cannot act", () => {
+    for (const kind of ["approvalsRemoved", "allowanceTooLow", "notEnoughStock", "stopped"]) {
+      expect(s(kind)).not.toBe("on");
+    }
+  });
+  it("shows Guard waiting beside On while a pause or an old price lasts", () => {
+    expect(guardWord(view({ status: { kind: "pricesTooOld" } }))).toBe("Guard waiting");
   });
 });

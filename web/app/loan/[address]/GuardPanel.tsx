@@ -22,6 +22,7 @@ import { amountText } from "@/lib/receiptView";
 import {
   bannerFor,
   guardWord,
+  switchState,
   plateFor,
   ruleThresholds,
   type BannerAction,
@@ -321,6 +322,13 @@ export function GuardPanel({
     moneyRef.current?.scrollIntoView({ block: "start" });
   }
 
+  /** On while the guard is stopped or cannot act starts the banner's own fix. */
+  function onSwitchOn() {
+    if (view.status.kind === "stopped") return openTopUp();
+    const first = banner?.actions[0];
+    if (first) onBannerAction(first);
+  }
+
   function onBannerAction(a: BannerAction) {
     switch (a) {
       case "turnOnAgain":
@@ -347,7 +355,7 @@ export function GuardPanel({
   const plate = plateFor(view, liquidated);
   const word = guardWord(view);
   const banner = bannerFor(view, protectNeedUnits(activeEstimate, stockDecimals));
-  const stopped = view.status.kind === "stopped";
+  const sw = switchState(view);
   const flow = step.kind === "flow" ? step : null;
 
   const stepIndex: Record<string, number> = { sig1: 0, sig2: 1, send: 2, working: 2 };
@@ -393,21 +401,21 @@ export function GuardPanel({
           <div className="t-switchbox">
             {on ? (
               <>
-                <div className="t-switch" role="group" aria-label="Guard switch">
-                  <button type="button" aria-pressed={!stopped} disabled={!walletReady} onClick={() => (stopped ? openTopUp() : undefined)}>
+                <div className="t-switch" role="group" aria-label="Guard switch" aria-describedby={word ? "guard-switch-word" : undefined}>
+                  <button type="button" aria-pressed={sw === "on"} disabled={!walletReady} onClick={() => (sw === "on" ? undefined : onSwitchOn())}>
                     On
                   </button>
                   <button
                     type="button"
-                    aria-pressed={stopped}
+                    aria-pressed={sw === "off"}
                     disabled={!walletReady}
-                    onClick={() => (stopped ? undefined : setStep({ kind: "flow", flow: "turnOff", phase: "confirm" }))}
+                    onClick={() => (sw === "off" ? undefined : setStep({ kind: "flow", flow: "turnOff", phase: "confirm" }))}
                   >
                     Off
                   </button>
                 </div>
                 {word ? (
-                  <strong className="t-word" data-testid="guard-word">
+                  <strong className="t-word" id="guard-switch-word" data-testid="guard-word">
                     {word}
                   </strong>
                 ) : null}

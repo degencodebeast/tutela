@@ -215,16 +215,16 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
     case "approvalsRemoved": {
       const after = `${defaultAllowance(v.supplied, v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8)} ${stock}`;
       return {
-        text: `The guard is off: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger ${v.rule.trigger} and target ${v.rule.target} stay. Allowance after: ${after}.`,
+        text: `The guard cannot act: its Aave approvals were removed. Turn the guard off and on again to restore them. Trigger ${v.rule.trigger} and target ${v.rule.target} stay. Allowance after: ${after}.`,
         actions: ["offAndOn"],
       };
     }
     case "notEnoughStock":
-      return { text: `Not enough ${stock} left for the next rescue. Supply more ${stock} or choose another guarded stock.`, actions: ["supplyMore", "changeStock"] };
+      return { text: `The guard cannot act: not enough ${stock} left for the next rescue. Supply more ${stock} or choose another guarded stock.`, actions: ["supplyMore", "changeStock"] };
     case "allowanceTooLow": {
       const decimals = v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8;
       return {
-        text: `The guard is off: its allowance (${stockText(v.allowanceLeft, decimals)} ${stock}) is below one minimum slice (${stockText(v.minSlice, decimals)} ${stock}). Top it up to turn it on again.`,
+        text: `The guard cannot act: its allowance (${stockText(v.allowanceLeft, decimals)} ${stock}) is below one minimum slice (${stockText(v.minSlice, decimals)} ${stock}). Top it up so it can act again.`,
         actions: ["topUp"],
       };
     }
@@ -234,7 +234,7 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
       return { text: `Aave paused ${v.status.stock ?? stock}. The guard is waiting.`, actions: [] };
     case "pricesTooOld":
       return {
-        text: `The price of ${v.status.stock ?? stock} is over 25 hours old, so the guard cannot act. On weekends this lasts until the Sunday 20:00 ET reopen.`,
+        text: `The guard is waiting: the price of ${v.status.stock ?? stock} is over 25 hours old, so it cannot act yet. On weekends this lasts until the Sunday 20:00 ET reopen.`,
         actions: [],
       };
     case "stuck":
@@ -296,20 +296,52 @@ export function plateFor(v: GuardView, liquidated = false): Plate {
   }
 }
 
-/** The word beside the guard switch; null while a problem word is shown. */
+/** Which side of the switch is pressed: "neither" while the rule is on the chain but the guard cannot act until the borrower fixes it. */
+export type SwitchState = "on" | "off" | "neither";
+
+export function switchState(v: GuardView): SwitchState {
+  switch (v.status.kind) {
+    case "stopped":
+      return "off";
+    case "approvalsRemoved":
+    case "allowanceTooLow":
+    case "notEnoughStock":
+      return "neither";
+    case "on":
+    case "stuck":
+    case "stockPaused":
+    case "pricesTooOld":
+    case "waiting":
+    case "off":
+      return "on";
+    default: {
+      const _exhaustive: never = v.status.kind;
+      return _exhaustive;
+    }
+  }
+}
+
+/** The word beside the guard switch; null only when the guard is off. */
 export function guardWord(v: GuardView): string | null {
   switch (v.status.kind) {
     case "off":
       return null;
     case "stopped":
       return "Guard stopped";
-    case "on":
-    case "stuck":
+    case "approvalsRemoved":
+    case "allowanceTooLow":
+    case "notEnoughStock":
+      return "Guard cannot act";
     case "stockPaused":
     case "pricesTooOld":
+      return "Guard waiting";
+    case "on":
+    case "stuck":
     case "waiting":
       return "Guard on";
-    default:
-      return null;
+    default: {
+      const _exhaustive: never = v.status.kind;
+      return _exhaustive;
+    }
   }
 }
