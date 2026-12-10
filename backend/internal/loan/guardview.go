@@ -107,7 +107,7 @@ type GuardView struct {
 	Status        StatusResult
 	// StuckReason is the guard's own refusal while the health factor is under the trigger, or "".
 	StuckReason string
-	// CannotAct is "allowance" or "stock" while a refusal says the guard cannot act until the borrower lifts that limit, or "".
+	// CannotAct is what a loan-under-1 refusal needs: "allowance", "stock", "cap" or "waits"; "" for any other refusal.
 	CannotAct string
 	// Wait is set while the guard refuses with InCooldown or WindowBudgetUsed: a normal wait, never a fault.
 	Wait *Wait
@@ -349,15 +349,15 @@ func stuckReason(reason string) string {
 		code, _, _ = strings.Cut(code, ",")
 		if i, err := strconv.Atoi(code); err == nil && i >= 0 && i < len(underOneLimits) {
 			return "Loan is below 1. The " + underOneLimits[i] +
-				" limits this protect, so it cannot bring the loan back; the guard cannot act."
+				" limits this protect, so it cannot bring the loan back."
 		}
 	}
 	return reason
 }
 
-// cannotActCause is "allowance" or "stock" when the refusal is a loan under 1 that the allowance or the guarded stock
-// supplied limits: the borrower lifts it with a top up or a supply. The other limits (the caller's amount, the volume
-// budget, the slice cap) are not the borrower's to lift, so they give "".
+// cannotActCause names what a refusal of a loan under 1 needs, for the page's switch: "allowance" and "stock" (the
+// borrower tops up or supplies), "cap" (the slice cap: the borrower repays), "waits" (the caller's amount and the
+// volume budget: they clear without the borrower). Any other refusal gives "".
 func cannotActCause(refusal string) string {
 	code, ok := strings.CutPrefix(refusal, "HealthStaysUnderOne(limit=")
 	if !ok {
@@ -365,6 +365,10 @@ func cannotActCause(refusal string) string {
 	}
 	code, _, _ = strings.Cut(code, ",")
 	switch code {
+	case "0", "1":
+		return "waits"
+	case "2":
+		return "cap"
 	case "3":
 		return "allowance"
 	case "4":

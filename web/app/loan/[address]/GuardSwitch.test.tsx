@@ -76,4 +76,15 @@ describe("the guard switch beside the banner and the plate", () => {
     const out = await render("stuck", { stuckReason: "Loan is below 1. The allowance limits this protect, so it cannot bring the loan back; the guard cannot act." });
     expect(pressed(out)).toEqual({ on: "true", off: "false" });
   });
+  it("stuck with the slice cap: neither side, the banner names repaying and On points at it", async () => {
+    const out = await render("stuck", { cannotAct: "cap" });
+    expect(pressed(out)).toEqual({ on: "false", off: "false" });
+    expect(out).toContain("Repay part of the loan");
+    expect(out).toContain('id="guard-banner-text"');
+  });
+  it("stuck with a limit that clears by itself: On with the waiting word", async () => {
+    const out = await render("stuck", { cannotAct: "waits" });
+    expect(pressed(out)).toEqual({ on: "true", off: "false" });
+    expect(word(out)).toBe("Guard waiting");
+  });
 });

@@ -93,12 +93,15 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   });
   it("market causes have a banner and no action", () => {
     expect(bannerFor(view({ status: { kind: "stockPaused", stock: "NVDAc" } }))).toMatchObject({ text: "Aave paused NVDAc. The guard is waiting.", actions: [] });
-    expect(bannerFor(view({ status: { kind: "pricesTooOld", stock: "NVDAc" } }))?.text).toBe("The guard is waiting: the price of NVDAc is over 25 hours old, so it cannot act yet. On weekends this lasts until the Sunday 20:00 ET reopen.");
+    expect(bannerFor(view({ status: { kind: "pricesTooOld", stock: "NVDAc" } }))?.text).toBe("The guard is waiting: the price of NVDAc is over 25 hours old, so it waits for a fresh price. On weekends this lasts until the Sunday 20:00 ET reopen.");
     expect(bannerFor(view({ status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)" }))?.text).toContain("RepayBelowMinimum(repay=1)");
   });
 });
 
-import { guardWord, plateFor, pressSwitch, switchState, turnOffPanelText } from "./guardView";
+import { guardState, plateFor, turnOffPanelText } from "./guardView";
+
+const switchState = (v: GuardView) => guardState(v).sw;
+const guardWord = (v: GuardView) => guardState(v).word;
 
 describe("plateFor", () => {
   const hf = (wad: string, rule: Partial<{ active: boolean }> = {}, status = "on") =>
@@ -236,7 +239,7 @@ describe("cannotAct from the server: the page never reads the stuck reason text"
 });
 
 describe("pressSwitch: every press leads to a real action or is disabled with a reason", () => {
-  const press = (v: GuardView, side: "on" | "off") => pressSwitch(v, side, bannerFor(v));
+  const press = (v: GuardView, side: "on" | "off") => guardState(v)[side];
   it("approvals removed: On starts the two-step restore, Off the plain turn-off", () => {
     const v = view({ status: { kind: "approvalsRemoved" } });
     expect(press(v, "on")).toEqual({ kind: "turnOff", restart: true });
@@ -258,14 +261,91 @@ describe("pressSwitch: every press leads to a real action or is disabled with a 
 
 describe("the turn-off panel words", () => {
   it("restore: says two steps, off then on, and Cancel", () => {
-    const t = turnOffPanelText({ restart: true, guardCanAct: false });
-    expect(t.title).toBe("Restore the guard in two steps");
+    const t = turnOffPanelText({ restart: true, canAct: false });
+    expect(t.title).toBe("Turn the guard off, then on again");
     expect(t.text).toContain("Step 1 of 2");
     expect(t.text).toContain("then turn it on again");
     expect(t.cancel).toBe("Cancel");
   });
   it("plain: keeps the old words while the guard acts, and says Cancel where it cannot act", () => {
-    expect(turnOffPanelText({ restart: false, guardCanAct: true })).toMatchObject({ title: "Turn guard off", cancel: "Keep guard on" });
-    expect(turnOffPanelText({ restart: false, guardCanAct: false })).toMatchObject({ title: "Turn guard off", cancel: "Cancel" });
+    expect(turnOffPanelText({ restart: false, canAct: true })).toMatchObject({ title: "Turn guard off", cancel: "Keep guard on" });
+    expect(turnOffPanelText({ restart: false, canAct: false })).toMatchObject({ title: "Turn guard off", cancel: "Cancel" });
+  });
+});
+
+const stateOf = (v: GuardView) => guardState(v);
+
+// Every reason the server's stuckReason can give, with the cannotAct value the server sends with it (literals, not computed).
+const REASONS: [string | null, string | null][] = [
+  [null, null],
+  ["Loan is below 1. The caller's amount limits this protect, so it cannot bring the loan back.", "waits"],
+  ["Loan is below 1. The volume budget limits this protect, so it cannot bring the loan back.", "waits"],
+  ["Loan is below 1. The slice cap limits this protect, so it cannot bring the loan back.", "cap"],
+  ["Loan is below 1. The allowance limits this protect, so it cannot bring the loan back.", "allowance"],
+  ["Loan is below 1. The guarded stock supplied limits this protect, so it cannot bring the loan back.", "stock"],
+  // The wording an earlier server sent, which said "the guard cannot act" itself.
+  ["Loan is below 1. The caller's amount limits this protect, so it cannot bring the loan back; the guard cannot act.", "waits"],
+  ["Loan is below 1. The volume budget limits this protect, so it cannot bring the loan back; the guard cannot act.", "waits"],
+  ["Loan is below 1. The slice cap limits this protect, so it cannot bring the loan back; the guard cannot act.", "cap"],
+  ["Loan is below 1. The allowance limits this protect, so it cannot bring the loan back; the guard cannot act.", "allowance"],
+  ["Loan is below 1. The guarded stock supplied limits this protect, so it cannot bring the loan back; the guard cannot act.", "stock"],
+  ["HealthStaysUnderOne(limit=9, healthFactor=0.97)", null],
+  ["PriceBelowFloor()", null],
+];
+const STATUSES = ["off", "stopped", "approvalsRemoved", "notEnoughStock", "allowanceTooLow", "stockPaused", "pricesTooOld", "waiting", "stuck", "on"];
+
+describe("no state contradicts itself: switch, word, banner, On, cancel", () => {
+  const combos: { name: string; v: GuardView }[] = [];
+  for (const status of STATUSES) {
+    for (const [reason, cannotAct] of REASONS) {
+      for (const sent of cannotAct === null ? [null, "bogus"] : reason?.includes("; the guard cannot act") ? [cannotAct] : [cannotAct, null]) {
+        combos.push({
+          name: `${status} | ${reason ?? "no reason"} | cannotAct ${sent ?? "missing"}`,
+          v: view({
+            status: { kind: status },
+            ...(status === "waiting" ? { wait: { kind: "cooldown", endsAt: 1 } } : {}),
+            ...(reason === null ? {} : { stuckReason: reason }),
+            ...(sent === null ? {} : { cannotAct: sent }),
+          }),
+        });
+      }
+    }
+  }
+  it("covers every status, reason and cannotAct value", () => {
+    expect(combos.length).toBeGreaterThan(100);
+  });
+  it.each(combos)("$name", ({ v }) => {
+    const s = stateOf(v);
+    // The word says what the switch shows.
+    if (v.status.kind === "off") expect(s.word).toBeNull();
+    else if (s.sw === "on") expect(["Guard on", "Guard waiting"]).toContain(s.word);
+    else if (s.sw === "off") expect(s.word).toBe("Guard stopped");
+    else expect(s.word).toBe("Guard cannot act");
+    // A banner that says the guard cannot act never sits beside a pressed On; "off" never appears in a banner.
+    if (s.banner !== null && /cannot act/i.test(s.banner.text)) expect(s.sw).not.toBe("on");
+    if (s.banner !== null) expect(s.banner.text).not.toMatch(/guard is off/i);
+    // Where the guard cannot act there is a banner, and "Keep guard on" appears only where it acts.
+    if (s.sw !== "on") expect(s.banner).not.toBeNull();
+    expect(s.cancel === "Keep guard on").toBe(s.sw === "on");
+    expect(s.canAct).toBe(s.sw === "on");
+    // On leads to a real fix, or is disabled and the visible banner says what to do.
+    if (s.sw === "on") expect(s.on).toEqual({ kind: "none" });
+    else if (s.onDisabled) expect(s.banner?.text).toMatch(/[Rr]epay/);
+    else expect(["fix", "turnOff"]).toContain(s.on.kind);
+    if (s.on.kind === "turnOff" && s.on.restart) expect(v.status.kind).toBe("approvalsRemoved");
+    // Off is one action, never a restore.
+    expect(s.off).toEqual(s.sw === "off" ? { kind: "none" } : { kind: "turnOff", restart: false });
+  });
+});
+
+describe("slice cap and waiting limits", () => {
+  it("cap: neither side, On disabled, the banner names repaying", () => {
+    const s = guardState(view({ status: { kind: "stuck" }, cannotAct: "cap" }));
+    expect(s).toMatchObject({ sw: "neither", word: "Guard cannot act", onDisabled: true, canAct: false });
+    expect(s.banner?.text).toContain("Repay part of the loan");
+  });
+  it("waits: On with the waiting word", () => {
+    const s = guardState(view({ status: { kind: "stuck" }, cannotAct: "waits" }));
+    expect(s).toMatchObject({ sw: "on", word: "Guard waiting", onDisabled: false, canAct: true });
   });
 });

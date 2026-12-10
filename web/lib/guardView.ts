@@ -1,7 +1,8 @@
 import type { Address } from "viem";
 import { boundsFromWad, defaultAllowance, type RuleBounds } from "./ruleInput";
 
-export type CannotAct = "allowance" | "stock";
+/** What a loan-under-1 refusal needs, from the server: the borrower tops up (allowance), supplies (stock) or repays (cap); or it clears by itself (waits). */
+export type CannotAct = "allowance" | "stock" | "cap" | "waits";
 
 export type StatusKind =
   | "off"
@@ -152,7 +153,7 @@ export function parseGuardView(raw: unknown): GuardView {
     }),
     status: { kind: kind as StatusKind, ...(typeof raw.status.stock === "string" ? { stock: raw.status.stock } : {}) },
     stuckReason: typeof raw.stuckReason === "string" ? raw.stuckReason : null,
-    cannotAct: raw.cannotAct === "allowance" || raw.cannotAct === "stock" ? raw.cannotAct : null,
+    cannotAct: raw.cannotAct === "allowance" || raw.cannotAct === "stock" || raw.cannotAct === "cap" || raw.cannotAct === "waits" ? raw.cannotAct : null,
     wait: parseWait_(raw, kind),
     protectPreview: parsePreview(raw.protectPreview),
   };
@@ -239,7 +240,7 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
       return { text: `Aave paused ${v.status.stock ?? stock}. The guard is waiting.`, actions: [] };
     case "pricesTooOld":
       return {
-        text: `The guard is waiting: the price of ${v.status.stock ?? stock} is over 25 hours old, so it cannot act yet. On weekends this lasts until the Sunday 20:00 ET reopen.`,
+        text: `The guard is waiting: the price of ${v.status.stock ?? stock} is over 25 hours old, so it waits for a fresh price. On weekends this lasts until the Sunday 20:00 ET reopen.`,
         actions: [],
       };
     case "stuck":
@@ -248,6 +249,12 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
       }
       if (v.cannotAct === "stock") {
         return { text: `The guard cannot act: the loan is below 1 and the ${stock} supplied limits this protect. Supply more ${stock}.`, actions: ["supplyMore"] };
+      }
+      if (v.cannotAct === "cap") {
+        return { text: "The guard cannot act: the loan is below 1 and the slice cap limits this protect. Repay part of the loan to bring it back above 1.", actions: [] };
+      }
+      if (v.cannotAct === "waits") {
+        return { text: "The guard is waiting: the loan is below 1 and this protect's repay is limited for now. It tries again.", actions: [] };
       }
       return { text: `The guard tried to protect this loan and could not: ${v.stuckReason ?? "unknown reason"}. It will try again.`, actions: [] };
     default: {
@@ -308,9 +315,14 @@ export function plateFor(v: GuardView, liquidated = false): Plate {
 }
 
 /** Which side of the switch is pressed: "neither" while the rule is on the chain but the guard cannot act until the borrower fixes it. */
+/** A stuck loan where the borrower has to act: top up, supply or repay. */
+function stuckCannotAct(v: GuardView): boolean {
+  return v.cannotAct === "allowance" || v.cannotAct === "stock" || v.cannotAct === "cap";
+}
+
 export type SwitchState = "on" | "off" | "neither";
 
-export function switchState(v: GuardView): SwitchState {
+function switchState(v: GuardView): SwitchState {
   switch (v.status.kind) {
     case "stopped":
       return "off";
@@ -319,7 +331,7 @@ export function switchState(v: GuardView): SwitchState {
     case "notEnoughStock":
       return "neither";
     case "stuck":
-      return v.cannotAct === null ? "on" : "neither";
+      return stuckCannotAct(v) ? "neither" : "on";
     case "on":
     case "stockPaused":
     case "pricesTooOld":
@@ -334,7 +346,7 @@ export function switchState(v: GuardView): SwitchState {
 }
 
 /** The word beside the guard switch; null only when the guard is off. */
-export function guardWord(v: GuardView): string | null {
+function guardWord(v: GuardView): string | null {
   switch (v.status.kind) {
     case "off":
       return null;
@@ -345,7 +357,7 @@ export function guardWord(v: GuardView): string | null {
     case "notEnoughStock":
       return "Guard cannot act";
     case "stuck":
-      return v.cannotAct === null ? "Guard on" : "Guard cannot act";
+      return stuckCannotAct(v) ? "Guard cannot act" : v.cannotAct === "waits" ? "Guard waiting" : "Guard on";
     case "stockPaused":
     case "pricesTooOld":
     case "waiting":
@@ -362,7 +374,7 @@ export function guardWord(v: GuardView): string | null {
 /** What pressing a side of the switch does. "none" on the On side while the guard cannot act means the button is disabled. */
 export type SwitchPress = { kind: "none" } | { kind: "turnOff"; restart: boolean } | { kind: "fix"; action: BannerAction };
 
-export function pressSwitch(v: GuardView, side: "on" | "off", banner: Banner | null): SwitchPress {
+function pressSwitch(v: GuardView, side: "on" | "off", banner: Banner | null): SwitchPress {
   const state = switchState(v);
   if (side === "off") return state === "off" ? { kind: "none" } : { kind: "turnOff", restart: false };
   if (state === "on") return { kind: "none" };
@@ -373,10 +385,10 @@ export function pressSwitch(v: GuardView, side: "on" | "off", banner: Banner | n
 }
 
 /** The turn-off panel's own words. A restore says it takes two steps; Keep guard on shows only while the guard acts. */
-export function turnOffPanelText(o: { restart: boolean; guardCanAct: boolean }): { title: string; text: string; note: string; cancel: string } {
+export function turnOffPanelText(o: { restart: boolean; canAct: boolean }): { title: string; text: string; note: string; cancel: string } {
   if (o.restart) {
     return {
-      title: "Restore the guard in two steps",
+      title: "Turn the guard off, then on again",
       text: "Step 1 of 2: turn the guard off with one signature and one transaction, then turn it on again.",
       note: "You sign a permit that sets the guard's allowance to 0. Your Aave approvals stay. After that, the form opens with your trigger and target filled in, so you can turn the guard on again.",
       cancel: "Cancel",
@@ -386,6 +398,39 @@ export function turnOffPanelText(o: { restart: boolean; guardCanAct: boolean }):
     title: "Turn guard off",
     text: "Turn guard off: one signature and one transaction.",
     note: "You sign a permit that sets the guard's allowance to 0. Your Aave approvals stay, because other apps may use them.",
-    cancel: o.guardCanAct ? "Keep guard on" : "Cancel",
+    cancel: o.canAct ? "Keep guard on" : "Cancel",
+  };
+}
+
+
+
+/** Everything the loan page draws about the guard's state, from one place: the switch, its word, the banner, what each side does, the cancel label. */
+export type GuardState = {
+  /** The guard acts, waits or tries again by itself. False where the borrower has to act or the guard is stopped. */
+  canAct: boolean;
+  sw: SwitchState;
+  word: string | null;
+  banner: Banner | null;
+  on: SwitchPress;
+  off: SwitchPress;
+  /** On is not a button that does something: the banner says what to do instead. */
+  onDisabled: boolean;
+  /** The cancel button of the turn-off panel. */
+  cancel: string;
+};
+
+export function guardState(v: GuardView, oneProtectUnits: bigint | null = null): GuardState {
+  const banner = bannerFor(v, oneProtectUnits);
+  const sw = switchState(v);
+  const on = pressSwitch(v, "on", banner);
+  return {
+    canAct: sw === "on",
+    sw,
+    word: guardWord(v),
+    banner,
+    on,
+    off: pressSwitch(v, "off", banner),
+    onDisabled: sw !== "on" && on.kind === "none",
+    cancel: turnOffPanelText({ restart: false, canAct: sw === "on" }).cancel,
   };
 }

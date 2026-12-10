@@ -3,6 +3,7 @@ package loan
 import (
 	"math/big"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -43,7 +44,7 @@ func TestStuckReason_healthStaysUnderOne_namesTheLimit(t *testing.T) {
 	}
 	for code, limit := range cases {
 		reason := "HealthStaysUnderOne(limit=" + code + ", healthFactor=0.97)"
-		want := "Loan is below 1. The " + limit + " limits this protect, so it cannot bring the loan back; the guard cannot act."
+		want := "Loan is below 1. The " + limit + " limits this protect, so it cannot bring the loan back."
 		if got := stuckReason(reason); got != want {
 			t.Errorf("stuckReason(%q) = %q, want %q", reason, got, want)
 		}
@@ -72,18 +73,18 @@ func TestStuckReason_healthStaysUnderOne_fromTheCommittedABI(t *testing.T) {
 	data := crypto.Keccak256([]byte("HealthStaysUnderOne(uint8,uint256)"))[:4]
 	data = append(data, common.LeftPadBytes(big.NewInt(2).Bytes(), 32)...)
 	data = append(data, common.LeftPadBytes(new(big.Int).Mul(big.NewInt(97), big.NewInt(1e16)).Bytes(), 32)...)
-	want := "Loan is below 1. The slice cap limits this protect, so it cannot bring the loan back; the guard cannot act."
+	want := "Loan is below 1. The slice cap limits this protect, so it cannot bring the loan back."
 	if got := stuckReason(DecodeRevert(guardABI, data)); got != want {
 		t.Errorf("stuck text = %q, want %q", got, want)
 	}
 }
 
-// Only the two limits the borrower can lift make the guard unable to act: the allowance and the guarded stock supplied.
+// Every loan-under-1 limit has a cause: allowance and stock (the borrower lifts them), cap (the borrower repays), and waits (the caller's amount and the volume budget clear without the borrower).
 func TestCannotActCause_namesTheLimitTheBorrowerCanLift(t *testing.T) {
 	cases := map[string]string{
-		"HealthStaysUnderOne(limit=0, healthFactor=0.97)": "",
-		"HealthStaysUnderOne(limit=1, healthFactor=0.97)": "",
-		"HealthStaysUnderOne(limit=2, healthFactor=0.97)": "",
+		"HealthStaysUnderOne(limit=0, healthFactor=0.97)": "waits",
+		"HealthStaysUnderOne(limit=1, healthFactor=0.97)": "waits",
+		"HealthStaysUnderOne(limit=2, healthFactor=0.97)": "cap",
 		"HealthStaysUnderOne(limit=3, healthFactor=0.97)": "allowance",
 		"HealthStaysUnderOne(limit=4, healthFactor=0.97)": "stock",
 		"HealthStaysUnderOne(limit=9, healthFactor=0.97)": "",
@@ -93,6 +94,15 @@ func TestCannotActCause_namesTheLimitTheBorrowerCanLift(t *testing.T) {
 	for refusal, want := range cases {
 		if got := cannotActCause(refusal); got != want {
 			t.Errorf("cannotActCause(%q) = %q, want %q", refusal, got, want)
+		}
+	}
+}
+
+// The sentence never says "cannot act": that belongs to the cannotAct field, so no older page shows it beside On.
+func TestStuckReason_neverSaysCannotAct(t *testing.T) {
+	for _, code := range []string{"0", "1", "2", "3", "4"} {
+		if got := stuckReason("HealthStaysUnderOne(limit=" + code + ", healthFactor=0.97)"); strings.Contains(got, "cannot act") {
+			t.Errorf("limit %s: %q", code, got)
 		}
 	}
 }

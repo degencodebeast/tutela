@@ -20,10 +20,7 @@ import {
 import { railPercent } from "@/lib/health";
 import { amountText } from "@/lib/receiptView";
 import {
-  bannerFor,
-  guardWord,
-  switchState,
-  pressSwitch,
+  guardState,
   turnOffPanelText,
   plateFor,
   ruleThresholds,
@@ -149,6 +146,7 @@ export function GuardPanel({
   const [topUpText, setTopUpText] = useState("");
   const [ruleDraft, setRuleDraft] = useState({ trigger: DEFAULT_TRIGGER, target: DEFAULT_TARGET });
   const [dismissed, setDismissed] = useState(false);
+  const [supplyHint, setSupplyHint] = useState(false);
   // True while the change-rule form was opened by the warning's button: it then states what the new rule does.
   const [fromRaise, setFromRaise] = useState(false);
   // The trigger (hundredths) that the warning's button set, until the next flow starts.
@@ -165,7 +163,8 @@ export function GuardPanel({
   // A rule that changes under the page (a refresh after a write) resets the screen's own state.
   useEffect(() => {
     setDismissed(false);
-  }, [view.status.kind]);
+    setSupplyHint(false);
+  }, [view.status.kind, view.cannotAct]);
 
   const refresh = useCallback(() => router.refresh(), [router]);
 
@@ -327,7 +326,7 @@ export function GuardPanel({
 
   /** A press of a switch side: a fix, a turn-off (plain or the two-step restore), or nothing. */
   function onSwitchPress(side: "on" | "off") {
-    const press = pressSwitch(view, side, banner);
+    const press = guardState(view, protectNeedUnits(activeEstimate, stockDecimals))[side];
     if (press.kind === "turnOff") {
       afterOff.current = press.restart ? "restart" : null;
       return setStep({ kind: "flow", flow: "turnOff", phase: "confirm" });
@@ -348,7 +347,7 @@ export function GuardPanel({
         afterOff.current = "restart";
         return setStep({ kind: "flow", flow: "turnOff", phase: "confirm" });
       case "supplyMore":
-        setMessage(`The supply form is open below. Supply more ${rule.stockSymbol} so the guard can act again.`);
+        setSupplyHint(true);
         return openMoney("supply");
       default: {
         const _exhaustive: never = a;
@@ -360,10 +359,8 @@ export function GuardPanel({
   // ---- view ---------------------------------------------------------------------------------------------------
   const on = rule.active;
   const plate = plateFor(view, liquidated);
-  const word = guardWord(view);
-  const banner = bannerFor(view, protectNeedUnits(activeEstimate, stockDecimals));
-  const sw = switchState(view);
-  const onDisabled = sw !== "on" && pressSwitch(view, "on", banner).kind === "none";
+  const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals));
+  const { banner, word } = gs;
   const flow = step.kind === "flow" ? step : null;
 
   const stepIndex: Record<string, number> = { sig1: 0, sig2: 1, send: 2, working: 2 };
@@ -412,14 +409,14 @@ export function GuardPanel({
                 <div className="t-switch" role="group" aria-label="Guard switch" aria-describedby={word ? "guard-switch-word" : undefined}>
                   <button
                     type="button"
-                    aria-pressed={sw === "on"}
-                    disabled={!walletReady || onDisabled}
-                    title={onDisabled ? "Nothing on this page fixes this. The guard acts again when the limit is lifted." : undefined}
+                    aria-pressed={gs.sw === "on"}
+                    disabled={!walletReady || gs.onDisabled}
+                    aria-describedby={gs.onDisabled ? "guard-banner-text" : undefined}
                     onClick={() => onSwitchPress("on")}
                   >
                     On
                   </button>
-                  <button type="button" aria-pressed={sw === "off"} disabled={!walletReady} onClick={() => onSwitchPress("off")}>
+                  <button type="button" aria-pressed={gs.sw === "off"} disabled={!walletReady} onClick={() => onSwitchPress("off")}>
                     Off
                   </button>
                 </div>
@@ -443,7 +440,7 @@ export function GuardPanel({
 
       {banner && !dismissed ? (
         <div className="t-banner" role="status" data-testid="guard-banner">
-          <p>{banner.text}</p>
+          <p id="guard-banner-text">{banner.text}</p>
           {banner.actions.map((a) => (
             <button key={a} type="button" disabled={a !== "leaveOff" && a !== "supplyMore" && !walletReady} onClick={() => onBannerAction(a)}>
               {BANNER_LABELS[a](view)}
@@ -461,6 +458,12 @@ export function GuardPanel({
           formOpen={flow?.flow === "changeRule"}
           onRaise={openRaiseTrigger}
         />
+      ) : null}
+
+      {supplyHint && !gs.canAct ? (
+        <p className="t-alert" role="status" data-testid="supply-hint">
+          {`The supply form is open below. Supply more ${rule.stockSymbol} so the guard can act again.`}
+        </p>
       ) : null}
 
       {message ? (
@@ -498,7 +501,7 @@ export function GuardPanel({
           walletReady={walletReady}
           limitsText={limitsText}
           restart={afterOff.current === "restart"}
-          guardCanAct={sw === "on"}
+          canAct={gs.canAct}
           actions={{ startSetup, signFirst, signSecond, sendSetupTx, turnOff, topUp, changeRule }}
           stressNote={
             fromRaise && warning?.stress && stressReachesTrigger(ruleDraft.target, rule.trigger, warning.stress.percent)
@@ -565,7 +568,7 @@ export function GuardPanel({
             <button type="button" className="t-key" onClick={() => openMoney("withdraw")}>
               Withdraw stock
             </button>
-            <button type="button" className="t-key" disabled={!walletReady} onClick={() => setStep({ kind: "flow", flow: "turnOff", phase: "confirm" })}>
+            <button type="button" className="t-key" disabled={!walletReady} onClick={() => onSwitchPress("off")}>
               Turn guard off
             </button>
           </div>
@@ -605,7 +608,7 @@ function FlowPanel(props: {
   onRuleDraft: (v: { trigger: number; target: number }) => void;
   walletReady: boolean;
   restart: boolean;
-  guardCanAct: boolean;
+  canAct: boolean;
   limitsText: string;
   actions: Actions;
   /** What the new rule does, shown in the change-rule form when the warning's button opened it. */
@@ -623,7 +626,7 @@ function FlowPanel(props: {
     changeRule: actions.changeRule,
   };
 
-  const panelWords = turnOffPanelText({ restart: props.restart, guardCanAct: props.guardCanAct });
+  const panelWords = turnOffPanelText({ restart: props.restart, canAct: props.canAct });
   let text: string;
   let note: string | null = null;
   let button: { label: string; on: () => void; disabled?: boolean } | null = null;
@@ -765,7 +768,7 @@ function FlowPanel(props: {
         ) : null}
         {flow.phase !== "check" && flow.phase !== "working" ? (
           <button type="button" className="t-key" onClick={props.onBack}>
-            {flow.flow === "setup" ? "Back to setup" : flow.flow === "turnOff" ? panelWords.cancel : "Keep guard on"}
+            {flow.flow === "setup" ? "Back to setup" : flow.flow === "turnOff" ? panelWords.cancel : "Cancel"}
           </button>
         ) : null}
       </div>
