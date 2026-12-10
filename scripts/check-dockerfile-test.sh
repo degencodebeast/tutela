@@ -58,4 +58,11 @@ done
 if grep -q '^ENTRYPOINT \["/app/keeper"\]$' "$keeper"; then echo "ok   keeper entry point is the keeper alone"; else echo "FAIL keeper entry point"; status=1; fi
 if grep -q 'restart: unless-stopped' "$here/../backend/keeper.compose.yml"; then echo "ok   keeper restarts unless stopped"; else echo "FAIL keeper restart policy"; status=1; fi
 if grep -Eiq '(key|secret|token)[a-z_]*:[[:space:]]*[0-9a-fA-F]{32,}' "$here/../backend/keeper.compose.yml"; then echo "FAIL keeper compose holds a secret value"; status=1; fi
+# The keeper compose file: an exact image tag the operator sets (no :latest, no bare name), no pull, and fixed limits.
+compose="$here/../backend/keeper.compose.yml"
+if grep -Eq '^[[:space:]]+image: tutela-keeper:\$\{KEEPER_TAG:\?[^}]+\}[[:space:]]*$' "$compose"; then echo "ok   keeper image is an exact tag the operator sets"; else echo "FAIL keeper image tag"; status=1; fi
+if grep -Eq 'image:.*(:latest|tutela-keeper[[:space:]]*$)' "$compose"; then echo "FAIL keeper image is latest or a bare name"; status=1; fi
+if grep -Eq '^[[:space:]]+pull_policy: never[[:space:]]*$' "$compose"; then echo "ok   keeper never pulls"; else echo "FAIL keeper pull policy"; status=1; fi
+if grep -Eq '^[[:space:]]+mem_limit: 256m[[:space:]]*$' "$compose"; then echo "ok   keeper memory limit 256m"; else echo "FAIL keeper memory limit"; status=1; fi
+if grep -Eq '^[[:space:]]+cpus: 0\.5[[:space:]]*$' "$compose"; then echo "ok   keeper cpu limit 0.5"; else echo "FAIL keeper cpu limit"; status=1; fi
 exit $status

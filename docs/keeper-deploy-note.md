@@ -10,7 +10,9 @@ Run from the repository root:
     docker build -f backend/Dockerfile.keeper \
       --build-arg GO_IMAGE=golang:1.26.2@sha256:<digest> \
       --build-arg RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:<digest> \
-      -t tutela-keeper .
+      -t tutela-keeper:"$(git rev-parse --short HEAD)" .
+
+The tag is the commit the image was built from. Never use `latest`. Before `docker compose up`, `stop` or `ps`, set `KEEPER_TAG` to the same commit. The compose file refuses to run without it and never pulls an image.
 
 The two build args work as in the server note: no default, full digest references only. The image holds one program,
 `/app/keeper`, runs as `USER 65532:65532`, and has no health check and no open port. The outside monitor is the check:
@@ -19,7 +21,7 @@ the keeper pings it after each healthy cycle.
 ## Run
 
 `backend/keeper.compose.yml` holds the run settings: one container, `restart: unless-stopped`, read-only file system, no
-capabilities. Start it with the values below in the host's environment.
+capabilities, 256 MB of memory and half a CPU. Start it with the values below in the host's environment.
 
 | Value | Meaning |
 | --- | --- |
@@ -102,7 +104,7 @@ Use `stop`, not `down` and not a plain kill:
 
     docker compose -f backend/keeper.compose.yml stop -t 30 keeper
 
-- The compose file reads `KEEPER_KEY_HOST_FILE`. Set it to any value in the shell first, or compose refuses the command. Unset it after the stop, so a dummy value cannot reach a later start.
+- The compose file reads `KEEPER_KEY_HOST_FILE` and `KEEPER_TAG`. Set both in the shell first, or compose refuses the command. For a stop, any value works. Unset both after the stop, so a dummy value cannot reach a later start.
 - Docker sends SIGTERM first and SIGKILL after the timeout. The default timeout is 10 s. `-t 30` gives the keeper more time.
 - `docker compose ... down` removes the container. Use it only when you want a new container on the next start.
 - Check with `docker compose -f backend/keeper.compose.yml ps -a keeper`. The state must be "exited", not "running".

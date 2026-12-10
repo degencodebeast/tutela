@@ -21,7 +21,7 @@ Some RPC providers answer each request from a different backend. Then two protec
 
 A stop moves no funds and changes no contract setting.
 
-1. Run `docker compose -f backend/keeper.compose.yml stop -t 30 keeper`. Use `stop`, not `down` and not a plain kill. The compose file reads `KEEPER_KEY_HOST_FILE`, so set it to any value in the shell first, and unset it after.
+1. Run `docker compose -f backend/keeper.compose.yml stop -t 30 keeper`. Use `stop`, not `down` and not a plain kill. The compose file reads `KEEPER_KEY_HOST_FILE` and `KEEPER_TAG`, so set both to any value in the shell first, and unset them after.
 2. Check the state with `docker compose -f backend/keeper.compose.yml ps -a keeper`. It must say "exited".
 3. On SIGTERM the keeper ends its loop. It does not wait for a receipt and does not cancel a pending transaction. A protect that the node already holds can still mine.
 4. Read the keeper account's nonce at the `latest` and `pending` tags with `cast nonce`. Equal numbers mean nothing is pending.

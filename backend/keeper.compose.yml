@@ -2,7 +2,11 @@
 # Pass the values below from the host's environment when you start it; none is stored in a file of this repository.
 services:
   keeper:
-    image: tutela-keeper
+    # Build with -t tutela-keeper:<commit> and set KEEPER_TAG to that commit. An unset KEEPER_TAG fails the run.
+    image: tutela-keeper:${KEEPER_TAG:?set KEEPER_TAG to the commit the image was built from}
+    pull_policy: never
+    mem_limit: 256m
+    cpus: 0.5
     restart: unless-stopped
     read_only: true
     user: "65532:65532"
