@@ -148,6 +148,11 @@ test("the 404 shows a connected wallet's chip, and no Connect wallet button", as
   await page.goto("/no-such-page");
   await ready(page);
   await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
+  // Disconnect there: the chip goes and no button takes its place, so focus goes to the page's heading, never to nothing.
+  await page.getByTestId("wallet-chip").click();
+  await page.getByRole("menuitem", { name: "Disconnect" }).click();
+  await expect(page.getByTestId("wallet-chip")).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeFocused();
 });
 
 const CAROL = "0x000000000000000000000000000000000000CA20";

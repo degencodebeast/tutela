@@ -23,7 +23,13 @@ export function HeaderWallet({ connectedOnly = false }: { connectedOnly?: boolea
   const [refocus, setRefocus] = useState(false);
   useEffect(() => {
     if (refocus && snap.account === null) {
-      connect.current?.focus();
+      // A page that shows the chip only when connected (the 404) has no button in its place: the page's heading takes focus.
+      const heading = document.querySelector<HTMLElement>("main h1");
+      if (connect.current) connect.current.focus();
+      else if (heading) {
+        if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+        heading.focus();
+      }
       setRefocus(false);
     }
   }, [refocus, snap.account]);
@@ -108,8 +114,8 @@ export function HeaderWallet({ connectedOnly = false }: { connectedOnly?: boolea
         </div>
       )}
       {wrong ? (
-        <span className="t-net-bad" data-testid="wrong-network-badge">
-          Wrong network
+        <span className="t-net-bad" data-testid="wrong-network-badge" title="Wrong network">
+          <span className="t-net-text">Wrong network</span>
         </span>
       ) : null}
       <span className="t-sr" role="status" data-testid="wallet-said">

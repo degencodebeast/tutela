@@ -72,3 +72,32 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
   });
 }
+
+// The header with a wallet, at the narrow widths: the chip, and the chip with the wrong-network mark. Stub wallets, no fork.
+for (const width of [320, 360, 390]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test.describe(`header wallet at ${width} px, ${colorScheme}`, () => {
+      test.use({ viewport: { width, height: 844 }, colorScheme });
+      for (const [state, chain] of [
+        ["connected", "0x2105"],
+        ["wrong network", "0xa"],
+      ] as const) {
+        test(`${state}: no sideways scroll, and the theme switch stays in the window`, async ({ page }) => {
+          const { installWallet, connectInHeader } = await import("./wallet");
+          const account = "0x000000000000000000000000000000000000A320";
+          await installWallet(page, account, { chain });
+          await page.goto("/health");
+          await expect(page.getByTestId("header-wallet")).toHaveAttribute("data-ready", "true");
+          await connectInHeader(page, account);
+          if (state === "wrong network") await expect(page.getByTestId("wrong-network-badge")).toContainText("Wrong network");
+          const w = await widths(page);
+          expect(w.clientWidth).toBe(width);
+          expect(w.scrollWidth, `document wider than the window; widest: ${w.widest}`).toBeLessThanOrEqual(w.clientWidth);
+          const themes = await page.locator(".tl-themes").first().boundingBox();
+          expect(themes && themes.x + themes.width).toBeLessThanOrEqual(width);
+          await page.screenshot({ path: `../logs/narrow-header-${state.replace(" ", "-")}-${width}-${colorScheme}.png` });
+        });
+      }
+    });
+  }
+}

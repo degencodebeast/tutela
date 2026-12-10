@@ -94,6 +94,12 @@
 .t-head-wallet[data-wrong="true"] + .t-base { display: none; }
 .t-net-bad { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 2px solid var(--nearInk); border-radius: 8px; background: var(--near); color: var(--nearInk); font-size: 14px; font-weight: 700; white-space: nowrap; }
 .t-net-bad::before { content: ""; width: 14px; height: 12px; background: var(--nearInk); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+/* Narrow screens: the mark keeps its icon and its name for screen readers, so the chip and the theme switch stay in the window. The
+   chip's own name and its menu (Switch to Base) still say it. */
+@media (max-width: 419.98px) {
+  .t-net-bad { padding: 0 10px; }
+  .t-net-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 /* A small menu under its button (design: the landing page menu): the wallet list, or Copy address and Disconnect. */
 .t-menu-box { position: relative; }
 .t-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: max-content; min-width: 200px; max-width: calc(100vw - 32px); background: var(--well); border: 2px solid var(--edge); border-radius: 14px; box-shadow: 0 6px 0 var(--shadow); padding: 10px; display: grid; gap: 4px; }
