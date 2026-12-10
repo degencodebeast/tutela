@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { FORK_BLOCK, FORK_NUMBERS_LABEL, MARKET_LABEL, RECEIPT_LABEL, type JudgeView } from "@/lib/judgeView";
 import type { Segment } from "@/lib/readmeTable";
+import { guardCompare } from "@/lib/guardCompare";
 
 function Cell({ segments, repoUrl }: { segments: Segment[]; repoUrl: string | undefined }): ReactNode {
   return (
@@ -67,6 +68,11 @@ function Numbers({ rows, repoUrl }: { rows: JudgeView["market"]; repoUrl: string
 
 /** The judge page body: the README's verify-it-yourself table and the measured numbers, each group under its label. */
 export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: string | undefined }) {
+  const cmp = guardCompare();
+  const outcomes = [
+    { name: "With the guard", o: cmp.withGuard },
+    { name: "Without the guard", o: cmp.withoutGuard },
+  ];
   return (
     <>
       <h1>Verify it yourself</h1>
@@ -98,6 +104,31 @@ export function JudgeContent({ view, repoUrl }: { view: JudgeView; repoUrl: stri
             ))}
           </tbody>
         </table>
+      </section>
+      <section aria-labelledby="guard-compare" className="t-judge-sec">
+        <h2 id="guard-compare">The same price fall, with and without the guard</h2>
+        <p className="t-note">
+          {cmp.forkLabel}: block {cmp.block.toLocaleString("en-US")}, recorded {cmp.date}. One run, one loan, two price falls of 15%.
+        </p>
+        <table className="t-judge-table">
+          <thead>
+            <tr>
+              <th scope="col">Case</th>
+              <th scope="col">Health factor after the second fall</th>
+              <th scope="col">Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {outcomes.map(({ name, o }) => (
+              <tr key={name}>
+                <th scope="row">{name}</th>
+                <td>{o.hf}</td>
+                <td>{o.liquidated ? "Liquidated" : "Not liquidated"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p>{cmp.limit}</p>
       </section>
       <section aria-labelledby="demo-order" className="t-judge-sec">
         <h2 id="demo-order">Why the guard runs on any market day</h2>

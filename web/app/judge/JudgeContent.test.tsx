@@ -64,4 +64,21 @@ describe("JudgeContent", () => {
     expect(block).toContain(`href="https://basescan.org/address/${guard}#code"`);
     expect(block).toContain(`href="https://basescan.org/tx/${tx}"`);
   });
+  it("shows the same fall with and without the guard from one run, with the fork label, block and date", async () => {
+    const out = await html(<JudgeContent view={judgeView({})} repoUrl={undefined} />);
+    const at = out.indexOf('id="guard-compare"');
+    expect(at).toBeGreaterThan(0);
+    const sec = out.slice(at, out.indexOf("</section>", at));
+    expect(sec).toContain("With the guard");
+    expect(sec).toContain("1.06");
+    expect(sec).toContain("Not liquidated");
+    expect(sec).toContain("Without the guard");
+    expect(sec).toContain("0.93");
+    expect(sec).toContain("Liquidated");
+    expect(sec).toContain("Replay on a copy of Base");
+    expect(sec).toContain("62,300,000");
+    expect(sec).toContain("2026-12-09");
+    expect(sec).toContain("The guard cannot save every loan");
+    expect(sec).not.toContain("<button");
+  });
 });
