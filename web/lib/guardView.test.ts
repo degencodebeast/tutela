@@ -157,6 +157,10 @@ describe("plateFor", () => {
 
 describe("allowance nearly used banner", () => {
   const need = 261_068_190n;
+  it("says under 0.0001 for a guard limit that rounds to nothing, never 0", () => {
+    const b = bannerFor(view({ allowanceLeft: "3000" }), need);
+    expect(b?.text).toContain("Allowance left: under 0.0001 NVDAc.");
+  });
   it("shows when the guard is on and the allowance left is below the estimated stock one protect sells", () => {
     const b = bannerFor(view({ allowanceLeft: "150000000" }), need);
     expect(b?.text).toBe("Allowance left: 1.5 NVDAc. One protect needs about 2.6107 NVDAc.");

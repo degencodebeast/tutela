@@ -85,3 +85,4 @@
 .t-loan .t-moneyplate .t-tabs { max-width: 100%; width: 100%; }
 .t-loan .t-moneyplate .t-tabs button { flex: 1 1 0; min-width: 0; padding: 0 8px; }
 @media (min-width: 480px) { .t-loan .t-moneyplate .t-tabs { width: fit-content; } .t-loan .t-moneyplate .t-tabs button { flex: none; padding: 0 16px; } }
+@media (max-width: 400px) { .t-loan .t-moneyplate .t-tabs { gap: 4px; } .t-loan .t-moneyplate .t-tabs button { font-size: 13px; padding: 0 2px; } }

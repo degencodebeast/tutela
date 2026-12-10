@@ -256,7 +256,7 @@ export function MoneyPanel({
           ) : null}
           <div>
             <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
-              {busy ? "Working" : tab === "repay" ? (units === null ? "Repay" : `Repay ${amount} USDC`) : `${TITLES[tab]} stock`}
+              {busy ? "Working" : tab === "repay" ? (units === null ? "Repay" : `Repay ${formatUnits(units, USDC_DECIMALS)} USDC`) : `${TITLES[tab]} stock`}
             </button>
             {busy ? (
               <button type="button" className="t-key" onClick={onStop}>

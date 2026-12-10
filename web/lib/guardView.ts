@@ -200,6 +200,7 @@ function stockText(units: bigint, decimals: number): string {
 function fewDecimals(units: bigint, decimals: number, round: "up" | "down", places = 4): string {
   const step = 10n ** BigInt(Math.max(0, decimals - places));
   const cut = round === "up" ? ((units + step - 1n) / step) * step : (units / step) * step;
+  if (cut === 0n && units > 0n) return `under 0.${"0".repeat(places - 1)}1`;
   return stockText(cut, decimals);
 }
 
