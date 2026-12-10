@@ -166,6 +166,40 @@ contract DeployCapsForkTest is FloorFork, KeeperSizeMirror {
         console.log("  size the keeper sends", send);
         console.log("  share of the deployed cap, ppm", send * 1e6 / cap);
         console.log("  simulated tries", tries);
+        uint256 coarse = _coarseKeeperSize(cap, uncut);
+        console.log("  size of the earlier coarse search (halving, then 75%, 70%, 80%), same block", coarse);
+        assertGe(send, coarse, "the bisection sends at least what the coarse search sent");
+        assertLe(tries, 1 + MAX_SIZE_TRIES + KEEPER_CUT_PERCENTS.length, "tries within the bound");
+    }
+
+    /// The keeper's search before the bisection (halving until a size passes, then 75%, 70%, 80% of it), kept here only
+    /// to show on the same fork state that the bisection never sends less. 0: it found none.
+    function _coarseKeeperSize(uint256 cap, uint256 uncut) internal returns (uint256) {
+        (bool ok,) = _tryProtect(cap);
+        if (ok) return cap;
+        uint256 minRepay = guard.MIN_REPAY();
+        uint256 largest;
+        for (uint256 size = uncut / 2; size >= minRepay; size /= 2) {
+            (bool passes,) = _tryProtect(size);
+            if (passes) {
+                largest = size;
+                break;
+            }
+        }
+        if (largest == 0) return 0;
+        uint256 n;
+        for (uint256 i; i < KEEPER_CUT_PERCENTS.length; ++i) {
+            uint256 c = largest * KEEPER_CUT_PERCENTS[i] / 100;
+            if (c < minRepay) continue;
+            ++n;
+            (bool passes,) = _tryProtect(c);
+            if (passes) return c;
+        }
+        if (n == 0) {
+            (bool passes,) = _tryProtect(largest);
+            if (passes) return largest;
+        }
+        return 0;
     }
 
     /// A sale just before takes USDC out of the pool: its price 1% under the oracle, in the next block (the 60 s TWAP
