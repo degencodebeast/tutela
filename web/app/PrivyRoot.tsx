@@ -1,6 +1,6 @@
 "use client";
 
-import { PrivyProvider, useConnectWallet, useModalStatus, useWallets, type ConnectedWallet } from "@privy-io/react-auth";
+import { PrivyProvider, useConnectWallet, useModalStatus, usePrivy, useWallets, type ConnectedWallet } from "@privy-io/react-auth";
 import { createConfig, WagmiProvider } from "@privy-io/wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -42,10 +42,12 @@ function Bridge({ store }: { store: WalletStore }) {
     },
     onError: (code) => events.error(code),
   });
+  const { logout } = usePrivy();
   useEffect(() => {
-    privyLoaded(() => connectWallet({ walletChainType: "ethereum-only" }));
+    // Disconnect ends Privy's own session too, so nothing of it stays behind.
+    privyLoaded(() => connectWallet({ walletChainType: "ethereum-only" }), logout);
     return () => privyLoaded(null);
-  }, [connectWallet]);
+  }, [connectWallet, logout]);
   useEffect(() => {
     if (!ready) return;
     let live = true;

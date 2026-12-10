@@ -413,3 +413,38 @@ describe("a second wallet from Privy", () => {
     expect(store.getSnapshot().account?.toLowerCase()).toBe(BOB);
   });
 });
+
+describe("disconnect with Privy loaded", () => {
+  function privyStore(logout: () => unknown) {
+    const store = createWalletStore({ target: new EventTarget(), injected: () => null, storage: memoryStorage(), offered: true, pick: () => {}, afterDisconnect: logout });
+    store.start();
+    store.settle();
+    return store;
+  }
+  const metamask = (w: ReturnType<typeof fakeWallet>) => ({ info: { uuid: "privy:io.metamask", name: "MetaMask", rdns: "io.metamask", icon: "" }, provider: w.provider });
+
+  it("ends Privy's session too, after the site's own disconnect", async () => {
+    const order: string[] = [];
+    const store = privyStore(() => order.push(`logout with account ${String(store.getSnapshot().account)}`));
+    await store.adopt(metamask(fakeWallet({ account: ALICE, shared: true })));
+    await store.disconnect();
+    await settle();
+    expect(order).toEqual(["logout with account null"]);
+  });
+
+  it("a logout that throws, fails or never ends does not stop the disconnect", async () => {
+    for (const logout of [
+      () => {
+        throw new Error("boom");
+      },
+      () => Promise.reject(new Error("boom")),
+      () => new Promise(() => {}),
+    ]) {
+      const store = privyStore(logout);
+      await store.adopt(metamask(fakeWallet({ account: ALICE, shared: true })));
+      await store.disconnect();
+      expect(store.getSnapshot()).toMatchObject({ account: null, connecting: false, error: null });
+      expect(store.remembers()).toBe(false);
+    }
+  });
+});

@@ -13,6 +13,7 @@ let site: WalletStore | null = null;
 let privyWanted = false;
 const wantHeard = new Set<() => void>();
 let privyOpen: (() => void) | null = null;
+let privyLogout: (() => Promise<void>) | null = null;
 let openWhenReady = false;
 
 function wantPrivy() {
@@ -31,8 +32,9 @@ export const privyNeeded = {
 };
 
 /** Privy is on the page: `open` shows its connect window. A connect asked for while it loaded opens now. */
-export function privyLoaded(open: (() => void) | null) {
+export function privyLoaded(open: (() => void) | null, logout: (() => Promise<void>) | null = null) {
   privyOpen = open;
+  privyLogout = logout;
   if (open && openWhenReady) {
     openWhenReady = false;
     open();
@@ -60,7 +62,7 @@ export function siteWallet(): WalletStore | null {
     return site;
   }
   // Privy finds the wallets; the page never reads window.ethereum itself.
-  site = createWalletStore({ target: new EventTarget(), injected: () => null, storage, offered: true, setup: DRIVER.kind === "privy", pick });
+  site = createWalletStore({ target: new EventTarget(), injected: () => null, storage, offered: true, setup: DRIVER.kind === "privy", pick, afterDisconnect: () => privyLogout?.() });
   site.start();
   if (DRIVER.kind === "privy" && site.remembers()) {
     wantPrivy();

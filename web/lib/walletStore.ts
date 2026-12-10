@@ -34,6 +34,8 @@ type Env = {
   settleMs?: number;
   /** The connect step of another library (Privy's window). Without it the header lists the wallets found here. */
   pick?: () => void;
+  /** Runs after the site's own disconnect (Privy's logout). Its failure or a hang never holds the disconnect back. */
+  afterDisconnect?: () => unknown;
   /** True when the wallets come from `offer` (Privy): the page is ready only after `settle`. */
   offered?: boolean;
   /** False when no connect step is set up. */
@@ -312,6 +314,9 @@ export function createWalletStore(env: Env) {
       keep(OFF);
       const w = snap.chosen;
       set({ account: null, chainId: null, connecting: false, error: null, ready: true });
+      void Promise.resolve()
+        .then(() => env.afterDisconnect?.())
+        .catch(() => undefined);
       try {
         await w?.provider.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] });
       } catch {
