@@ -47,9 +47,9 @@ import { UnknownResult } from "../../UnknownResult";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 import { afterSetRuleText, raiseEffectText, restToWalletText, stressReachesTrigger, stressStillReachesText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
 import { PauseWarning } from "./PauseWarning";
-import { ageOf, changeIsOver, guardTrust } from "@/lib/guardLive";
+import { ageOf, changeFromNow, changeIsOver, guardTrust } from "@/lib/guardLive";
 import { parseGuardChange, parseGuardSent, switchesGuard, type GuardFlowEnd, type GuardSent } from "@/lib/guardSent";
-import { NO_ANSWER, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT } from "@/lib/sentTx";
+import { newSendId, NO_ANSWER, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, untilStopped } from "@/lib/sentTx";
 import { useKept } from "../../useKept";
 import { useLiveGuard } from "./useLiveGuard";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
@@ -127,6 +127,9 @@ function initialDraft(view: GuardView): SetupDraft {
     consent: false,
   };
 }
+
+/** One send of a guard flow. `sent`: there was a hash. `stopped`: the user no longer waits for it. */
+type GuardSend = { id: string; wallet: Wallet; sent: boolean; stopped: boolean };
 
 /**
  * The loan page's controls: setup, rule, top-up, revoke, repay, withdraw and supply, and the guard status.
@@ -210,23 +213,25 @@ export function GuardPanel({
     router.refresh();
   }, [router, readSoon]);
 
-  /** The wallet for one send. From the hash to the result the transaction is kept, so it outlives the page. `sent` says whether there was a hash. */
-  function sending(w: Wallet, end: GuardFlowEnd): { wallet: Wallet; sent: boolean; stopped: boolean } {
-    const send = {
+  /** One send. From the hash to the result the transaction is kept, so it outlives the page. */
+  function sending(w: Wallet, end: GuardFlowEnd): GuardSend {
+    const send: GuardSend = {
+      id: newSendId(),
       sent: false,
       stopped: false,
       wallet: {
         ...w,
+        provider: untilStopped(w.provider, () => send.stopped),
         onSent: (sent: SentTx | null) => {
           send.sent = true;
-          if (sent) return keep(end, sent);
-          setUnknown((now) => (now?.end.flow === end.flow ? null : now));
+          if (sent) return keep(send, end, sent);
+          setUnknown((now) => (now?.id === send.id ? null : now));
         },
       },
     };
     stopWaiting.current = () => {
       send.stopped = true;
-      setUnknown((now) => now ?? { end, sent: NO_ANSWER, at: Date.now() });
+      setUnknown((now) => now ?? { id: send.id, end, sent: NO_ANSWER, at: Date.now() });
       changed(end.flow);
     };
     return send;
@@ -239,8 +244,8 @@ export function GuardPanel({
   }
 
   /** Keeps a sent transaction. One that turns the guard on or off is never replaced by one that does not. */
-  function keep(end: GuardFlowEnd, sent: SentTx) {
-    setUnknown((now) => (now !== null && switchesGuard(now.end.flow) && !switchesGuard(end.flow) ? now : { end, sent, at: Date.now() }));
+  function keep(send: GuardSend, end: GuardFlowEnd, sent: SentTx) {
+    setUnknown((now) => (now !== null && switchesGuard(now.end.flow) && !switchesGuard(end.flow) ? now : { id: send.id, end, sent, at: Date.now() }));
     changed(end.flow);
   }
 
@@ -248,19 +253,25 @@ export function GuardPanel({
   const close = (flow: Flow) => setStep((now) => (now.kind === "flow" && now.flow !== flow ? now : IDLE));
 
   /** `send` and `end` are given where a transaction may have been sent. */
-  function fail(flow: Flow, err: unknown, send?: { sent: boolean; stopped: boolean }, end?: GuardFlowEnd) {
+  function fail(flow: Flow, err: unknown, send?: GuardSend, end?: GuardFlowEnd) {
     const f = describeFailure(err);
     if (f.kind === "unknown") {
-      if (!end) throw new Error("a transaction was sent where none is expected");
+      if (!send || !end) throw new Error("a transaction was sent where none is expected");
       close(flow);
       setMessage(null);
-      keep(end, f.sent);
+      keep(send, end, f.sent);
       return readSoon();
     }
-    // It did not run: the guard's state did not change. That also ends a wait that the user stopped.
-    const stopped = send?.stopped ?? false;
-    if (stopped) setUnknown((now) => (now?.sent.hash === null && now.end.flow === flow ? null : now));
-    if ((send?.sent || stopped) && switchesGuard(flow)) setChange(null);
+    // It did not run: the guard's state did not change. That also ends a wait that the user stopped, but never the lock of a newer send.
+    if (send) {
+      let newer = false;
+      setUnknown((now) => {
+        newer = now !== null && now.id !== send.id;
+        return newer ? now : null;
+      });
+      if ((send.sent || send.stopped) && !newer && switchesGuard(flow)) setChange(null);
+      if (send.stopped) return;
+    }
     setStep({ kind: "flow", flow, phase: f.kind, detail: f.text });
   }
 
@@ -323,9 +334,15 @@ export function GuardPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [read, unknown]);
 
+  // The clock was set back behind the transaction: a read from before it must not count as one from after it.
+  useEffect(() => {
+    const moved = change && changeFromNow(change);
+    if (moved) setChange(moved);
+  }, [read, change, setChange]);
+
   // A read long after the transaction: the page that comes back later does not need it any more.
   useEffect(() => {
-    if (change !== null && unknown === null && changeIsOver(read, change)) setChange(null);
+    if (change !== null && unknown === null && !changeFromNow(change) && changeIsOver(read, change)) setChange(null);
   }, [read, change, unknown, setChange]);
 
   /** The user asks again about a transaction whose result is not known. */

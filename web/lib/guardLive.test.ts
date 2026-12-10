@@ -202,11 +202,11 @@ describe("what the page may claim after a transaction", () => {
     vi.setSystemTime(T0 - MINUTE); // the clock was set back
     expect(guardTrust(read(T0, true), null)).toBe("old");
   });
-  it("a transaction that is in the future by the clock now (it was set back) hides nothing", () => {
+  it("a transaction that is in the future by the clock now (it was set back) does not bring the old state back", () => {
     const later = { wantsActive: false, at: T0 + 60 * MINUTE };
-    expect(guardTrust(read(T0, true), later)).toBe("now");
-    expect(guardTrust(read(T0 + 60 * MINUTE, true), later)).toBe("old"); // a read from then is old too
-    expect(changeIsOver(read(T0, true), later)).toBe(true);
+    expect(guardTrust(read(T0, true), later)).toBe("beforeChange");
+    expect(guardTrust(read(T0, false), later)).toBe("now");
+    expect(changeIsOver(read(T0, true), later)).toBe(false);
   });
   it("what the page came with is only being checked", () => {
     expect(guardTrust(read(T0, true, "checking"), null)).toBe("checking");

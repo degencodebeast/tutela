@@ -60,6 +60,20 @@ function buttons(n: unknown): { label: string; press: () => unknown }[] {
 }
 
 describe("a borrow that could not be checked", () => {
+  it("stays locked when its hash is gone but the loan moved", async () => {
+    hooks.fake = true;
+    const request = async ({ method }: { method: string }) => (method === "eth_chainId" ? "0x2105" : null);
+    vi.stubGlobal("window", { ethereum: { request } });
+    const onUnlock = vi.fn();
+    const p = mount(UnknownResult, { sent: { hash, step: "main" }, at: 0, chainId: 8453, mode: "mainnet", what: "The borrow", twice: "borrow twice", onKnown: () => {}, readAgain: async () => "read" as const, onUnlock });
+    await buttons(p.tree()).find((b) => b.label === "Check again")!.press();
+    await p.settle();
+    expect(onUnlock).not.toHaveBeenCalled();
+    expect(buttons(p.tree()).map((b) => b.label)).toContain("Send anyway");
+    p.unmount();
+    hooks.fake = false;
+    vi.unstubAllGlobals();
+  });
   it("is unlocked only after the risk is named and accepted", async () => {
     hooks.fake = true;
     vi.stubGlobal("window", {}); // no wallet to look with

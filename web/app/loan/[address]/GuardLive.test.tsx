@@ -363,6 +363,52 @@ describe("a transaction that was sent but whose result is not known", () => {
     expect(hasNotice(p)).toBe(false);
     expect(testId(p, "guard-word")).toBe("Guard on");
   });
+  it("a turn-off that the user stopped waiting for is not sent when its signature comes late", async () => {
+    let signed: () => void = () => {};
+    sendRevoke.mockImplementation(async (w: { provider: { request: (a: object) => Promise<unknown> } }) => {
+      await new Promise<void>((r) => (signed = r));
+      await w.provider.request({ method: "eth_sendTransaction" });
+    });
+    const p = await open();
+    await turnOff(p);
+    (flowPanel(p) as unknown as { onStop: () => void }).onStop();
+    await p.settle();
+    signed();
+    await pass(p, 0);
+    expect(hasNotice(p)).toBe(false);
+    expect(() => flowPanel(p)).toThrow();
+    expect(testId(p, "guard-word")).toBe("Guard on");
+  });
+  it("the late rejection of a stopped turn-off leaves a newer lock alone", async () => {
+    let reject: (e: Error) => void = () => {};
+    sendRevoke.mockReturnValueOnce(new Promise((_, r) => (reject = r))).mockReturnValue(new Promise(() => {}));
+    const p = await open();
+    for (let i = 0; i < 2; i++) {
+      await turnOff(p);
+      (flowPanel(p) as unknown as { onStop: () => void }).onStop();
+      await p.settle();
+      if (i === 0) notice(p).onUnlock(false);
+      await p.settle();
+    }
+    reject(Object.assign(new Error("no"), { code: 4001 }));
+    await pass(p, 0);
+    expect(hasNotice(p)).toBe(true);
+    expect(testId(p, "guard-word")).toBe("Guard state not known");
+  });
+  it("a clock that goes back 20 s after a turn-off never shows the old Guard on; a minute later the chain is believed", async () => {
+    const p = await open();
+    await pass(p, 30_000);
+    await turnOff(p);
+    answer = "fail";
+    vi.setSystemTime(Date.now() - 20_000);
+    p.render();
+    expect(testId(p, "guard-word")).toBe("Guard state not known");
+    await pass(p, 1_000);
+    expect(testId(p, "guard-word")).toBe("Guard state not known");
+    answer = body();
+    await pass(p, 130_000);
+    expect(testId(p, "guard-word")).toBe("Guard on");
+  });
   it("a clock that was set back after an unknown turn-off: a read that shows the guard off is still the result", async () => {
     sendRevoke.mockRejectedValue(unknown());
     const p = await open();

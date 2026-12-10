@@ -11,8 +11,8 @@ export type GuardFlowEnd =
   /** Hundredths. `raised`: the warning's button opened the form. */
   | { flow: "changeRule"; trigger: number; target: number; raised: boolean };
 
-/** A sent transaction of the guard panel whose result is not known yet, and when it was sent. */
-export type GuardSent = { end: GuardFlowEnd; sent: SentTx; at: number };
+/** A sent transaction of the guard panel whose result is not known yet, and when it was sent. `id`: the send that kept it. */
+export type GuardSent = { id: string; end: GuardFlowEnd; sent: SentTx; at: number };
 
 /** The transactions that turn the guard on or off: the page's claim about the guard depends on them. */
 export function switchesGuard(flow: GuardFlowEnd["flow"]): boolean {
@@ -40,7 +40,7 @@ export function parseGuardSent(v: unknown): GuardSent | null {
   if (!isRecord(v) || typeof v.at !== "number") return null;
   const end = parseEnd(v.end);
   const sent = parseSentTx(v.sent);
-  return end && sent ? { end, sent, at: v.at } : null;
+  return end && sent ? { id: typeof v.id === "string" ? v.id : "", end, sent, at: v.at } : null;
 }
 
 export function parseGuardChange(v: unknown): GuardChange | null {

@@ -49,15 +49,19 @@ export type ReadAgain = "known" | "read" | "unchanged" | "failed";
 
 /**
  * The user asks again about a transaction whose result is not known (`at`: when it was sent). It unlocks the page only when a working node
- * does not know the transaction or, with no hash to ask for, when the loan did not change. A lookup that did not work proves nothing.
+ * does not know the transaction or, with no hash to ask for, when the loan did not change. Where a second run
+ * harms (`harms`: a borrow, a withdrawal) it needs both: a transaction that was sped up in the wallet runs under another hash, and the first
+ * one is then not known to any node. A lookup that did not work proves nothing.
  */
-export async function checkAgain(o: { look: () => Promise<SentResult>; readAgain: () => Promise<ReadAgain>; at: number; hasHash: boolean }): Promise<CheckedAgain> {
+export async function checkAgain(o: { look: () => Promise<SentResult>; readAgain: () => Promise<ReadAgain>; at: number; hasHash: boolean; harms: boolean }): Promise<CheckedAgain> {
   const result = await o.look();
   if (result === "success" || result === "failed") return { kind: "known", result };
   const read = await o.readAgain();
   if (read === "known") return { kind: "done" };
   if (read === "failed") return { kind: "locked", why: "This page could not read again, so it stays locked. Check again later." };
-  if (o.hasHash ? result !== "notFound" : read !== "unchanged") return { kind: "locked", why: "This page could not check whether it ran, so it stays locked." };
+  const gone = !o.hasHash || result === "notFound";
+  const unchanged = read === "unchanged" || (o.hasHash && !o.harms);
+  if (!gone || !unchanged) return { kind: "locked", why: "This page could not check whether it ran, so it stays locked." };
   if (ageOf(o.at) < UNLOCK_AFTER_MS) return { kind: "locked", why: "There is no result yet. Check again one minute after you sent it." };
   return { kind: "unlock" };
 }
@@ -69,6 +73,11 @@ export function didNotMove(before: bigint, now: bigint, amount: bigint): boolean
 
 /** The user stopped waiting for the wallet: there is no hash, and the transaction may still be sent. */
 export const NO_ANSWER: SentTx = { hash: null, reason: "it gave no answer", step: "main" };
+
+/** Names one send, so that a send which ends late never ends the lock of a newer one. */
+export function newSendId(): string {
+  return Math.random().toString(36).slice(2);
+}
 
 /** A wallet that refuses to send once the user stopped waiting, so nothing goes out behind their back. */
 export function untilStopped(provider: Eip1193, stopped: () => boolean): Eip1193 {

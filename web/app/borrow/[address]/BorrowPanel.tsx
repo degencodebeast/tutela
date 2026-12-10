@@ -7,27 +7,27 @@ import { confirmBeforeSend, gateAfter, type After, type AfterRead } from "@/lib/
 import { borrowKey, readBorrowAfter, type DepositLeg, type StockReserve } from "@/lib/borrowApi";
 import type { CostRow } from "@/lib/borrowCost";
 import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
-import { describeFailure, sendBorrow, sendDeposit, SENT_FAILED_TEXT, suppliedAssets, tokenBalance, type SentTx, type Wallet } from "@/lib/flows";
+import { describeFailure, sendBorrow, sendDeposit, SENT_FAILED_TEXT, suppliedAssets, tokenBalance } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { parseAllowance } from "@/lib/ruleInput";
 import { GuardPanel } from "../../loan/[address]/GuardPanel";
 import { loadGuard } from "../../loan/[address]/useLiveGuard";
-import { didNotMove, isRecord, NO_ANSWER, parseSentTx, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, untilStopped, type ReadAgain } from "@/lib/sentTx";
+import { didNotMove, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, type ReadAgain } from "@/lib/sentTx";
 import { UnknownResult } from "../../UnknownResult";
-import { useKept } from "../../useKept";
+import { type SendNote, useSendLock } from "../../useSendLock";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 
 const USDC_DECIMALS = 6;
 const BORROW_LIMIT = "This would take your health factor under 1.4. Borrow less or add stock.";
 
-/** A sent transaction of this form whose result is not known yet, when it was sent, and what it was for. */
-type BorrowSent = { sent: SentTx; at: number; stage: "deposit" | "borrow"; amount: string; /** USDC units, as text, when it was read. */ debtBefore: string | null };
+/** What a sent transaction of this form was for. `debtBefore`: USDC units, as text, when it was read. */
+type BorrowAbout = { stage: "deposit" | "borrow"; amount: string; debtBefore: string | null };
+type BorrowSent = BorrowAbout & SendNote;
 
-function parseBorrowSent(v: unknown): BorrowSent | null {
-  if (!isRecord(v) || typeof v.at !== "number" || typeof v.amount !== "string" || (v.stage !== "deposit" && v.stage !== "borrow")) return null;
-  const sent = parseSentTx(v.sent);
-  return sent && { sent, at: v.at, stage: v.stage, amount: v.amount, debtBefore: typeof v.debtBefore === "string" && /^\d+$/.test(v.debtBefore) ? v.debtBefore : null };
+function parseBorrow(v: Record<string, unknown>): BorrowAbout | null {
+  if (typeof v.amount !== "string" || (v.stage !== "deposit" && v.stage !== "borrow")) return null;
+  return { stage: v.stage, amount: v.amount, debtBefore: typeof v.debtBefore === "string" && /^\d+$/.test(v.debtBefore) ? v.debtBefore : null };
 }
 
 /** The read for the question asked now. It keeps the question with the answer, so an older answer never passes for a newer one. */
@@ -95,12 +95,9 @@ export function BorrowPanel({
   const [walletStock, setWalletStock] = useState<bigint | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
-  // Counts the sends: a send that the user stopped waiting for no longer speaks for this form.
-  const attempt = useRef(0);
-  const waiting = useRef<() => void>(() => {});
-
   // A sent transaction whose result is not known yet. Nothing more can be sent here until it is: a second send could run twice. It outlives this page.
-  const [unknown, setUnknown] = useKept("borrow-sent", view, parseBorrowSent);
+  const lock = useSendLock("borrow-sent", view, parseBorrow);
+  const { unknown } = lock;
 
   const stock = stocks.find((s) => s.reserveId === reserveId);
   const stockDecimals = stock?.decimals ?? 8;
@@ -142,7 +139,7 @@ export function BorrowPanel({
   }
 
   function onKnown(u: BorrowSent, result: "success" | "failed") {
-    setUnknown(null);
+    lock.unlock();
     if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
     if (u.stage === "borrow") return borrowDone(u.amount);
     setMessage({ tone: "ok", text: "The transaction for the deposit went through. Press the button again to continue." });
@@ -158,13 +155,12 @@ export function BorrowPanel({
 
   /** The user does not wait for the wallet any longer. */
   function onStop() {
-    attempt.current += 1;
     setBusy(false);
-    waiting.current();
+    lock.stop();
   }
 
   function onUnlock(checked: boolean) {
-    setUnknown(null);
+    lock.unlock();
     setMessage({ tone: "ok", text: checked ? UNLOCKED_TEXT : UNLOCKED_ANYWAY_TEXT });
   }
 
@@ -175,11 +171,7 @@ export function BorrowPanel({
     let supplyDone = depositDone !== null;
     let stage: "deposit" | "borrow" = "deposit";
     let debtBefore: string | null = null;
-    const mine = ++attempt.current;
-    const stopped = () => attempt.current !== mine;
-    const keep = (sent: SentTx | null) => setUnknown(sent && { sent, at: Date.now(), stage, amount: borrowText, debtBefore });
-    waiting.current = () => setUnknown((now) => now ?? { sent: NO_ANSWER, at: Date.now(), stage, amount: borrowText, debtBefore });
-    const sender: Wallet = { ...wallet, provider: untilStopped(wallet.provider, stopped), onSent: keep };
+    const send = lock.begin(wallet, () => ({ stage, amount: borrowText, debtBefore }));
     try {
       if (depositLeg) {
         // What was supplied before this deposit started is kept across retries, so a retry finds what is already done.
@@ -202,7 +194,7 @@ export function BorrowPanel({
           }
         }
         // Each missing step only: the supply, then the collateral switch. A step already done is skipped.
-        await sendDeposit(sender, stock, depositLeg.units, attempt.before);
+        await sendDeposit(send.wallet, stock, depositLeg.units, attempt.before);
         supplyDone = true;
         setDepositDone({ reserveId, text: depositText });
       }
@@ -215,17 +207,17 @@ export function BorrowPanel({
       }
       stage = "borrow";
       // It waits for a successful receipt.
-      await sendBorrow(sender, borrowUnits);
+      await sendBorrow(send.wallet, borrowUnits);
       borrowDone(borrowText);
     } catch (err) {
       const f = describeFailure(err);
-      if (f.kind === "unknown") return keep(f.sent);
+      if (f.kind === "unknown") return send.keep(f.sent);
       const failure = f.text;
       const kept = supplyDone ? " Your deposit went through. Fix the problem and press the button again to continue." : "";
-      setUnknown((now) => (now?.sent.hash === null ? null : now));
-      if (!stopped()) setMessage({ tone: "error", text: `${failure}${kept}` });
+      send.release();
+      if (!send.stopped()) setMessage({ tone: "error", text: `${failure}${kept}` });
     } finally {
-      if (!stopped()) setBusy(false);
+      if (!send.stopped()) setBusy(false);
     }
   }
 

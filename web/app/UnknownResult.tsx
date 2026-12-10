@@ -61,7 +61,7 @@ export function UnknownResult({
     setChecking(true);
     setWhy(null);
     setRisk(false);
-    const answer = await checkAgain({ look, readAgain, at, hasHash: sent.hash !== null });
+    const answer = await checkAgain({ look, readAgain, at, hasHash: sent.hash !== null, harms: twice !== null });
     if (!here.current) return;
     setChecking(false);
     if (answer.kind === "known") now.current.onKnown(answer.result);

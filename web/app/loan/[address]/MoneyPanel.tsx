@@ -2,41 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatUnits } from "viem";
-import { describeFailure, sendRepay, sendSupply, sendWithdraw, SENT_FAILED_TEXT, usdcBalance, type SentTx, type Wallet } from "@/lib/flows";
+import { describeFailure, sendRepay, sendSupply, sendWithdraw, SENT_FAILED_TEXT, usdcBalance, type Wallet } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { afterKey, confirmBeforeSend, gateAfter, type After, type AfterKey, type AfterRead } from "@/lib/afterGate";
 import { parseAllowance } from "@/lib/ruleInput";
-import { didNotMove, isRecord, NO_ANSWER, parseSentTx, type ReadAgain, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, untilStopped } from "@/lib/sentTx";
+import { UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT } from "@/lib/sentTx";
 import { UnknownResult } from "../../UnknownResult";
-import { useKept } from "../../useKept";
+import { type MoneySent, moneyReadAgain, suppliedIn, useRepayLock, useWithdrawLock, type Withdrawn } from "../../moneyLock";
 
 export type MoneyTab = "repay" | "withdraw" | "supply";
 
 const USDC_DECIMALS = 6;
 
-/** A sent transaction of this form whose result is not known yet, when it was sent, and what to say when it went through. */
-type MoneySent = { sent: SentTx; at: number; title: string; done: string; withdrawn: Withdrawn | null };
-
-/** A withdrawal, and the stock supplied before it (units, as text): the one action here that harms when it runs twice. */
-type Withdrawn = { reserveId: number; amount: string; before: string };
-
-function parseWithdrawn(v: unknown): Withdrawn | null {
-  if (!isRecord(v) || typeof v.reserveId !== "number") return null;
-  const units = (x: unknown): x is string => typeof x === "string" && /^\d+$/.test(x);
-  return units(v.amount) && units(v.before) ? { reserveId: v.reserveId, amount: v.amount, before: v.before } : null;
-}
-
-function parseMoneySent(v: unknown): MoneySent | null {
-  if (!isRecord(v) || typeof v.at !== "number" || typeof v.title !== "string" || typeof v.done !== "string") return null;
-  const sent = parseSentTx(v.sent);
-  return sent && { sent, at: v.at, title: v.title, done: v.done, withdrawn: parseWithdrawn(v.withdrawn) };
-}
-
-/** The supply of one stock in a loan; 0 when it is not listed, null when the loan could not be read. */
-function suppliedIn(v: GuardView | null, reserveId: number): bigint | null {
-  return v && (v.holdings.find((h) => h.reserveId === reserveId)?.supplied ?? 0n);
-}
+/** A transaction on the screen, and the lock that holds it. */
+type Unknown = MoneySent & { lock: { unlock: () => void } };
 
 const TITLES: Record<MoneyTab, string> = { repay: "Repay", withdraw: "Withdraw", supply: "Supply" };
 
@@ -102,14 +82,13 @@ export function MoneyPanel({
   const [reserveId, setReserveId] = useState<number>(view.rule.active ? view.rule.stockReserveId : (stocks[0]?.reserveId ?? 0));
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
+  const stopSend = useRef<() => void>(() => {});
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
-  // Counts the sends: a send that the user stopped waiting for no longer speaks for this form.
-  const attempt = useRef(0);
-  const waiting = useRef<() => void>(() => {});
-
-  // A sent transaction whose result is not known yet. Nothing more can be sent here until it is: a second send could run twice. It outlives this page.
-  const [unknown, setUnknown] = useKept("money-sent", view, parseMoneySent);
+  // Each holds a sent transaction whose result is not known yet. An unknown withdrawal never stops a repay or a supply, which lower the risk.
+  const withdrawLock = useWithdrawLock(view);
+  const repayLock = useRepayLock(view);
+  const lock = tab === "withdraw" ? withdrawLock : repayLock;
 
   const stock = stocks.find((s) => s.reserveId === reserveId);
   const decimals = tab === "repay" ? USDC_DECIMALS : (stock?.decimals ?? 8);
@@ -124,17 +103,15 @@ export function MoneyPanel({
   const symbol = tab === "repay" ? "USDC" : (stock?.symbol ?? "");
   const underLimit = tab === "withdraw" && shown !== null && shown !== "error" && !shown.allowed;
 
-  const ready = walletReady && wallet !== null && units !== null && !busy && unknown === null && gate.ok;
+  const unknowns: Unknown[] = [withdrawLock, repayLock].flatMap((l) => (l.unknown ? [{ ...l.unknown, lock: l }] : []));
+  const ready = walletReady && wallet !== null && units !== null && !busy && lock.unknown === null && gate.ok;
 
   async function submit() {
     if (!wallet || units === null) return;
     const doneText = `${TITLES[tab]} done: ${amount} ${symbol}.`;
-    const mine = ++attempt.current;
-    const stopped = () => attempt.current !== mine;
     let withdrawn: Withdrawn | null = null;
-    const keep = (sent: SentTx | null) => setUnknown(sent && { sent, at: Date.now(), title: TITLES[tab], done: doneText, withdrawn });
-    waiting.current = () => setUnknown((now) => now ?? { sent: NO_ANSWER, at: Date.now(), title: TITLES[tab], done: doneText, withdrawn });
-    const sender: Wallet = { ...wallet, provider: untilStopped(wallet.provider, stopped), onSent: keep };
+    const send = lock.begin(wallet, () => ({ title: TITLES[tab], done: doneText, withdrawn }));
+    stopSend.current = lock.stop;
     setBusy(true);
     setMessage(null);
     try {
@@ -149,13 +126,13 @@ export function MoneyPanel({
       if (tab === "repay") {
         const balance = await usdcBalance(wallet);
         if (balance < units) throw new Error(`Your wallet holds ${formatUnits(balance, USDC_DECIMALS)} USDC, less than this repay`);
-        await sendRepay(sender, units);
+        await sendRepay(send.wallet, units);
       } else if (tab === "withdraw") {
         const before = suppliedIn(await readNow(), reserveId);
         if (before !== null) withdrawn = { reserveId, amount: units.toString(), before: before.toString() };
-        await sendWithdraw(sender, reserveId, units);
+        await sendWithdraw(send.wallet, reserveId, units);
       } else if (stock) {
-        await sendSupply(sender, stock, units);
+        await sendSupply(send.wallet, stock, units);
       }
       setMessage({ tone: "ok", text: doneText });
       setAmount("");
@@ -163,19 +140,19 @@ export function MoneyPanel({
     } catch (err) {
       const f = describeFailure(err);
       if (f.kind === "unknown") {
-        keep(f.sent);
+        send.keep(f.sent);
         onChanged();
       } else {
-        setUnknown((now) => (now?.sent.hash === null ? null : now));
-        if (!stopped()) setMessage({ tone: "error", text: f.text });
+        send.release();
+        if (!send.stopped()) setMessage({ tone: "error", text: f.text });
       }
     } finally {
-      if (!stopped()) setBusy(false);
+      if (!send.stopped()) setBusy(false);
     }
   }
 
-  function onKnown(u: MoneySent, result: "success" | "failed") {
-    setUnknown(null);
+  function onKnown(u: Unknown, result: "success" | "failed") {
+    u.lock.unlock();
     if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
     if (u.sent.step === "approval") return setMessage({ tone: "ok", text: `The approval went through. Press ${u.title} to go on.` });
     setMessage({ tone: "ok", text: u.done });
@@ -184,23 +161,13 @@ export function MoneyPanel({
 
   /** The user does not wait for the wallet any longer. */
   function onStop() {
-    attempt.current += 1;
     setBusy(false);
-    waiting.current();
+    stopSend.current();
   }
 
-  function onUnlock(checked: boolean) {
-    setUnknown(null);
+  function onUnlock(u: Unknown, checked: boolean) {
+    u.lock.unlock();
     setMessage({ tone: "ok", text: checked ? UNLOCKED_TEXT : UNLOCKED_ANYWAY_TEXT });
-  }
-
-  async function readAgain(u: MoneySent): Promise<ReadAgain> {
-    const now = await readNow();
-    if (now === null) return "failed";
-    const w = u.withdrawn;
-    const supplied = w && suppliedIn(now, w.reserveId);
-    // A withdrawal takes the supply down, so both sides are turned round.
-    return w && supplied !== null && didNotMove(-BigInt(w.before), -supplied, BigInt(w.amount)) ? "unchanged" : "read";
   }
 
   return (
@@ -288,19 +255,22 @@ export function MoneyPanel({
               </p>
             ) : null}
           </div>
-          {unknown && !busy ? (
-            <UnknownResult
-              sent={unknown.sent}
-              at={unknown.at}
-              chainId={view.chainId}
-              twice={unknown.title === TITLES.withdraw && unknown.sent.step === "main" ? "withdraw twice" : null}
-              mode={view.mode}
-              what={unknown.sent.step === "approval" ? `The approval for the ${unknown.title.toLowerCase()}` : `The ${unknown.title.toLowerCase()}`}
-              onKnown={(result) => onKnown(unknown, result)}
-              readAgain={() => readAgain(unknown)}
-              onUnlock={onUnlock}
-            />
-          ) : null}
+          {!busy
+            ? unknowns.map((u) => (
+                <UnknownResult
+                  key={u.id}
+                  sent={u.sent}
+                  at={u.at}
+                  chainId={view.chainId}
+                  twice={u.title === TITLES.withdraw && u.sent.step === "main" ? "withdraw twice" : null}
+                  mode={view.mode}
+                  what={u.sent.step === "approval" ? `The approval for the ${u.title.toLowerCase()}` : `The ${u.title.toLowerCase()}`}
+                  onKnown={(result) => onKnown(u, result)}
+                  readAgain={async () => moneyReadAgain(u, await readNow())}
+                  onUnlock={(checked) => onUnlock(u, checked)}
+                />
+              ))
+            : null}
           {message ? (
             <p className="t-note" role={message.tone === "error" ? "alert" : "status"} data-testid="money-message">
               {message.text}

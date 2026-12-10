@@ -182,7 +182,7 @@ describe("MoneyPanel and the health factor after read", () => {
     await w.p.settle();
     expect(w.notice().twice).toBe("withdraw twice");
     w.p.unmount();
-    sessionStorage.removeItem(`tutela:money-sent:8453:${view.address.toLowerCase()}`);
+    sessionStorage.removeItem(`tutela:withdraw-sent:8453:${view.address.toLowerCase()}`);
     expect((await send("main")).notice()).toMatchObject({ twice: null });
   });
   it("a withdrawal with no hash: the supply before and now says whether it ran", async () => {
@@ -196,6 +196,41 @@ describe("MoneyPanel and the health factor after read", () => {
     expect(await w.notice().readAgain()).toBe("read");
     now = null;
     expect(await w.notice().readAgain()).toBe("failed");
+  });
+  it("an unknown withdrawal does not lock repay and supply", async () => {
+    sendWithdraw.mockRejectedValue(unknown("main"));
+    const w = await ready("withdraw", async () => supplied(10n));
+    await w.cta().onClick();
+    await w.p.settle();
+    expect(w.cta().disabled).toBe(true);
+    const r = await ready("repay", async () => supplied(10n));
+    expect(r.notice().twice).toBe("withdraw twice");
+    expect(r.cta().disabled).toBe(false);
+    sendRepay.mockResolvedValue("0x1");
+    await r.cta().onClick();
+    await r.p.settle();
+    expect(r.notice().twice).toBe("withdraw twice"); // the repay does not take the notice away
+  });
+  it("the late rejection of a send that the user stopped waiting for leaves a newer lock alone", async () => {
+    let reject: (e: unknown) => void = () => {};
+    sendWithdraw.mockReturnValueOnce(new Promise((_, r) => (reject = r))).mockRejectedValue({ failure: { kind: "unknown", text: "", sent: { hash: null, reason: "x", step: "main" } } });
+    const w = await ready("withdraw", async () => supplied(10n));
+    const stop = async () => {
+      (find(w.p.tree(), (x) => x.children === "Stop waiting").props as { onClick: () => void }).onClick();
+      await w.p.settle();
+    };
+    void w.cta().onClick();
+    await w.p.settle();
+    await stop();
+    (w.notice() as unknown as { onUnlock: (c: boolean) => void }).onUnlock(false);
+    await w.p.settle();
+    await w.cta().onClick();
+    await w.p.settle();
+    expect(w.cta().disabled).toBe(true);
+    reject(Object.assign(new Error("no"), { code: 4001 }));
+    await w.p.settle();
+    expect(w.cta().disabled).toBe(true);
+    expect(w.notice().sent.hash).toBeNull();
   });
   it.each([["repay", null], ["withdraw", "withdraw twice"]] as const)("a hung wallet prompt (%s) has a way out, and nothing is sent after it", async (tab, twice) => {
     const requests: string[] = [];

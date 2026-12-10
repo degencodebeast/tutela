@@ -35,8 +35,8 @@ describe("a sent transaction is looked up until its result is known", () => {
 
 describe("the way out when a transaction never runs", () => {
   const MINUTE = 60_000;
-  const check = (o: { result?: SentResult; read?: "known" | "read" | "failed" | "unchanged"; age?: number; hash?: boolean }) =>
-    checkAgain({ look: async () => o.result ?? "unknown", readAgain: async () => o.read ?? "read", at: Date.now() - (o.age ?? MINUTE), hasHash: o.hash ?? true });
+  const check = (o: { result?: SentResult; read?: "known" | "read" | "failed" | "unchanged"; age?: number; hash?: boolean; harms?: boolean }) =>
+    checkAgain({ look: async () => o.result ?? "unknown", readAgain: async () => o.read ?? "read", at: Date.now() - (o.age ?? MINUTE), hasHash: o.hash ?? true, harms: o.harms ?? false });
   const NOT_CHECKED = { kind: "locked", why: "This page could not check whether it ran, so it stays locked." };
   it("a result that is found ends it", async () => {
     expect(await check({ result: "success" })).toEqual({ kind: "known", result: "success" });
@@ -44,6 +44,11 @@ describe("the way out when a transaction never runs", () => {
   });
   it("a node that says not found a minute after the send, and the page was read again: it unlocks", async () => {
     expect(await check({ result: "notFound" })).toEqual({ kind: "unlock" });
+  });
+  it("a borrow or a withdrawal also needs an unchanged loan: sped up in the wallet, it runs under another hash", async () => {
+    expect(await check({ result: "notFound", harms: true })).toEqual(NOT_CHECKED);
+    expect(await check({ result: "notFound", harms: true, read: "unchanged" })).toEqual({ kind: "unlock" });
+    expect(await check({ result: "unknown", harms: true, read: "unchanged" })).toEqual(NOT_CHECKED);
   });
   it("a lookup that did not work never unlocks, whatever the page read", async () => {
     expect(await check({ result: "unknown" })).toEqual(NOT_CHECKED);

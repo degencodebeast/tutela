@@ -29,6 +29,11 @@ export type GuardRead = { kind: "checking" | "now" | "old"; view: GuardView; sta
 /** A sent transaction that turns the guard on or off: what a read must show to prove it, and when the page learned of it. */
 export type GuardChange = { wantsActive: boolean; at: number };
 
+/** A change that is in the future, as the clock was set back: the wait for a read after it starts again now. Else null. */
+export function changeFromNow(change: GuardChange): GuardChange | null {
+  return ageOf(change.at) === Infinity ? { ...change, at: Date.now() } : null;
+}
+
 /** Whether the last read may be shown as the guard's state: now, not checked yet, too old, or from before a transaction. */
 export type GuardTrust = GuardRead["kind"] | "beforeChange";
 
@@ -45,7 +50,7 @@ function tooOld(startedAt: number): boolean {
 
 /** The read started long enough after the transaction. */
 function after(read: GuardRead, change: GuardChange): boolean {
-  return ageOf(change.at) === Infinity || read.startedAt >= change.at + SETTLED_MS;
+  return read.startedAt >= change.at + SETTLED_MS;
 }
 
 /** Asked at every render, so it looks at the clock itself: "now" ends without any event. */
@@ -56,7 +61,7 @@ export function guardTrust(read: GuardRead, change: GuardChange | null): GuardTr
 
 /** A read that came long enough after the transaction: from here the read alone decides, whatever it shows. */
 export function changeIsOver(read: GuardRead, change: GuardChange): boolean {
-  return read.kind === "now" && after(read, change);
+  return read.kind === "now" && !tooOld(read.startedAt) && after(read, change);
 }
 
 export type GuardLive = {
