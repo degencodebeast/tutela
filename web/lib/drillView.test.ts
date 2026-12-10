@@ -11,7 +11,7 @@ describe("drill replay view", () => {
   });
   it("labels the recording with the fork block and never calls it mainnet", () => {
     const v = drillView({});
-    expect(v.label).toBe("recorded on a Base mainnet fork at block 62,300,000");
+    expect(v.label).toBe("recorded on a copy of Base (not real money) at block 62,300,000");
   });
   it("gives the receipt fields of the recorded protect", () => {
     const rows = drillView({}).receipt;

@@ -10,9 +10,9 @@ Three checks that need no setup. The first runs on the Verify page (/judge). The
 
 | Check | What to open | What you should see | About how long |
 | --- | --- | --- | --- |
-| Replay the recorded test run | Open the Verify page (/judge). Under "Replay the test run", press "Replay the test run", then press "Next step" four times. | Five steps, each with a block, a health factor and an oracle price. The label says "recorded on a Base mainnet fork at block 62,300,000". Step 5 shows the receipt: the amount repaid, the fee, and the health factor before and after. | about 1 minute |
+| Replay the recorded test run | Open the Verify page (/judge). Under "Replay the test run", press "Replay the test run", then press "Next step" four times. | Five steps, each with a block, a health factor and an oracle price. The label says "recorded on a copy of Base (not real money) at block 62,300,000". Step 5 shows the receipt: the amount repaid, the fee, and the health factor before and after. | about 1 minute |
 | Verified guard source | [Guard 0x4542E059B49391e515977D17F1E1E17bEcF8E493 on Basescan](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) | The Basescan page for the guard shows its source code as verified. | about 1 minute |
-| Mainnet protect receipt (builder test) | not yet | After the first mainnet protect: a successful Basescan transaction. Its label says "builder test", and it is never counted as user traction. | about 30 seconds |
+| Mainnet protect receipt (builder test) | not yet | After the first mainnet protect: a successful Basescan transaction. Its label says "builder test". These rows are the builder's own test, not users. | about 30 seconds |
 
 ## Verify it yourself
 
@@ -59,7 +59,7 @@ Market replay numbers. Label: **market replay, Sep 1 to Nov 30, 12 weekends; wee
 | Worst reopen fall after a weekend, all 8 stocks | -2.62% (NVDA, 2026-11-09) | [backend/internal/gap/embedded_test.go](../backend/internal/gap/embedded_test.go), line 27; data in [backend/internal/gap/gap-history.json](../backend/internal/gap/gap-history.json) |
 | Worst 5-minute fall of an Aave stock feed, Sep 1 to Dec 1 | -8.09% (GOOGLc, 2026-10-28) | [FORK_FACTS.md](../FORK_FACTS.md), TWAP window replay, line 106 |
 | Highest pool fee on a replay path | 4.00% (AMZNc); 1.89% (GOOGLc) | [FORK_FACTS.md](../FORK_FACTS.md), lines 106 and 107 |
-| Pool wait after a jump at a 60 s window | 109 s (AMZNc), 52 s (GOOGLc), 4 s (AAPLc, NVDAc), 0 s (MSFTc, METAc) | [FORK_FACTS.md](../FORK_FACTS.md), lines 123 to 125; test `TwapReplay.t.sol` |
+| Pool wait after a jump at a 60 s window | 109 s in total, longest single wait 105 s (AMZNc), 52 s (GOOGLc), 4 s (AAPLc, NVDAc), 0 s (MSFTc, METAc) | [FORK_FACTS.md](../FORK_FACTS.md), lines 123 to 125; test `TwapReplay.t.sol` |
 
 Fork measurements. Label: **measured on a fork at block 62,300,000**, with a plain stand-in token at the stock address.
 
@@ -74,7 +74,7 @@ Pool caps come from one block. Pool liquidity moves.
 
 ## Mainnet transactions
 
-Every protect made by the builder or the Tutela team is labelled "builder test" and is never counted as user traction.
+Every protect run by the builder or the Tutela team is labelled "builder test". It is the builder's own test, not a user.
 
 | Transaction hash | What it shows | Builder Code suffix present |
 | --- | --- | --- |
@@ -83,4 +83,4 @@ Every protect made by the builder or the Tutela team is labelled "builder test" 
 | not yet | first protect, with its receipt (builder test) | not yet |
 | not yet | revoke | not yet |
 
-Real protect count after mainnet: not yet. It is stated even if it is 1.
+Real protect count after launch: not yet. It is stated even if it is 1.

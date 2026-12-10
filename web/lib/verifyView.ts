@@ -16,6 +16,8 @@ export type VerifyView = {
 
 /** The longest pool wait after a jump on the replay (AMZNc, 109 s): the README measured numbers, now in docs/technical-checks.md, which a test compares. */
 const LONGEST_POOL_WAIT_SECONDS = 109;
+/** The longest single wait in that run (FORK_FACTS.md, TWAP window line: "longest single wait 105 s"). */
+const LONGEST_SINGLE_WAIT_SECONDS = 105;
 
 /** What the owner can do: the three onlyOwner functions of TutelaGuard and its two step hand over. */
 const OWNER_CAN = [
@@ -61,7 +63,7 @@ export function verifyView(limits: GuardLimits): VerifyView {
       },
       {
         label: "Sudden drops",
-        text: `After a sudden drop, the guard waits for prices to settle. After a single jump this takes about ${wait}; in our replay, pools took up to ${LONGEST_POOL_WAIT_SECONDS} seconds.`,
+        text: `After a sudden drop, the guard waits for prices to settle. After a single jump this takes about ${wait}; in past price falls, pools blocked protect for up to ${LONGEST_POOL_WAIT_SECONDS} seconds in total (the longest single wait was ${LONGEST_SINGLE_WAIT_SECONDS}).`,
       },
       {
         label: "Cost of selling",

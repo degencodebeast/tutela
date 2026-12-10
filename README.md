@@ -49,14 +49,14 @@ The Official Rules (section 7) say a panel scores "the criteria included on the 
 
 ### Loan test proof
 
-A test loan by the builder on Base mainnet. Each step links its transaction once it is recorded; until then it says not yet. Every row is labelled "builder test" and is never counted as user traction. This table and the Verify page both read [docs/loan-test-proof.json](docs/loan-test-proof.json); a test keeps them equal.
+A test loan by the builder on Base. Each step links its transaction once it is recorded; until then it says not yet. Every row is labelled "builder test". These rows are the builder's own test, not users. This table and the Verify page both read [docs/loan-test-proof.json](docs/loan-test-proof.json); a test keeps them equal.
 
 | Step | What it shows | Basescan | Label |
 | --- | --- | --- | --- |
 | Buy | The builder buys a stock token with USDC on Base. | not yet | builder test |
-| Deposit and borrow | The builder supplies the stock token to Aave as collateral and borrows USDC. | not yet | builder test |
-| Guard on | The builder sets the Rule and the Allowance cap, so the Guard may act. | not yet | builder test |
-| Rescue (a Protect) | A Protect runs on that Loan, and its receipt shows the repay and the Health factor after. | not yet | builder test |
+| Deposit and borrow | The builder deposits the stock token in Aave as collateral and borrows USDC. | not yet | builder test |
+| Guard on | The builder sets the Rule and the Guard limit, so the Guard may act. | not yet | builder test |
+| Protect | A Protect runs on that Loan, and its receipt shows the repay and the Health factor after. | not yet | builder test |
 
 ### For agents
 

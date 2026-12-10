@@ -78,7 +78,7 @@ describe("docs/technical-checks.md", () => {
     expect(doc).toContain(`${spoken[1]} ${spoken[2]}`);
   });
   it("names the drill label and its block, as the page's replay does", () => {
-    expect(doc).toContain(`recorded on a Base mainnet fork at block ${drill.pinnedForkBlock.toLocaleString("en-US")}`);
+    expect(doc).toContain(`recorded on a copy of Base (not real money) at block ${drill.pinnedForkBlock.toLocaleString("en-US")}`);
     expect(doc).toContain("builder test");
   });
   it("links only to files that exist, with no private name and no placeholder", () => {

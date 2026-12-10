@@ -25,7 +25,7 @@ export function drillView(values: MainnetValues): DrillView {
   const r = drill.protect.receipt;
   const usdc = (v: string) => `${amountText(BigInt(v), 6, 2)} USDC`;
   return {
-    label: `recorded on a Base mainnet fork at block ${drill.pinnedForkBlock.toLocaleString("en-US")}`,
+    label: `recorded on a copy of Base (not real money) at block ${drill.pinnedForkBlock.toLocaleString("en-US")}`,
     steps,
     receipt: [
       { label: "Repaid", value: usdc(r.repay) },

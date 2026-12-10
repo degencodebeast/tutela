@@ -23,7 +23,10 @@ describe("LoanTestProof", () => {
     expect(out.match(/Basescan: not yet/g)?.length).toBe(4);
     expect(out.match(/builder test/g)?.length).toBeGreaterThanOrEqual(4);
     expect(out).not.toContain("basescan.org");
-    for (const step of ["Buy", "Deposit and borrow", "Guard on", "Rescue"]) expect(out).toContain(step);
+    for (const step of ["Buy", "Deposit and borrow", "Guard on", "Protect"]) expect(out).toContain(step);
+    expect(out).toContain("These rows are the builder&#x27;s own test, not users.");
+    expect(out).not.toContain("traction");
+    expect(out).not.toContain("supplies");
   });
   it("links a filled row to Basescan and drops its not yet", async () => {
     const view = loanTestProofView({ ...proofFile, rows: proofFile.rows.map((r, i) => (i === 3 ? { ...r, tx: goodTx } : r)) });

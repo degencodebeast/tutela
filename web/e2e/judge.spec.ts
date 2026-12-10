@@ -26,7 +26,7 @@ test("the Verify page is short and plain, links resolve, and the test run replay
   const allowed = [`https://basescan.org/address/${mainnet.guard}#code`, REAL_CASE.txUrl];
   expect(hrefs.filter((h) => h.includes("basescan.org") && !allowed.includes(h))).toEqual([]);
   for (const h of allowed) expect(hrefs, h).toContain(h);
-  await expect(page.getByText("Mainnet protect: not yet.")).toBeVisible();
+  await expect(page.getByText("Protect on Base: none recorded yet.")).toBeVisible();
   await expect(page.getByText("Technical checks")).toHaveCount(0);
   for (const href of hrefs.filter((h) => h.startsWith("/"))) {
     const res = await page.request.get(href);
@@ -37,7 +37,7 @@ test("the Verify page is short and plain, links resolve, and the test run replay
   // Replay the test run, one step at a time, to the receipt. The button is a real control: it opens the steps.
   await expect(page.getByText("Step 1 of 5")).toHaveCount(0);
   await page.getByRole("button", { name: "Replay the test run" }).click();
-  await expect(page.getByText("recorded on a Base mainnet fork at block 62,300,000", { exact: true })).toBeVisible();
+  await expect(page.getByText("recorded on a copy of Base (not real money) at block 62,300,000", { exact: true })).toBeVisible();
   await expect(page.getByText("Step 1 of 5")).toBeVisible();
   await expect(page.locator("#drill-steps")).toBeFocused();
   for (let i = 2; i <= 5; i++) {

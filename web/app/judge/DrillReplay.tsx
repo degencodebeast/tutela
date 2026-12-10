@@ -113,10 +113,10 @@ export function DrillReplay({
       ) : null}
       {view.mainnetReceipt ? (
         <p className="tv-small">
-          Mainnet protect (builder test): <a href={view.mainnetReceipt.href}>{view.mainnetReceipt.hash}</a>
+          Protect on Base (builder test): <a href={view.mainnetReceipt.href}>{view.mainnetReceipt.hash}</a>
         </p>
       ) : (
-        <p className="tv-small">Mainnet protect: not yet. None is recorded in this repository.</p>
+        <p className="tv-small">Protect on Base: none recorded yet.</p>
       )}
     </section>
   );

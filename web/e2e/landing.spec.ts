@@ -83,7 +83,7 @@ for (const width of [320, 1440]) {
         await start.focus();
         await page.keyboard.press("Enter");
         await expect(section.locator("#drill-steps")).toBeFocused();
-        await expect(section.getByText("recorded on a Base mainnet fork at block 62,300,000", { exact: true })).toBeVisible();
+        await expect(section.getByText("recorded on a copy of Base (not real money) at block 62,300,000", { exact: true })).toBeVisible();
         await expect(section.getByText("Step 1 of 5")).toBeVisible();
         await page.keyboard.press("Tab");
         await expect(section.getByRole("button", { name: "Next step" })).toBeFocused();

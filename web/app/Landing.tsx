@@ -194,7 +194,7 @@ function RealCase() {
         <h2 id="h-real" className="tl-h2">
           A real loan that was liquidated.
         </h2>
-        <p className="tl-lead">What happened on Base mainnet, and what a guard would have cost.</p>
+        <p className="tl-lead">What happened on Base, and what a guard would have cost.</p>
       </div>
       <div className="tl-plate tl-real">
         {SCREWS}

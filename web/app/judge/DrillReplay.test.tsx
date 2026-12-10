@@ -20,7 +20,7 @@ describe("DrillReplay", () => {
   });
   it("names the recording's block when it is open, from the drill file", async () => {
     const out = await html(<DrillReplay view={drillView({})} initiallyOpen />);
-    expect(out).toContain("recorded on a Base mainnet fork at block 62,300,000");
+    expect(out).toContain("recorded on a copy of Base (not real money) at block 62,300,000");
     expect(out).toContain("Step 1 of 5");
     expect(out).toContain("staged");
     expect(out).toContain("Next step");
@@ -28,7 +28,7 @@ describe("DrillReplay", () => {
   });
   it("says not yet for the mainnet protect, and links no transaction", async () => {
     const out = await html(<DrillReplay view={drillView({})} />);
-    expect(out).toContain("Mainnet protect: not yet. None is recorded in this repository.");
+    expect(out).toContain("Protect on Base: none recorded yet.");
     expect(out).not.toContain("basescan.org");
   });
   it("links the mainnet protect once it exists, labelled builder test", async () => {

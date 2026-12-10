@@ -64,9 +64,9 @@ describe("the Verify page data", () => {
     expect(byLabel["Weekends"]).toContain("Sunday 20:00 ET, or later after a Monday holiday");
     // Exact: the 60 second price window gives about a minute after a single jump; the pool wait measured on the replay reaches 109 s (README measured numbers).
     expect(byLabel["Sudden drops"]).toBe(
-      "After a sudden drop, the guard waits for prices to settle. After a single jump this takes about one minute; in our replay, pools took up to 109 seconds.",
+      "After a sudden drop, the guard waits for prices to settle. After a single jump this takes about one minute; in past price falls, pools blocked protect for up to 109 seconds in total (the longest single wait was 105).",
     );
-    expect(technicalDoc).toContain("109 s (AMZNc)");
+    expect(technicalDoc).toContain("109 s in total, longest single wait 105 s (AMZNc)");
     expect(byLabel["Cost of selling"]).toBe("A sale can lose up to 2.5% of the value of the stock sold if another trader jumps ahead of it.");
     expect(byLabel["Region block"]).toBe("It covers this website only. Anyone can still use the contracts directly.");
   });
