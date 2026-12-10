@@ -391,6 +391,8 @@ test("a network switch in the middle of a flow sends nothing more: setup Send an
   const REFUSAL = "Switch your wallet to Base. Nothing was sent.";
   await openLoan(page);
   await connectWallet(page);
+  // An earlier test leaves a small AAPLc holding as the last guarded stock; a guard on it cannot act, so pick the large one.
+  await page.getByRole("radio", { name: "NVDAc" }).click();
   await page.getByLabel(CONSENT).check();
   await page.getByRole("button", { name: "Turn guard on" }).click();
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
