@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { privyGate } from "./privyGate";
-import { createWalletStore, WINDOW_FAILED_TEXT, type KeptStore } from "./walletStore";
+import { createWalletStore, WINDOW_FAILED_TEXT, WINDOW_RELOAD_TEXT, type KeptStore } from "./walletStore";
 
 function memoryStorage(): KeptStore {
   const data = new Map<string, string>();
@@ -32,14 +32,14 @@ describe("Connect wallet while Privy loads", () => {
     expect(store.getSnapshot()).toMatchObject({ connecting: true, error: null });
   });
 
-  it("Privy's code fails to load: the connect step ends with a plain line, and Connect works again", () => {
+  it("Privy's code fails to load: the connect step ends at once and asks for a reload, also on every later press", () => {
     const { store, gate } = setup();
     store.requestConnect();
     gate.failedToLoad();
-    expect(store.getSnapshot()).toMatchObject({ connecting: false, error: WINDOW_FAILED_TEXT });
-    expect(WINDOW_FAILED_TEXT).toBe("The wallet window did not open. Try again.");
+    expect(store.getSnapshot()).toMatchObject({ connecting: false, error: WINDOW_RELOAD_TEXT });
+    expect(WINDOW_RELOAD_TEXT).toBe("The wallet window did not load. Reload the page and try again.");
     store.requestConnect();
-    expect(store.getSnapshot()).toMatchObject({ connecting: true, error: null });
+    expect(store.getSnapshot()).toMatchObject({ connecting: false, error: WINDOW_RELOAD_TEXT });
   });
 
   it("Privy never gets ready (wrong app id, servers down): after 15 s the same line, and Connect works again", () => {
@@ -49,9 +49,13 @@ describe("Connect wallet while Privy loads", () => {
     expect(store.getSnapshot().connecting).toBe(true);
     vi.advanceTimersByTime(1);
     expect(store.getSnapshot()).toMatchObject({ connecting: false, error: WINDOW_FAILED_TEXT });
+    expect(WINDOW_FAILED_TEXT).toBe("The wallet window did not open. Try again.");
     const open = vi.fn();
     gate.loaded(open);
     expect(open).not.toHaveBeenCalled();
+    store.requestConnect();
+    expect(store.getSnapshot()).toMatchObject({ connecting: true, error: null });
+    expect(open).toHaveBeenCalledTimes(1);
   });
 
   it("a load failure with no connect asked changes nothing", () => {

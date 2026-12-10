@@ -8,6 +8,8 @@ import type { WalletStore } from "./walletStore";
 export function privyGate(store: () => WalletStore | null, want: () => void, waitMs: number) {
   let open: (() => void) | null = null;
   let pending = false;
+  // Privy's code did not load: the page keeps a stand-in until a reload, so every press says so at once.
+  let broken = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const stop = () => {
     if (timer !== null) clearTimeout(timer);
@@ -17,11 +19,12 @@ export function privyGate(store: () => WalletStore | null, want: () => void, wai
   const fail = () => {
     if (!pending) return;
     stop();
-    store()?.windowFailed();
+    store()?.windowFailed(broken);
   };
   return {
     pick() {
       if (open) return open();
+      if (broken) return store()?.windowFailed(true);
       stop();
       pending = true;
       timer = setTimeout(fail, waitMs);
@@ -35,6 +38,9 @@ export function privyGate(store: () => WalletStore | null, want: () => void, wai
         o();
       }
     },
-    failedToLoad: fail,
+    failedToLoad() {
+      broken = true;
+      fail();
+    },
   };
 }
