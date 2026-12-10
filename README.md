@@ -82,7 +82,6 @@ Real protect count after mainnet: filled at mainnet deploy. It is stated even if
 | Where | Link |
 | --- | --- |
 | Basescan | [Guard 0x4542E059B49391e515977D17F1E1E17bEcF8E493](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) |
-| Sourcify | filled at mainnet deploy |
 
 ### For agents
 
