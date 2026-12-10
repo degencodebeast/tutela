@@ -104,6 +104,17 @@ export function MoneyPanel({
   const underLimit = tab === "withdraw" && shown !== null && shown !== "error" && !shown.allowed;
 
   const unknowns: Unknown[] = [withdrawLock, repayLock].flatMap((l) => (l.unknown ? [{ ...l.unknown, lock: l }] : []));
+  // The debt became 0 while the page was open: nothing is left to repay. The page moves to Withdraw and clears the amount, so a typed
+  // repay amount never turns into a withdraw amount. It never moves while a send is open or its result is not known.
+  const idle = !busy && unknowns.length === 0;
+  useEffect(() => {
+    if (view.debtUnits === 0n && tab === "repay" && idle) {
+      setAmount("");
+      setMessage(null);
+      onTab("withdraw");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.debtUnits, tab, idle]);
   const ready = walletReady && wallet !== null && units !== null && !busy && lock.unknown === null && gate.ok;
 
   async function submit() {

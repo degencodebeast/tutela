@@ -16,7 +16,7 @@ vi.mock("@/lib/flows", () => ({
 
 const { MoneyPanel } = await import("./MoneyPanel");
 
-const view = { address: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC", chainId: 8453, holdings: [], rule: { active: false }, debtUnits: 0n, healthFactor: null } as unknown as GuardView;
+const view = { address: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC", chainId: 8453, holdings: [], rule: { active: false }, debtUnits: 5_000_000_000n, healthFactor: null } as unknown as GuardView;
 
 describe("MoneyPanel and the health factor after read", () => {
   const fetchMock = vi.fn();
@@ -159,6 +159,38 @@ describe("MoneyPanel and the health factor after read", () => {
     expect(() => notice()).toThrow();
     expect(cta().disabled).toBe(false);
     expect(find(back.tree(), (p) => p["data-testid"] === "money-message").props.children).toContain("found no result for that transaction. You can send again.");
+  });
+
+  it("when the debt becomes 0 the page moves to Withdraw, clears the amount, and enables no send by itself", async () => {
+    const owing = { ...view, debtUnits: 10_000_000n, holdings: [{ reserveId: 0, symbol: "AAPLc", decimals: 0, supplied: 50n }] } as unknown as GuardView;
+    const onTab = vi.fn();
+    const props = { view: owing, wallet: {} as never, walletReady: true, tab: "repay" as const, onTab, onChanged: vi.fn(), readNow: async () => owing };
+    const p = mount(MoneyPanel, props);
+    (find(p.tree(), (x) => x.id === "money-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "10" } });
+    await p.settle();
+    expect(onTab).not.toHaveBeenCalled();
+    props.view = { ...owing, debtUnits: 0n } as unknown as GuardView;
+    p.render();
+    await p.settle();
+    expect(onTab).toHaveBeenCalledWith("withdraw");
+    expect((find(p.tree(), (x) => x.id === "money-amount").props as { value: string }).value).toBe("");
+  });
+  it("never moves the tab while a send is open", async () => {
+    sendRepay.mockRejectedValue(unknown("main"));
+    const owing = { ...view, debtUnits: 10_000_000n, holdings: [] } as unknown as GuardView;
+    const onTab = vi.fn();
+    const props = { view: owing, wallet: {} as never, walletReady: true, tab: "repay" as const, onTab, onChanged: vi.fn(), readNow: async () => owing };
+    const p = mount(MoneyPanel, props);
+    (find(p.tree(), (x) => x.id === "money-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
+    await p.settle();
+    vi.advanceTimersByTime(300);
+    await p.settle();
+    await (find(p.tree(), (x) => x.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
+    await p.settle();
+    props.view = { ...owing, debtUnits: 0n } as unknown as GuardView;
+    p.render();
+    await p.settle();
+    expect(onTab).not.toHaveBeenCalled();
   });
 
   /** The panel on one tab with "1" in the box, ready to send. */

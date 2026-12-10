@@ -192,16 +192,13 @@ export function GuardPanel({
   const [fromRaise, setFromRaise] = useState(false);
   // The trigger (hundredths) that the warning's button set, until the next flow starts.
   const [confirmedRaise, setConfirmedRaise] = useState<number | null>(null);
-  const [pickedTab, setMoneyTab] = useState<MoneyTab>("repay");
+  const [moneyTab, setMoneyTab] = useState<MoneyTab>(() => (firstView.debtUnits === 0n ? "withdraw" : "repay"));
   const signed = useRef<{ managers?: SignedManagers; permit?: SignedPermit }>({});
   const stopWaiting = useRef<() => void>(() => {});
   const afterOff = useRef<"restart" | null>(null);
   // The send that set the last `change`. A late end of another send never takes it back.
   const changeOwner = useRef<string | null>(null);
   const moneyRef = useRef<HTMLDivElement>(null);
-
-  // With no debt there is nothing to repay: the money panel stays on Withdraw.
-  const moneyTab: MoneyTab = view.debtUnits === 0n && pickedTab === "repay" ? "withdraw" : pickedTab;
 
   const rule = view.rule;
   const stockHolding = view.holdings.find((h) => h.reserveId === rule.stockReserveId);
