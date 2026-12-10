@@ -12,10 +12,10 @@ export default function NotFound() {
           <h1 className="t-h1">This page does not exist.</h1>
           <p className="t-lead">The link may be old or mistyped.</p>
           <div className="t-btns">
-            <Link className="t-btn1" href="/health">
+            <Link className="t-primary" href="/health">
               Go to Health
             </Link>
-            <Link className="t-btn2" href="/loan">
+            <Link className="t-second" href="/loan">
               Your loan
             </Link>
           </div>
