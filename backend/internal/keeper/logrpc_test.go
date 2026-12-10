@@ -3,13 +3,13 @@ package keeper
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
-	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/rpc"
 )
 
@@ -86,7 +86,7 @@ func TestRuleScan_aNodeThatRefusesLargeRanges_isScannedInFullWithAShrunkRange(t 
 	if len(events) != 1 || events[0].Borrower != b || events[0].Block != 95 {
 		t.Fatalf("events %+v, want the one RuleSet at block 95", events)
 	}
-	if refused > 5 || widest > limit {
+	if refused > 25 || widest > limit {
 		t.Errorf("%d refused queries (widest accepted %d): the range was not shrunk once and kept", refused, widest)
 	}
 }
@@ -183,20 +183,63 @@ func TestLogRPC_fallsBackToTheMainNode_andNoErrorHoldsTheAddress(t *testing.T) {
 	}
 }
 
-func TestRuleSetThenRevoked_inOneRead_endsWithoutTheLoan(t *testing.T) {
+// Three different answers: a range refusal shrinks; "extends beyond current head block" (-32602) lowers the end and never reads as
+// "no events"; a 429 is a back-off. None of them moves the cursor or counts as an empty list.
+func TestLogErrorKinds_rangeRefusalShrinks_pastHeadLowersTheEnd_429IsAnError(t *testing.T) {
 	chain, n := stubChain(t)
-	chain.cfg.DeployBlock = 90
-	b := addr(8)
-	n.on("eth_getLogs", func([]json.RawMessage) any {
-		return []any{ruleLog(t, chain, b, 91, 0, false), ruleLog(t, chain, b, 95, 0, true)}
+	chain.cfg.DeployBlock = 10
+	n.value("eth_blockNumber", "0x64")
+	// Past head: the node refuses any end above 97 with the -32602 text.
+	n.on("eth_getLogs", func(p []json.RawMessage) any {
+		_, to := logRange(t, p)
+		if to > 97 {
+			return rpcFail{code: -32602, msg: "block range extends beyond current head block"}
+		}
+		return []any{}
 	})
-	k := New(chain, DefaultSettings(), nil, nil, nil)
-	n.value("eth_getBalance", "0x4563918244f40000")
-	if err := k.Tick(context.Background()); err != nil {
-		t.Fatal(err)
+	_, covered, err := chain.RuleEvents(context.Background(), 11, 100)
+	if err != nil || covered != 97 {
+		t.Fatalf("covered %d err %v, want the end lowered to 97", covered, err)
 	}
-	if len(k.Watched()) != 0 {
-		t.Fatalf("watched %v: the Revoked after the RuleSet was lost", k.Watched())
+	chain.logMu.Lock()
+	span := chain.logSpan
+	chain.logMu.Unlock()
+	if span != 0 {
+		t.Errorf("a past-head answer shrank the range to %d", span)
 	}
-	_ = crypto.PubkeyToAddress
+	// Always past head: an error, the cursor stays.
+	n.on("eth_getLogs", func([]json.RawMessage) any {
+		return rpcFail{code: -32602, msg: "block range extends beyond current head block"}
+	})
+	if _, covered, err := chain.RuleEvents(context.Background(), 11, 100); err == nil || covered >= 11 {
+		t.Errorf("covered %d err %v: a past-head refusal must be an error and move nothing", covered, err)
+	}
+	// 429: an HTTP status. An error, never an empty list, and no shrink.
+	n.mu.Lock()
+	n.fail = true
+	n.mu.Unlock()
+	if _, covered, err := chain.RuleEvents(context.Background(), 11, 100); err == nil || covered >= 11 {
+		t.Errorf("covered %d err %v after a failing node", covered, err)
+	}
+	chain.logMu.Lock()
+	span = chain.logSpan
+	chain.logMu.Unlock()
+	if span != 0 {
+		t.Errorf("a failing node shrank the range to %d", span)
+	}
+	if rangeLimit(errors.New("x")) || pastHead(errors.New("x")) {
+		t.Error("a plain error was classified")
+	}
+}
+
+// A shrunk range recovers to the configured size after enough full-size queries.
+func TestLogRange_recoversAfterARefusal(t *testing.T) {
+	chain, _ := stubChain(t)
+	chain.shrink(10)
+	for range growAfter * 20 {
+		chain.grow(chain.span())
+	}
+	if chain.span() <= 1000 {
+		t.Errorf("range still %d after many good queries", chain.span())
+	}
 }

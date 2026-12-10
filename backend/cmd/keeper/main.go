@@ -26,7 +26,7 @@ import (
 
 func main() {
 	once := flag.Bool("once", false, "run one cycle, print the status of each watched loan and exit")
-	interval := flag.Duration("interval", time.Second, "how often to look for a new block")
+	interval := flag.Duration("interval", 0, "how often to look for a new block (default TUTELA_KEEPER_POLL_SECONDS, else 1 s)")
 	flag.Parse()
 
 	rpcURL, err := config.KeeperRPCURL()
@@ -126,6 +126,13 @@ func main() {
 	var beat keeper.Heartbeater
 	if env.HeartbeatURL != "" {
 		beat = keeper.NewHTTPHeartbeat(env.HeartbeatURL, 10*time.Second)
+	}
+	chain.CheckLogRange(ctx, set.ScanRange, log.Printf)
+	if *interval == 0 {
+		*interval = time.Second
+		if env.Poll > 0 {
+			*interval = env.Poll
+		}
 	}
 	k := keeper.New(chain, set, alerts, beat, log.Printf)
 	if *once {

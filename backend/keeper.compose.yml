@@ -20,6 +20,7 @@ services:
       TUTELA_KEEPER_LOW_GAS_WEI:
       TUTELA_KEEPER_WAIT_BLOCKS: # empty means the default (100 blocks, about 20 s on Base)
       TUTELA_LOG_RPC_URL: # empty means the main nodes answer log queries
+      TUTELA_KEEPER_POLL_SECONDS: # empty means 1 s
       TUTELA_LOG_RANGE: # empty means the default (10000 blocks per log query)
       KEEPER_KEY_FILE: /run/secrets/keeper_key
     secrets:

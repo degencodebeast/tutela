@@ -71,6 +71,7 @@ type RealChain struct {
 
 	logClients []*rpc.Client // optional log-only nodes (see SetLogClients)
 	logMu      sync.Mutex
+	logGood    int
 	logSpan    uint64 // the most blocks one log query asks for after a node refused a range (0: no limit of its own)
 
 	pinMu  sync.Mutex // guards pin and pinned; never held across a request
@@ -196,16 +197,78 @@ func (c *RealChain) doLogs(ctx context.Context, fn func(context.Context, *ethcli
 	return c.do(ctx, func(ctx context.Context, e *ethclient.Client, _ *rpc.Client) error { return fn(ctx, e) })
 }
 
-// rangeLimit says whether a node's answer means "that block range is too large": a JSON-RPC answer (not a transport failure)
-// that names a range, a limit or a result cap. Nodes word it differently; the text is read here because rpcerr.Safe hides it.
-func rangeLimit(err error) bool {
+// CheckLogRange asks each node that can serve logs one eth_getLogs query of rng blocks ending at its head (a log node first, then the
+// main node, then the backup) and says in one line per node, named by role and never by address, whether it cannot serve that range.
+// It changes nothing and never stops the process.
+func (c *RealChain) CheckLogRange(ctx context.Context, rng uint64, logf func(string, ...any)) {
+	type node struct {
+		role string
+		cl   *rpc.Client
+	}
+	var nodes []node
+	for _, cl := range c.logClients {
+		nodes = append(nodes, node{"log", cl})
+	}
+	for i, cl := range c.clients {
+		role := "main"
+		if i > 0 {
+			role = "backup"
+		}
+		nodes = append(nodes, node{role, cl})
+	}
+	set, revoked := c.cfg.GuardABI.Events["RuleSet"], c.cfg.GuardABI.Events["Revoked"]
+	for _, n := range nodes {
+		cctx, cancel := context.WithTimeout(ctx, c.opTimeout)
+		e := ethclient.NewClient(n.cl)
+		head, err := e.BlockNumber(cctx)
+		if err == nil {
+			from := c.cfg.DeployBlock
+			if head >= rng && head-rng+1 > from {
+				from = head - rng + 1
+			}
+			_, err = e.FilterLogs(cctx, ethereum.FilterQuery{
+				FromBlock: new(big.Int).SetUint64(from), ToBlock: new(big.Int).SetUint64(head),
+				Addresses: []common.Address{c.cfg.Guard}, Topics: [][]common.Hash{{set.ID, revoked.ID}},
+			})
+		}
+		cancel()
+		switch {
+		case err == nil:
+			logf("log range check: the %s node serves a range of %d blocks", n.role, rng)
+		case rangeLimit(err):
+			logf("log range check: the %s node cannot serve a range of %d blocks (it refuses the size); a scan shrinks the range on that node", n.role, rng)
+		default:
+			logf("log range check: the %s node did not answer the check: %v", n.role, rpcerr.Safe(err))
+		}
+	}
+}
+
+// rpcAnswer gives the lower-case text of a JSON-RPC answer from a node; ok is false for a transport failure or an HTTP error
+// status (a 429 is an HTTP status: it is a back-off, never a range refusal). The text is read here because rpcerr.Safe hides it.
+func rpcAnswer(err error) (string, bool) {
 	var answer rpc.Error
 	var httpErr rpc.HTTPError
 	if !errors.As(err, &answer) || errors.As(err, &httpErr) {
+		return "", false
+	}
+	return strings.ToLower(answer.Error()), true
+}
+
+// pastHead says whether a node answered that the range goes beyond its head ("block range extends beyond current head block").
+// It is not a range refusal: the end is lowered, the range is not shrunk.
+func pastHead(err error) bool {
+	msg, ok := rpcAnswer(err)
+	return ok && (strings.Contains(msg, "beyond") || strings.Contains(msg, "head block") || strings.Contains(msg, "after last block") || strings.Contains(msg, "not yet"))
+}
+
+// rangeLimit says whether a node's answer means "that block range is too large": a JSON-RPC answer that names the size of the
+// range or the number of results. Nodes word it differently. A bare "range" is not enough ("extends beyond" also says range).
+func rangeLimit(err error) bool {
+	msg, ok := rpcAnswer(err)
+	if !ok || pastHead(err) {
 		return false
 	}
-	msg := strings.ToLower(answer.Error())
-	for _, w := range []string{"range", "too large", "too many", "limit", "exceed", "more than", "response size", "10000", "10,000"} {
+	for _, w := range []string{"maximum block range", "max block range", "block range too", "range too", "too large", "too many", "limit", "exceed", "more than", "response size", "10000", "10,000", "-32701"} {
 		if strings.Contains(msg, w) {
 			return true
 		}
@@ -222,10 +285,30 @@ func (c *RealChain) span() uint64 {
 	return c.logSpan
 }
 
+// shrink keeps a smaller range after a refusal; good counts the full-size queries since, and growBack lets the range double again after
+// enough of them, so one refusal never fixes a small range for ever (the range recovers to the configured size).
 func (c *RealChain) shrink(n uint64) {
 	c.logMu.Lock()
 	defer c.logMu.Unlock()
-	c.logSpan = max(n, 1)
+	c.logSpan, c.logGood = max(n, 1), 0
+}
+
+const growAfter = 50
+
+func (c *RealChain) grow(full uint64) {
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	if c.logSpan == 0 || full < c.logSpan {
+		return // not a query at the limit
+	}
+	if c.logGood++; c.logGood >= growAfter {
+		c.logGood = 0
+		if c.logSpan >= 1<<20 {
+			c.logSpan = 0
+		} else {
+			c.logSpan *= 2
+		}
+	}
 }
 
 // RuleEvents reads the guard's rule logs in [from, to] from one node: the end is clamped to the head of THAT node, and a node
@@ -248,6 +331,7 @@ func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEven
 			return err
 		}
 		end := min(to, head)
+		lowered := false
 		for from <= end {
 			hi := end
 			if sp := c.span(); hi-from >= sp {
@@ -262,8 +346,15 @@ func (c *RealChain) RuleEvents(ctx context.Context, from, to uint64) ([]RuleEven
 					c.shrink((hi - from + 1) / 2)
 					continue
 				}
+				if pastHead(err) && !lowered && head > from+3 {
+					// The node says the end is beyond its head (a lag of a few blocks): lower the end once and ask again. Never an
+					// empty answer, and the cursor moves only to what is read.
+					lowered, end = true, head-3
+					continue
+				}
 				return err
 			}
+			c.grow(hi - from + 1)
 			for _, l := range logs {
 				if len(l.Topics) < 2 {
 					return errors.New("a rule log has no borrower topic")

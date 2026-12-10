@@ -452,6 +452,9 @@ func TestRestart_scansFromTheDeployBlock_andRevokeRemovesTheLoan(t *testing.T) {
 	r.f.under(a)
 	r.f.under(b)
 	r.f.events[50] = []RuleEvent{{Borrower: b, Revoked: true}}
+	lb := r.f.loans[b]
+	lb.Active = false // the main node's ruleOf says the rule is off: that, not the log, drops the loan
+	r.f.loans[b] = lb
 	r.tick(2)
 	if r.f.scans[0][0] != r.f.deploy {
 		t.Errorf("first scan from %d, want the deploy block %d", r.f.scans[0][0], r.f.deploy)

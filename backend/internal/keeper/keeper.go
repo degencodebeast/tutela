@@ -39,6 +39,9 @@ type Settings struct {
 	ScanRange uint64
 	// ScanOverlap is how many blocks each scan reads again below its cursor, so a log that a node indexes late is still found.
 	ScanOverlap uint64
+	// ScanEvery is the least wall time between two rule scans once the first is complete (a new rule is seen at most this late). The
+	// head and the loans are read every cycle; the logs are not needed that often.
+	ScanEvery time.Duration
 	// ScanBudget is the wall time one cycle may spend on the rule scan before it goes on with the loans it knows (0: no limit).
 	ScanBudget time.Duration
 	// LogAlertAfter is how long a failing rule scan lasts before the alert, once a first scan was complete.
@@ -75,7 +78,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		StuckAfter: 3, Backoff: 30, BackoffMax: 600, SettleWindow: 120, Recheck: 30,
 		CutPercents: []int64{75, 70, 80}, SearchBudget: 20 * time.Second, DownAfter: 3,
-		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: DefaultScanRange, ScanOverlap: DefaultScanOverlap, ScanBudget: DefaultScanBudget, LogAlertAfter: time.Minute, DropAfter: DefaultDropAfter,
+		LowGasWei: new(big.Int).Div(big.NewInt(1e18), big.NewInt(100)), HeartbeatEvery: time.Minute, ScanRange: DefaultScanRange, ScanOverlap: DefaultScanOverlap, ScanEvery: 5 * time.Second, ScanBudget: DefaultScanBudget, LogAlertAfter: time.Minute, DropAfter: DefaultDropAfter,
 		WaitBlocks: DefaultWaitBlocks, MaxBumps: 3, CycleTimeout: DefaultCycleTimeout,
 	}
 }
@@ -101,7 +104,8 @@ type Keeper struct {
 	now          func() time.Time
 
 	scanned      uint64 // the last block the rule scan covered
-	scanDone     bool   // the scan has reached the log node's head once since the start: only then is the set of rules complete
+	lastScan     time.Time
+	scanDone     bool // the scan has reached the log node's head once since the start: only then is the set of rules complete
 	seen         map[ruleKey]bool
 	scanFailing  bool // the last scan failed: one log line and one alert for the episode
 	scanErr      error
@@ -117,6 +121,7 @@ type Keeper struct {
 	down         bool
 	lowGas       bool
 	lastBeat     time.Time
+	lastBalance  time.Time
 	inflight     *inflight
 	out          outcome
 	rechecking   bool // a recheck of an in-flight protect counts no failure toward N
@@ -274,7 +279,8 @@ func (k *Keeper) healthy(ctx context.Context) {
 		k.down = false
 		k.alert(ctx, Alert{Kind: AlertRPCUp, Text: "The keeper reaches the RPC again."})
 	}
-	if k.set.LowGasWei != nil {
+	if k.set.LowGasWei != nil && (k.lastBalance.IsZero() || k.now().Sub(k.lastBalance) >= k.set.HeartbeatEvery) { // one read a minute, not one a cycle
+		k.lastBalance = k.now()
 		bal, err := k.chain.Balance(ctx)
 		switch {
 		case err != nil:
@@ -286,7 +292,7 @@ func (k *Keeper) healthy(ctx context.Context) {
 			k.lowGas = false
 		}
 	}
-	if k.heartbeat != nil && k.scanDone && (k.lastBeat.IsZero() || k.now().Sub(k.lastBeat) >= k.set.HeartbeatEvery) {
+	if k.heartbeat != nil && k.scanDone && !k.scanAlerted && (k.lastBeat.IsZero() || k.now().Sub(k.lastBeat) >= k.set.HeartbeatEvery) {
 		if err := k.heartbeat.Beat(ctx); err != nil {
 			k.logf("heartbeat failed: %v", err)
 		} else {
@@ -324,6 +330,10 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 	if k.scanFailing && k.now().Before(k.scanRetryAt) {
 		return k.scanErr
 	}
+	if k.scanDone && !k.scanFailing && k.set.ScanEvery > 0 && !k.lastScan.IsZero() && k.now().Sub(k.lastScan) < k.set.ScanEvery {
+		return nil // scanned a moment ago
+	}
+	k.lastScan = k.now()
 	floor := k.chain.DeployBlock() // the scan never asks for a block below the guard's deploy block
 	from := k.scanned + 1
 	if k.scanned == 0 { // nothing scanned yet: start at the deploy block, whatever happened in earlier cycles
@@ -369,9 +379,10 @@ func (k *Keeper) syncRules(ctx context.Context, head Head) error {
 				}
 				k.seen[key] = true
 			}
-			if e.Revoked {
-				delete(k.watched, e.Borrower)
-			} else {
+			// A log is a hint. A RuleSet adds a loan to read; a Revoked removes nothing here: the cycle's ruleOf read on the main
+			// node says whether the rule is on, and handle drops a loan whose rule is off. A hinted Revoked never drops a loan whose
+			// rule the main node still says is active.
+			if !e.Revoked {
 				k.watched[e.Borrower] = true
 			}
 		}
@@ -425,9 +436,9 @@ func (k *Keeper) scanFailed(ctx context.Context, err error) {
 	k.scanRetryAt = now.Add(k.scanBackoff)
 	if !k.scanAlerted && (!k.scanDone || now.Sub(k.scanSince) >= k.set.LogAlertAfter) {
 		k.scanAlerted = true
-		text := "The keeper cannot read the guard's rule logs. It protects the loans it knows and keeps trying."
+		text := "The keeper cannot read the guard's rule logs. This is not \"no rules\": new rules are not seen. It protects the loans it already knows and keeps trying."
 		if !k.scanDone {
-			text = "The keeper cannot read the guard's rule logs and has no complete rule scan: it knows no loan. It keeps trying."
+			text = "The keeper cannot read the guard's rule logs and has no complete rule scan. This is not \"no rules\": it knows no loan yet and protects none. It keeps trying."
 		}
 		k.alert(ctx, Alert{Kind: AlertLogsDown, Text: text})
 	}

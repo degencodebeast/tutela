@@ -261,6 +261,7 @@ func newRig(t *testing.T) *rig {
 	set := DefaultSettings()
 	set.HeartbeatEvery = 0
 	set.WaitBlocks = 10 // the tests count in blocks; the production default (100) is checked in TestDefaultSettings_*
+	set.ScanEvery = 0   // the tests scan on every cycle
 	set.DropAfter = 2   // two looks, 2 s of block time apart (one block of dt 2): the production default (10 s) is checked on its own
 	r.k = New(f, set, r.alerts, r.beats, func(format string, args ...any) { r.logs = append(r.logs, sprintf(format, args...)) })
 	return r

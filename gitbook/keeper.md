@@ -14,7 +14,7 @@ Source: [GLOSSARY.md](https://github.com/degencodebeast/tutela/blob/main/GLOSSAR
 - It reads the guard's rule logs in bounded ranges, never past the head of the node that answers. A failed log read does not stop it from protecting the loans it knows.
 - It raises alerts: `protect-stuck`, `rpc-down`, `logs-down` and `low-gas`. It pings an outside monitor after each healthy cycle.
 
-Settings are environment values: `TUTELA_KEEPER_RPC_URL` (required), `KEEPER_KEY_FILE` (required), `TUTELA_KEEPER_BACKUP_RPC_URL`, `TUTELA_KEEPER_HEARTBEAT_URL`, `TUTELA_KEEPER_ALERT_URL`, `TUTELA_KEEPER_LOW_GAS_WEI`, `TUTELA_KEEPER_WAIT_BLOCKS`, `TUTELA_LOG_RPC_URL` (a node for log reads only) and `TUTELA_LOG_RANGE`.
+Settings are environment values: `TUTELA_KEEPER_RPC_URL` (required), `KEEPER_KEY_FILE` (required), `TUTELA_KEEPER_BACKUP_RPC_URL`, `TUTELA_KEEPER_HEARTBEAT_URL`, `TUTELA_KEEPER_ALERT_URL`, `TUTELA_KEEPER_LOW_GAS_WEI`, `TUTELA_KEEPER_WAIT_BLOCKS`, `TUTELA_LOG_RPC_URL` (a node for log reads only), `TUTELA_LOG_RANGE` and `TUTELA_KEEPER_POLL_SECONDS` (default 1).
 
 Some RPC providers answer each request from a different backend. Then two protects can be in flight. Two rare cases follow: a restart that skips the gap cancel, and a later send at the next nonce after a dropped one. The guard checks every protect against its own limits. A second send is either refused, which costs gas only, or it is a valid extra protect inside the same limits as any protect. Details: [docs/keeper-deploy-note.md](https://github.com/degencodebeast/tutela/blob/main/docs/keeper-deploy-note.md), "Load-balanced RPC providers".
 

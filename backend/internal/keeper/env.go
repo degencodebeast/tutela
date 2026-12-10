@@ -16,7 +16,9 @@ const (
 	WaitBlocksVar   = "TUTELA_KEEPER_WAIT_BLOCKS"
 	// LogRPCVar is an optional node that answers eth_getLogs (and the head that clamps a log range) first; no send, nonce, receipt,
 	// gas, simulation or other read goes to it. LogRangeVar is the most blocks of one log query (default 10,000).
-	LogRPCVar       = "TUTELA_LOG_RPC_URL"
+	LogRPCVar = "TUTELA_LOG_RPC_URL"
+	// PollVar is how often the keeper looks for a new block, in whole seconds (default 1). Each look costs one head read.
+	PollVar         = "TUTELA_KEEPER_POLL_SECONDS"
 	LogRangeVar     = "TUTELA_LOG_RANGE"
 	MaxCostVar      = "TUTELA_KEEPER_MAX_COST_WEI"
 	CallTimeoutVar  = "TUTELA_KEEPER_CALL_TIMEOUT_SECONDS"  // per RPC request, default 20
@@ -30,6 +32,7 @@ type Env struct {
 	HeartbeatURL string
 	AlertURL     string
 	LowGasWei    *big.Int      // nil: the default level
+	Poll         time.Duration // 0: the default (1 s)
 	LogRPCURL    string        // empty: logs come from the main nodes
 	LogRange     uint64        // 0: the default (10,000 blocks)
 	WaitBlocks   uint64        // 0: the default (100 blocks, about 20 s)
@@ -64,6 +67,13 @@ func ReadEnv(get func(string) string) (Env, error) {
 			return Env{}, fmt.Errorf("%s must be a whole number of blocks above 0", LogRangeVar)
 		}
 		e.LogRange = n.Uint64()
+	}
+	if v := get(PollVar); v != "" {
+		n, ok := new(big.Int).SetString(v, 10)
+		if !ok || n.Sign() <= 0 || !n.IsInt64() || n.Int64() > 3600 {
+			return Env{}, fmt.Errorf("%s must be a whole number of seconds from 1 to 3600", PollVar)
+		}
+		e.Poll = time.Duration(n.Int64()) * time.Second
 	}
 	if v := get(MaxCostVar); v != "" {
 		n, ok := new(big.Int).SetString(v, 10)

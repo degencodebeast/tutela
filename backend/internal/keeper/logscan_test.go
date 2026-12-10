@@ -204,6 +204,9 @@ func TestOverlap_rereadIsIdempotent_revokeStays_noLinePerCycle(t *testing.T) {
 	r.f.under(a)
 	r.f.under(b)
 	r.f.events[96] = []RuleEvent{{Borrower: b, Revoked: true}} // b: RuleSet at 11 (under), then Revoked
+	lb := r.f.loans[b]
+	lb.Active = false // and the main node agrees
+	r.f.loans[b] = lb
 	r.f.events[97] = []RuleEvent{{Borrower: a}}
 	r.tick(2)
 	before := len(r.logs)
@@ -287,5 +290,35 @@ func TestDropped_aNodeThatKnowsTheHashAgain_resetsTheCount(t *testing.T) {
 	r.tick(2)
 	if len(r.f.replaced) != 0 || len(r.f.cancels) != 0 {
 		t.Fatalf("a flickering node caused a resend: replaced %d cancels %d", len(r.f.replaced), len(r.f.cancels))
+	}
+}
+
+// Logs are hints: a Revoked in the logs must not drop a loan whose rule the main node still says is active.
+func TestHintedRevoked_doesNotDropALoanWhoseRuleIsStillActive(t *testing.T) {
+	r := newRig(t)
+	b := addr(4)
+	r.f.under(b) // active on the main node
+	r.f.events[50] = []RuleEvent{{Borrower: b, Revoked: true}}
+	r.tick(2)
+	r.tick(2)
+	if got := r.k.Watched(); len(got) != 1 || got[0] != b {
+		t.Fatalf("watched %v: a hinted Revoked dropped a loan that the main node says is active", got)
+	}
+}
+
+func TestReadEnv_pollSeconds(t *testing.T) {
+	get := func(v string) func(string) string {
+		return func(k string) string { return map[string]string{KeyFileVar: "/k", PollVar: v}[k] }
+	}
+	if e, err := ReadEnv(get("3")); err != nil || e.Poll != 3*time.Second {
+		t.Fatalf("%+v %v", e, err)
+	}
+	if e, err := ReadEnv(get("")); err != nil || e.Poll != 0 {
+		t.Fatalf("an empty value is the default: %+v %v", e, err)
+	}
+	for _, bad := range []string{"0", "-1", "1.5", "x", "99999"} {
+		if _, err := ReadEnv(get(bad)); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }
