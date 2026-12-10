@@ -56,7 +56,8 @@ func TestSend_anAnswerThatIsNotAClearRefusal_isUnconfirmed_withTheSignedHashAndN
 		{-32000, "already known"}, // the pool holds this exact transaction
 		{-32000, "request timed out"},
 		{-32005, "limit exceeded"},
-		{-32000, "rejected: nonce too low"}, // not the node's own text at the start: not on the list
+		{-32000, "rejected: nonce too low"},                  // not the node's own text at the start: not on the list
+		{-32000, "max fee per gas less than block base fee"}, // an execution error, not a pool check: proves nothing
 	} {
 		t.Run(answer.msg, func(t *testing.T) {
 			chain, n := stubChain(t)
@@ -83,7 +84,6 @@ func TestSend_aClearRefusal_isNotTracked(t *testing.T) {
 		{-32000, "replacement transaction underpriced"},
 		{-32000, "transaction gas price below minimum: gas tip cap 1, minimum needed 2"},
 		{-32000, "intrinsic gas too low: gas 1, minimum needed 21000"},
-		{-32000, "max fee per gas less than block base fee"},
 		{-32000, "nonce too low: next nonce 8, tx nonce 7"}, // and no receipt for the hash
 	} {
 		t.Run(answer.msg, func(t *testing.T) {

@@ -119,7 +119,8 @@ func NewChain(ctx context.Context, clients []*rpc.Client, cfg config.Config, key
 func (c *RealChain) Address() common.Address { return c.from }
 
 // do runs fn on the active node; if it fails, on the other node. A node that answers becomes the active one.
-// Every error that reaches here is a failure to read the chain: refusals come back as results, not errors.
+// An error here is a failed read or a clear refusal of a send (see clearRefusals): both are tried on the other node. An
+// UnconfirmedSend is not: the node may hold the signed transaction.
 func (c *RealChain) do(ctx context.Context, fn func(context.Context, *ethclient.Client, *rpc.Client) error) error {
 	c.mu.Lock()
 	first := c.active
@@ -660,13 +661,12 @@ const nonceTooLow = "nonce too low"
 // core.Err* and txpool.Err*; op-geth on Base uses the same texts). Each is the start of the node's message, which may add
 // details after a colon.
 var clearRefusals = []string{
-	"insufficient funds",                       // core.ErrInsufficientFunds(ForTransfer): the balance check failed
-	"transaction underpriced",                  // txpool.ErrUnderpriced: the pool is full of better-paying transactions
-	"replacement transaction underpriced",      // txpool.ErrReplaceUnderpriced: the old transaction at the nonce stays
-	"transaction gas price below minimum",      // txpool.ErrTxGasPriceTooLow: under the node's minimum tip
-	"intrinsic gas too low",                    // core.ErrIntrinsicGas: the gas limit is under the base cost
-	"max fee per gas less than block base fee", // core.ErrFeeCapTooLow: refused by nodes that check the base fee on entry
-	nonceTooLow, // core.ErrNonceTooLow: a mined transaction used the nonce (sendPlan reads the receipt first)
+	"insufficient funds",                  // core.ErrInsufficientFunds(ForTransfer): the balance check failed
+	"transaction underpriced",             // txpool.ErrUnderpriced: the pool is full of better-paying transactions
+	"replacement transaction underpriced", // txpool.ErrReplaceUnderpriced: the old transaction at the nonce stays
+	"transaction gas price below minimum", // txpool.ErrTxGasPriceTooLow: under the node's minimum tip
+	"intrinsic gas too low",               // core.ErrIntrinsicGas: the gas limit is under the intrinsic gas (21,000 plus the call data)
+	nonceTooLow,                           // core.ErrNonceTooLow: a mined transaction used the nonce (sendPlan reads the receipt first)
 }
 
 // clearRefusal gives the entry of clearRefusals that err is, or "". Only a JSON-RPC answer counts: an HTTP failure is not an
@@ -686,8 +686,8 @@ func clearRefusal(err error) string {
 	return ""
 }
 
-// UnconfirmedSend is a send whose answer did not come back (a timeout, a reset): the node may or may not hold the signed
-// transaction. Sent carries its hash and nonce.
+// UnconfirmedSend is a send whose answer does not prove the node refused it (a timeout, a reset, an internal error, any answer
+// not in clearRefusals): the node may or may not hold the signed transaction. Sent carries its hash and nonce.
 type UnconfirmedSend struct {
 	Sent Sent
 	Err  error
