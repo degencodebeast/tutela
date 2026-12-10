@@ -4,22 +4,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { STOCK_SYMBOLS } from "@/lib/staticPages";
-import { ConnectWallet } from "../ConnectWallet";
+import { EntryWallet } from "../EntryWallet";
 import { Plate } from "../Plate";
-import { useSiteWallet } from "../useSiteWallet";
 
 /**
- * The borrow screen's front door: a plate with the costs, a connect button and a link to the health page, and no form. When the site's
- * wallet is connected it goes to /borrow/<its address>.
+ * The borrow screen's front door: a plate with the costs, the wallet part and a link to the health page, and no form. A connected wallet
+ * is named, and the page goes to /borrow/<its address> only when the user asks.
  */
 export function BorrowEntry({ feePercent, tipPercent }: { feePercent: string; tipPercent: string }) {
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
-  const { snap } = useSiteWallet();
   useEffect(() => setHydrated(true), []);
-  useEffect(() => {
-    if (snap.account) router.push(`/borrow/${snap.account}`);
-  }, [router, snap.account]);
 
   return (
     <Plate label="Borrow USDC against your stock" hydrated={hydrated}>
@@ -45,7 +40,7 @@ export function BorrowEntry({ feePercent, tipPercent }: { feePercent: string; ti
           </ul>
         </div>
         <div className="t-btns t-entry-btns">
-          <ConnectWallet className="t-primary" />
+          <EntryWallet connectClass="t-primary" goLabel="Borrow with this wallet" go={(account) => router.push(`/borrow/${account}`)} />
           <Link className="t-second" href="/health">
             Check a loan without a wallet
           </Link>

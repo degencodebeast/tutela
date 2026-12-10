@@ -5,11 +5,10 @@ import type { FoundWallet } from "@/lib/walletStore";
 import { useMenu } from "./useMenu";
 import { useSiteWallet } from "./useSiteWallet";
 
-export const NO_WALLET_TEXT = "No wallet found in this browser. Install a wallet that works with Base, then reload.";
-
 /**
- * "Connect wallet" for the site's one connection. With one wallet in the browser it opens that wallet's prompt; with several it first
- * lists them by name and icon. It shows the error of its own attempt only, so two of these on a page never say the same thing twice.
+ * "Connect wallet" for the site's one connection: Privy's window on a live build. On a test build: the one wallet's prompt, or a short
+ * list by name and icon when there are several; the header's button (`picker`) holds that list for every page. It shows the error of its
+ * own attempt only, so two of these on a page never say the same thing twice. With no connection set up it says so in place of the button.
  */
 export function ConnectWallet({ className, buttonRef, picker = false }: { className: string; buttonRef?: RefObject<HTMLButtonElement | null>; picker?: boolean }) {
   const { snap, store } = useSiteWallet();
@@ -17,32 +16,36 @@ export function ConnectWallet({ className, buttonRef, picker = false }: { classN
   const button = buttonRef ?? own;
   const m = useMenu(button);
   const [mine, setMine] = useState(false);
-  const [none, setNone] = useState(false);
-  // The site's picker (the header's button) opens its list when another page part asked for the connect step.
+  const { setOpen } = m;
+  // The header's button opens its list when any part of the page asked for the connect step.
   useEffect(() => {
     if (!picker || !snap.picking) return;
     store?.picked();
     setMine(true);
-    m.setOpen(true);
-  }, [picker, snap.picking, store, m]);
+    setOpen(true);
+  }, [picker, snap.picking, store, setOpen]);
 
   async function use(w: FoundWallet) {
-    m.setOpen(false);
+    setOpen(false);
     setMine(true);
     await store?.connect(w);
   }
 
   function onClick() {
     if (!store) return;
-    setNone(false);
-    store.refresh();
-    const list = store.getSnapshot().wallets;
-    if (list.length === 0) return setNone(true);
-    if (list.length === 1) return void use(list[0]!);
-    m.setOpen(!m.open);
+    if (m.open) return setOpen(false);
+    setMine(true);
+    store.requestConnect();
   }
 
-  const error = none ? NO_WALLET_TEXT : mine ? snap.error : null;
+  if (!snap.setup) {
+    return (
+      <span className="t-connect-off" data-testid="wallet-not-set-up">
+        Wallet connection is not set up
+      </span>
+    );
+  }
+  const several = snap.wallets.length > 1;
   return (
     <div className="t-menu-box" ref={m.box}>
       <button
@@ -50,8 +53,8 @@ export function ConnectWallet({ className, buttonRef, picker = false }: { classN
         className={className}
         ref={button}
         disabled={snap.connecting}
-        aria-haspopup={snap.wallets.length > 1 ? "menu" : undefined}
-        aria-expanded={snap.wallets.length > 1 ? m.open : undefined}
+        aria-haspopup={several ? "menu" : undefined}
+        aria-expanded={several ? m.open : undefined}
         onClick={onClick}
       >
         {snap.connecting && mine ? "Connecting" : "Connect wallet"}
@@ -66,9 +69,9 @@ export function ConnectWallet({ className, buttonRef, picker = false }: { classN
           ))}
         </div>
       ) : null}
-      {error ? (
+      {mine && snap.error ? (
         <p role="alert" className="t-menu-error">
-          {error}
+          {snap.error}
         </p>
       ) : null}
     </div>

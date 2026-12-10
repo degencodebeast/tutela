@@ -1,47 +1,50 @@
-import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { find, mount } from "../hookHarness";
 
 vi.mock("react", async (importOriginal) => (await import("../hookHarness")).reactWithRuntime(await importOriginal<object>()));
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-// A new router object on every render, as a caller that does not memoize would give: the page must not depend on its identity.
 vi.mock("next/navigation", () => ({ useRouter: () => ({ ...router }) }));
-const connectMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/flows", async (importOriginal) => ({ ...(await importOriginal<object>()), connect: connectMock }));
-const { LoanEntry } = await import("./LoanEntry");
+// The site's wallet as the entry sees it: a test sets the account.
+const site = vi.hoisted(() => ({ snap: { ready: true, account: null as string | null, chainId: 8453, connecting: false, error: null, setup: true, wallets: [], picking: false } }));
+const store = vi.hoisted(() => ({ change: vi.fn(), disconnect: vi.fn() }));
+vi.mock("../useSiteWallet", () => ({ useSiteWallet: () => ({ snap: site.snap, store }) }));
+const { EntryWallet } = await import("../EntryWallet");
 
-const ACCOUNT = "0x00000000000000000000000000000000000a0094";
-const request = vi.fn();
+const ACCOUNT = "0x00000000000000000000000000000000000A0094";
+const OTHER = "0x00000000000000000000000000000000000B0095";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  request.mockResolvedValue([ACCOUNT]);
-  (globalThis as unknown as { window: unknown }).window = { ethereum: { request } };
+  site.snap = { ...site.snap, account: ACCOUNT, chainId: 8453 };
 });
 
-describe("the Your loan page with a wallet", () => {
-  it("reads the accounts once and replaces the page once, however often it draws again", async () => {
-    const p = mount(LoanEntry, {});
+const go = vi.fn();
+const button = (p: ReturnType<typeof mount>, label: string) => find(p.tree(), (props, type) => type === "button" && props.children === label) as { props: { onClick: () => void } };
+
+describe("a front door with a wallet that is already connected", () => {
+  it("names the wallet and never goes on by itself, however often it draws", async () => {
+    const p = mount(EntryWallet, { goLabel: "Open the loan of this wallet", go, connectClass: "x" });
     await p.settle();
     p.render();
-    p.render();
     await p.settle();
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(router.replace).toHaveBeenCalledTimes(1);
-    expect(router.replace).toHaveBeenCalledWith(`/loan/${ACCOUNT}`);
+    expect(go).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("replaces the page, never pushes, when the wallet connects here", async () => {
-    request.mockResolvedValue([]);
-    connectMock.mockResolvedValue({ account: ACCOUNT });
-    const p = mount(LoanEntry, {});
-    await p.settle();
-    const button = find(p.tree(), (props, type) => type === "button" && props.type === "button") as { props: { onClick: () => Promise<void> } };
-    await button.props.onClick();
-    expect(router.replace).toHaveBeenCalledTimes(1);
-    expect(router.replace).toHaveBeenCalledWith(`/loan/${ACCOUNT}`);
-    expect(router.push).not.toHaveBeenCalled();
-    void (null as unknown as ReactElement);
+  it("goes on with the account shown when the user asks, and follows an account change first", async () => {
+    const p = mount(EntryWallet, { goLabel: "Open the loan of this wallet", go, connectClass: "x" });
+    site.snap = { ...site.snap, account: OTHER };
+    p.render();
+    button(p, "Open the loan of this wallet").props.onClick();
+    expect(go).toHaveBeenCalledWith(OTHER);
+  });
+
+  it("offers Change wallet and Disconnect", async () => {
+    const p = mount(EntryWallet, { goLabel: "Borrow with this wallet", go, connectClass: "x" });
+    button(p, "Change wallet").props.onClick();
+    button(p, "Disconnect").props.onClick();
+    expect(store.change).toHaveBeenCalledTimes(1);
+    expect(store.disconnect).toHaveBeenCalledTimes(1);
   });
 });

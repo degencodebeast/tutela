@@ -2,15 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { shortAddress } from "@/lib/shortAddress";
+import { SITE_CHAIN_ID } from "@/lib/siteChain";
 import { ConnectWallet } from "./ConnectWallet";
 import { useMenu } from "./useMenu";
 import { useSiteWallet } from "./useSiteWallet";
 
 /**
  * The wallet at the right of the header, on every page that has the header: "Connect wallet", or the short address, which opens a menu
- * with Copy address and Disconnect. A disconnect ends the connection on this site only: a transaction already sent keeps its lock and its
- * notice on the loan page, and the page keeps looking for its result. `connectedOnly`: a page with nothing to do with a wallet (the 404)
- * shows the chip of a connected wallet, and no button.
+ * with Copy address, Change wallet and Disconnect (and Switch to Base on another network, which the header names). A disconnect ends the
+ * connection on this site only: a transaction already sent keeps its lock and its notice on the loan page, and the page keeps looking for
+ * its result. `connectedOnly`: a page with nothing to do with a wallet (the 404) shows the chip of a connected wallet, and no button.
  */
 export function HeaderWallet({ connectedOnly = false }: { connectedOnly?: boolean }) {
   const { snap, store } = useSiteWallet();
@@ -45,9 +46,22 @@ export function HeaderWallet({ connectedOnly = false }: { connectedOnly?: boolea
     await store?.disconnect();
   }
 
+  function onChange() {
+    m.setOpen(false);
+    setSaid("");
+    void store?.change();
+  }
+
+  function onSwitch() {
+    m.setOpen(false);
+    chip.current?.focus();
+    void store?.switchChain(SITE_CHAIN_ID);
+  }
+
   const account = snap.account;
+  const wrong = account !== null && snap.chainId !== null && snap.chainId !== SITE_CHAIN_ID;
   return (
-    <div className="t-head-wallet" data-testid="header-wallet" data-ready={snap.ready}>
+    <div className="t-head-wallet" data-testid="header-wallet" data-ready={snap.ready} data-wrong={wrong}>
       {!snap.ready || (account === null && connectedOnly) ? null : account === null ? (
         <ConnectWallet className="t-connect" buttonRef={connect} picker />
       ) : (
@@ -58,7 +72,7 @@ export function HeaderWallet({ connectedOnly = false }: { connectedOnly?: boolea
             ref={chip}
             data-testid="wallet-chip"
             title={account}
-            aria-label={`Connected wallet ${shortAddress(account)}`}
+            aria-label={`Connected wallet ${shortAddress(account)}${wrong ? ", on the wrong network" : ""}`}
             aria-haspopup="menu"
             aria-expanded={m.open}
             onClick={() => {
@@ -70,16 +84,34 @@ export function HeaderWallet({ connectedOnly = false }: { connectedOnly?: boolea
           </button>
           {m.open ? (
             <div className="t-menu" role="menu" aria-label="Wallet" ref={m.menu} onKeyDown={m.onKeyDown}>
+              {wrong ? (
+                <button type="button" role="menuitem" tabIndex={-1} onClick={onSwitch}>
+                  Switch to Base
+                </button>
+              ) : null}
               <button type="button" role="menuitem" tabIndex={-1} onClick={() => onCopy(account)}>
                 Copy address
+              </button>
+              <button type="button" role="menuitem" tabIndex={-1} onClick={onChange}>
+                Change wallet
               </button>
               <button type="button" role="menuitem" tabIndex={-1} onClick={onDisconnect}>
                 Disconnect
               </button>
             </div>
           ) : null}
+          {snap.error && !snap.connecting ? (
+            <p role="alert" className="t-menu-error">
+              {snap.error}
+            </p>
+          ) : null}
         </div>
       )}
+      {wrong ? (
+        <span className="t-net-bad" data-testid="wrong-network-badge">
+          Wrong network
+        </span>
+      ) : null}
       <span className="t-sr" role="status" data-testid="wallet-said">
         {said}
       </span>

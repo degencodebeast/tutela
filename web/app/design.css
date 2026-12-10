@@ -88,6 +88,12 @@
 .t-chip { display: inline-flex; align-items: center; min-height: 44px; font-family: "Overpass Mono", ui-monospace, monospace; font-size: 13px; padding: 0 10px; border: 2px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); white-space: nowrap; cursor: pointer; }
 .t-connect { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); color: var(--ink); font: inherit; font-size: 14px; font-weight: 800; white-space: nowrap; cursor: pointer; }
 .t-connect:disabled { color: var(--ink2); cursor: progress; }
+.t-connect-off { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border: 2px dashed var(--ink2); border-radius: 8px; color: var(--ink2); font-size: 14px; font-weight: 700; }
+/* Wrong network (design wrongnet): the amber mark takes the place of the Base mark, beside the chip. */
+.t-head-wallet { gap: 8px; align-items: center; }
+.t-head-wallet[data-wrong="true"] + .t-base { display: none; }
+.t-net-bad { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 2px solid var(--nearInk); border-radius: 8px; background: var(--near); color: var(--nearInk); font-size: 14px; font-weight: 700; white-space: nowrap; }
+.t-net-bad::before { content: ""; width: 14px; height: 12px; background: var(--nearInk); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 /* A small menu under its button (design: the landing page menu): the wallet list, or Copy address and Disconnect. */
 .t-menu-box { position: relative; }
 .t-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: max-content; min-width: 200px; max-width: calc(100vw - 32px); background: var(--well); border: 2px solid var(--edge); border-radius: 14px; box-shadow: 0 6px 0 var(--shadow); padding: 10px; display: grid; gap: 4px; }
