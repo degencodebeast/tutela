@@ -1,3 +1,4 @@
+import type { GuardNote } from "./guardNote";
 import type { BlockReason } from "./siteBlock";
 
 /** Self-contained HTML for the region page and the Terms page: inline CSS, no scripts, no build assets. */
@@ -41,14 +42,15 @@ const RESERVE_IDS: ReadonlyArray<readonly [string, number]> = [
 /**
  * The no-site guard-off steps: one call from the borrower's wallet that sets the guard's withdraw allowance to 0, after
  * which every protect is refused (fork test: test_guardOffWithNoSite_takerApproveWithdrawZero_protectIsRefused).
- * `guard` is the mainnet guard address; null until it is deployed, and the spender then reads "Not deployed yet".
+ * `guard` says what is known about the mainnet guard address; the spender text is true for each case.
  */
-function guardOffSteps(guard: string | null): string {
-  if (guard !== null && !/^0x[0-9a-fA-F]{40}$/.test(guard)) throw new Error("the guard must be an address");
-  const spender =
-    guard === null
-      ? "<strong>Not deployed yet.</strong> The guard is not on Base mainnet yet, so there is nothing to turn off. Its address appears here when it is."
-      : `<code>${guard}</code>`;
+function guardOffSteps(guard: GuardNote): string {
+  const spender = {
+    mainnet: () => `<code>${assertAddress(guard)}</code>`,
+    none: () => "<strong>Not deployed yet.</strong> The guard is not on Base mainnet yet, so there is nothing to turn off. Its address appears here when it is.",
+    fork: () => "<strong>Test run.</strong> This is a test run on a local fork, not Base mainnet. The mainnet guard address is not shown here.",
+    unreadable: () => "<strong>The address could not be read.</strong> Reload the page later. The guard may be on Base mainnet, so do not take this as a sign that none exists.",
+  }[guard.kind]();
   const rows = RESERVE_IDS.map(([stock, id]) => `<tr><td>${stock}</td><td>${id}</td></tr>`).join("\n");
   return `<h2>Turn the guard off without this site</h2>
 <p>The block covers this site, not the chain. If you have a guard, you can turn it off with one call from the wallet that holds the loan, for example on Basescan. The guard then cannot withdraw your stock, and every protect is refused.</p>
@@ -72,8 +74,13 @@ ${rows}
 <p>The rule stays stored in the guard, but with an allowance of 0 it cannot act. Do not use <code>setUserPositionManager</code> to remove the Taker for this: other apps that use the Taker for your loan stop working too.</p>`;
 }
 
+function assertAddress(note: GuardNote): string {
+  if (note.kind !== "mainnet" || !/^0x[0-9a-fA-F]{40}$/.test(note.guard)) throw new Error("the guard must be an address");
+  return note.guard;
+}
+
 /** The "unconfirmed" texts never claim the visitor is in a closed place. */
-export function regionPageHtml(reason: BlockReason, guard: string | null = null): string {
+export function regionPageHtml(reason: BlockReason, guard: GuardNote): string {
   const lead = {
     unconfirmed:
       "<h1>We could not confirm your location</h1>\n<p>Tutela is not available in your region unless we can confirm where you are. Reload the page, or turn off a VPN or proxy, and try again.</p>",

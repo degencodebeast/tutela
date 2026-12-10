@@ -42,7 +42,7 @@ describe("readTermsInput", () => {
     expect((await readTermsInput({})).limits).toEqual({ bandCeilingBps: 250, feeBps: 10, tipMaxBps: 200 });
   });
   it("follows TUTELA_CONFIG for both values, and stops on a value outside the fixed list", async () => {
-    expect((await readTermsInput({ TUTELA_CONFIG: "config/tutela.mainnet.json" })).basescanUrl).toBe("https://basescan.org");
+    expect((await readTermsInput({ TUTELA_CONFIG: "config/tutela.mainnet.json" })).basescanUrl).toBe("https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493");
     expect((await readTermsInput({ TUTELA_CONFIG: "config/tutela.json" })).basescanUrl).toBe("https://basescan.org");
     await expect(readTermsInput({ TUTELA_CONFIG: "config/other.json" })).rejects.toThrow("TUTELA_CONFIG must be one of");
     await expect(readTermsInput({ TUTELA_CONFIG: "" })).rejects.toThrow("set but empty");

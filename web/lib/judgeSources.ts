@@ -1,5 +1,6 @@
 import judgeData from "../../docs/judge/judge.json";
 import { CONFIGS, selectConfigPath, type Mode } from "./sharedConfig";
+import { deploymentFor } from "./guardNote";
 import type { MainnetValues } from "./judgeLinks";
 
 export type JudgeSources = MainnetValues & { repoUrl?: string };
@@ -56,8 +57,7 @@ export async function readJudgeSources(env: Record<string, string | undefined> =
   const repoUrl = repoUrlFrom(judgeData);
   const withRepo = (s: JudgeSources): JudgeSources => (repoUrl === undefined ? s : { ...s, repoUrl });
   if (mode !== "mainnet") return withRepo({});
-  const name = deploymentName(isRecord(raw) ? raw.deployment : undefined);
-  const record = name === null ? undefined : await optional(() => import(`../../config/deployments/${name}.json`));
+  const record = deploymentFor(raw);
   // The file name is a variable so the build still works while the runs file is absent; the build bundles every JSON file in that folder.
   const runs = await optional(() => import(`../../docs/demo/${runsFileName()}.json`));
   return withRepo(judgeSourcesFrom({ mode, record, runs }));

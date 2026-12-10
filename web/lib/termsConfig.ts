@@ -1,5 +1,6 @@
 // The build imports this file, so a missing or renamed limits file stops `next build`, never a request.
 import limitsFile from "../../docs/guard-limits.json";
+import { deploymentFor } from "./guardNote";
 import { CONFIGS, selectConfigPath } from "./sharedConfig";
 import type { GuardLimits, TermsInput } from "./staticPages";
 
@@ -35,14 +36,8 @@ export function basescanUrlFor(config: unknown, deployment: unknown): string {
   return typeof guard === "string" && /^0x[0-9a-fA-F]{40}$/.test(guard) ? `${BASESCAN}/address/${guard}` : BASESCAN;
 }
 
-/**
- * The deployment file each config names, imported by the build. Empty until a mainnet guard is deployed: the
- * mainnet config has no deployment key yet, and no deployment file is imported for it (see the ticket that deploys it).
- */
-const DEPLOYMENTS: Partial<Record<keyof typeof CONFIGS, unknown>> = {};
-
 /** What the Terms page needs. The file choice is the page's and the server's (TUTELA_CONFIG). A value outside the list throws. Server side only. */
 export async function readTermsInput(env: Record<string, string | undefined> = process.env): Promise<TermsInput> {
   const file = selectConfigPath(env);
-  return { basescanUrl: basescanUrlFor(CONFIGS[file], DEPLOYMENTS[file]), limits: parseLimits(limitsFile) };
+  return { basescanUrl: basescanUrlFor(CONFIGS[file], deploymentFor(CONFIGS[file])), limits: parseLimits(limitsFile) };
 }

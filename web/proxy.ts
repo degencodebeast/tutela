@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { readSharedConfig } from "@/lib/sharedConfig";
+import { readGuardNote } from "@/lib/guardNote";
 import { decideSite } from "@/lib/siteBlock";
 import { htmlResponse, regionPageHtml } from "@/lib/staticPages";
 
@@ -17,6 +18,6 @@ export async function proxy(request: NextRequest): Promise<Response> {
   }
   if (decision.kind === "allow") return NextResponse.next();
   if (decision.log) console.warn(decision.log);
-  if (decision.kind === "page") return htmlResponse(regionPageHtml(decision.reason), 451);
+  if (decision.kind === "page") return htmlResponse(regionPageHtml(decision.reason, readGuardNote()), 451);
   return new Response("Tutela is not available in your region", { status: 403 });
 }
