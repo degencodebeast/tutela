@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import mainnet from "../../../config/deployments/mainnet.json";
 import { JudgeContent } from "./JudgeContent";
 import { drillView } from "@/lib/drillView";
+import { REAL_CASE, realCaseFields, realCaseSentences } from "@/lib/realCase";
 import { guardLimits } from "@/lib/termsConfig";
 import { verifyView } from "@/lib/verifyView";
 
@@ -76,7 +77,22 @@ describe("the Verify page", () => {
     const out = await page();
     expect(out).toContain("Mainnet protect: not yet. None is recorded in this repository.");
     expect(out).not.toContain("no protect has run");
-    expect(out).not.toContain("basescan.org/tx/");
+    expect([...out.matchAll(/basescan\.org\/tx\/[0-9a-fx]+/g)].map((m) => `https://${m[0]}`), "only the real liquidation transaction").toEqual([REAL_CASE.txUrl]);
+  });
+  it("shows the real liquidation after the with and without pair, from the one data module", async () => {
+    const out = await page();
+    const at = out.indexOf('aria-labelledby="v3b"');
+    expect(at).toBeGreaterThan(out.indexOf('aria-labelledby="v3"'));
+    expect(at).toBeLessThan(out.indexOf('id="drill"'));
+    const sec = out.slice(at, out.indexOf("</section>", at));
+    const t = sec.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    for (const s of realCaseSentences()) expect(t, s).toContain(s);
+    for (const [k, v] of realCaseFields()) {
+      expect(t, k).toContain(k);
+      expect(t, v).toContain(v);
+    }
+    expect([...sec.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual([REAL_CASE.txUrl]);
+    expect(sec).not.toMatch(/0x[0-9a-fA-F]{40}\b/);
   });
   it("states the owner powers and each known limit from the shared data", async () => {
     const out = await page();
@@ -85,13 +101,13 @@ describe("the Verify page", () => {
     for (const line of [...view.ownerCan, ...view.ownerCannot, ...view.limits.map((l) => l.text)]) expect(out, line).toContain(esc(line));
     expect(out).toContain("The owner can</h3>");
     expect(out).toContain("The owner can’t</h3>");
-    expect(out.match(/<dt>/g)?.length).toBe(4);
+    expect(out.match(/<dt>/g)?.length, "four known limits and six real case fields").toBe(4 + realCaseFields().length);
   });
   it("hides the technical checks block while the repository address is empty, so no dead link ships", async () => {
     const out = await page(null);
     expect(out).not.toContain("Technical checks");
     const hrefs = [...out.matchAll(/href="([^"]*)"/g)].map((m) => m[1] ?? "").filter((h) => !h.startsWith("#") && !h.startsWith("/"));
-    expect(hrefs).toEqual([`https://basescan.org/address/${mainnet.guard}#code`]);
+    expect(hrefs).toEqual([`https://basescan.org/address/${mainnet.guard}#code`, REAL_CASE.txUrl]);
   });
   it("links the technical checks once the repository address exists", async () => {
     const out = await page("https://example.test/o/r/blob/main/docs/technical-checks.md");

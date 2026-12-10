@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { controlPoints, GITHUB_URL, landingReplay, STOCKS } from "@/lib/landing";
 import { mainnetLinks } from "@/lib/judgeLinks";
 import type { JudgeSources } from "@/lib/judgeSources";
+import { REPLAY_ESTIMATE, realCaseFields, realCaseLink, realCaseSentences } from "@/lib/realCase";
 import { guardLimits } from "@/lib/termsConfig";
 import "./landing.css";
 
@@ -179,6 +180,44 @@ function ReplayWell({ value, blue, status }: { value: string; blue: boolean; sta
         )}
       </div>
     </div>
+  );
+}
+
+/** One real liquidation, shown with its replay estimate. Every figure comes from web/lib/realCase.ts. */
+function RealCase() {
+  const link = realCaseLink();
+  return (
+    <section id="real" className="tl-wrap tl-sec" aria-labelledby="h-real">
+      <div className="tl-twoHead">
+        <h2 id="h-real" className="tl-h2">
+          A real loan that was liquidated.
+        </h2>
+        <p className="tl-lead">What happened on Base mainnet, and what a guard would have cost.</p>
+      </div>
+      <div className="tl-plate tl-real">
+        {SCREWS}
+        <div className="tl-wellTop">
+          <strong>Liquidation on Base</strong>
+          <span className="tl-tag">{REPLAY_ESTIMATE}</span>
+        </div>
+        <dl className="tl-fields">
+          {realCaseFields().map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {realCaseSentences().map((s) => (
+          <p key={s} className="tl-realP">
+            {s}
+          </p>
+        ))}
+        <a className="tl-more" href={link.href}>
+          {link.label}
+        </a>
+      </div>
+    </section>
   );
 }
 
@@ -410,6 +449,7 @@ export function Landing({ formAction, mode, sources, forkLabel }: { formAction: 
     <main id="top">
       <Hero forkLabel={forkLabel} />
       <Problem />
+      <RealCase />
       <How />
       <Receipt />
       <Control />

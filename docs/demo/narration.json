@@ -11,7 +11,10 @@
     "15",
     "1.15",
     "1.4",
-    "1.00"
+    "1.00",
+    "1344.44",
+    "66.54",
+    "4.29"
   ],
   "beats": [
     {
@@ -37,7 +40,9 @@
       "startSeconds": 30,
       "recorded": [],
       "spoken": [
-        "Replay on a copy of Base. The owner turns the guard on with two signatures and one transaction."
+        "Replay on a copy of Base. The owner turns the guard on with two signatures and one transaction.",
+        "A real loan on Base mainnet was liquidated on 2026-11-20. It lost 66.54 USD more in stock than the 1344.44 USDC of debt repaid.",
+        "Replay estimate, not a promise: a guard would have cost about 4.29 USD."
       ],
       "numbers": []
     },

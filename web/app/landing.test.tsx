@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { renderToReadableStream } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { landingReplay } from "@/lib/landing";
+import { REAL_CASE, realCaseFields, realCaseSentences } from "@/lib/realCase";
 import StartPage from "./page";
 
 async function render(node: ReactNode): Promise<string> {
@@ -63,6 +64,37 @@ describe("start page content", () => {
   });
 });
 
+describe("the real case section", () => {
+  const section = async () => {
+    const html = await page();
+    const at = html.indexOf('aria-labelledby="h-real"');
+    return html.slice(at, html.indexOf("</section>", at));
+  };
+  it("sits between the price fall pair and How it works, under its own heading", async () => {
+    const html = await page();
+    const at = ["h-problem", "h-real", "h-how"].map((id) => html.indexOf(`id="${id}"`));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(html).toMatch(/<h2[^>]*id="h-real"[^>]*>A real loan that was liquidated\.<\/h2>/);
+  });
+  it("shows each fact from the one data module, with the replay estimate label", async () => {
+    const sec = await section();
+    const t = text(sec);
+    for (const s of realCaseSentences()) expect(t, s).toContain(s);
+    for (const [k, v] of realCaseFields()) {
+      expect(t, k).toContain(k);
+      expect(t, v).toContain(v);
+    }
+    expect(sec).toContain(">replay estimate<");
+  });
+  it("links the transaction and nothing else, and names no account", async () => {
+    const sec = await section();
+    expect([...sec.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual([REAL_CASE.txUrl]);
+    expect(sec).not.toMatch(/0x[0-9a-fA-F]{40}\b/);
+    expect(sec).not.toMatch(/<img/);
+  });
+});
+
 describe("start page links", () => {
   it("has no dead link and no GitHub link while the address is empty", async () => {
     const html = await page();
@@ -83,7 +115,7 @@ describe("start page links", () => {
   });
   it("fork mode: no contract link and no Live on Base chip", async () => {
     const html = await page("config/tutela.json");
-    expect(html).not.toContain("basescan.org");
+    expect(html).not.toMatch(/basescan\.org\/address\//);
     expect(html).not.toContain("Live on Base");
     expect(html).toContain("Replay on a copy of Base");
   });

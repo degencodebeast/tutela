@@ -1,6 +1,7 @@
 import type { DrillView } from "@/lib/drillView";
 import type { Outcome } from "@/lib/guardCompare";
 import type { VerifyView } from "@/lib/verifyView";
+import { REPLAY_ESTIMATE, realCaseFields, realCaseLink, realCaseSentences } from "@/lib/realCase";
 import { DrillReplay } from "./DrillReplay";
 import "./verify.css";
 
@@ -79,6 +80,28 @@ export function JudgeContent({ view, drill, technicalHref, startAtReceipt = fals
           <b>1.00</b>
           <span>Health factor is how far a loan is from liquidation. Below 1.00, it can be liquidated.</span>
         </p>
+      </section>
+      <section className="tv-sec" aria-labelledby="v3b">
+        <h2 id="v3b" className="tv-h2">
+          A real liquidation
+        </h2>
+        <dl className="tv-rows">
+          {realCaseFields().map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {realCaseSentences().map((s) => (
+          <p key={s} className="tv-p">
+            {s}
+          </p>
+        ))}
+        <p className="tv-small">The figures marked {REPLAY_ESTIMATE} come from a replay of past liquidations. The debt, the stock and the time are in the transaction.</p>
+        <a className="tv-link" href={realCaseLink().href}>
+          {realCaseLink().label}
+        </a>
       </section>
       <DrillReplay view={drill} startAtReceipt={startAtReceipt} />
       <section className="tv-sec" aria-labelledby="v5">
