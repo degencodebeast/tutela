@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { ForkLabel } from "../../ForkLabel";
-import { SiteHeader } from "../../SiteHeader";
+import { PageFrame } from "../../PageFrame";
 import { ReadingChain } from "../../ReadingChain";
 import { NotDeployed } from "../../loan/NotDeployed";
 import { BorrowPanel } from "./BorrowPanel";
@@ -47,12 +47,11 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
 }
 
 export default async function BorrowPage({ params }: { params: Promise<{ address: string }> }) {
-  if (!(await readSharedConfig()).guardDeployed) return <NotDeployed />;
+  if (!(await readSharedConfig()).guardDeployed) return <NotDeployed current="borrow" />;
   const { address } = await params;
   if (!isAddress(address)) notFound();
   return (
-    <div className="tutela">
-      <SiteHeader current={null} />
+    <PageFrame current="borrow" loanAddress={address}>
       <main className="t-main">
         <h1 style={{ overflowWrap: "anywhere", fontSize: 20, margin: "0 0 4px" }}>
           Borrow <span className="mono">{address}</span>
@@ -61,6 +60,6 @@ export default async function BorrowPage({ params }: { params: Promise<{ address
           <Body address={address} />
         </Suspense>
       </main>
-    </div>
+    </PageFrame>
   );
 }

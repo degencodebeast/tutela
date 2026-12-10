@@ -65,13 +65,19 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tutela .light-only { display: none; } :root:not([data-theme="light"]) .tutela .dark-only { display: block; } }
 :root[data-theme="dark"] .tutela .light-only { display: none; }
 :root[data-theme="dark"] .tutela .dark-only { display: block; }
-.t-theme { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); color: var(--ink); cursor: pointer; }
+.t-theme { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); color: var(--ink); cursor: pointer; }
 .t-theme svg { display: block; }
-/* The nav takes the whole second row except the room for the theme button at its right end (button 34 px plus the 24 px gap). */
-.t-nav { display: flex; gap: 4px; flex: 1 1 calc(100% - 58px); min-width: 0; }
+/* The wallet chip, the Base mark and the theme button sit together at the right of the top row; the nav takes the second row. */
+.t-head-right { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+.t-nav { display: flex; gap: 4px; flex: 1 1 100%; min-width: 0; }
 .t-nav a { display: grid; align-items: center; height: 44px; padding: 0 12px; border-bottom: 4px solid transparent; color: var(--ink2); font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .t-nav a[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
 .t-nav a:focus { outline-offset: -3px; }
+/* Below 720 px the 44 px theme button makes the top row taller than the design; trim the header so the loan pages keep their first-screen fit. */
+@media (max-width: 719.98px) { .t-header { padding-top: 8px; row-gap: 0; } }
+.t-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 64px; padding: 18px var(--pad); border-top: 2px solid var(--edge); font-size: 13px; color: var(--ink2); }
+.t-footer-base { display: flex; align-items: center; gap: 8px; }
+.t-footer img { display: block; }
 
 .t-main { max-width: 1328px; margin: 0 auto; padding: var(--top, 20px) var(--pad) 48px; }
 .t-find { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 720px; }
@@ -200,6 +206,7 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
   /* The bar covers the end of the page and the controls under it: keep room for it there, and scroll focused fields clear of it. */
   .t-main:has(.t-pin) { --pinH: 112px; padding-bottom: calc(var(--pinH) + 16px); }
   html:has(.t-pin) { scroll-padding-bottom: calc(112px + 16px); }
+  .tutela:has(.t-pin) .t-footer { padding-bottom: calc(18px + 112px); }
 }
 .t-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .t-steps { margin-top: var(--secTop, 28px); max-width: 720px; gap: var(--stepGap, 18px); }
@@ -225,7 +232,6 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 /* The wallet chip in the page header (design: short address, mono, beside the Base label). the page fills the slot with a portal. */
 .t-chip-slot { display: contents; }
 .t-chip { font-family: "Overpass Mono", ui-monospace, monospace; font-size: 13px; padding: 7px 10px; border: 2px solid var(--edge); border-radius: 8px; background: var(--panel); white-space: nowrap; }
-.t-header .t-chip-slot > .t-chip { margin-left: auto; }
 .t-addr-short { display: none; }
 @media (max-width: 719.98px) { .t-addr-long { display: none; } .t-addr-short { display: inline; } }
 .t-wallet { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }

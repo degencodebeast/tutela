@@ -1,0 +1,50 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { PageFrame } from "./PageFrame";
+
+describe("PageFrame", () => {
+  const html = renderToStaticMarkup(
+    <PageFrame current="health">
+      <main>body</main>
+    </PageFrame>,
+  );
+  it("puts the header, the page and the footer in that order inside one themed wrapper", () => {
+    expect(html.indexOf('<div class="tutela"><header')).toBeGreaterThanOrEqual(0);
+    expect(html.indexOf("<header")).toBeLessThan(html.indexOf("<main>body</main>"));
+    expect(html.indexOf("<main>body</main>")).toBeLessThan(html.indexOf("<footer"));
+  });
+  it("has a footer that says the page is built on Base and names Tutela", () => {
+    const footer = html.slice(html.indexOf("<footer"));
+    expect(footer).toContain("Built on Base");
+    expect(footer).toContain("Tutela");
+    expect(footer).toContain("base-square-blue.png");
+    expect(footer).toContain("base-square-white.png");
+  });
+  it("adds a page class to the wrapper", () => {
+    expect(renderToStaticMarkup(<PageFrame current={null} className="t-loan" />)).toContain('class="tutela t-loan"');
+  });
+});
+
+describe("every built page uses the frame", () => {
+  const plain = new Set(["region", "terms", "api"]);
+  // The address-form target only redirects; the pages it redirects to carry the frame.
+  const redirectOnly = (f: string) => f === path.join(import.meta.dirname, "loan", "page.tsx");
+  const pages = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      if (e.isDirectory()) return plain.has(e.name) ? [] : pages(path.join(dir, e.name));
+      return e.name === "page.tsx" || e.name === "loading.tsx" || e.name === "NotDeployed.tsx" ? [path.join(dir, e.name)] : [];
+    });
+  const files = pages(import.meta.dirname).filter((f) => !redirectOnly(f));
+  it("finds the pages", () => {
+    expect(files.length).toBeGreaterThanOrEqual(10);
+  });
+  for (const file of files) {
+    it(`${path.relative(import.meta.dirname, file)} renders PageFrame and builds no header of its own`, () => {
+      const src = readFileSync(file, "utf8");
+      expect(src).toMatch(/<PageFrame/);
+      expect(src).not.toMatch(/<SiteHeader/);
+    });
+  }
+});

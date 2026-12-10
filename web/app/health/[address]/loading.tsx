@@ -1,10 +1,9 @@
-import { SiteHeader } from "../../SiteHeader";
+import { PageFrame } from "../../PageFrame";
 
 /** Shown while the health page waits for the loan data. The shape follows the result panel. */
 export default function Loading() {
   return (
-    <div className="tutela">
-      <SiteHeader />
+    <PageFrame current="health">
       <main className="t-main">
         <section className="t-panel t-skel" role="status" aria-busy="true">
           <p className="t-sr-only">Loading health</p>
@@ -17,6 +16,6 @@ export default function Loading() {
           <span className="t-skel-bar t-skel-bar2" aria-hidden="true" style={{ width: "min(420px, 100%)", height: 54, borderRadius: 12 }} />
         </section>
       </main>
-    </div>
+    </PageFrame>
   );
 }

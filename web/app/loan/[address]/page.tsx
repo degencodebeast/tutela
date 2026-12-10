@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { ForkLabel } from "../../ForkLabel";
-import { SiteHeader } from "../../SiteHeader";
+import { PageFrame } from "../../PageFrame";
 import { ReadingChain } from "../../ReadingChain";
 import { LimitsBlock } from "../../LimitsBlock";
 import { NotDeployed } from "../NotDeployed";
@@ -78,8 +78,7 @@ export default async function LoanPage({ params }: { params: Promise<{ address: 
   const { address } = await params;
   if (!isAddress(address)) notFound();
   return (
-    <div className="tutela t-loan">
-      <SiteHeader current={null} />
+    <PageFrame current="loan" loanAddress={address} className="t-loan">
       <main className="t-main">
         <LoanHeading address={address} />
         <Suspense fallback={<ReadingChain />}>
@@ -87,6 +86,6 @@ export default async function LoanPage({ params }: { params: Promise<{ address: 
         </Suspense>
         <LimitsBlock />
       </main>
-    </div>
+    </PageFrame>
   );
 }

@@ -28,7 +28,7 @@ test("start page: no section when the link is empty; with a link, a plain new-ta
   await expect(page.locator("iframe, script[src*='tally']")).toHaveCount(0);
   expect(tallyRequests).toEqual([]);
 
-  // The start page has no dark theme: the wrapper that carries the tokens must not paint a dark block behind the section.
+  // The wrapper that carries the tokens around the section must not paint its own block behind it, in either color scheme.
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     const wrapper = await page.locator(".t-inline").evaluate((el) => getComputedStyle(el).backgroundColor);

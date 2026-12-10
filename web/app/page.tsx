@@ -1,4 +1,5 @@
 import { ForkLabel } from "./ForkLabel";
+import { PageFrame } from "./PageFrame";
 import { Waitlist } from "./Waitlist";
 import { readSharedConfig } from "@/lib/sharedConfig";
 
@@ -9,7 +10,7 @@ export default async function StartPage() {
   // While no guard is deployed, Check loan goes to the health page: there is no loan page to open.
   const { guardDeployed, waitlistUrl } = await readSharedConfig();
   return (
-    <div className="tutela">
+    <PageFrame current={null}>
       <main className="t-main">
         <h1 style={{ fontSize: 20, margin: "0 0 4px" }}>Tutela</h1>
         <ForkLabel />
@@ -36,6 +37,6 @@ export default async function StartPage() {
           </div>
         )}
       </main>
-    </div>
+    </PageFrame>
   );
 }

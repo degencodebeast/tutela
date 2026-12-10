@@ -1,5 +1,5 @@
 import { ForkLabel } from "../ForkLabel";
-import { SiteHeader } from "../SiteHeader";
+import { PageFrame } from "../PageFrame";
 import { DrillReplay } from "./DrillReplay";
 import { JudgeContent } from "./JudgeContent";
 import { drillView } from "@/lib/drillView";
@@ -14,13 +14,12 @@ export const metadata = { title: "Tutela: verify it yourself" };
 export default async function JudgePage() {
   const { repoUrl, ...values } = await readJudgeSources();
   return (
-    <div className="tutela">
-      <SiteHeader current="judge" />
+    <PageFrame current="judge">
       <main className="t-main t-judge">
         <ForkLabel />
         <JudgeContent view={judgeView(values)} repoUrl={repoUrl} />
         <DrillReplay view={drillView(values)} />
       </main>
-    </div>
+    </PageFrame>
   );
 }

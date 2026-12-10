@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { SiteHeader } from "../SiteHeader";
+import { PageFrame } from "../PageFrame";
+import type { NavPage } from "../SiteHeader";
 
 /** Shown on every /loan route while no guard is deployed. Plain text and one link: no form, no wallet code. */
-export function NotDeployed() {
+export function NotDeployed({ current = "loan" }: { current?: NavPage }) {
   return (
-    <div className="tutela">
-      <SiteHeader />
+    <PageFrame current={current}>
       <main className="t-main">
         <section className="t-panel t-msg" role="status">
           <p>Not deployed yet</p>
@@ -15,6 +15,6 @@ export function NotDeployed() {
           </Link>
         </section>
       </main>
-    </div>
+    </PageFrame>
   );
 }

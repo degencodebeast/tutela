@@ -1,4 +1,4 @@
-import { SiteHeader } from "../../SiteHeader";
+import { PageFrame } from "../../PageFrame";
 import { Waitlist } from "../../Waitlist";
 import { AddressForm } from "../AddressForm";
 import { HealthResult } from "../HealthResult";
@@ -63,14 +63,13 @@ export default async function HealthPage({ params }: { params: Promise<{ address
   const decoded = decodeURIComponent(address);
   const { waitlistUrl } = await readSharedConfig();
   return (
-    <div className="tutela">
-      <SiteHeader />
+    <PageFrame current="health">
       <main className="t-main">
         <AddressForm defaultValue={decoded} />
         <Body address={decoded} />
         <LimitsBlock />
         <Waitlist url={waitlistUrl} />
       </main>
-    </div>
+    </PageFrame>
   );
 }

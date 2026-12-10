@@ -1,14 +1,69 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SiteHeader } from "./SiteHeader";
+
+const navLinks = (html: string) =>
+  [...html.matchAll(/<a ([^>]*)>([^<]*)<\/a>/g)].map((m) => ({ href: /href="([^"]*)"/.exec(m[1] ?? "")?.[1], current: (m[1] ?? "").includes('aria-current="page"'), label: m[2] }));
 
 describe("SiteHeader", () => {
   it("has a slot where a page puts the wallet chip", () => {
     expect(renderToStaticMarkup(<SiteHeader current={null} />)).toContain('id="account-chip-slot"');
   });
 
-  it("has the theme button after the nav, on the nav row, so the first header row does not grow", () => {
+  it("lists Health, Your loan, Borrow and Verify, in that order", () => {
+    expect(navLinks(renderToStaticMarkup(<SiteHeader current={null} />)).map((l) => l.label)).toEqual(["Health", "Your loan", "Borrow", "Verify"]);
+  });
+
+  it.each([
+    ["health", "Health"],
+    ["loan", "Your loan"],
+    ["borrow", "Borrow"],
+    ["judge", "Verify"],
+  ] as const)("marks only %s as the current page", (current, label) => {
+    const marked = navLinks(renderToStaticMarkup(<SiteHeader current={current} />)).filter((l) => l.current);
+    expect(marked.map((l) => l.label)).toEqual([label]);
+  });
+
+  it("marks no item when the page is none of the four", () => {
+    expect(navLinks(renderToStaticMarkup(<SiteHeader current={null} />)).filter((l) => l.current)).toEqual([]);
+  });
+
+  it("sends Your loan to the page that asks for an address when no address is known", () => {
+    const links = navLinks(renderToStaticMarkup(<SiteHeader current={null} />));
+    expect(links.find((l) => l.label === "Your loan")?.href).toBe("/loan");
+    expect(links.map((l) => l.href)).toEqual(["/health", "/loan", "/borrow", "/judge"]);
+  });
+
+  it("sends Your loan to that loan when the page knows the address", () => {
+    const addr = "0x1234567890abcdef1234567890abcdef12345678";
+    const links = navLinks(renderToStaticMarkup(<SiteHeader current="loan" loanAddress={addr} />));
+    expect(links.find((l) => l.label === "Your loan")?.href).toBe(`/loan/${addr}`);
+  });
+
+  it("puts the wallet chip slot, then the Base mark, then the theme button in one group, all before the nav", () => {
     const html = renderToStaticMarkup(<SiteHeader current={null} />);
-    expect(html.indexOf('class="t-theme"')).toBeGreaterThan(html.indexOf("</nav>"));
+    const slot = html.indexOf('id="account-chip-slot"');
+    const base = html.indexOf('class="t-base"');
+    const theme = html.indexOf('class="t-theme"');
+    expect(slot).toBeGreaterThan(0);
+    expect(base).toBeGreaterThan(slot);
+    expect(theme).toBeGreaterThan(base);
+    expect(theme).toBeLessThan(html.indexOf("<nav"));
+  });
+});
+
+describe("header rules in design.css", () => {
+  const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
+  const rule = (sel: string) => css.split("\n").find((l) => l.startsWith(sel + " {")) ?? "";
+  it("makes the theme button at least 44 px square", () => {
+    expect(rule(".t-theme")).toMatch(/width: 4[4-9]px; height: 4[4-9]px/);
+  });
+  it("trims the header below 720 px so the taller top row does not push the page down", () => {
+    expect(css).toMatch(/\(max-width: 719\.98px\) \{ \.t-header \{ padding-top: 8px; row-gap: 0; \} \}/);
+  });
+  it("gives the nav the whole second row", () => {
+    expect(rule(".t-nav")).toMatch(/flex: 1 1 100%/);
   });
 });

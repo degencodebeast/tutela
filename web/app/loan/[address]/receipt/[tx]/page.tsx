@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { ForkLabel } from "../../../../ForkLabel";
-import { SiteHeader } from "../../../../SiteHeader";
+import { PageFrame } from "../../../../PageFrame";
 import { ReadingChain } from "../../../../ReadingChain";
 import { NotDeployed } from "../../../NotDeployed";
 import { fetchLoan, isAddress } from "@/lib/loanApi";
@@ -36,13 +36,12 @@ export default async function ReceiptPage({ params }: { params: Promise<{ addres
   const { address, tx } = await params;
   if (!isAddress(address) || !isTxHash(tx)) notFound();
   return (
-    <div className="tutela">
-      <SiteHeader current={null} />
+    <PageFrame current="loan" loanAddress={address}>
       <main className="t-main">
         <Suspense fallback={<ReadingChain />}>
           <Body address={address} tx={tx} />
         </Suspense>
       </main>
-    </div>
+    </PageFrame>
   );
 }

@@ -1,6 +1,6 @@
 import { readSharedConfig } from "@/lib/sharedConfig";
 import { ForkLabel } from "../ForkLabel";
-import { SiteHeader } from "../SiteHeader";
+import { PageFrame } from "../PageFrame";
 import { NotDeployed } from "../loan/NotDeployed";
 import { BorrowEntry } from "./BorrowEntry";
 
@@ -8,15 +8,14 @@ import { BorrowEntry } from "./BorrowEntry";
 export const dynamic = "force-dynamic";
 
 export default async function BorrowEntryPage() {
-  if (!(await readSharedConfig()).guardDeployed) return <NotDeployed />;
+  if (!(await readSharedConfig()).guardDeployed) return <NotDeployed current="borrow" />;
   return (
-    <div className="tutela">
-      <SiteHeader current={null} />
+    <PageFrame current="borrow">
       <main className="t-main">
         <h1 style={{ fontSize: 20, margin: "0 0 4px" }}>Borrow</h1>
         <ForkLabel />
         <BorrowEntry />
       </main>
-    </div>
+    </PageFrame>
   );
 }
