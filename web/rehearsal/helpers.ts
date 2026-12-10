@@ -64,7 +64,7 @@ export async function openLoan(page: Page, account: string) {
 }
 
 export async function connectWallet(page: Page, account: string) {
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
   await expect(page.getByTestId("wallet-chip")).toContainText(account.slice(0, 6));
 }
 

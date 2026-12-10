@@ -1,0 +1,289 @@
+import { expect, type Page } from "@playwright/test";
+import { test } from "./capture";
+import { connectInHeader, installWallet, setWallet, wallet, walletAt } from "./wallet";
+
+// The site's one wallet in the header: connect, the wallet list when several wallets announce themselves (EIP-6963), the chip menu
+// (keyboard, focus, screen reader), and a disconnect that holds over a reload. The stub wallets answer on their own (chain 0x2105,
+// Base): nothing here reads the fork.
+const ALICE = "0x00000000000000000000000000000000000A11CE";
+const BOB = "0x0000000000000000000000000000000000000B0B";
+const BASE = "0x2105";
+/** The chip's short address, whatever the case of its letters (the page shows the checksum form). */
+const short = (a: string) => new RegExp(`^${a.slice(0, 6)}\\.\\.\\.${a.slice(-4)}$`, "i");
+
+const banner = (page: Page) => page.getByRole("banner");
+const connectButton = (page: Page) => banner(page).getByRole("button", { name: "Connect wallet" });
+const ready = (page: Page) => expect(page.locator('[data-testid="header-wallet"][data-ready="true"]')).toBeAttached({ timeout: 30_000 });
+
+test("one wallet: Connect wallet connects at once, and the chip opens Copy address and Disconnect by keyboard", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await installWallet(page, ALICE, { chain: BASE });
+  await page.goto("/health");
+  await ready(page);
+  await connectButton(page).click();
+  const chip = page.getByTestId("wallet-chip");
+  await expect(chip).toHaveText(short(ALICE));
+  await expect(chip).toHaveAttribute("aria-label", new RegExp(`^Connected wallet ${short(ALICE).source.slice(1)}`, "i"));
+  await expect(chip).toHaveAttribute("aria-haspopup", "menu");
+
+  // Keyboard: Enter opens the menu on its first item, the arrows move, Escape closes it and gives focus back to the chip.
+  await chip.focus();
+  await page.keyboard.press("Enter");
+  await expect(chip).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("menuitem", { name: "Copy address" })).toBeFocused();
+  await expect(page.getByRole("menuitem")).toHaveText(["Copy address", "Change wallet", "Disconnect"]);
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "Change wallet" })).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("menuitem", { name: "Disconnect" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "Copy address" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(chip).toBeFocused();
+
+  // Copy address: the full address, said to a screen reader.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("wallet-said")).toHaveText("Address copied.");
+  expect((await page.evaluate(() => navigator.clipboard.readText())).toLowerCase()).toBe(ALICE.toLowerCase());
+  await expect(chip).toBeFocused();
+
+  // A click outside closes the menu.
+  await chip.click();
+  await page.locator("main").click({ position: { x: 5, y: 5 } });
+  await expect(page.getByRole("menu")).toHaveCount(0);
+});
+
+test("disconnect holds after a reload: the page never reads the account until the user connects again", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await page.goto("/health");
+  await ready(page);
+  await connectInHeader(page, ALICE);
+
+  // A reload while connected: the wallet still shares the account, so the chip comes back with no prompt.
+  await page.reload();
+  await ready(page);
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
+  expect((await wallet(page)).asked).not.toContain("eth_requestAccounts");
+
+  await page.getByTestId("wallet-chip").click();
+  await page.getByRole("menuitem", { name: "Disconnect" }).click();
+  await expect(connectButton(page)).toBeFocused();
+  await expect(page.getByTestId("wallet-said")).toHaveText("Wallet disconnected.");
+  expect((await wallet(page)).asked).toContain("wallet_revokePermissions");
+
+  // A wallet with no revoke still shares the account: the stored disconnect alone keeps the page from asking for it.
+  await page.evaluate(() => localStorage.setItem("__wallet:shared", "1"));
+  await page.reload();
+  await ready(page);
+  await expect(connectButton(page)).toBeVisible();
+  await expect(page.getByTestId("wallet-chip")).toHaveCount(0);
+  expect((await wallet(page)).asked).not.toContain("eth_accounts");
+
+  // Only the user connects again.
+  await connectInHeader(page, ALICE);
+});
+
+test("two wallets: a short list by name and icon; the chosen one is the only one asked, and it is the one kept", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE, remember: true, announce: { name: "Blue Wallet", rdns: "test.blue" } });
+  await installWallet(page, BOB, { chain: BASE, remember: true, inject: false, key: "__wallet2", announce: { name: "Amber Wallet", rdns: "test.amber" } });
+  await page.goto("/health");
+  await ready(page);
+  // Two wallets and no choice yet: the page asks neither of them for an account.
+  expect((await wallet(page)).asked).toEqual([]);
+  expect((await walletAt(page, "__wallet2")).asked).toEqual([]);
+
+  await connectButton(page).click();
+  await expect(connectButton(page)).toHaveAttribute("aria-expanded", "true");
+  const list = page.getByTestId("wallet-list");
+  await expect(list.getByRole("menuitem")).toHaveText(["Blue Wallet", "Amber Wallet"]);
+  await expect(list.locator('img[src^="data:image/svg+xml"]')).toHaveCount(2);
+  await expect(list.getByRole("menuitem", { name: "Blue Wallet" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(connectButton(page)).toBeFocused();
+
+  await connectButton(page).click();
+  await list.getByRole("menuitem", { name: "Amber Wallet" }).click();
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(BOB));
+  expect((await wallet(page)).asked).toEqual([]);
+
+  // After a reload the kept choice comes back through its own wallet only.
+  await page.reload();
+  await ready(page);
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(BOB));
+  expect((await wallet(page)).asked).toEqual([]);
+});
+
+test("one connection for the site: a page reached from the nav has the same wallet, with no second prompt", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE });
+  await page.goto("/health");
+  await ready(page);
+  await connectInHeader(page, ALICE);
+  await banner(page).getByRole("link", { name: "Borrow" }).click();
+  // The borrow entry uses the same connection: it names the wallet, and opens its screen only when the user asks.
+  await expect(page.getByTestId("borrow-wallet")).toContainText(short(ALICE).source.slice(1, -1).replace(/\\/g, ""), { ignoreCase: true });
+  await expect(page).toHaveURL(/\/borrow$/);
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
+  await page.getByRole("button", { name: "Borrow with this wallet" }).click();
+  await expect(page).toHaveURL(new RegExp(`/borrow/${ALICE}$`, "i"), { timeout: 30_000 });
+  expect((await wallet(page)).asked.filter((m) => m === "eth_requestAccounts")).toHaveLength(1);
+});
+
+test("no wallet in the browser: the header says so in plain words", async ({ page }) => {
+  await page.goto("/health");
+  await ready(page);
+  await connectButton(page).click();
+  await expect(banner(page).getByRole("alert")).toHaveText("No wallet found in this browser. Install a wallet that works with Base, then reload.");
+});
+
+test("the 404 shows a connected wallet's chip, and no Connect wallet button", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await page.goto("/no-such-page");
+  await ready(page);
+  await expect(connectButton(page)).toHaveCount(0);
+  await page.goto("/health");
+  await ready(page);
+  await connectInHeader(page, ALICE);
+  await page.goto("/no-such-page");
+  await ready(page);
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
+});
+
+const CAROL = "0x000000000000000000000000000000000000CA20";
+const DAVE = "0x000000000000000000000000000000000000DA7E";
+
+test("four wallets announce, and two extensions fight over window.ethereum: the page lists all four and uses the one chosen", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await installWallet(page, ALICE, { chain: BASE, inject: false, key: "__w1", announce: { name: "HashPack", rdns: "app.hashpack" } });
+  await installWallet(page, BOB, { chain: BASE, inject: false, key: "__w2", announce: { name: "HOT Wallet", rdns: "org.hot-labs" } });
+  await installWallet(page, CAROL, { chain: BASE, inject: "lock", key: "__wallet", announce: { name: "MetaMask", rdns: "io.metamask" } });
+  await installWallet(page, DAVE, { chain: BASE, inject: "fight", key: "__w4", announce: { name: "Phantom", rdns: "app.phantom" } });
+  await page.goto("/health");
+  await ready(page);
+  await connectButton(page).click();
+  await expect(page.getByTestId("wallet-list").getByRole("menuitem")).toHaveText(["HashPack", "HOT Wallet", "MetaMask", "Phantom"]);
+  await page.getByTestId("wallet-list").getByRole("menuitem", { name: "Phantom" }).click();
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(DAVE));
+  // window.ethereum (MetaMask here) is never asked: the choice wins.
+  expect((await wallet(page)).asked).toEqual([]);
+  // The only page error is the extensions' own fight; the page itself never defines window.ethereum.
+  expect(errors.filter((m) => !m.includes("Cannot redefine property: ethereum"))).toEqual([]);
+  await page.reload();
+  await ready(page);
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(DAVE));
+});
+
+test("an account the wallet already allowed is never connected without the user, and /borrow never jumps to it", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await page.addInitScript(() => localStorage.setItem("__wallet:shared", "1"));
+  await page.goto("/borrow");
+  await ready(page);
+  await expect(connectButton(page)).toBeVisible();
+  await expect(page.getByTestId("wallet-chip")).toHaveCount(0);
+  expect((await wallet(page)).asked).not.toContain("eth_accounts");
+  await connectInHeader(page, ALICE);
+  // Connected: the entry names the wallet and offers Change wallet and Disconnect; it stays until the user goes on.
+  const entry = page.getByTestId("borrow-wallet");
+  await expect(entry).toBeVisible();
+  await expect(page.getByRole("region", { name: "Connect to borrow" }).getByRole("button", { name: "Change wallet" })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/\/borrow$/);
+  await page.getByRole("region", { name: "Connect to borrow" }).getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.getByTestId("wallet-chip")).toHaveCount(0);
+  await expect(page.getByTestId("borrow-wallet")).toHaveCount(0);
+});
+
+test("wrong network at load: the header shows the chip and names the wrong network, and its menu switches to Base", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: "0x1" });
+  await page.goto("/borrow");
+  await ready(page);
+  await connectInHeader(page, ALICE);
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
+  await expect(banner(page).getByTestId("wrong-network-badge")).toHaveText("Wrong network");
+  await page.getByTestId("wallet-chip").click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Switch to Base", "Copy address", "Change wallet", "Disconnect"]);
+  await page.getByRole("menuitem", { name: "Switch to Base" }).click();
+  await expect(banner(page).getByTestId("wrong-network-badge")).toHaveCount(0);
+  expect((await wallet(page)).chain).toBe(BASE);
+});
+
+test("an account change in the wallet shows at once, and a locked wallet shows Connect wallet with no error", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await page.goto("/borrow");
+  await ready(page);
+  await connectInHeader(page, ALICE);
+  await setWallet(page, { account: BOB });
+  await page.evaluate((b) => (window as unknown as { __wallet: { emit: (e: string, a: unknown) => void } }).__wallet.emit("accountsChanged", [b]), BOB);
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(BOB));
+  await expect(page.getByTestId("borrow-wallet")).toContainText(BOB.slice(-4), { ignoreCase: true });
+  // Locked: the wallet shares no account.
+  await setWallet(page, { accounts: false });
+  await page.evaluate(() => (window as unknown as { __wallet: { emit: (e: string, a: unknown) => void } }).__wallet.emit("accountsChanged", []));
+  await expect(connectButton(page)).toBeVisible();
+  await expect(banner(page).getByRole("alert")).toHaveCount(0);
+});
+
+test("Change wallet: several wallets give the list; one wallet asks it for another account", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE, announce: { name: "Blue Wallet", rdns: "test.blue" } });
+  await page.goto("/health");
+  await ready(page);
+  await connectInHeader(page, ALICE);
+  await setWallet(page, { pickNext: BOB });
+  await page.getByTestId("wallet-chip").click();
+  await page.getByRole("menuitem", { name: "Change wallet" }).click();
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(BOB));
+  expect((await wallet(page)).asked).toContain("wallet_requestPermissions");
+});
+
+test("a rejected connect says so in the header, and the button works again", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE });
+  await page.goto("/health");
+  await ready(page);
+  await setWallet(page, { rejectNext: true });
+  await connectButton(page).click();
+  await expect(banner(page).getByRole("alert")).toHaveText("You rejected the connection in your wallet. Nothing changed.");
+  await connectInHeader(page, ALICE);
+  await expect(banner(page).getByRole("alert")).toHaveCount(0);
+});
+
+test("a kept choice whose wallet is gone shows Connect wallet, not an error", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE });
+  await page.addInitScript(() => localStorage.setItem("tutela:wallet", JSON.stringify({ rdns: "test.gone" })));
+  await page.goto("/health");
+  await ready(page);
+  await expect(connectButton(page)).toBeVisible();
+  await expect(banner(page).getByRole("alert")).toHaveCount(0);
+  expect((await wallet(page)).asked).toEqual([]);
+});
+
+for (const width of [390, 1440]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${width} px ${colorScheme}: the header keeps two rows, and the open menu stays on the screen`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await installWallet(page, ALICE, { chain: BASE });
+      await page.goto("/health");
+      await ready(page);
+      const rows = async () => {
+        const logo = await page.locator(".t-logo").boundingBox();
+        const right = await page.locator(".t-head-right").boundingBox();
+        const nav = await page.locator(".t-nav").boundingBox();
+        return { logo, right, nav };
+      };
+      // Not connected: Connect wallet, the Base mark and the theme button share the logo's row.
+      let r = await rows();
+      expect(Math.abs(r.right!.y - r.logo!.y)).toBeLessThan(r.logo!.height);
+      expect(r.nav!.y).toBeGreaterThanOrEqual(r.right!.y + r.right!.height - 1);
+      await connectInHeader(page, ALICE);
+      r = await rows();
+      expect(Math.abs(r.right!.y - r.logo!.y)).toBeLessThan(r.logo!.height);
+      await page.getByTestId("wallet-chip").click();
+      const menu = await page.getByRole("menu").boundingBox();
+      expect(menu!.x).toBeGreaterThanOrEqual(0);
+      expect(menu!.x + menu!.width).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: `../logs/header-wallet-${width}-${colorScheme}.png` });
+    });
+  }
+}

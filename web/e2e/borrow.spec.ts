@@ -58,7 +58,7 @@ async function openBorrow(page: Page) {
 }
 
 async function connectWallet(page: Page) {
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
   await expect(page.getByTestId("wallet-chip")).toContainText(account.slice(0, 6));
 }
 
@@ -77,14 +77,17 @@ test.beforeAll(async () => {
   await rpc("anvil_setCode", [account, "0x"]);
 });
 
-test("the borrow entry shows a connect prompt and no form; connecting opens the wallet's own borrow screen", async ({ page }) => {
+test("the borrow entry shows a connect prompt and no form; after a connect it names the wallet and opens its screen only when asked", async ({ page }) => {
   await installWallet(page, account);
   await page.goto("/borrow");
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("heading", { name: "Borrow USDC against your stock." })).toBeVisible();
   await expect(page.getByLabel("Deposit")).toHaveCount(0);
   await expect(page.getByLabel("Borrow", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("region", { name: "Connect to borrow" }).getByRole("button", { name: "Connect wallet" }).click();
+  await expect(page.getByTestId("borrow-wallet")).toContainText(account.slice(-4), { ignoreCase: true });
+  await expect(page).toHaveURL(/\/borrow$/);
+  await page.getByRole("button", { name: "Borrow with this wallet" }).click();
   await expect(page).toHaveURL(new RegExp(`/borrow/${account}$`, "i"), { timeout: 20_000 });
 });
 

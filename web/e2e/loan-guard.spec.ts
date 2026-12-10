@@ -48,7 +48,7 @@ async function openLoan(page: Page) {
 }
 
 async function connectWallet(page: Page) {
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
   await expect(page.getByTestId("wallet-chip")).toContainText(borrower.slice(0, 6));
 }
 
@@ -451,6 +451,17 @@ test("a turn-off whose receipt cannot be read is not a failure, and a read of th
   await expect(page.getByRole("button", { name: "Change rule" })).toBeDisabled();
   await page.getByRole("button", { name: "Check again" }).click();
   await expect(page.getByTestId("result-locked")).toHaveText("This page could not read again, so it stays locked. Check again later.");
+  // A disconnect in the header, and a connect again, never end the lock nor its notice, and never let a second send through.
+  await page.getByTestId("wallet-chip").click();
+  await page.getByRole("menuitem", { name: "Disconnect" }).click();
+  await expect(page.getByRole("banner").getByRole("button", { name: "Connect wallet" })).toBeFocused();
+  await expect(page.getByTestId("result-unknown")).toContainText("The turn-off was sent. Its result is not known yet.");
+  await expect(page.getByRole("button", { name: "Turn guard off" })).toBeDisabled();
+  await connectWallet(page);
+  await expect(page.getByTestId("result-unknown")).toContainText("The turn-off was sent. Its result is not known yet.");
+  await expect(page.getByRole("button", { name: "Turn guard off" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Change rule" })).toBeDisabled();
+  expect((await wallet(page)).hashes).toHaveLength(2);
   await page.unroute("**/api/guard/**");
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.", { timeout: 20_000 });
   await expect(page.getByTestId("result-unknown")).toHaveCount(0);

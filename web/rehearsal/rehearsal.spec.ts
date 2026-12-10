@@ -80,7 +80,7 @@ async function openLoan(page: Page, account: string) {
 }
 
 async function connectWallet(page: Page, account: string) {
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
   await expect(page.getByTestId("wallet-chip")).toContainText(account.slice(0, 6));
 }
 
@@ -358,7 +358,7 @@ test("9 the borrow screen leads into guard setup", async ({ page }) => {
   await installWallet(page, account);
   await page.goto(`/borrow/${account}`);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
   await expect(page.getByTestId("wallet-chip")).toContainText(account.slice(0, 6));
   await page.getByLabel(CONSENT).check();
   await page.locator("#deposit-amount").fill("0.1");
