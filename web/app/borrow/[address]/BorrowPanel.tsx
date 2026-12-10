@@ -96,7 +96,10 @@ export function BorrowPanel({
   const [depositDone, setDepositDone] = useState<{ reserveId: number; text: string } | null>(null);
   const [borrowed, setBorrowed] = useState(false);
   const depositAttempt = useRef<{ reserveId: number; units: bigint; before: bigint } | null>(null);
-  const [walletStock, setWalletStock] = useState<bigint | null | "error">(null);
+  // The wallet's stock balance and which wallet and stock it is for. Both are plain values, so a read that gives the same answer draws
+  // nothing again (the wallet object is new on each draw).
+  const [walletStock, setWalletStock] = useState<bigint | "error" | null>(null);
+  const [walletStockKey, setWalletStockKey] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [tab, setTab] = useState<"borrow" | "withdraw">("borrow");
 
@@ -124,13 +127,14 @@ export function BorrowPanel({
   const consentOk = !REQUIRE_CONSENT || consent;
 
   const refreshWalletStock = useCallback(async () => {
-    setWalletStock(null);
     if (!wallet || !stock) return;
+    const key = `${wallet.account}:${stock.underlying}`;
     try {
       setWalletStock(await tokenBalance(wallet, stock.underlying));
     } catch {
       setWalletStock("error");
     }
+    setWalletStockKey(key);
   }, [wallet, stock]);
   useEffect(() => {
     void refreshWalletStock();
@@ -310,7 +314,7 @@ export function BorrowPanel({
               <span className="help" data-testid="deposit-help">
                 {depositDone
                   ? "Deposit done."
-                  : `${walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: walletStock })} Already supplied: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against what you supplied.`}
+                  : `${walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: wallet && stock && walletStockKey === `${wallet.account}:${stock.underlying}` ? walletStock : null })} Already supplied: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against what you supplied.`}
               </span>
             </div>
             <div className="t-field">
