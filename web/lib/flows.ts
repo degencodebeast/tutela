@@ -139,7 +139,6 @@ export function reasonOf(err: unknown): string {
     if (typeof text === "string" && plainInside(text) !== text) return plainInside(text);
   }
   return typeof e?.shortMessage === "string" ? e.shortMessage : (raw.split("\n")[0] ?? "unknown error");
-  return "unknown error";
 }
 
 /**
