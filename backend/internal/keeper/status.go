@@ -47,6 +47,8 @@ const (
 	// AlertLogNodeDown: the log node failed while the main node answers the log queries (own kind: own 10-minute limit).
 	AlertLogNodeDown = "log-node-down"
 	AlertLogNodeUp   = "log-node-up"
+	// AlertStuckSummary: loans whose protect-stuck alert the limit held back (one summary each 10 minutes).
+	AlertStuckSummary = "protect-stuck-summary"
 	// AlertIdleDown: the loans that are not watched cannot be read (the watched ones are not affected).
 	AlertIdleDown = "idle-read-down"
 	// AlertIdleFull: the idle set is at its cap and the rule scan stopped.

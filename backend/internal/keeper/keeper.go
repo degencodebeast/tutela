@@ -130,7 +130,8 @@ type Keeper struct {
 	logNodeAlert  bool
 	stuckAt       []time.Time // when the last protect-stuck alerts went out
 	stuckHeld     bool
-	alertWait     map[string]time.Time // an alert whose delivery failed waits until then
+	held          map[common.Address]time.Time // loans whose protect-stuck alert the limit holds back (refreshed at each retry)
+	alertWait     map[string]time.Time         // an alert whose delivery failed waits until then
 	idleBad       map[common.Address]*idleBadRead
 	unhealthy     map[common.Address]bool // loans that could not be checked or protected for a minute: no heartbeat
 	idleLong      bool                    // the idle read has failed for a minute: no heartbeat
@@ -174,6 +175,8 @@ const (
 )
 
 type loanState struct {
+	stuckSent   bool   // the stuck alert went out (set only when alert() says so); s.stuck stays for the back-off
+	stuckAlert  Alert  // the alert to send again until it goes out
 	failSince   uint64 // block time of the first look in a row that could not check the loan (0: none); failing for a minute is loud
 	failAlerted bool
 	sendSince   uint64 // the same for the send of a ready protect
@@ -190,7 +193,7 @@ func New(chain Chain, set Settings, alerts Alerter, heartbeat Heartbeater, logf 
 		logf = func(string, ...any) {}
 	}
 	return &Keeper{chain: chain, set: set, alerts: alerts, heartbeat: heartbeat, logf: logf, now: time.Now,
-		watched: map[common.Address]bool{}, off: map[common.Address]*offRead{}, idle: map[common.Address]idleKind{}, unhealthy: map[common.Address]bool{}, alertWait: map[string]time.Time{}, idleBad: map[common.Address]*idleBadRead{}, moved: map[common.Address]time.Time{}, alertAt: map[string]time.Time{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
+		watched: map[common.Address]bool{}, off: map[common.Address]*offRead{}, idle: map[common.Address]idleKind{}, unhealthy: map[common.Address]bool{}, alertWait: map[string]time.Time{}, held: map[common.Address]time.Time{}, idleBad: map[common.Address]*idleBadRead{}, moved: map[common.Address]time.Time{}, alertAt: map[string]time.Time{}, state: map[common.Address]*loanState{}, decisions: map[common.Address]string{}}
 }
 
 // Status reports the keeper's view of one loan.
@@ -395,7 +398,33 @@ func (k *Keeper) healthy(ctx context.Context) {
 }
 
 // limitedAlerts are the kinds that may flap: at most one of each in 10 minutes.
-var limitedAlerts = map[string]bool{AlertLogsDown: true, AlertLogsUp: true, AlertLogNodeDown: true, AlertLogNodeUp: true, AlertIdleDown: true, AlertIdleFull: true}
+var limitedAlerts = map[string]bool{AlertLogsDown: true, AlertLogsUp: true, AlertLogNodeDown: true, AlertLogNodeUp: true, AlertIdleDown: true, AlertIdleFull: true, AlertStuckSummary: true}
+
+// summarizeHeld sends one summary alert per 10 minutes for the loans whose protect-stuck alert the limit holds back, so a flood never hides that
+// more loans wait. It counts as sent only when delivered (alert() says so).
+func (k *Keeper) summarizeHeld(ctx context.Context, now time.Time) {
+	var list []string
+	for b, t := range k.held {
+		if now.Sub(t) > time.Minute {
+			delete(k.held, b) // not retried lately: the loan recovered
+			continue
+		}
+		list = append(list, b.Hex())
+	}
+	if len(list) == 0 {
+		return
+	}
+	sort.Strings(list)
+	n := len(list)
+	if len(list) > 10 {
+		list = list[:10]
+	}
+	noun := "loans"
+	if n == 1 {
+		noun = "loan"
+	}
+	k.alert(ctx, Alert{Kind: AlertStuckSummary, Text: fmt.Sprintf("%d more %s cannot be protected (their protect-stuck alerts are held back by the limit of %d in 10 minutes): %s", n, noun, protectStuckLimit, strings.Join(list, ", "))})
+}
 
 // protectStuckLimit is the most protect-stuck alerts in 10 minutes: many odd loans cannot flood. Held-back ones are tried again.
 const protectStuckLimit = 5
@@ -426,9 +455,12 @@ func (k *Keeper) alert(ctx context.Context, a Alert) bool {
 				k.stuckHeld = true
 				k.logf("protect-stuck alerts are limited to %d in 10 minutes; the others wait and are sent later", protectStuckLimit)
 			}
+			k.held[a.Borrower] = now
+			k.summarizeHeld(ctx, now)
 			return false
 		}
 		k.stuckHeld = false
+		delete(k.held, a.Borrower)
 		k.stuckAt = append(k.stuckAt, now)
 	}
 	k.logf("ALERT %s: %s", a.Kind, a.Text)
@@ -860,6 +892,9 @@ func (k *Keeper) handle(ctx context.Context, head Head, lr LoanRead, par **Param
 		k.decide(b, outRecovered, "above its trigger; nothing to do")
 		return nil, nil
 	}
+	if s.stuck && !s.stuckSent { // the alert has not gone out (a failed post, or the limit): try again at every look, back-off or not
+		s.stuckSent = k.alert(ctx, s.stuckAlert)
+	}
 	if head.Time < s.status.WakeAt {
 		k.decide(b, outGuardRefusal, "%s: %s, waiting until block time %d", s.status.Kind, s.status.Detail, s.status.WakeAt)
 		return nil, nil
@@ -929,7 +964,7 @@ func (k *Keeper) borrowerCause(s *loanState, head Head, b common.Address, br Bor
 	if s.status.Kind != kind || s.status.Detail != detail {
 		k.logf("loan %s: %s: %s; sending nothing", b.Hex(), kind, detail)
 	}
-	s.stuck, s.settleSince, s.backoff = false, 0, 0
+	s.stuck, s.stuckSent, s.settleSince, s.backoff = false, false, 0, 0
 	s.status = Status{Kind: kind, Detail: detail, WakeAt: head.Time + k.set.Recheck}
 	return true
 }
@@ -1111,7 +1146,8 @@ func (k *Keeper) count(ctx context.Context, s *loanState, head Head, b common.Ad
 	if !s.stuck {
 		s.stuck = true
 		s.backoff = k.set.Backoff
-		k.alert(ctx, Alert{Kind: AlertProtectStuck, Borrower: b, Text: fmt.Sprintf("Protect is stuck for %s after %d failures: %s", b.Hex(), failures, reason)})
+		s.stuckAlert = Alert{Kind: AlertProtectStuck, Borrower: b, Text: fmt.Sprintf("Protect is stuck for %s after %d failures: %s", b.Hex(), failures, reason)}
+		s.stuckSent = k.alert(ctx, s.stuckAlert)
 	} else {
 		s.backoff = min(s.backoff*2, k.set.BackoffMax)
 	}

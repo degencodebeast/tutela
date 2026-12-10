@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/loan"
 )
 
 type stuckChain struct {
@@ -220,5 +223,63 @@ func TestRealChain_Cleared_onlyOnAUsedNonceAndCleanNotFound(t *testing.T) {
 	n.mu.Unlock()
 	if _, ok, err := chain.Cleared(ctx, 3, []common.Hash{h}); ok || err == nil {
 		t.Errorf("an error was taken as cleared: ok %v err %v", ok, err)
+	}
+}
+
+type recFail struct {
+	recAlerts
+	failFirst, tries int
+}
+
+func (a *recFail) Alert(c context.Context, x Alert) error {
+	if a.tries++; a.tries <= a.failFirst {
+		return errors.New("webhook 429")
+	}
+	return a.recAlerts.Alert(c, x)
+}
+
+// Review 5, case 1: the webhook fails once when a loan becomes stuck; the alert is tried again at the next look, back-off or not.
+func TestStuckAlert_aFailedWebhook_isRetried(t *testing.T) {
+	al := &recFail{failFirst: 1}
+	f, _, _, run := stuckRig(al)
+	f.under(addr(1))
+	f.simulate = func(common.Address, bool, *big.Int) loan.SimResult { return refuse("StaleFeed", "StaleFeed") }
+	run(400)
+	if stuckAlerts(&al.recAlerts) != 1 {
+		t.Errorf("tries %d delivered %d: a loan stuck for minutes sent no alert after one failed post", al.tries, stuckAlerts(&al.recAlerts))
+	}
+}
+
+// Review 5, case 2: five odd loans use up the limit; a real loan refused for long still gets heard of, in one summary alert.
+func TestStuckAlert_limitHeldBack_sendsOneSummaryWithTheAddresses(t *testing.T) {
+	al := &recAlerts{}
+	f, _, _, run := stuckRig(al)
+	f.badLoans = map[common.Address]bool{}
+	for i := 1; i <= 5; i++ {
+		f.under(addr(byte(i)))
+		f.badLoans[addr(byte(i))] = true
+	}
+	real := addr(9)
+	f.under(real)
+	f.simulate = func(common.Address, bool, *big.Int) loan.SimResult { return refuse("StaleFeed", "StaleFeed") }
+	run(400)
+	var summaries []Alert
+	for _, a := range al.got {
+		if a.Kind == AlertStuckSummary {
+			summaries = append(summaries, a)
+		}
+	}
+	if len(summaries) != 1 || !strings.Contains(summaries[0].Text, "1 more loan") {
+		t.Fatalf("summaries %+v, want one for the one loan the limit held back", summaries)
+	}
+	// Every one of the six loans is heard of: five by their own alert, the sixth in the summary.
+	for _, b := range []common.Address{addr(1), addr(2), addr(3), addr(4), addr(5), real} {
+		heard := strings.Contains(summaries[0].Text, b.Hex())
+		for _, a := range al.got {
+			heard = heard || (a.Kind == AlertProtectStuck && a.Borrower == b)
+		}
+		if !heard {
+			t.Errorf("loan %s was never heard of", b.Hex())
+		}
 	}
 }

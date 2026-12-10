@@ -60,10 +60,11 @@ type fakeChain struct {
 	cleared      bool   // Cleared answers yes
 	clearedErr   error  // Cleared fails
 	clearCalls   int
-	previewErr   error // the preview read fails
-	scanBlock    bool  // a log query waits for its context to end
-	maxBatch     int   // the largest batch of borrowers one Loans read was asked for
-	batchErrOver int   // a Loans read of more borrowers than this fails (0: never)
+	badLoans     map[common.Address]bool // the preview read fails for these loans
+	previewErr   error                   // the preview read fails
+	scanBlock    bool                    // a log query waits for its context to end
+	maxBatch     int                     // the largest batch of borrowers one Loans read was asked for
+	batchErrOver int                     // a Loans read of more borrowers than this fails (0: never)
 }
 
 type simCall struct {
@@ -164,8 +165,8 @@ func (f *fakeChain) Borrower(_ context.Context, b common.Address) (BorrowerRead,
 }
 func (f *fakeChain) Preview(_ context.Context, b common.Address, zero bool, max *big.Int) (Plan, loan.SimResult, error) {
 	f.previews++
-	if f.previewErr != nil {
-		return Plan{}, loan.SimResult{}, f.previewErr
+	if f.previewErr != nil || f.badLoans[b] {
+		return Plan{}, loan.SimResult{}, errors.New("rpc transport error")
 	}
 	p, r := f.preview(b, zero, max)
 	return p, r, nil
