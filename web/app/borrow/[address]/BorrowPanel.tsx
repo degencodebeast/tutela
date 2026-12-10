@@ -17,6 +17,7 @@ import { loadGuard } from "../../loan/[address]/useLiveGuard";
 import { didNotMove, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, type ReadAgain } from "@/lib/sentTx";
 import { UnknownResult } from "../../UnknownResult";
 import { type SendNote, useSendLock } from "../../useSendLock";
+import { useWithdrawLock } from "../../moneyLock";
 import { WithdrawTab } from "./WithdrawTab";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 
@@ -100,6 +101,9 @@ export function BorrowPanel({
 
   // A sent transaction whose result is not known yet. Nothing more can be sent here until it is: a second send could run twice. It outlives this page.
   const lock = useSendLock("borrow-sent", view, parseBorrow);
+  // The withdraw lock and flag live here, not in the tab: a tab change removes nothing, and a borrow and a withdraw never overlap.
+  const withdrawLock = useWithdrawLock(view);
+  const [withdrawBusy, setWithdrawBusy] = useState(false);
   const { unknown } = lock;
 
   const stock = stocks.find((s) => s.reserveId === reserveId);
@@ -130,7 +134,7 @@ export function BorrowPanel({
     void refreshWalletStock();
   }, [refreshWalletStock]);
 
-  const ready = walletReady && wallet !== null && consentOk && gate.ok && !busy && unknown === null && !borrowed;
+  const ready = walletReady && wallet !== null && consentOk && gate.ok && !busy && unknown === null && !borrowed && !withdrawBusy && withdrawLock.unknown === null;
 
   /** Only after a confirmed receipt of the borrow. */
   function borrowDone(amount: string) {
@@ -251,7 +255,19 @@ export function BorrowPanel({
           </div>
         </div>
         {tab === "withdraw" ? (
-          <WithdrawTab view={view} wallet={wallet} walletReady={walletReady} onChanged={() => router.refresh()} />
+          <WithdrawTab
+            view={view}
+            wallet={wallet}
+            walletReady={walletReady}
+            connected={!notConnected}
+            onConnect={walletConn.onConnect}
+            onChanged={() => router.refresh()}
+            readNow={() => loadGuard(view.address).catch(() => null)}
+            lock={withdrawLock}
+            busy={withdrawBusy}
+            setBusy={setWithdrawBusy}
+            blocked={busy || unknown !== null}
+          />
         ) : (
         <div className="t-money">
           <div className="t-fields">

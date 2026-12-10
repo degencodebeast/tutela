@@ -1,0 +1,67 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { GuardView } from "@/lib/guardView";
+import { find, mount } from "../../hookHarness";
+
+vi.mock("react", async (importOriginal) => (await import("../../hookHarness")).reactWithRuntime(await importOriginal<object>()));
+const sendWithdraw = vi.fn();
+vi.mock("@/lib/flows", () => ({
+  describeFailure: (e: unknown) => ({ kind: "failed", text: String(e) }),
+  sendWithdraw: (...a: unknown[]) => sendWithdraw(...a),
+}));
+vi.mock("../../UnknownResult", () => ({ UnknownResult: () => null }));
+
+const { WithdrawTab } = await import("./WithdrawTab");
+
+const view = {
+  address: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+  chainId: 8453,
+  mode: "mainnet",
+  healthFactor: "1.80",
+  holdings: [{ reserveId: 5, symbol: "NVDAc", decimals: 8, supplied: 100_000_000n }],
+} as unknown as GuardView;
+
+const begin = vi.fn();
+const lock = (unknown: unknown = null) => ({ unknown, begin, stop: vi.fn(), unlock: vi.fn() });
+const send = { wallet: { tag: "locked" }, keep: vi.fn(), release: vi.fn(), stopped: () => false };
+
+function setup(over: Record<string, unknown> = {}) {
+  const props = { view, wallet: { tag: "w" }, walletReady: true, connected: true, onChanged: vi.fn(), readNow: async () => view, lock: lock(), busy: false, setBusy: vi.fn(), blocked: false, onConnect: vi.fn(), ...over };
+  return { props, panel: mount(WithdrawTab as never, props as never) };
+}
+const button = (panel: ReturnType<typeof mount>, label: string) => find(panel.tree(), (p) => p.children === label).props as { disabled?: boolean; onClick: () => unknown };
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ now: "1.80", after: "1.50", allowed: true }))));
+  begin.mockReset().mockReturnValue(send);
+  sendWithdraw.mockReset();
+});
+
+describe("the Withdraw tab uses the loan's shared withdraw lock", () => {
+  it("is off while a withdrawal of this loan has an unknown result", () => {
+    const { panel } = setup({ lock: lock({ id: "x", at: 1, sent: { step: "main" }, title: "Withdraw", done: "d", withdrawn: null }) });
+    expect(button(panel, "Withdraw stock").disabled).toBe(true);
+  });
+  it("is off while the parent says a send is in flight, so a tab change cannot start a second one", () => {
+    const { panel } = setup({ busy: true });
+    expect(button(panel, "Working").disabled).toBe(true);
+  });
+  it("is off while a borrow of this loan is in flight or unknown", () => {
+    const { panel } = setup({ blocked: true });
+    expect(button(panel, "Withdraw stock").disabled).toBe(true);
+  });
+  it("begins the send on the shared lock and sends with the lock's wallet", async () => {
+    const { panel, props } = setup();
+    (find(panel.tree(), (p) => p.id === "withdraw-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "0.5" } });
+    await panel.settle();
+    await new Promise((r) => setTimeout(r, 350));
+    await panel.settle();
+    await button(panel, "Withdraw stock").onClick();
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(sendWithdraw).toHaveBeenCalledWith(send.wallet, 5, 50_000_000n);
+    expect(props.setBusy).toHaveBeenCalledWith(true);
+  });
+  it("shows Connect wallet in place of the disabled button when no wallet is connected", () => {
+    const { panel } = setup({ wallet: null, walletReady: false, connected: false });
+    expect(button(panel, "Connect wallet")).toBeTruthy();
+  });
+});

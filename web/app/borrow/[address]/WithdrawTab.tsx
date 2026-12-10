@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatUnits } from "viem";
 import { afterKey, confirmBeforeSend, gateAfter, parseAfterBody, type After, type AfterRead } from "@/lib/afterGate";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
-import { describeFailure, sendWithdraw, type Wallet } from "@/lib/flows";
+import { describeFailure, sendWithdraw, SENT_FAILED_TEXT, type Wallet } from "@/lib/flows";
+import { UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT } from "@/lib/sentTx";
+import { moneyReadAgain, suppliedIn, type MoneySent, type useWithdrawLock, type Withdrawn } from "../../moneyLock";
+import { UnknownResult } from "../../UnknownResult";
 import type { GuardView } from "@/lib/guardView";
 import { parseAllowance } from "@/lib/ruleInput";
 
@@ -19,14 +22,42 @@ async function readAfter(address: string, reserve: number, units: bigint, signal
   }
 }
 
-/** The Withdraw tab of the borrow screen: take supplied stock out of the loan, with the health factor after and the 1.4 page limit. */
-export function WithdrawTab({ view, wallet, walletReady, onChanged }: { view: GuardView; wallet: Wallet | null; walletReady: boolean; onChanged: () => void }) {
+/**
+ * The Withdraw tab of the borrow screen: take supplied stock out of the loan, with the health factor after and the 1.4 page limit.
+ * The lock, the in-flight flag and `blocked` (a borrow of this loan in flight or unknown) belong to the parent, which a tab change
+ * does not remove, so a send in flight or an unknown result is never lost and two sends can never overlap.
+ */
+export function WithdrawTab({
+  view,
+  wallet,
+  walletReady,
+  connected,
+  onConnect,
+  onChanged,
+  readNow,
+  lock,
+  busy,
+  setBusy,
+  blocked,
+}: {
+  view: GuardView;
+  wallet: Wallet | null;
+  walletReady: boolean;
+  connected: boolean;
+  onConnect: () => void;
+  onChanged: () => void;
+  readNow: () => Promise<GuardView | null>;
+  lock: ReturnType<typeof useWithdrawLock>;
+  busy: boolean;
+  setBusy: (b: boolean) => void;
+  blocked: boolean;
+}) {
   const stocks = view.holdings;
   const [reserveId, setReserveId] = useState<number>(stocks.find((s) => s.supplied > 0n)?.reserveId ?? stocks[0]?.reserveId ?? 0);
   const [amount, setAmount] = useState("");
-  const [busy, setBusy] = useState(false);
   const [read, setRead] = useState<AfterRead | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const stopSend = useRef<() => void>(() => {});
 
   const stock = stocks.find((s) => s.reserveId === reserveId);
   const units = parseAllowance(amount, stock?.decimals ?? 8);
@@ -52,24 +83,48 @@ export function WithdrawTab({ view, wallet, walletReady, onChanged }: { view: Gu
   const shown = read !== null && read.key === key ? read.result : null;
   const gate = gateAfter(read, key, LIMIT);
   const underLimit = shown !== null && shown !== "error" && !shown.allowed;
-  const ready = walletReady && wallet !== null && units !== null && !busy && gate.ok;
+  const ready = walletReady && wallet !== null && units !== null && !busy && !blocked && lock.unknown === null && gate.ok;
+  const unknown: (MoneySent & { id: string }) | null = lock.unknown;
 
   async function submit() {
     if (!wallet || units === null) return;
+    const doneText = `Withdraw done: ${amount} ${stock?.symbol ?? ""}.`;
+    let withdrawn: Withdrawn | null = null;
+    const send = lock.begin(wallet, () => ({ title: "Withdraw", done: doneText, withdrawn }));
+    stopSend.current = lock.stop;
     setBusy(true);
     setMessage(null);
     try {
       const fresh = await confirmBeforeSend(() => readAfter(view.address, reserveId, units), LIMIT);
-      if (!fresh.ok) return setMessage({ tone: "error", text: fresh.reason ?? "Nothing was sent." });
-      await sendWithdraw(wallet, reserveId, units);
-      setMessage({ tone: "ok", text: `Withdraw done: ${amount} ${stock?.symbol ?? ""}.` });
+      if (!fresh.ok) {
+        setMessage({ tone: "error", text: fresh.reason ?? "Nothing was sent." });
+        return;
+      }
+      const before = suppliedIn(await readNow(), reserveId);
+      if (before !== null) withdrawn = { reserveId, amount: units.toString(), before: before.toString() };
+      await sendWithdraw(send.wallet, reserveId, units);
+      setMessage({ tone: "ok", text: doneText });
       setAmount("");
       onChanged();
     } catch (err) {
-      setMessage({ tone: "error", text: describeFailure(err).text });
+      const f = describeFailure(err);
+      if (f.kind === "unknown") {
+        send.keep(f.sent);
+        onChanged();
+      } else {
+        send.release();
+        if (!send.stopped()) setMessage({ tone: "error", text: f.text });
+      }
     } finally {
-      setBusy(false);
+      if (!send.stopped()) setBusy(false);
     }
+  }
+
+  function onKnown(result: "success" | "failed") {
+    lock.unlock();
+    if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
+    setMessage({ tone: "ok", text: unknown?.done ?? "Withdraw done." });
+    onChanged();
   }
 
   return (
@@ -115,11 +170,40 @@ export function WithdrawTab({ view, wallet, walletReady, onChanged }: { view: Gu
           </p>
         ) : null}
         <div>
-          <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
-            {busy ? "Working" : "Withdraw stock"}
-          </button>
-          {!walletReady ? <p className="t-note">Connect your wallet on the right network to continue.</p> : gate.reason && !underLimit ? <p className="t-note">{gate.reason}</p> : null}
+          {!connected ? (
+            <button type="button" className="t-cta-btn" onClick={onConnect}>
+              Connect wallet
+            </button>
+          ) : (
+            <>
+              <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
+                {busy ? "Working" : "Withdraw stock"}
+              </button>
+              {busy ? (
+                <button type="button" className="t-key" onClick={() => { setBusy(false); stopSend.current(); }}>
+                  Stop waiting
+                </button>
+              ) : null}
+            </>
+          )}
+          {connected && !walletReady ? <p className="t-note">Connect your wallet on the right network to continue.</p> : gate.reason && !underLimit ? <p className="t-note">{gate.reason}</p> : null}
         </div>
+        {unknown && !busy ? (
+          <UnknownResult
+            sent={unknown.sent}
+            at={unknown.at}
+            chainId={view.chainId}
+            twice={unknown.sent.step === "main" ? "withdraw twice" : null}
+            mode={view.mode}
+            what="The withdraw"
+            onKnown={onKnown}
+            readAgain={async () => moneyReadAgain(unknown, await readNow())}
+            onUnlock={(checked) => {
+              lock.unlock();
+              setMessage({ tone: "ok", text: checked ? UNLOCKED_TEXT : UNLOCKED_ANYWAY_TEXT });
+            }}
+          />
+        ) : null}
         {message ? (
           <p className="t-note" role={message.tone === "error" ? "alert" : "status"} data-testid="withdraw-message">
             {message.text}
