@@ -3,6 +3,7 @@ import { mount } from "../../hookHarness";
 
 vi.mock("react", async (importOriginal) => (await import("../../hookHarness")).reactWithRuntime(await importOriginal<object>()));
 const { ESTIMATE_PAUSE_MS, useEstimate } = await import("./useEstimate");
+const { estimateLoanKey } = await import("@/lib/estimateLoanKey");
 
 const A = "0x00000000000000000000000000000000000A0101";
 type Props = { trigger: number; holding: boolean; loan?: string };
@@ -102,5 +103,19 @@ describe("the setup estimate while the sliders move", () => {
     p.render();
     await p.settle();
     expect(first.signal.aborted).toBe(true);
+  });
+});
+
+describe("the loan an estimate is for", () => {
+  const stock = [{ reserveId: 5, supplied: 1_000_000_000n }];
+  it("stays the same while interest adds to the debt between polls, so a poll never asks again", () => {
+    expect(estimateLoanKey(1_000_000_000n, stock)).toBe(estimateLoanKey(1_000_009_000n, stock));
+    expect(estimateLoanKey(1_234_000n, stock)).toBe(estimateLoanKey(1_234_999n, stock));
+  });
+  it("changes after a repay, a borrow or a change of the stock, so the estimate asks again", () => {
+    expect(estimateLoanKey(1_000_000_000n, stock)).not.toBe(estimateLoanKey(900_000_000n, stock));
+    expect(estimateLoanKey(1_000_000_000n, stock)).not.toBe(estimateLoanKey(1_010_000_000n, stock));
+    expect(estimateLoanKey(1_000_000_000n, stock)).not.toBe(estimateLoanKey(1_000_000_000n, [{ reserveId: 5, supplied: 900_000_000n }]));
+    expect(estimateLoanKey(0n, stock)).not.toBe(estimateLoanKey(5n, stock));
   });
 });

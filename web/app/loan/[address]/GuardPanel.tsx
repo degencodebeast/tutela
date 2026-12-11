@@ -58,6 +58,7 @@ import { NO_DEBT, healthFactorText } from "@/lib/healthFactorText";
 import { toSetup } from "./toSetup";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
 import { useActiveEstimate, useEstimate } from "./useEstimate";
+import { estimateLoanKey } from "@/lib/estimateLoanKey";
 import { protectNeedUnits } from "@/lib/estimateText";
 import { SETUP_SIGN_STEPS, signScreen, type SignStep } from "@/lib/signCopy";
 
@@ -392,7 +393,7 @@ export function GuardPanel({
   const draftStock = view.holdings.find((h) => h.reserveId === draft.reserveId);
   const draftAllowance = draftStock ? parseAllowance(draft.allowance, draftStock.decimals) : null;
   // The setup estimate follows the draft's own stock, trigger, target and allowance; it is read only while setup is on screen.
-  const loanKey = `${view.debtUnits}:${view.holdings.map((h) => `${h.reserveId}=${h.supplied}`).join(",")}`;
+  const loanKey = estimateLoanKey(view.debtUnits, view.holdings);
   const estimate = useEstimate(view.address, draft.reserveId, draft.trigger, draft.target, draftAllowance, !view.rule.active && view.holdings.length > 0, holding, loanKey);
   // The active rule's own estimate, read only while the guard is on and the status is plain "on".
   const activeEstimate = useActiveEstimate(
