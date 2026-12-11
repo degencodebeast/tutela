@@ -36,7 +36,7 @@ The Official Rules (section 7) say a panel scores "the criteria included on the 
 
 | Criterion | Evidence | Link |
 | --- | --- | --- |
-| Traction: real usage, verified onchain | Real protect count, with builder tests labelled and never counted | not yet |
+| Traction: real usage, verified onchain | Real protect count; our own test rescue is named as ours and never counted | not yet |
 | Product: utility, creativity, execution | The guard acts while the borrower is offline; every limit is stated below; every number has a test | [FORK_FACTS.md](FORK_FACTS.md), [contracts/test/](contracts/test/) |
 | Product: the page | Health page, borrow screen and loan page, each labelled when it shows fork data | [web/app/](web/app/) |
 | Build in public: dated progress posts | not yet | not yet |
