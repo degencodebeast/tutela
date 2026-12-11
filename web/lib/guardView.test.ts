@@ -27,6 +27,11 @@ describe("parseGuardView", () => {
     expect(v.holdings[0]).toMatchObject({ symbol: "NVDAc", decimals: 8, supplied: 1_000_000_000n });
     expect(v.status).toEqual({ kind: "on" });
   });
+  it("reads whether the stock is the loan's only collateral; false when the server does not say", () => {
+    expect(parseGuardView({ ...body, stockIsOnlyCollateral: true }).stockIsOnlyCollateral).toBe(true);
+    expect(parseGuardView({ ...body, stockIsOnlyCollateral: false }).stockIsOnlyCollateral).toBe(false);
+    expect(parseGuardView(body).stockIsOnlyCollateral).toBe(false);
+  });
   it("reads the rule bounds from the contract values, each in its own place", () => {
     expect(parseGuardView(body).bounds).toEqual({ minTrigger: 113, maxTrigger: 136, minTargetGap: 6, maxTarget: 161 });
   });

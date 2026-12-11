@@ -63,3 +63,11 @@ describe("parseAfterBody and the safe borrow amount", () => {
     expect(parseAfterBody({ now: "", after: "1.50", allowed: true, maxBorrow: 5 })).toEqual({ now: "", after: "1.50", allowed: true });
   });
 });
+
+describe("parseAfterBody and stockIsOnlyCollateral", () => {
+  it("carries the flag when the server says the stock is the only collateral, and leaves it out otherwise", () => {
+    expect(parseAfterBody({ now: "", after: "1.50", allowed: true, stockIsOnlyCollateral: true })).toEqual({ now: "", after: "1.50", allowed: true, stockIsOnlyCollateral: true });
+    expect(parseAfterBody({ now: "", after: "1.50", allowed: true, stockIsOnlyCollateral: false })).toEqual({ now: "", after: "1.50", allowed: true });
+    expect(parseAfterBody({ now: "", after: "1.50", allowed: true })).toEqual({ now: "", after: "1.50", allowed: true });
+  });
+});

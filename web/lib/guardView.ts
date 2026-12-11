@@ -37,6 +37,8 @@ export type Wait =
 export type Holding = { reserveId: number; symbol: string; decimals: number; supplied: bigint; underlying: Address };
 
 export type GuardView = {
+  /** The loan's whole collateral is one stock (the server says so from reads it already made). False from an older server. */
+  stockIsOnlyCollateral: boolean;
   address: Address;
   mode: string;
   label: string | null;
@@ -159,6 +161,7 @@ export function parseGuardView(raw: unknown): GuardView {
     supplied: units(raw.supplied, "supplied"),
     minSlice: units(raw.minSlice, "minSlice"),
     debtUnits: units(raw.debtUnits, "debtUnits"),
+    stockIsOnlyCollateral: raw.stockIsOnlyCollateral === true,
     holdings: raw.holdings.map((h): Holding => {
       if (!isRecord(h)) throw new Error("bad holding in server response");
       return { reserveId: num(h.reserveId, "reserveId"), symbol: str(h.symbol, "symbol"), decimals: num(h.decimals, "decimals"), supplied: units(h.supplied, "supplied"), underlying: addr(h.underlying, "underlying") };
