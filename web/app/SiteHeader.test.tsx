@@ -154,6 +154,6 @@ describe("the symbol in the header link", () => {
   });
   it("hides the symbol below 360 px", () => {
     const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
-    expect(css).toMatch(/@media \(max-width: 359\.98px\) \{ \.tutela \.t-sym \{ display: none !important; \} \}/);
+    expect(css).toMatch(/@media \(max-width: 359\.98px\) \{ \.tutela \.t-logo-sym \{ display: none !important; \} \}/);
   });
 });

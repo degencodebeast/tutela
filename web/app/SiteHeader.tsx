@@ -20,8 +20,8 @@ export function SiteHeader({ current = null, loanAddress, walletConnectedOnly = 
   return (
     <header className="t-header">
       <Link className="t-logo" href="/">
-        <img className="t-sym light-only" src="/assets/tutela-symbol-light.svg" alt="" width={28} height={28} />
-        <img className="t-sym dark-only" src="/assets/tutela-symbol-dark.svg" alt="" width={28} height={28} />
+        <img className="t-logo-sym light-only" src="/assets/tutela-symbol-light.svg" alt="" width={28} height={28} />
+        <img className="t-logo-sym dark-only" src="/assets/tutela-symbol-dark.svg" alt="" width={28} height={28} />
         Tutela
       </Link>
       <div className="t-head-right">
