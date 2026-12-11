@@ -165,7 +165,7 @@ test("beat 4: the same loan, the same fall, no guard: a real liquidation", async
   const box = await panel.boundingBox();
   expect(card && box && box.y + box.height <= card.y, "the Liquidated panel is above the health card").toBe(true);
   expect(box && box.y + box.height <= 800, "the Liquidated panel is inside the first 800 px").toBe(true);
-  await expect(page.getByTestId("no-debt")).toContainText("A liquidation took part of your stock");
+  await expect(page.getByTestId("no-debt")).toContainText("A liquidator took some of your stock");
   // Cross-check against the chain, apart from the log words: the stock seized at the oracle price equals the collateral that left, and the
   // debt repaid equals the debt before (each within two cents).
   const seizedUsd = (Number(BigInt(lq.stockSeized)) / 1e8) * (Number(BigInt(second.oraclePrice)) / 1e8);
