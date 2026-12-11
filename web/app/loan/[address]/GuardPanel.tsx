@@ -780,7 +780,7 @@ export function GuardPanel({
           onHold={setHolding}
         />
       ) : (
-        <section className="t-section" aria-label="Guard rule">
+        <section className="t-section" aria-label="Guard settings">
           <dl className="t-plates">
             <div>
               <dt>Trigger</dt>
@@ -803,7 +803,7 @@ export function GuardPanel({
           </dl>
           <div className="t-actions">
             <button type="button" className="t-key" disabled={!walletReady} onClick={openChangeRule}>
-              Change rule
+              Change settings
             </button>
             <button type="button" className="t-key" disabled={!walletReady} onClick={openTopUp}>
               Raise guard limit
@@ -971,7 +971,7 @@ function FlowPanel(props: {
   if (flow.flow === "changeRule" && flow.phase === "form") {
     const check = checkRule(props.ruleDraft.trigger, props.ruleDraft.target, view.bounds);
     return (
-      <section className="t-panel t-formplate" aria-label="Change the rule">
+      <section className="t-panel t-formplate" aria-label="Change settings">
         {screws}
         <div className="t-formcols">
           <div className="t-fields">
@@ -1005,7 +1005,7 @@ function FlowPanel(props: {
             ) : null}
             <div className="t-actions">
               <button type="button" className="t-cta-btn" disabled={!check.ok || !props.walletReady} onClick={actions.changeRule}>
-                Change rule
+                Change settings
               </button>
               <button type="button" className="t-key" onClick={props.onBack}>
                 Cancel

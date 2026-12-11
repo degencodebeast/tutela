@@ -292,7 +292,7 @@ export function SetupForm({
   const reason = ready
     ? null
     : (startReason ??
-      (allowance === null ? "Enter a guard limit above 0." : !rule.ok ? "Change the rule above to continue." : !consentOk ? "Tick the box above to continue." : null));
+      (allowance === null ? "Enter a guard limit above 0." : !rule.ok ? "Change the settings above to continue." : !consentOk ? "Tick the box above to continue." : null));
   return (
     <section className="t-form" aria-label="Set up the guard">
       <div className="t-fields">

@@ -194,9 +194,9 @@ test("change rule is one transaction with no signature; Raise limit is not offer
   await openLoan(page);
   await connectWallet(page);
   await expect(page.getByTestId("guard-banner")).toHaveCount(0);
-  await page.getByRole("button", { name: "Change rule" }).click();
+  await page.getByRole("button", { name: "Change settings" }).click();
   await setRange(page, "#trigger", 1.2);
-  await page.getByRole("region", { name: "Change the rule" }).getByRole("button", { name: "Change rule" }).click();
+  await page.getByRole("region", { name: "Change settings" }).getByRole("button", { name: "Change settings" }).click();
   await expect(page.getByTestId("guard-message")).toContainText("trigger 1.20, target 1.25", { timeout: 20_000 });
   await expect(page.getByTestId("plate-trigger")).toHaveText("1.20", { timeout: 20_000 });
   expect((await wallet(page)).signed).toBe(0);
@@ -219,10 +219,10 @@ async function storedTrigger(): Promise<number> {
 }
 
 async function setRuleTrigger(page: Page, trigger: number, target?: number) {
-  await page.getByRole("button", { name: "Change rule" }).click();
+  await page.getByRole("button", { name: "Change settings" }).click();
   await setRange(page, "#trigger", trigger);
   if (target !== undefined) await setRange(page, "#target", target);
-  await page.getByRole("region", { name: "Change the rule" }).getByRole("button", { name: "Change rule" }).click();
+  await page.getByRole("region", { name: "Change settings" }).getByRole("button", { name: "Change settings" }).click();
   await expect(page.getByTestId("plate-trigger")).toHaveText(trigger.toFixed(2), { timeout: 20_000 });
 }
 
@@ -303,7 +303,7 @@ test("Raise my trigger: disabled with no wallet, prefilled, states its effect, e
   await expect(page.getByTestId("trigger-value")).toHaveText(((expected - 1) / 100).toFixed(2));
   await setRange(page, "#trigger", expected / 100);
   const before = (await wallet(page)).hashes.length;
-  await page.getByRole("region", { name: "Change the rule" }).getByRole("button", { name: "Change rule" }).click();
+  await page.getByRole("region", { name: "Change settings" }).getByRole("button", { name: "Change settings" }).click();
   await expect(page.getByTestId("guard-message")).toContainText(`trigger ${(expected / 100).toFixed(2)}`, { timeout: 20_000 });
   await expect(page.getByTestId("plate-trigger")).toHaveText((expected / 100).toFixed(2), { timeout: 20_000 });
   const state = await wallet(page);
@@ -467,7 +467,7 @@ test("a turn-off whose receipt cannot be read is not a failure, and a read of th
   await expect(page.getByTestId("flow-text")).toHaveCount(0);
   // Nothing more can be sent until the result is known; a check that cannot read the guard keeps it so.
   await expect(page.getByRole("button", { name: "Turn guard off" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Change rule" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Change settings" })).toBeDisabled();
   await page.getByRole("button", { name: "Check again" }).click();
   await expect(page.getByTestId("result-locked")).toHaveText("This page could not read again, so it stays locked. Check again later.");
   // A disconnect in the header, and a connect again, never end the lock nor its notice, and never let a second send through.
@@ -479,7 +479,7 @@ test("a turn-off whose receipt cannot be read is not a failure, and a read of th
   await connectWallet(page);
   await expect(page.getByTestId("result-unknown")).toContainText("The turn-off was sent. Its result is not known yet.");
   await expect(page.getByRole("button", { name: "Turn guard off" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Change rule" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Change settings" })).toBeDisabled();
   expect((await wallet(page)).hashes).toHaveLength(2);
   await page.unroute("**/api/guard/**");
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.", { timeout: 20_000 });

@@ -234,7 +234,7 @@ describe("an open loan tab", () => {
   });
   it("a read never resets a form that is being filled in, nor hides an open wallet step", async () => {
     const p = await open();
-    button(p, "Change rule").onClick();
+    button(p, "Change settings").onClick();
     await p.settle();
     const form = () => find(p.tree(), (x) => x.onRuleDraft !== undefined).props as unknown as { onRuleDraft: (d: object) => void; ruleDraft: object; flow: { phase: string } };
     form().onRuleDraft({ trigger: 121, target: 140 });
@@ -322,7 +322,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     await pass(p, 90_000);
     expect(testId(p, "guard-word")).toBe("Guard on");
     expect(hasNotice(p)).toBe(true);
-    for (const label of ["Turn guard off", "Change rule", "On", "Off"]) {
+    for (const label of ["Turn guard off", "Change settings", "On", "Off"]) {
       expect(disabled(p, label)).toBe(true);
       button(p, label).onClick();
       await p.settle();
@@ -397,7 +397,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     site.now = { wallet: { provider: {} }, walletReady: true, isOwner: true };
     await pass(p, 6_000);
     expect(hasNotice(p)).toBe(true);
-    for (const label of ["Turn guard off", "Change rule"]) {
+    for (const label of ["Turn guard off", "Change settings"]) {
       expect(disabled(p, label)).toBe(true);
       button(p, label).onClick();
       await p.settle();
@@ -481,7 +481,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     sendSetRule.mockReturnValue(new Promise((r) => (ruleDone = r)));
     sendRevoke.mockRejectedValue(unknown());
     const p = await open();
-    button(p, "Change rule").onClick();
+    button(p, "Change settings").onClick();
     await p.settle();
     void flowPanel(p).actions.changeRule!();
     await p.settle();

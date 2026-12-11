@@ -149,7 +149,7 @@ describe("the allowance nearly used banner", () => {
   it("shows the amounts and a Raise guard limit button when the estimate is above the allowance", async () => {
     estimateNow.value = ok;
     const out = await html(<GuardPanel view={on} suffix="0x" payLines={[]} feePercent="0.1" />);
-    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*Guard limit left: 1\.5 NVDAc\. One protect needs about 2\.6777 NVDAc\.[\s\S]*Raise guard limit/);
+    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*Your guard limit is running low: 1\.5 NVDAc left\. The next rescue needs about 2\.6777 NVDAc\.[\s\S]*Raise guard limit/);
   });
   it("shows no banner when the allowance covers the estimate, or while the estimate is read", async () => {
     estimateNow.value = ok;

@@ -231,7 +231,7 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
       // Nearly used: the allowance left is under the estimated stock one protect at the trigger sells (an estimate, so the text says "about").
       if (oneProtectUnits !== null && v.allowanceLeft < oneProtectUnits) {
         return {
-          text: `Guard limit left: ${fewDecimals(v.allowanceLeft, decimals, "down")} ${stock}. One protect needs about ${fewDecimals(oneProtectUnits, decimals, "up")} ${stock}.`,
+          text: `Your guard limit is running low: ${fewDecimals(v.allowanceLeft, decimals, "down")} ${stock} left. The next rescue needs about ${fewDecimals(oneProtectUnits, decimals, "up")} ${stock}.`,
           actions: ["topUpAllowance"],
         };
       }

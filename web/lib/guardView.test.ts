@@ -166,11 +166,11 @@ describe("allowance nearly used banner", () => {
   const need = 261_068_190n;
   it("says under 0.0001 for a guard limit that rounds to nothing, never 0", () => {
     const b = bannerFor(view({ allowanceLeft: "3000" }), need);
-    expect(b?.text).toContain("Guard limit left: under 0.0001 NVDAc.");
+    expect(b?.text).toContain("Your guard limit is running low: under 0.0001 NVDAc left.");
   });
   it("shows when the guard is on and the allowance left is below the estimated stock one protect sells", () => {
     const b = bannerFor(view({ allowanceLeft: "150000000" }), need);
-    expect(b?.text).toBe("Guard limit left: 1.5 NVDAc. One protect needs about 2.6107 NVDAc.");
+    expect(b?.text).toBe("Your guard limit is running low: 1.5 NVDAc left. The next rescue needs about 2.6107 NVDAc.");
     expect(b?.actions).toEqual(["topUpAllowance"]);
   });
   it("stays away when the allowance covers the estimate, when there is no estimate, or in another status", () => {
