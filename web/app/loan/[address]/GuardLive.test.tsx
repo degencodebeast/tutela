@@ -257,7 +257,7 @@ describe("an open loan tab", () => {
 });
 
 describe("a rescue while the tab is open", () => {
-  // Under the trigger with the guard on: a rescue is due, so the page reads the guard every 5 s.
+  // Under the target with the guard on: a rescue may come at any moment, so the page reads the guard every 5 s.
   const due = () => body({ healthFactor: "1.10", healthFactorWad: "1100000000000000000", debtUnits: "610002" });
   // The guard's answer after the rescue, all at one block: less debt, the new health factor, less guard limit left.
   const rescued = () => body({ block: 105, healthFactor: "1.26", healthFactorWad: "1260000000000000000", debtUnits: "60000", allowanceLeft: "386307" });
@@ -272,6 +272,16 @@ describe("a rescue while the tab is open", () => {
     // The next read with the same position does not read the loan again.
     await pass(p, 61_000);
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+  it("reads every 5 s only while the loan is under its target with the guard on; above it, once a minute", async () => {
+    const near = await open(body({ healthFactor: "1.20", healthFactorWad: "1200000000000000000" }));
+    await pass(near, 5_000);
+    expect(reads()).toBe(1);
+    near.unmount();
+    panels.splice(panels.indexOf(near), 1);
+    const above = await open(body());
+    await pass(above, 30_000);
+    expect(reads()).toBe(0);
   });
   it("a read that changes only the guard's own state never reads the loan again", async () => {
     const p = await open(due());

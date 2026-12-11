@@ -311,9 +311,9 @@ export function positionKey(v: GuardView): string {
   return JSON.stringify([v.hasLoan, v.debtUnits.toString()]);
 }
 
-/** The guard is on and the loan is under its trigger: a rescue is due, so the page reads the guard often. */
-export function rescueDue(v: GuardView): boolean {
-  return v.hasLoan && v.rule.active && v.status.kind === "on" && v.healthFactorWad !== null && v.healthFactorWad < wadOf(v.rule.trigger);
+/** The guard is on and the loan is under its target: a rescue may come at any moment, so the page reads the guard often. */
+export function rescueNear(v: GuardView): boolean {
+  return v.hasLoan && v.rule.active && v.status.kind === "on" && v.healthFactorWad !== null && v.healthFactorWad < wadOf(v.rule.target);
 }
 
 export type Plate = { tone: "under" | "near" | "healthy" | "stopped"; word: string };
