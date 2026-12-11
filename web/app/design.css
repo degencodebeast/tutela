@@ -138,7 +138,7 @@
 .t-btn { height: 48px; padding: 0 18px; border: 2px solid var(--edge); background: var(--well); color: var(--ink); border-radius: 10px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 var(--shadow); white-space: nowrap; }
 .t-find p { margin: 0; font-size: 14px; color: var(--ink2); }
 
-.t-panel { position: relative; margin-top: 24px; background: var(--panel); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); padding: var(--ppad); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lgap, var(--pgap)); }
+.t-panel { position: relative; margin-top: 24px; margin-bottom: 12px; background: var(--panel); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); padding: var(--ppad); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lgap, var(--pgap)); }
 .t-panel > .screw { position: absolute; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--edge); background: var(--well); }
 .screw.tl { left: 10px; top: 10px; } .screw.tr { right: 10px; top: 10px; } .screw.bl { left: 10px; bottom: 10px; } .screw.br { right: 10px; bottom: 10px; }
 .t-msg { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -380,7 +380,7 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 
 /* Receipt page: the design's receipt card. */
 .t-back { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 700; color: var(--ink); }
-.t-rcard { max-width: 760px; margin-top: 8px; background: var(--plate); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); overflow: hidden; }
+.t-rcard { max-width: 760px; margin-top: 8px; margin-bottom: 12px; background: var(--plate); border: 2px solid var(--edge); border-radius: 22px; box-shadow: 0 8px 0 var(--shadow); overflow: hidden; }
 .t-rcard-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--tagBg); color: var(--tagInk); padding: 16px var(--ppad); }
 .t-rcard-head strong { font-size: 18px; font-weight: 800; }
 .t-rcard-tag { flex: none; font-size: 12px; border: 1px solid var(--tagInk); border-radius: 4px; padding: 2px 8px; }
