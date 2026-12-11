@@ -306,14 +306,40 @@ export function stateKey(v: GuardView): string {
   return JSON.stringify([v.hasLoan, v.rule, v.status, v.cannotAct, v.stuckReason, v.protectPreview !== null]);
 }
 
-/** The loan's position as the guard's answer read it. A new key means a repay, a borrow or a rescue: what the page server rendered is old. */
-export function positionKey(v: GuardView): string {
-  return JSON.stringify([v.hasLoan, v.debtUnits.toString()]);
+/** The loan's position at one block: what the 5 s check reads (GET /api/guard/<address>/check). */
+export type GuardCheck = { block: number; hasLoan: boolean; healthFactorWad: bigint | null; debtUnits: bigint };
+
+/** Parses the check at the boundary. An answer without its block is refused, as for a full read. */
+export function parseGuardCheck(raw: unknown): GuardCheck {
+  if (!isRecord(raw) || typeof raw.hasLoan !== "boolean") throw new Error("bad check in server response");
+  const hf = raw.healthFactorWad;
+  if (hf !== null && (typeof hf !== "string" || !/^\d+$/.test(hf))) throw new Error("bad healthFactorWad in server response");
+  return { block: num(raw.block, "block"), hasLoan: raw.hasLoan, healthFactorWad: hf === null ? null : BigInt(hf), debtUnits: units(raw.debtUnits, "debtUnits") };
 }
 
-/** The guard is on and the loan is under its target: a rescue may come at any moment, so the page reads the guard often. */
-export function rescueNear(v: GuardView): boolean {
-  return v.hasLoan && v.rule.active && v.status.kind === "on" && v.healthFactorWad !== null && v.healthFactorWad < wadOf(v.rule.target);
+/** Moved by more than 1 part in 10,000. Debt grows with interest every block; a rescue, a repay or a borrow moves it far more. */
+function movedFar(a: bigint, b: bigint): boolean {
+  const diff = a > b ? a - b : b - a;
+  const big = a > b ? a : b;
+  return diff * 10_000n > big;
+}
+
+/** The loan's position moved (a rescue, a repay, a borrow, a liquidation): what the page server rendered is old. Interest alone never counts. */
+export function positionMoved(a: { hasLoan: boolean; debtUnits: bigint }, b: { hasLoan: boolean; debtUnits: bigint }): boolean {
+  return a.hasLoan !== b.hasLoan || movedFar(a.debtUnits, b.debtUnits);
+}
+
+/** A check from a later block that shows a moved position, or a health factor that moved by more than 1 part in 10,000: a full read is due now. */
+export function checkMoved(v: GuardView, c: GuardCheck): boolean {
+  if (c.block <= v.block) return false;
+  if (positionMoved(v, c)) return true;
+  if ((v.healthFactorWad === null) !== (c.healthFactorWad === null)) return true;
+  return v.healthFactorWad !== null && c.healthFactorWad !== null && movedFar(v.healthFactorWad, c.healthFactorWad);
+}
+
+/** A guarded loan with debt: a rescue may come at any block, so a visible tab checks it every 5 s. */
+export function watchedForRescue(v: GuardView): boolean {
+  return v.hasLoan && v.rule.active && v.debtUnits > 0n;
 }
 
 export type Plate = { tone: "under" | "near" | "healthy" | "stopped"; word: string };

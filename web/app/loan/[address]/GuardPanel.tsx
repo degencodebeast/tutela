@@ -29,7 +29,7 @@ import {
   turnOffPanelText,
   ruleThresholds,
   stateKey,
-  positionKey,
+  positionMoved,
   type BannerAction,
   type GuardView,
 } from "@/lib/guardView";
@@ -232,12 +232,13 @@ export function GuardPanel({
 
   // A read of this page that shows a new position (a rescue, a repay, a borrow): the page server reads the loan and its receipts again, so the
   // health card, the receipts and the guard's answer show the same chain. A read that changes only the guard's state reads nothing more.
-  const shownPosition = useRef(positionKey(firstView));
+  const shownPosition = useRef<{ hasLoan: boolean; debtUnits: bigint }>(firstView);
+  // Counts the moves: the active rule's estimate is read again after each, never on interest alone.
+  const [positionMoves, setPositionMoves] = useState(0);
   useEffect(() => {
-    if (read.kind !== "now" || read.failing) return;
-    const key = positionKey(read.view);
-    if (key === shownPosition.current) return;
-    shownPosition.current = key;
+    if (read.kind !== "now" || read.failing || !positionMoved(shownPosition.current, read.view)) return;
+    shownPosition.current = read.view;
+    setPositionMoves((n) => n + 1);
     router.refresh();
   }, [read, router]);
 
@@ -410,7 +411,7 @@ export function GuardPanel({
   // The active rule's own estimate, read only while the guard is on and the status is plain "on".
   const activeEstimate = useActiveEstimate(
     view.address, rule.stockReserveId, Math.round(Number(rule.trigger) * 100), Math.round(Number(rule.target) * 100), view.rule.active && view.status.kind === "on",
-    loanKey,
+    String(positionMoves),
   );
 
   async function signFirst() {
@@ -833,7 +834,7 @@ export function GuardPanel({
       <div ref={moneyRef} tabIndex={-1}>
         <MoneyPanel view={view} wallet={walletConn.wallet} walletReady={walletConn.walletReady} tab={moneyTab} onTab={setMoneyTab} onChanged={refresh} readNow={readNow} />
       </div>
-      {protect && gs.known && !(protect.refusal && contradictsRule(protect.refusal, rule.active)) && (gs.showPlan || !protect.runs) && stateKey(view) === stateKey(firstView) && positionKey(view) === positionKey(firstView)
+      {protect && gs.known && !(protect.refusal && contradictsRule(protect.refusal, rule.active)) && (gs.showPlan || !protect.runs) && stateKey(view) === stateKey(firstView) && !positionMoved(view, firstView)
         ? protect.line
         : null}
     </>

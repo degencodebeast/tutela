@@ -29,6 +29,19 @@ type GuardReader interface {
 	ReadStockReserves(ctx context.Context) ([]loan.StockReserve, error)
 }
 
+// GuardChecker is the small read an open loan tab makes every 5 s between full guard reads (loan.Reader.ReadGuardCheck): one node request.
+type GuardChecker interface {
+	ReadGuardCheck(ctx context.Context, borrower common.Address) (loan.GuardCheck, error)
+}
+
+// guardCheckResponse is the loan's position at one block. The page makes a full guard read when it moved.
+type guardCheckResponse struct {
+	Block           uint64  `json:"block"`
+	HasLoan         bool    `json:"hasLoan"`
+	HealthFactorWad *string `json:"healthFactorWad"`
+	DebtUnits       string  `json:"debtUnits"`
+}
+
 // pageLimitWad is the safe page limit for borrow and withdraw (spec 4.7): a page rule, not a contract rule.
 var pageLimitWad = new(big.Int).Mul(big.NewInt(14), new(big.Int).Exp(big.NewInt(10), big.NewInt(17), nil))
 
@@ -152,6 +165,30 @@ func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardRead
 		}
 		writeJSON(w, http.StatusOK, toGuardResponse(cfg, borrower, view))
 	})
+	if checker, ok := reader.(GuardChecker); ok {
+		mux.HandleFunc("GET /api/guard/{address}/check", func(w http.ResponseWriter, r *http.Request) {
+			if !cfg.GuardDeployed() {
+				writeNotDeployed(w)
+				return
+			}
+			borrower, ok := addressParam(w, r)
+			if !ok {
+				return
+			}
+			c, err := checker.ReadGuardCheck(r.Context(), borrower)
+			if err != nil {
+				log.Printf("guard check failed for %s: %v", borrower.Hex(), err)
+				chainReadFailed(w, r)
+				return
+			}
+			resp := guardCheckResponse{Block: c.Block, HasLoan: c.HasLoan, DebtUnits: orZero(c.DebtUnits).String()}
+			if c.HealthFactor != nil {
+				wad := c.HealthFactor.String()
+				resp.HealthFactorWad = &wad
+			}
+			writeJSON(w, http.StatusOK, resp)
+		})
+	}
 	mux.HandleFunc("GET /api/after/{address}", func(w http.ResponseWriter, r *http.Request) {
 		if !cfg.GuardDeployed() {
 			writeNotDeployed(w)

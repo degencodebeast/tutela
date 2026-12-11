@@ -154,6 +154,32 @@ func TestGuardRoute_showsRuleApprovalsAndStatus(t *testing.T) {
 	}
 }
 
+type checkReader struct {
+	guardReader
+	check loan.GuardCheck
+}
+
+func (c checkReader) ReadGuardCheck(context.Context, common.Address) (loan.GuardCheck, error) {
+	return c.check, c.err
+}
+
+// The 5 s check: the position at one block, named.
+func TestGuardCheckRoute_carriesThePositionAndItsBlock(t *testing.T) {
+	r := checkReader{check: loan.GuardCheck{Block: 69_147_129, HasLoan: true, HealthFactor: wad("1260000000000000000"), DebtUnits: big.NewInt(60_000)}}
+	code, body := get(t, server.New(deployedCfg(), r), "/api/guard/0x000000000000000000000000000000000000dEaD/check")
+	if code != http.StatusOK || body != `{"block":69147129,"hasLoan":true,"healthFactorWad":"1260000000000000000","debtUnits":"60000"}`+"\n" {
+		t.Errorf("code %d body %q", code, body)
+	}
+	r = checkReader{check: loan.GuardCheck{Block: 7, DebtUnits: new(big.Int)}}
+	if _, body := get(t, server.New(deployedCfg(), r), "/api/guard/0x000000000000000000000000000000000000dEaD/check"); body != `{"block":7,"hasLoan":false,"healthFactorWad":null,"debtUnits":"0"}`+"\n" {
+		t.Errorf("no loan: %q", body)
+	}
+	failing := checkReader{guardReader: guardReader{err: errors.New("down")}}
+	if code, _ := get(t, server.New(deployedCfg(), failing), "/api/guard/0x000000000000000000000000000000000000dEaD/check"); code == http.StatusOK {
+		t.Error("a failed check must not answer 200")
+	}
+}
+
 func TestGuardRoute_ruleOffHasNoRuleFigures(t *testing.T) {
 	view := loan.GuardView{HasLoan: true, HealthFactor: wad("1200000000000000000"), Rule: loan.Rule{Trigger: new(big.Int), Target: new(big.Int)},
 		AllowanceLeft: new(big.Int), Supplied: new(big.Int), MinSlice: new(big.Int), Status: loan.StatusResult{Kind: loan.StatusOff}}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { startGuardLive, type GuardLive, type GuardRead } from "@/lib/guardLive";
-import { parseGuardView, type GuardView } from "@/lib/guardView";
+import { parseGuardCheck, parseGuardView, type GuardCheck, type GuardView } from "@/lib/guardView";
 
 /** One read of the guard through the page server. Throws when the guard could not be read. */
 export async function loadGuard(address: string): Promise<GuardView> {
@@ -11,6 +11,13 @@ export async function loadGuard(address: string): Promise<GuardView> {
   const view = parseGuardView(await res.json());
   if (view.address.toLowerCase() !== address.toLowerCase()) throw new Error("the answer is for another loan");
   return view;
+}
+
+/** One small check of the loan's position through the page server. Throws when it could not be read. */
+export async function checkGuard(address: string): Promise<GuardCheck> {
+  const res = await fetch(`/api/guard/${address}/check`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`the loan could not be checked (status ${res.status})`);
+  return parseGuardCheck(await res.json());
 }
 
 /**
@@ -23,7 +30,7 @@ export function useLiveGuard(first: GuardView, readAt?: number): { read: GuardRe
   const live = useRef<GuardLive | null>(null);
   useEffect(() => {
     const visible = () => document.visibilityState !== "hidden";
-    const guard = startGuardLive({ read, visible: visible(), load: () => loadGuard(first.address), onRead: setRead });
+    const guard = startGuardLive({ read, visible: visible(), load: () => loadGuard(first.address), check: () => checkGuard(first.address), onRead: setRead });
     live.current = guard;
     // Any of these may be the first sign that the tab, the computer or the connection is back.
     const onSign = () => guard.setVisible(visible());

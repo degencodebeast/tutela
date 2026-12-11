@@ -1,11 +1,16 @@
-import { rescueNear, type GuardView } from "./guardView";
+import { checkMoved, watchedForRescue, type GuardCheck, type GuardView } from "./guardView";
 
 /** An open, visible tab reads the guard again this often: at most 60 reads an hour. */
 const READ_EVERY_MS = 60_000;
 /** After a failed read: at most 120 reads an hour. */
 const READ_AGAIN_MS = 30_000;
-/** After a transaction: every 5 s, 24 times (two minutes), then at the normal rate. Also every 5 s while a rescue may come (rescueNear). */
+/** After a transaction: every 5 s, 24 times (two minutes), then at the normal rate. */
 const READ_SOON_MS = 5_000;
+/**
+ * A guarded loan with debt in a visible tab: between two full reads, a small check every 5 s (one node request: the position at one block). A
+ * check that shows the position or the health factor moved starts a full read at once, so a rescue shows within about 5 s.
+ */
+const CHECK_EVERY_MS = 5_000;
 const READ_SOON_TIMES = 24;
 /** A tab that returns reads at once, but never sooner than this after the last read started. */
 const MIN_GAP_MS = 5_000;
@@ -92,7 +97,14 @@ export type GuardLive = {
 };
 
 /** Reads the guard at once and keeps the read fresh while the tab is visible. One read runs at a time; `onRead` hears of every change. */
-export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () => Promise<GuardView>; onRead: (read: GuardRead) => void }): GuardLive {
+export function startGuardLive(o: {
+  read: GuardRead;
+  visible: boolean;
+  load: () => Promise<GuardView>;
+  onRead: (read: GuardRead) => void;
+  /** The small 5 s check (see CHECK_EVERY_MS). Without it, a visible tab makes one full read a minute. */
+  check?: () => Promise<GuardCheck>;
+}): GuardLive {
   let read = o.read;
   let visible = o.visible;
   let stopped = false;
@@ -122,7 +134,28 @@ export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () 
   const schedule = () => {
     clearTimeout(timer);
     if (stopped || !visible) return;
-    timer = setTimeout(run, soonLeft > 0 || (!lastFailed && rescueNear(read.view)) ? READ_SOON_MS : lastFailed ? READ_AGAIN_MS : READ_EVERY_MS);
+    if (soonLeft === 0 && !lastFailed && o.check && watchedForRescue(read.view) && ageOf(lastStart) < READ_EVERY_MS - CHECK_EVERY_MS) {
+      timer = setTimeout(check, CHECK_EVERY_MS);
+      return;
+    }
+    const wait = soonLeft > 0 ? READ_SOON_MS : lastFailed ? READ_AGAIN_MS : READ_EVERY_MS;
+    // The minute read counts from the start of the last full read, so the checks in between never push it back.
+    timer = setTimeout(run, soonLeft > 0 || lastFailed || !o.check ? wait : Math.max(0, wait - ageOf(lastStart)));
+  };
+
+  /** One small check. Only a moved position or health factor, at a later block, starts a full read; a check that fails changes nothing. */
+  async function check() {
+    clearTimeout(timer);
+    if (stopped || running) return;
+    let c: GuardCheck | null = null;
+    try {
+      c = await o.check!();
+    } catch {
+      c = null;
+    }
+    if (stopped || running) return;
+    if (c !== null && checkMoved(read.view, c)) void run();
+    else schedule();
   };
 
   async function run() {

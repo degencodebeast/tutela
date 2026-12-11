@@ -115,6 +115,8 @@ func (n *guardNode) answer(method string, args []byte) (words []*big.Int, refuse
 		return w(1, 1, 1_800_000_000, 1_800_000_000, 1), false
 	case "previewProtect":
 		return nil, true
+	case "getBlockNumber":
+		return w(100), false
 	default: // addresses, approvals and the limits that no check here reads
 		return w(1), false
 	}

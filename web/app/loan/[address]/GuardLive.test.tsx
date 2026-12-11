@@ -48,7 +48,10 @@ let visibility = "visible";
 let onVisibility: () => void = () => {};
 /** What the page does when the browser says focus, pageshow or online. */
 const signs: Record<string, () => void> = {};
-const reads = () => vi.mocked(fetch).mock.calls.length;
+const isCheck = (url: unknown) => String(url).endsWith("/check");
+/** Full guard reads; the small 5 s checks are counted apart. */
+const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => !isCheck(url)).length;
+const checks = () => vi.mocked(fetch).mock.calls.filter(([url]) => isCheck(url)).length;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -72,9 +75,12 @@ beforeEach(() => {
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
   vi.stubGlobal("window", { addEventListener: (e: string, f: () => void) => (signs[e] = f), removeEventListener: (e: string) => delete signs[e] });
   vi.stubGlobal("fetch", vi.fn((url: string) => {
-    expect(url).toMatch(/^\/api\/guard\/0x[0-9a-fA-F]{40}$/);
+    expect(url).toMatch(/^\/api\/guard\/0x[0-9a-fA-F]{40}(\/check)?$/);
     if (answer === "hang") return new Promise(() => {});
-    return Promise.resolve(answer === "fail" ? new Response("{}", { status: 503 }) : new Response(JSON.stringify(answer)));
+    if (answer === "fail") return Promise.resolve(new Response("{}", { status: 503 }));
+    // The check reads the same chain as the full read: its position, at its block.
+    const { block, hasLoan, healthFactorWad, debtUnits } = answer;
+    return Promise.resolve(new Response(JSON.stringify(isCheck(url) ? { block, hasLoan, healthFactorWad, debtUnits } : answer)));
   }));
 });
 afterEach(() => {
@@ -257,7 +263,7 @@ describe("an open loan tab", () => {
 });
 
 describe("a rescue while the tab is open", () => {
-  // Under the target with the guard on: a rescue may come at any moment, so the page reads the guard every 5 s.
+  // A guarded loan with debt in a visible tab: a small check every 5 s, a full read once a minute or when the check shows a move.
   const due = () => body({ healthFactor: "1.10", healthFactorWad: "1100000000000000000", debtUnits: "610002" });
   // The guard's answer after the rescue, all at one block: less debt, the new health factor, less guard limit left.
   const rescued = () => body({ block: 105, healthFactor: "1.26", healthFactorWad: "1260000000000000000", debtUnits: "60000", allowanceLeft: "386307" });
@@ -273,15 +279,37 @@ describe("a rescue while the tab is open", () => {
     await pass(p, 61_000);
     expect(refresh).toHaveBeenCalledTimes(1);
   });
-  it("reads every 5 s only while the loan is under its target with the guard on; above it, once a minute", async () => {
-    const near = await open(body({ healthFactor: "1.20", healthFactorWad: "1200000000000000000" }));
-    await pass(near, 5_000);
-    expect(reads()).toBe(1);
-    near.unmount();
-    panels.splice(panels.indexOf(near), 1);
-    const above = await open(body());
-    await pass(above, 30_000);
+  it("a guarded loan with debt: one small check every 5 s, a full read once a minute, and interest alone never starts one", async () => {
+    const p = await open(due());
+    for (let i = 1; i <= 11; i++) {
+      // Interest: the debt grows a little at each block; less than 1 part in 10,000 is not a move.
+      answer = body({ ...due(), block: 100 + i, debtUnits: String(610002 + i) });
+      await pass(p, 5_000);
+    }
+    expect(checks()).toBe(11);
     expect(reads()).toBe(0);
+    await pass(p, 5_000);
+    expect(reads()).toBe(1);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+  it("no checks for a loan the guard does not watch (guard off), nor while the tab is hidden", async () => {
+    const off = await open(body(OFF));
+    await pass(off, 30_000);
+    expect(checks()).toBe(0);
+    off.unmount();
+    panels.splice(panels.indexOf(off), 1);
+    const p = await open(due());
+    visibility = "hidden";
+    onVisibility();
+    await pass(p, 600_000);
+    expect(checks() + reads()).toBe(0);
+  });
+  it("a check from a block that is not newer than the shown read changes nothing", async () => {
+    const p = await open(due());
+    answer = body({ ...rescued(), block: 100 });
+    await pass(p, 5_000);
+    expect(reads()).toBe(0);
+    expect(testId(p, "health-factor")).toBe("1.10");
   });
   it("a read that changes only the guard's own state never reads the loan again", async () => {
     const p = await open(due());

@@ -1,7 +1,27 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { bannerFor, parseGuardView, type GuardView } from "./guardView";
+import { bannerFor, checkMoved, parseGuardCheck, parseGuardView, positionMoved, type GuardView } from "./guardView";
+
+describe("the 5 s check", () => {
+  const v = () => parseGuardView({ ...body, healthFactorWad: "1100000000000000000" });
+  const check = (over: Record<string, unknown> = {}) => parseGuardCheck({ block: 101, hasLoan: true, healthFactorWad: "1100000000000000000", debtUnits: "1000000000", ...over });
+  it("refuses a check that does not name its block", () => {
+    expect(() => parseGuardCheck({ hasLoan: true, healthFactorWad: null, debtUnits: "0" })).toThrow("bad block");
+  });
+  it("interest is not a move; a rescue, a repay, a borrow or the end of the loan is", () => {
+    expect(positionMoved(v(), { hasLoan: true, debtUnits: 1_000_050_000n })).toBe(false);
+    expect(positionMoved(v(), { hasLoan: true, debtUnits: 600_000_000n })).toBe(true);
+    expect(positionMoved(v(), { hasLoan: true, debtUnits: 1_200_000_000n })).toBe(true);
+    expect(positionMoved(v(), { hasLoan: false, debtUnits: 1_000_000_000n })).toBe(true);
+  });
+  it("only a later block counts, and a health factor that moved counts too", () => {
+    expect(checkMoved(v(), check({ debtUnits: "600000000" }))).toBe(true);
+    expect(checkMoved(v(), check({ block: 100, debtUnits: "600000000" }))).toBe(false);
+    expect(checkMoved(v(), check())).toBe(false);
+    expect(checkMoved(v(), check({ healthFactorWad: "1050000000000000000" }))).toBe(true);
+  });
+});
 
 const LIMITS = { minTriggerWad: "1130000000000000000", maxTriggerWad: "1360000000000000000", minTargetGapWad: "60000000000000000", maxTargetWad: "1610000000000000000" };
 

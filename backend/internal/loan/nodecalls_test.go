@@ -38,7 +38,7 @@ func (n *guardNode) countAll(t *testing.T, wrap func(http.RoundTripper) http.Rou
 	}
 	cfg.Guard = common.HexToAddress("0xa1")
 	names := map[string]string{}
-	for _, a := range []abi.ABI{cfg.GuardABI, SpokeABI, positionsABI, guardReadABI} {
+	for _, a := range []abi.ABI{cfg.GuardABI, SpokeABI, positionsABI, guardReadABI, blockNumberABI} {
 		for _, m := range a.Methods {
 			names[string(m.ID)] = m.RawName
 		}
@@ -220,6 +220,35 @@ func TestNodeCalls_theChecks_areNeverServedFromKeptAnswers(t *testing.T) {
 		if two != 2*one {
 			t.Errorf("%s: %d node calls for two checks through the guard, want %d", name, two, 2*one)
 		}
+	}
+}
+
+// The check an open loan tab makes every 5 s: ONE node request (one aggregate3 at "latest"), its figures from the block that call ran at.
+// The page's cost cap is two requests for one 5 s poll; a full guard read costs about ten.
+func TestNodeCalls_theGuardCheck_isOneRequestAtOneBlock(t *testing.T) {
+	who := common.HexToAddress("0xb0b")
+	var c GuardCheck
+	n := &guardNode{sliceCap: 5_000_000, healthE2: 130}
+	calls := n.count(t, func(r *Reader) error { v, err := r.ReadGuardCheck(context.Background(), who); c = v; return err })
+	if calls != 1 {
+		t.Errorf("guard check: %d node requests, want 1", calls)
+	}
+	if c.Block != 100 || !c.HasLoan || c.DebtUnits.Cmp(big.NewInt(1_000_000_000)) != 0 || c.HealthFactor.Cmp(new(big.Int).Mul(big.NewInt(130), big.NewInt(1e16))) != 0 {
+		t.Errorf("check %+v", c)
+	}
+	noLoan := &guardNode{noLoan: true}
+	if calls := noLoan.count(t, func(r *Reader) error { v, err := r.ReadGuardCheck(context.Background(), who); c = v; return err }); calls != 1 || c.HasLoan || c.HealthFactor != nil {
+		t.Errorf("no loan: %d requests, check %+v", calls, c)
+	}
+	down := &guardNode{multicallDown: true}
+	cfgErr := false
+	down.countAll(t, nil, func(r *Reader) error {
+		_, err := r.ReadGuardCheck(context.Background(), who)
+		cfgErr = err != nil
+		return nil
+	})
+	if !cfgErr {
+		t.Error("a failed batch must fail the check: no figures from nowhere")
 	}
 }
 

@@ -7,6 +7,7 @@ const ENDPOINTS = {
   health: (address: Address) => `/api/health/${address}`,
   loan: (address: Address) => `/api/loan/${address}`,
   guard: (address: Address) => `/api/guard/${address}`,
+  guardCheck: (address: Address) => `/api/guard/${address}/check`,
   after: (address: Address) => `/api/after/${address}`,
   estimate: (address: Address) => `/api/estimate/${address}`,
   borrow: (address: Address) => `/api/borrow/${address}`,
