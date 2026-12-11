@@ -77,7 +77,8 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
   // The guard is on from the step that sets the rule on the page, and off before it (or always, if the recording has no such step).
   const ruleAt = drill.steps.findIndex((s) => s.name === RULE_SET_STEP);
   const steps = drill.steps.map((s, i): DrillStep => {
-    const note = "note" in s ? s.note : "keeper" in s ? s.keeper : null;
+    // The recorded "keeper" line of the last step ("protect mined 0x...") is a hash on the copy of Base: Basescan cannot find it, so it is not shown.
+    const note = "note" in s ? s.note : null;
     const hf = BigInt(s.healthFactor);
     const status: DrillStatus =
       hf < trigger ? { key: "under", word: "Under trigger" } : hf < target ? { key: "near", word: "Near trigger" } : { key: "healthy", word: "Healthy" };

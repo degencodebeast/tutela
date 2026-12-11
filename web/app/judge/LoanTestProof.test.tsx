@@ -23,7 +23,7 @@ describe("LoanTestProof", () => {
     expect(out.match(/Basescan: not yet/g)?.length).toBe(4);
     expect(out.match(/builder test/g)?.length).toBeGreaterThanOrEqual(4);
     expect(out).not.toContain("basescan.org");
-    for (const step of ["Buy", "Deposit and borrow", "Guard on", "Protect"]) expect(out).toContain(step);
+    for (const step of ["Buy", "Deposit and borrow", "Guard on", "Rescue"]) expect(out).toContain(step);
     expect(out).toContain("These rows are the builder&#x27;s own test, not users.");
     expect(out).not.toContain("traction");
     expect(out).not.toContain("supplies");
@@ -37,5 +37,11 @@ describe("LoanTestProof", () => {
   it("keeps its own style file small and wraps long hashes", () => {
     expect(css).toContain("overflow-wrap: anywhere");
     expect(css).toContain("focus-visible");
+  });
+  it("says the guard row and the rescue row in plain words", async () => {
+    const out = await html(<LoanTestProof view={loanTestProofView()} />);
+    expect(out).toContain("The builder turns on the guard, so the Guard may act.");
+    expect(out).not.toContain("sets the Rule and the Guard limit");
+    expect(out).not.toMatch(/<(td|th|strong)[^>]*>Protect</);
   });
 });

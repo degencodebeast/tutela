@@ -78,6 +78,10 @@ describe("DrillReplay", () => {
     expect(out).toContain("builder test");
     expect(out).not.toContain("not yet");
   });
+  it("shows no 'protect mined' line or transaction hash at the last step", async () => {
+    const out = await html(<DrillReplay view={drillView({})} startAtReceipt />);
+    expect(out).not.toMatch(/protect mined|0xa60e/);
+  });
   it("opens on the last step when asked: the guard on, the loan saved, and the receipt card", async () => {
     const out = await html(<DrillReplay view={drillView({})} startAtReceipt />);
     expect(out).toContain("Step 5 of 5");

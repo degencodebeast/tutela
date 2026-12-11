@@ -126,5 +126,9 @@ describe("drill replay view", () => {
     expect(v.steps[3]?.note).toBe("Protect check right after the fall. The pool fee for this stock is too high, so protect cannot run now.");
     expect(JSON.stringify(v)).not.toMatch(/FeeAtCeiling|feePpm|reserveId/);
     expect(v.steps[0]?.note).toBe("loan above its trigger, guard off");
+    // The last step's recorded "protect mined 0x..." is a hash on the copy of Base, which Basescan cannot find: it is not shown.
+    expect(drill.steps[4]).toHaveProperty("keeper");
+    expect(v.steps[4]?.note).toBeNull();
+    expect(JSON.stringify(v.steps)).not.toMatch(/protect mined|0xa60e/);
   });
 });

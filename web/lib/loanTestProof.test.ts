@@ -41,8 +41,8 @@ describe("README loan test proof table", () => {
     expect(table.rows).toEqual(loanTestProofView().rows.map((r) => readmeRowCells(r)));
   });
   it("writes the same cells the data file gives once a hash is filled", () => {
-    const row: ProofRow = { id: "rescue", step: "Protect", shows: "x", link: { hash: goodTx, href: `https://basescan.org/tx/${goodTx}` } };
-    expect(readmeRowCells(row)).toEqual(["Protect", "x", `[${goodTx}](https://basescan.org/tx/${goodTx})`, "builder test"]);
+    const row: ProofRow = { id: "rescue", step: "Rescue", shows: "x", link: { hash: goodTx, href: `https://basescan.org/tx/${goodTx}` } };
+    expect(readmeRowCells(row)).toEqual(["Rescue", "x", `[${goodTx}](https://basescan.org/tx/${goodTx})`, "builder test"]);
     expect(readmeRowCells({ ...row, link: null })[2]).toBe("not yet");
   });
 });
