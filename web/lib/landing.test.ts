@@ -53,16 +53,16 @@ describe("the claims", () => {
 });
 
 describe("footerLinks", () => {
-  it("has Terms and X, and no GitHub link while the address is empty", () => {
+  it("has Docs, Terms and X, and no GitHub link while the address is empty", () => {
     expect(GITHUB_URL).toBe("");
     const links = footerLinks("");
-    expect(links.map((l) => l.label)).toEqual(["Terms", "X"]);
+    expect(links.map((l) => l.label)).toEqual(["Docs", "Terms", "X"]);
     expect(links.find((l) => l.label === "X")?.href).toBe("https://x.com/use_tutela");
     expect(X_URL).toBe("https://x.com/use_tutela");
   });
   it("shows GitHub when an https address is set, and never for another value", () => {
-    expect(footerLinks("https://github.com/example/repo").map((l) => l.label)).toEqual(["Terms", "GitHub", "X"]);
-    expect(footerLinks("http://github.com/x").map((l) => l.label)).toEqual(["Terms", "X"]);
-    expect(footerLinks("#").map((l) => l.label)).toEqual(["Terms", "X"]);
+    expect(footerLinks("https://github.com/example/repo").map((l) => l.label)).toEqual(["Docs", "Terms", "GitHub", "X"]);
+    expect(footerLinks("http://github.com/x").map((l) => l.label)).toEqual(["Docs", "Terms", "X"]);
+    expect(footerLinks("#").map((l) => l.label)).toEqual(["Docs", "Terms", "X"]);
   });
 });

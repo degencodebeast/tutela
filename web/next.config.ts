@@ -35,6 +35,8 @@ const nextConfig: NextConfig = {
   turbopack: { root, resolveAlias: { "@stripe/crypto": "./lib/shims/stripe-crypto.ts" } },
   outputFileTracingRoot: root,
   env: { TUTELA_TEST_WALLET: testWallet },
+  // The docs site: a temporary (307) redirect, so the address can change. The only place the docs address is written. The region block still runs first (proxy.ts).
+  redirects: async () => [{ source: "/docs", destination: "https://tutela-docs.gitbook.io/tutela", permanent: false }],
 };
 
 export default nextConfig;

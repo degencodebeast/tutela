@@ -52,7 +52,9 @@ th,td{border:1px solid var(--line2);padding:4px 12px;text-align:left;font-size:1
 
 /** The same footer items as the app footer, as plain text and links with no script and no image. */
 export function staticFooterHtml(github: string = GITHUB_URL): string {
-  const links = footerLinks(github).map((l) => `<a href="${l.href}">${l.label}</a>`).join("\n");
+  const links = footerLinks(github)
+    .filter((l) => l.label !== "Docs") // a blocked visitor would meet the region block on /docs
+    .map((l) => `<a href="${l.href}">${l.label}</a>`).join("\n");
   return `<footer><p class="built">Built on Base</p>\n${links}\n<p class="us">${US_LINE}</p></footer>`;
 }
 

@@ -229,6 +229,9 @@ describe("header and footer", () => {
     const footer = html.slice(html.indexOf("<footer"));
     expect(footer).toContain("Built on Base");
     expect(footer).toContain('href="/terms"');
+    expect(footer).toMatch(/<a href="\/docs">Docs<\/a>/);
+    expect(footer.indexOf(">Docs<")).toBeLessThan(footer.indexOf(">Terms<"));
+    expect(footer.indexOf(">Terms<")).toBeLessThan(footer.indexOf(">X<"));
   });
 });
 

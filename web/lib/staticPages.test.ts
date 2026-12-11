@@ -208,3 +208,10 @@ describe("the region page link preview tags", () => {
     expect(html).not.toMatch(/<script|_next\//);
   });
 });
+
+describe("the plain footer of the Terms and region pages", () => {
+  it("has no Docs link: a blocked visitor would meet the region block on it", () => {
+    expect(staticFooterHtml()).not.toContain("Docs");
+    expect(regionPageHtml("closed", { kind: "none" })).not.toContain("/docs");
+  });
+});

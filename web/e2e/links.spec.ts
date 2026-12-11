@@ -14,6 +14,13 @@ for (const start of pages) {
     );
     expect(hrefs.length).toBeGreaterThan(0);
     for (const href of hrefs) {
+      if (new URL(href).pathname === "/docs") {
+        // Docs is a temporary redirect off the site: check the 307 and its address, and never follow it to the network.
+        const redirect = await request.get(href, { maxRedirects: 0 });
+        expect(redirect.status(), `${href} linked from ${start}`).toBe(307);
+        expect(redirect.headers()["location"]).toBe("https://tutela-docs.gitbook.io/tutela");
+        continue;
+      }
       const res = await request.get(href, { maxRedirects: 0 });
       expect(res.status(), `${href} linked from ${start}`).toBe(200);
       const wanted = new URL(href);
@@ -76,6 +83,7 @@ test("start page: each link goes where its words say", async ({ page }) => {
   // Read the contract shows only on a mainnet config with a deployed guard (the unit test checks its Basescan #code link).
   await expect(href(main, "Read the contract")).toHaveCount(0);
   await expect(main.locator("#verify")).toHaveCount(1);
+  await expect(href(foot, "Docs")).toHaveAttribute("href", "/docs");
   await expect(href(foot, "Terms")).toHaveAttribute("href", "/terms");
   await expect(href(foot, "X")).toHaveAttribute("href", "https://x.com/use_tutela");
 
@@ -118,6 +126,9 @@ test("the footer on every page carries Terms, X and the closed-regions line, wit
   for (const start of [...pages, "/no-such-page-96"]) {
     await page.goto(start);
     const footer = page.locator("footer").last();
+    // The plain Terms and region pages (for a blocked visitor) have no Docs link; every other page has it first.
+    if (["/terms", "/region"].includes(start)) await expect(footer.getByRole("link", { name: "Docs", exact: true }), `no Docs on ${start}`).toHaveCount(0);
+    else await expect(footer.getByRole("link", { name: "Docs", exact: true }), `Docs on ${start}`).toHaveAttribute("href", "/docs");
     await expect(footer.getByRole("link", { name: "Terms", exact: true }), `Terms on ${start}`).toHaveAttribute("href", "/terms");
     await expect(footer.getByRole("link", { name: "X", exact: true }), `X on ${start}`).toHaveAttribute("href", "https://x.com/use_tutela");
     await expect(footer, `closed-regions line on ${start}`).toContainText(US);

@@ -15,6 +15,7 @@ describe("not-found page", () => {
   it("has the same footer items as the start page", () => {
     const footer = html.slice(html.indexOf("<footer"));
     expect(footer).toContain("Built on Base");
+    expect(footer).toContain('href="/docs"');
     expect(footer).toContain('href="/terms"');
     expect(footer).toContain('href="https://x.com/use_tutela"');
     expect(footer).toContain("Not available in the United States or in countries under US sanctions.");

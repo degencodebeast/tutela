@@ -27,3 +27,10 @@ describe("a build with the test wallet flag", () => {
     expect((await load({ TUTELA_TEST_WALLET: "", TUTELA_CONFIG: "config/tutela.mainnet.json", VERCEL_ENV: "production", VERCEL: "" })).env).toEqual({ TUTELA_TEST_WALLET: "0" });
   });
 });
+
+describe("the /docs redirect", () => {
+  it("is a temporary redirect (307) to the docs site, and the only one", async () => {
+    const config = await load({ TUTELA_TEST_WALLET: "", TUTELA_CONFIG: "", VERCEL_ENV: "", VERCEL: "" });
+    expect(await config.redirects?.()).toEqual([{ source: "/docs", destination: "https://tutela-docs.gitbook.io/tutela", permanent: false }]);
+  });
+});

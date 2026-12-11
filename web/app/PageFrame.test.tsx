@@ -35,14 +35,16 @@ describe("PageFrame", () => {
     const footer = renderToStaticMarkup(<SiteFooter github="https://github.com/example/repo" />);
     expect(footer).toMatch(/<a [^>]*href="https:\/\/github\.com\/example\/repo"[^>]*>GitHub<\/a>/);
   });
-  it("is one row: the Base mark, then the links, then the closed-regions line, in one box", () => {
+  it("is one row: the Base mark, then the links (Docs, Terms, X), then the closed-regions line, in one box", () => {
     const footer = html.slice(html.indexOf("<footer"));
     expect(footer.match(/class="t-footer-in/g)).toHaveLength(1);
     const order = [footer.indexOf("Built on Base"), footer.indexOf(">Terms<"), footer.indexOf(">X<"), footer.indexOf(US_LINE)];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(order[0]).toBeGreaterThan(-1);
     expect(footer).not.toContain("t-footer-more");
-    expect(footer).not.toContain("Docs");
+    expect(footer).toMatch(/<a [^>]*href="\/docs"[^>]*>Docs<\/a>/);
+    expect(footer.indexOf(">Docs<")).toBeLessThan(footer.indexOf(">Terms<"));
+    expect(footer.indexOf(">Terms<")).toBeLessThan(footer.indexOf(">X<"));
   });
   it("keeps the footer text in a column that lines up with the page", () => {
     expect(html).toContain('<div class="t-footer-in">');
