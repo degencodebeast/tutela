@@ -87,7 +87,11 @@ func TestLoadCheck(t *testing.T) {
 		stubs, urls = append(stubs, n), append(urls, s.URL)
 	}
 
-	pacers := nodeguard.NewRegistry(nodeguard.DefaultBurst, nodeguard.DefaultPaceWait)
+	burst := nodeguard.DefaultBurst
+	if b, _ := strconv.Atoi(os.Getenv("TUTELA_LOADCHECK_BURST")); b > 0 {
+		burst = b
+	}
+	pacers := nodeguard.NewRegistry(burst, nodeguard.DefaultPaceWait)
 	client, err := newRPCClient(context.Background(), urls, cfg, pacers)
 	if err != nil {
 		t.Fatal(err)
