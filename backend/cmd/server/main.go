@@ -55,7 +55,8 @@ func newRPCClient(ctx context.Context, rpcURLs []string, cfg config.Config, tune
 		u, _ := url.Parse(raw) // checked by ServerRPCURLs
 		nodes = append(nodes, u)
 	}
-	opts := nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall, Nodes: nodes}
+	opts := nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall, Nodes: nodes,
+		Batch: &nodeguard.BatchOptions{Batchable: loan.NewBatchable(cfg.GuardABI)}}
 	for _, t := range tune {
 		t(&opts)
 	}
