@@ -25,13 +25,13 @@ describe("the Verify page", () => {
     const out = await page();
     expect(out).toContain('<h1 id="vH" class="tv-h1">Verify it yourself</h1>');
     expect(out).toContain("You can check Tutela in about 2 minutes. Start here.");
-    const order = ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "What the owner can and can", "Known limits"].map((h) => out.indexOf(h));
+    const order = ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "What we can and can’t change", "Known limits"].map((h) => out.indexOf(h));
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
   it("shows the loan test proof after the replay and before the owner section, every row linked, with no label", async () => {
     const out = await page();
-    const at = ["Replay the test run", "A real rescue on Base", "What the owner can and can"].map((h) => out.indexOf(h));
+    const at = ["Replay the test run", "A real rescue on Base", "What we can and can’t change"].map((h) => out.indexOf(h));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(out).not.toContain("Basescan: not yet");
@@ -109,8 +109,10 @@ describe("the Verify page", () => {
     const view = verifyView(guardLimits());
     const esc = (t: string): string => t.replaceAll("&", "&amp;").replaceAll("'", "&#x27;").replaceAll('"', "&quot;");
     for (const line of [...view.ownerCan, ...view.ownerCannot, ...view.limits.map((l) => l.text)]) expect(out, line).toContain(esc(line));
-    expect(out).toContain("The owner can</h3>");
-    expect(out).toContain("The owner can’t</h3>");
+    expect(out).toContain(">What we can and can’t change</h2>");
+    expect(out).toContain("<h3>We can</h3>");
+    expect(out).toContain("<h3>We can’t</h3>");
+    expect(out).not.toMatch(/\bowner\b/i);
     expect(out.slice(out.indexOf("Known limits")).match(/<dt>/g)?.length).toBe(4);
   });
   it("hides the technical checks block while the repository address is empty, so no dead link ships", async () => {

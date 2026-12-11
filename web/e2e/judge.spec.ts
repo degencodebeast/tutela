@@ -9,7 +9,7 @@ test("the Verify page is short and plain, links resolve, and the test run replay
   await page.goto("/judge");
   await expect(page.getByRole("heading", { level: 1, name: "Verify it yourself" })).toBeVisible();
   await expect(page.getByText("You can check Tutela in about 2 minutes. Start here.")).toBeVisible();
-  for (const h of ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "A real rescue on Base", "What the owner can and can’t do", "Known limits"]) {
+  for (const h of ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "A real rescue on Base", "What we can and can’t change", "Known limits"]) {
     await expect(page.getByRole("heading", { level: 2, name: h })).toBeVisible();
   }
   await expect(page.locator("main li.tv-step")).toHaveCount(4);

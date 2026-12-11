@@ -40,22 +40,23 @@ describe("the Verify page data", () => {
     expect(guardSol).toContain("Renounce leaves no owner");
     expect(guardSol).toContain("0 turns that stock off");
     expect(view.ownerCan).toEqual([
-      "Lower the most the guard may sell in one go. A limit of 0 turns that stock off.",
-      "Lower the fee.",
-      "Change the smallest tip, within fixed limits.",
-      "Hand over or give up ownership.",
+      "Lower the most Tutela may sell in one rescue. Setting it to 0 stops rescues for that stock.",
+      "Lower our fee.",
+      "Change the minimum tip, between 0.05 and 1 USDC.",
+      "Hand control to someone else, or give it up for good.",
     ]);
     expect(OWNER_POWERS).toContain("lower the largest sale per protect, lower the fee, set the minimum tip between 0.05 and 1.00 USDC, and hand over or give up ownership");
   });
   it("states what the owner cannot do, the same list as the owner powers text", () => {
     expect(OWNER_POWERS).toContain("The owner cannot raise a sale limit or the fee, change a pool or the fee recipient, move funds or upgrade the contract.");
     expect(view.ownerCannot).toEqual([
-      "Move your money or your stock.",
-      "Raise the fee.",
+      "Touch your money or your stock.",
+      "Raise our fee.",
       "Raise a sale limit.",
-      "Change where stock is sold or who gets the fee.",
+      "Change where your stock is sold, or who gets our fee.",
       "Change the contract’s code.",
     ]);
+    expect(view.steps).toContain("Read what we can and can’t change, and the known limits.");
   });
   it("gives four known limits, with the numbers from the code", () => {
     expect(view.limits.map((l) => l.label)).toEqual(["Weekends", "Sudden drops", "Cost of selling", "Region block"]);

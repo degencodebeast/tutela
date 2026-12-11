@@ -19,18 +19,18 @@ const LONGEST_SINGLE_WAIT_SECONDS = 105;
 
 /** What the owner can do: the three onlyOwner functions of TutelaGuard and its two step hand over. */
 const OWNER_CAN = [
-  "Lower the most the guard may sell in one go. A limit of 0 turns that stock off.",
-  "Lower the fee.",
-  "Change the smallest tip, within fixed limits.",
-  "Hand over or give up ownership.",
+  "Lower the most Tutela may sell in one rescue. Setting it to 0 stops rescues for that stock.",
+  "Lower our fee.",
+  "Change the minimum tip, between 0.05 and 1 USDC.",
+  "Hand control to someone else, or give it up for good.",
 ];
 
 /** What the owner cannot do: the README's list (also OWNER_POWERS in limits.ts). */
 const OWNER_CANNOT = [
-  "Move your money or your stock.",
-  "Raise the fee.",
+  "Touch your money or your stock.",
+  "Raise our fee.",
   "Raise a sale limit.",
-  "Change where stock is sold or who gets the fee.",
+  "Change where your stock is sold, or who gets our fee.",
   "Change the contract’s code.",
 ];
 
@@ -48,7 +48,7 @@ export function verifyView(limits: GuardLimits): VerifyView {
       "Open the contract on Basescan. Its code is published there, so anyone can read it.",
       "Look at the same price fall with and without the guard, below.",
       "Step through our recorded test run.",
-      "Read what the owner can and can’t do, and the known limits.",
+      "Read what we can and can’t change, and the known limits.",
     ],
     contract: { address: mainnet.guard, href: source.href },
     compare: { forkLabel: cmp.forkLabel, block: cmp.block, date: cmp.date, without: cmp.withoutGuard, with: cmp.withGuard },

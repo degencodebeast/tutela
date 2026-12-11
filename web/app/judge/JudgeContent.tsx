@@ -109,11 +109,11 @@ export function JudgeContent({ view, drill, technicalHref, startAtReceipt = fals
       <LoanTestProof view={loanTestProofView()} />
       <section className="tv-sec" aria-labelledby="v5">
         <h2 id="v5" className="tv-h2">
-          What the owner can and can&rsquo;t do
+          What we can and can&rsquo;t change
         </h2>
         <div className="tv-cc">
           <div>
-            <h3>The owner can</h3>
+            <h3>We can</h3>
             <ul>
               {view.ownerCan.map((l) => (
                 <li key={l}>{l}</li>
@@ -121,7 +121,7 @@ export function JudgeContent({ view, drill, technicalHref, startAtReceipt = fals
             </ul>
           </div>
           <div>
-            <h3>The owner can&rsquo;t</h3>
+            <h3>We can&rsquo;t</h3>
             <ul>
               {view.ownerCannot.map((l) => (
                 <li key={l}>{l}</li>
