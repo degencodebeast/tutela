@@ -61,6 +61,10 @@ func newRPCClient(ctx context.Context, rpcURLs []string, cfg config.Config, pace
 	}
 	opts := nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall, Nodes: nodes, NodeRPS: rates, Registry: pacers,
 		Batch: &nodeguard.BatchOptions{Batchable: loan.NewBatchable(cfg.GuardABI)}}
+	if cfg.Mode == config.ModeMainnet {
+		// One try of one node may take 3 s: a node that hangs rests and the read moves on within the page's 8 s. The fork keeps its longer limit (a cold fork read takes 7 s).
+		opts.TryTimeout = 3 * time.Second
+	}
 	for _, t := range tune {
 		t(&opts)
 	}

@@ -133,6 +133,11 @@ func (b *bucket) take(ctx context.Context, prio int, maxWait time.Duration, now 
 	b.mu.Lock()
 	b.queues[prio] = append(b.queues[prio], w)
 	for {
+		if err := ctx.Err(); err != nil { // a caller who left takes no token
+			b.remove(w)
+			b.mu.Unlock()
+			return fmt.Errorf("rpc pacer: %w", err)
+		}
 		t := now()
 		b.refill(t)
 		if b.head() == w && b.tokens >= 1 {

@@ -44,6 +44,7 @@ type batchNode struct {
 	upstream  []string        // each request's "to" and, for a batch, the number of calls
 	multicall bool            // the contract exists
 	status    int             // when not 0, every batch answers with this HTTP status
+	hangHost  map[string]bool // per node host: its batches are accepted and never answered (until the caller gives up)
 	hostLimit map[string]bool // per node host: its batches answer HTTP 200 with the JSON-RPC limit error -32005
 	hostBatch map[string]int  // per node host: the HTTP status its batches answer with (0 or absent: works)
 	batchHost []string        // the host of each multicall request
@@ -66,6 +67,13 @@ func (n *batchNode) RoundTrip(req *http.Request) (*http.Response, error) {
 	input := c.Input + c.Data
 	reply := func(status int, body string) (*http.Response, error) {
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: req}, nil
+	}
+	n.mu.Lock()
+	hang := n.hangHost[req.URL.Hostname()] && strings.EqualFold(c.To, nodeguard.Multicall3)
+	n.mu.Unlock()
+	if hang {
+		<-req.Context().Done()
+		return nil, req.Context().Err()
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -517,5 +525,41 @@ func TestBatch_aJSONRPCLimitOnTheBatch_restsForTheWindowOnly_notTheMinute(t *tes
 	sessions(t, rt, []string{readCall(3, "0xaaaaaaaa", t1, "02"), readCall(4, "0xaaaaaaaa", t2, "03")})
 	if h := node.hosts(); len(h) <= before || h[before] != "node-a.invalid" {
 		t.Fatalf("15 s after a JSON-RPC limit the batch goes to the first node again: %v", h)
+	}
+}
+
+// A node 1 that accepts the batch and never answers: the batch has its own try limit, node 1 rests, and the reads are answered, batched, by node 2 in time.
+func TestBatch_aHungNode1_theReadsAreAnsweredByNode2_inTime(t *testing.T) {
+	node := echoNode()
+	node.hangHost = map[string]bool{"node-a.invalid": true}
+	c := &clock{t: time.Unix(1_800_000_000, 0)}
+	a, _ := url.Parse("https://node-a.invalid")
+	b, _ := url.Parse("https://node-b.invalid")
+	rt := nodeguard.New(node, nodeguard.Options{Nodes: []*url.URL{a, b}, Now: c.now, RecoverAfter: 60 * time.Second, TryTimeout: 300 * time.Millisecond,
+		Batch: &nodeguard.BatchOptions{Window: 20 * time.Millisecond, Max: 10, OffFor: 5 * time.Minute,
+			Batchable: func(_, input string) bool { return strings.HasPrefix(input, "0xaaaaaaaa") }}})
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	begun := time.Now()
+	out := make([]string, 3)
+	var wg sync.WaitGroup
+	for i := range out {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, out[i] = doCtx(t, rt, nodeguard.WithSession(ctx), readCall(10+i, "0xaaaaaaaa", t1, "0"+itoa(i)))
+		}()
+	}
+	wg.Wait()
+	if d := time.Since(begun); d > 3*time.Second {
+		t.Fatalf("the page took %s: node 2 must answer within the page deadline", d)
+	}
+	for i, g := range out {
+		if !strings.Contains(g, `"result"`) {
+			t.Errorf("read %d: %s", i, g)
+		}
+	}
+	if h := node.hosts(); len(h) == 0 || h[len(h)-1] != "node-b.invalid" {
+		t.Fatalf("hosts %v: the batch must end on node B", h)
 	}
 }

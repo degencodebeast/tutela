@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -61,6 +62,9 @@ type Options struct {
 	Registry *Registry
 	Burst    int
 	PaceWait time.Duration
+	// TryTimeout is the limit of one try of one node (the HTTP call): a node that does not answer in time is a failed node (it rests, the read moves to the next node)
+	// and gets no quick retry. 0: none, only the client's own limit. It never counts a caller who leaves: that is not a node failure.
+	TryTimeout time.Duration
 	// RetryDelay is the pause before the one quick retry; MinRetryRoom is the time that must be left before the caller's deadline after it.
 	RetryDelay   time.Duration
 	MinRetryRoom time.Duration
@@ -416,6 +420,10 @@ func (g *guard) send(ctx context.Context, req *http.Request, body []byte) (int, 
 	for {
 		status, out, err, asked := g.sendOnAsked(ctx, req, body, node, paid)
 		paid = false
+		if err != nil && ctx.Err() != nil {
+			// The caller left (a cancel, or its deadline): that is no node's failure. No node rests and no other node is tried.
+			return 0, nil, ctx.Err()
+		}
 		if err == nil && status < 500 && status != http.StatusTooManyRequests {
 			if s != nil {
 				s.mu.Lock()
@@ -476,6 +484,9 @@ func (g *guard) nextNode(tried map[int]bool) int {
 // sendOnAsked calls one node. asked is false when the node was not called at all (it rests, or no request slot came in time), so the answer is ours and says
 // nothing about the node. paid says the call already holds its request slot (the choice of the node took it).
 func (g *guard) sendOnAsked(ctx context.Context, req *http.Request, body []byte, node int, paid bool) (status int, out []byte, err error, asked bool) {
+	if err := ctx.Err(); err != nil {
+		return 0, nil, err, false
+	}
 	if !g.o.Gate.IsOpen(node) {
 		return 0, nil, ErrNodeNotChecked, false
 	}
@@ -505,6 +516,10 @@ func (g *guard) sendOnce(ctx context.Context, req *http.Request, body []byte, no
 			g.good(node)
 		}
 		return status, out, nil
+	}
+	// A caller who left, or a node that did not answer within its try limit: no quick retry (the next try would wait as long again).
+	if ctx.Err() != nil || (err != nil && errors.Is(err, context.DeadlineExceeded)) {
+		return status, out, err
 	}
 	// A network error or a 5xx: one quick retry, when the deadline leaves room for it.
 	if dl, has := ctx.Deadline(); has && time.Until(dl) < g.o.RetryDelay+g.o.MinRetryRoom {
@@ -597,7 +612,13 @@ func (g *guard) pick(ctx context.Context, charge bool) (node int, paid bool) {
 }
 
 func (g *guard) once(req *http.Request, body []byte, node int) (int, []byte, time.Duration, error) {
-	sent := withBody(req, body)
+	ctx := req.Context()
+	if g.o.TryTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, g.o.TryTimeout)
+		defer cancel()
+	}
+	sent := withBody(req.WithContext(ctx), body)
 	if node < len(g.o.Nodes) {
 		sent.URL = g.o.Nodes[node]
 		sent.Host = g.o.Nodes[node].Host
