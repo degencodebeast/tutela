@@ -17,7 +17,7 @@ describe("ProtectLine", () => {
     const view: LoanView = { kind: "noDebt", address: "0x1", mode: "fork", history: "complete", receipts: [], liquidation: null, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
     expect(out).toContain('data-testid="no-debt"');
-    expect(out).toContain("You have no debt. You can withdraw your stock below.");
+    expect(out).toContain("You have no debt. You can withdraw your stock any time.");
     expect(out).not.toContain("would revert");
     expect(out).not.toContain("RuleOff");
   });
@@ -55,12 +55,12 @@ describe("ProtectLine", () => {
     const liquidation = { txHash: "0x1", blockNumber: 1, liquidator: "0x2", stockSymbol: "NVDAc", stockDecimals: 8, debtRepaid: 1n, collateralSeized: 2n, restoredPremiumRay: null };
     const view: LoanView = { kind: "noDebt", address: "0x1", mode: "fork", history: "complete", receipts: [], liquidation, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
-    expect(out).toContain("You have no debt. A liquidator took some of your stock, as shown under Liquidated. You can withdraw the rest below.");
-    expect(out).not.toContain("You can withdraw your stock below.");
+    expect(out).toContain("You have no debt. A liquidator took some of your stock, as shown under Liquidated. You can withdraw the rest any time.");
+    expect(out).not.toContain("You can withdraw your stock any time.");
   });
   it("with no debt while the history is still being read does not imply there was no liquidation", async () => {
     const view: LoanView = { kind: "noDebt", address: "0x1", mode: "fork", history: "reading", receipts: [], liquidation: null, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
-    expect(out).toContain("You have no debt. You can withdraw your stock below. We&#x27;re still checking if a liquidator took any of it.");
+    expect(out).toContain("You have no debt. You can withdraw your stock any time. We&#x27;re still checking if a liquidator took any of it.");
   });
 });
