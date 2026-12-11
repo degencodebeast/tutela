@@ -53,5 +53,5 @@ export function ArrivalWait({ address, children }: { address: string; children: 
     };
   }, [waiting, router]);
   if (!waiting) return <>{children}</>;
-  return <Opening testId="loan-opening" text="Opening your loan" href={`/loan/${address}`} link="Open your loan" late={late} />;
+  return <Opening testId="loan-opening" text="Opening your loan" href={`/loan/${address}`} link="Open your loan" late={late} client />;
 }

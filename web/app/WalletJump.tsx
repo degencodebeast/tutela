@@ -37,8 +37,12 @@ export function useWalletJump(account: string | null, path: (account: string) =>
   return late;
 }
 
-/** The neutral state while the page goes to the wallet's page, never a connect step. After the limit a plain link to that page. */
-export function Opening({ testId, text, href, link, late }: { testId: string; text: string; href: string; link: string; late: boolean }) {
+/**
+ * The neutral state while the page goes to the wallet's page, never a connect step. After the limit a link to that page: a plain link by
+ * default, so a client jump that is stuck is escaped with a full page load; `client` makes it a client navigation, for the loan page after
+ * a borrow, which must keep this tab's own waiting state.
+ */
+export function Opening({ testId, text, href, link, late, client = false }: { testId: string; text: string; href: string; link: string; late: boolean; client?: boolean }) {
   return (
     <section className="t-panel t-msg" data-testid={testId} aria-busy={!late}>
       <p role="status" style={{ margin: 0 }}>
@@ -46,7 +50,7 @@ export function Opening({ testId, text, href, link, late }: { testId: string; te
       </p>
       {late ? (
         <p style={{ margin: "8px 0 0" }}>
-          This is taking longer than usual. <Link href={href}>{link}</Link>
+          This is taking longer than usual. {client ? <Link href={href}>{link}</Link> : <a href={href}>{link}</a>}
         </p>
       ) : null}
     </section>
