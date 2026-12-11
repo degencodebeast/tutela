@@ -421,8 +421,14 @@ func TestNodes_aFirstCallThatFails_movesTheWholeReadToTheNextNode(t *testing.T) 
 			if (*hosts)[before] != "node-b.invalid" {
 				t.Errorf("the next read starts on B while A rests: %v", *hosts)
 			}
-			// After a minute the first entry is tried first again.
-			clk.add(61 * time.Second)
+			// A minute of rest, for a 429 as for an error (the backoff window of a 429 alone is at most 8 s here): at 59 s the first entry still rests.
+			clk.add(59 * time.Second)
+			before = len(*hosts)
+			doCtx(t, rt, nodeguard.WithSession(context.Background()), call(11, userSel, "0xfb"))
+			if (*hosts)[before] != "node-b.invalid" {
+				t.Errorf("at 59 s the first entry still rests: %v", *hosts)
+			}
+			clk.add(2 * time.Second)
 			before = len(*hosts)
 			doCtx(t, rt, nodeguard.WithSession(context.Background()), call(10, userSel, "0xfa"))
 			if (*hosts)[before] != "node-a.invalid" {
@@ -431,6 +437,46 @@ func TestNodes_aFirstCallThatFails_movesTheWholeReadToTheNextNode(t *testing.T) 
 		})
 	}
 }
+
+// A node that times out, resets the connection or answers 5xx moves the read like a 429 does; a contract revert (a JSON-RPC error in a 200 answer) never does.
+func TestNodes_aTimeoutOrAReset_moveTheReadToo_butARevertDoesNot(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	a, _ := url.Parse("https://node-a.invalid")
+	b, _ := url.Parse("https://node-b.invalid")
+	var hosts []string
+	node := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		_, _ = io.ReadAll(req.Body)
+		hosts = append(hosts, req.URL.Hostname())
+		if req.URL.Hostname() == "node-a.invalid" {
+			return nil, errors.New("context deadline exceeded (Client.Timeout exceeded while awaiting headers)")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(okBody)), Header: http.Header{}, Request: req}, nil
+	})
+	rt := nodeguard.New(node, nodeguard.Options{Nodes: []*url.URL{a, b}, Now: clk.now, Rand: func() float64 { return 1 }, RecoverAfter: 60 * time.Second,
+		Sleep: func(ctx context.Context, d time.Duration) error { return nil }})
+	if status, _ := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0xaa")); status != 200 {
+		t.Fatalf("a timeout on node A: status %d, hosts %v", status, hosts)
+	}
+	// A revert is an answer: no move, no rest.
+	hosts = nil
+	revert := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		_, _ = io.ReadAll(req.Body)
+		hosts = append(hosts, req.URL.Hostname())
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"jsonrpc":"2.0","id":1,"error":{"code":3,"message":"execution reverted"}}`)), Header: http.Header{}, Request: req}, nil
+	})
+	rt2 := nodeguard.New(revert, nodeguard.Options{Nodes: []*url.URL{a, b}, Now: clk.now, RecoverAfter: 60 * time.Second})
+	doCtx(t, rt2, nodeguard.WithSession(context.Background()), call(1, userSel, "0xaa"))
+	doCtx(t, rt2, nodeguard.WithSession(context.Background()), call(2, userSel, "0xbb"))
+	for _, h := range hosts {
+		if h != "node-a.invalid" {
+			t.Errorf("a revert must not move the read or rest the node: %v", hosts)
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestNodes_aReadThatHasAnAnswer_neverMovesToAnotherNode(t *testing.T) {
 	clk := &clock{t: time.Unix(1_800_000_000, 0)}

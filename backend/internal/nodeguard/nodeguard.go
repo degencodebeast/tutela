@@ -366,9 +366,7 @@ func (g *guard) send(ctx context.Context, req *http.Request, body []byte) (int, 
 		if answered {
 			return status, out, err
 		}
-		if status != http.StatusTooManyRequests {
-			g.rest(node)
-		}
+		g.rest(node) // for a 429 too: with other nodes to use, the first entry comes back after RecoverAfter (a minute), not after its short backoff
 		tried[node] = true
 		next := g.nextNode(tried)
 		if next < 0 {
