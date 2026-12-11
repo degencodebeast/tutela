@@ -414,3 +414,61 @@ func TestPace_theLogIndexGoesAfterFreshReads_andBeforePageReads(t *testing.T) {
 		t.Fatalf("order of arrival %v: want the first, the fresh read, the log index, then the page reads in order", order)
 	}
 }
+
+// One node written in different ways is still one node: a trailing "/", an upper-case host and a default port written out all give the same bucket. A different
+// query is another plan of the provider and keeps its own bucket.
+func TestPace_oneNodeInDifferentSpellings_sharesOneBucket(t *testing.T) {
+	for _, spelling := range []string{"https://node-a.invalid/", "https://NODE-A.invalid", "https://node-a.invalid:443", "HTTPS://Node-A.invalid:443/"} {
+		t.Run(spelling, func(t *testing.T) {
+			reg := nodeguard.NewRegistry(1, 100*time.Millisecond)
+			base, _ := url.Parse("https://node-a.invalid")
+			other, _ := url.Parse(spelling)
+			host := &hostNode{host: func(string) (int, string) { return 200, okBody }}
+			a := reg.Transport(host, base, 1)
+			b := reg.Transport(host, other, 1)
+			send := func(tr http.RoundTripper) error {
+				req, _ := http.NewRequest(http.MethodPost, base.String(), strings.NewReader(call(1, userSel, "0x01")))
+				resp, err := tr.RoundTrip(req)
+				if err == nil {
+					resp.Body.Close()
+				}
+				return err
+			}
+			if err := send(a); err != nil {
+				t.Fatalf("the first call: %v", err)
+			}
+			if err := send(b); err == nil {
+				t.Fatal("the second spelling got a token of its own: one node has two buckets")
+			}
+		})
+	}
+	t.Run("a path with a key and the same path with a slash", func(t *testing.T) {
+		reg := nodeguard.NewRegistry(1, 50*time.Millisecond)
+		p1, _ := url.Parse("https://node-a.invalid/v1/KEY")
+		p2, _ := url.Parse("https://node-a.invalid/v1/KEY/")
+		host := &hostNode{host: func(string) (int, string) { return 200, okBody }}
+		tr1, tr2 := reg.Transport(host, p1, 1), reg.Transport(host, p2, 1)
+		req, _ := http.NewRequest(http.MethodPost, p1.String(), strings.NewReader("{}"))
+		if resp, err := tr1.RoundTrip(req); err != nil {
+			t.Fatal(err)
+		} else {
+			resp.Body.Close()
+		}
+		if _, err := tr2.RoundTrip(req); err == nil {
+			t.Fatal("a trailing slash made a second bucket")
+		}
+	})
+	t.Run("another query or path is another bucket", func(t *testing.T) {
+		reg := nodeguard.NewRegistry(1, 50*time.Millisecond)
+		host := &hostNode{host: func(string) (int, string) { return 200, okBody }}
+		for _, raw := range []string{"https://node-a.invalid/v1/KEY1", "https://node-a.invalid/v1/KEY2", "https://node-a.invalid/v1?plan=a", "https://node-a.invalid/v1?plan=b"} {
+			u, _ := url.Parse(raw)
+			req, _ := http.NewRequest(http.MethodPost, raw, strings.NewReader("{}"))
+			resp, err := reg.Transport(host, u, 1).RoundTrip(req)
+			if err != nil {
+				t.Fatalf("%s must have a bucket of its own: %v", raw, err)
+			}
+			resp.Body.Close()
+		}
+	})
+}

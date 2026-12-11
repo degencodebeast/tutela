@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -195,10 +197,7 @@ func realSleep(ctx context.Context, d time.Duration) error {
 
 // bucketFor is the bucket of an address; u nil is the one unnamed node.
 func (r *Registry) bucketFor(u *url.URL, rps float64) *bucket {
-	key := ""
-	if u != nil {
-		key = u.String()
-	}
+	key := bucketKey(u)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	b := r.buckets[key]
@@ -207,6 +206,30 @@ func (r *Registry) bucketFor(u *url.URL, rps float64) *bucket {
 		r.buckets[key] = b
 	}
 	return b
+}
+
+// bucketKey names a node address so that one node written in different ways is one key: the scheme and the host in lower case, the default port (443 for https,
+// 80 for http) dropped, no trailing "/" on the path. The path and the query are kept: another key or plan of a provider is another allowance.
+func bucketKey(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		host = "[" + host + "]" // an IPv6 address
+	}
+	key := scheme + "://" + host + strings.TrimRight(u.EscapedPath(), "/")
+	if u.RawQuery != "" {
+		key += "?" + u.RawQuery
+	}
+	return key
 }
 
 // Transport paces the requests of another client of the node at u (the log index) through the bucket of that address, then sends them with next. They go after
