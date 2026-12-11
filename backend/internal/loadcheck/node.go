@@ -161,6 +161,12 @@ func (n *Node) count(method string, subs int) {
 func (n *Node) serve(method string, params []json.RawMessage) (json.RawMessage, []byte) {
 	if method != "eth_call" {
 		n.count(method, 1)
+		switch method {
+		case "eth_blockNumber":
+			return json.RawMessage(`"0x64"`), nil
+		case "eth_getLogs":
+			return json.RawMessage(`[]`), nil
+		}
 		return n.head, nil
 	}
 	var c struct{ To, Data, Input string }

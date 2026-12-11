@@ -6,16 +6,20 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 
 	"tutela/backend/internal/config"
@@ -83,11 +87,43 @@ func TestLoadCheck(t *testing.T) {
 		stubs, urls = append(stubs, n), append(urls, s.URL)
 	}
 
-	client, err := newRPCClient(context.Background(), urls, cfg, nodeguard.NewRegistry(nodeguard.DefaultBurst, nodeguard.DefaultPaceWait))
+	pacers := nodeguard.NewRegistry(nodeguard.DefaultBurst, nodeguard.DefaultPaceWait)
+	client, err := newRPCClient(context.Background(), urls, cfg, pacers)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
+	// The log index's own traffic: once a second a block number and a log query on the log node (the first node's address), through the same bucket.
+	var logRequests, logFailures atomic.Int32
+	if os.Getenv("TUTELA_LOADCHECK_NO_LOGINDEX") != "1" {
+		logNode, err := dialLogNode(context.Background(), urls[0], pacers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stopLog := make(chan struct{})
+		logDone := make(chan struct{})
+		go func() {
+			defer close(logDone)
+			tick := time.NewTicker(time.Second)
+			defer tick.Stop()
+			for {
+				select {
+				case <-stopLog:
+					return
+				case <-tick.C:
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					_, err1 := logNode.BlockNumber(ctx)
+					_, err2 := logNode.FilterLogs(ctx, ethereum.FilterQuery{FromBlock: big.NewInt(1), ToBlock: big.NewInt(10)})
+					cancel()
+					logRequests.Add(2)
+					if err1 != nil || err2 != nil {
+						logFailures.Add(1)
+					}
+				}
+			}
+		}()
+		defer func() { close(stopLog); <-logDone }()
+	}
 	api := httptest.NewServer(server.New(cfg, loan.NewReader(client, cfg)))
 	defer api.Close()
 	// Each visitor is a different borrower (TUTELA_LOADCHECK_ONE_ADDRESS=1 gives them all one address, which lets the guard share their reads: kinder than real).
@@ -242,9 +278,15 @@ func TestLoadCheck(t *testing.T) {
 	}
 	pageErrors := count(pages, func(r result) bool { return r.status != 200 })
 	pagesOK := count(pages, func(r result) bool { return r.status == 200 && r.took <= 8*time.Second })
-	var slowest time.Duration
+	var slowest, median time.Duration
+	var took []time.Duration
 	for _, p := range pages {
 		slowest = max(slowest, p.took)
+		took = append(took, p.took)
+	}
+	sort.Slice(took, func(i, j int) bool { return took[i] < took[j] })
+	if len(took) > 0 {
+		median = took[len(took)/2]
 	}
 	dragsOK := 0
 	for _, d := range drags {
@@ -286,7 +328,8 @@ func TestLoadCheck(t *testing.T) {
 		"variant": variant, "stubLimitPerSecond": limit, "nodes": nodeCount, "latencyMs": os.Getenv("TUTELA_LOADCHECK_LATENCY"),
 		"phaseA.nodes": nodeReport(aStats, aOver, phaseA.Seconds()), "phaseA.api": statusCounts,
 		"pages": pageCount, "drags": dragCount, "phaseA.slotErrorsInTheServerLog": phaseASlotErrors, "phaseA.pagesWithAnError": pageErrors,
-		"phaseA.pagesOk(within 8 s, no error)": pagesOK, "phaseA.slowestPage": slowest.Round(time.Millisecond).String(),
+		"phaseA.pagesOk(within 8 s, no error)": pagesOK, "phaseA.slowestPage": slowest.Round(time.Millisecond).String(), "phaseA.medianPage": median.Round(time.Millisecond).String(),
+		"logIndex.requestsAskedByTheTest": logRequests.Load(), "logIndex.passesWithAFailure": logFailures.Load(),
 		"phaseA.dragsEndingWithAnEstimate": dragsOK,
 		"phaseB.nodes":                     nodeReport(bStats, bOver, time.Since(bStart).Seconds()), "phaseB.steps": steps,
 		"phaseB.recoveredAfterTheBurstEnded": afterBurst.Round(100 * time.Millisecond).String(),
