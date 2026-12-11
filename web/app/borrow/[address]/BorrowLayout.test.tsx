@@ -44,14 +44,28 @@ describe("the borrow screen layout", () => {
     expect(tabs.map((t) => t.children)).toEqual(["Deposit and borrow", "Withdraw"]);
     expect(tabs.map((t) => t["aria-selected"])).toEqual([true, false]);
   });
-  it("links to the loan page to turn the guard on, before any borrow", () => {
+  it("shows no link to turn the guard on while the wallet has no loan: the loan page would say there is none", () => {
     conn.current = { wallet: {}, walletReady: true, conn: {}, onRightNetwork: true };
-    const link = find(mount(BorrowPanel, props).tree(), (p) => p.href === `/loan/${address}`).props as { children: unknown };
+    expect(all(mount(BorrowPanel, props).tree(), (p) => p.href === `/loan/${address}`)).toHaveLength(0);
+  });
+  it("links to the loan page to turn the guard on when the wallet has an open loan", () => {
+    conn.current = { wallet: {}, walletReady: true, conn: {}, onRightNetwork: true };
+    const open = { ...props, view: { ...view, hasLoan: true, debtUnits: 1_000_000n } as unknown as GuardView };
+    const link = find(mount(BorrowPanel, open).tree(), (p) => p.href === `/loan/${address}`).props as { children: unknown };
     expect(link.children).toBe("Turn on the guard for this loan");
+  });
+  it("shows the link once the page reads the loan again after a first borrow, with no reload", () => {
+    conn.current = { wallet: {}, walletReady: true, conn: {}, onRightNetwork: true };
+    const p = { ...props };
+    const panel = mount(BorrowPanel, p);
+    expect(all(panel.tree(), (q) => q.href === `/loan/${address}`)).toHaveLength(0);
+    p.view = { ...view, hasLoan: true, debtUnits: 1_000_000n } as unknown as GuardView;
+    panel.render();
+    expect(all(panel.tree(), (q) => q.href === `/loan/${address}`)).toHaveLength(1);
   });
   it("shows no link to turn the guard on when the guard is already on", () => {
     conn.current = { wallet: {}, walletReady: true, conn: {}, onRightNetwork: true };
-    const on = { ...props, view: { ...view, rule: { active: true } } as unknown as GuardView };
+    const on = { ...props, view: { ...view, hasLoan: true, debtUnits: 1_000_000n, rule: { active: true } } as unknown as GuardView };
     expect(all(mount(BorrowPanel, on).tree(), (p) => p.href === `/loan/${address}`)).toHaveLength(0);
   });
   it("shows the wrong-network banner above the panel, with a switch button", () => {

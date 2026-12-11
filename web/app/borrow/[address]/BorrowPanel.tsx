@@ -428,7 +428,9 @@ export function BorrowPanel({
                 </div>
               ))}
             </dl>
-            {view.rule.active ? null : (
+            {/* Only for an open loan (debt above zero): with none, the loan page says there is no loan. A confirmed borrow here opens one
+                at once; the page's new read (router.refresh) then carries the debt. */}
+            {view.rule.active || !(view.debtUnits > 0n || borrowed) ? null : (
             <Link className="t-guardlink" href={`/loan/${view.address}`}>
               Turn on the guard for this loan
             </Link>

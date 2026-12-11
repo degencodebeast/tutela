@@ -133,6 +133,29 @@ describe("BorrowPanel and the health factor after read", () => {
     await panel.settle();
     expect(message()).toMatchObject({ role: "status", children: "Borrowed 1 USDC." });
   });
+  it("a confirmed first borrow shows the link to turn the guard on at once, before the page's new read arrives", async () => {
+    sendBorrow.mockResolvedValue(undefined);
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const guardLink = () => {
+      try {
+        find(panel.tree(), (p) => p.href === `/loan/${view.address}`);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(guardLink()).toBe(false);
+    (find(panel.tree(), (p) => p.id === "borrow-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
+    await panel.settle();
+    vi.advanceTimersByTime(300);
+    await panel.settle();
+    (find(panel.tree(), (p) => p.type === "checkbox").props as { onChange: (e: unknown) => void }).onChange({ target: { checked: true } });
+    await panel.settle();
+    await (find(panel.tree(), (p) => p.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
+    await panel.settle();
+    expect(find(panel.tree(), (p) => p["data-testid"] === "borrow-message").props).toMatchObject({ children: "Borrowed 1 USDC." });
+    expect(guardLink()).toBe(true);
+  });
   it("the lock outlives the page (a link, then Back)", async () => {
     sendBorrow.mockRejectedValue({ failure: { kind: "unknown", text: "", sent: { hash: "0xab", step: "main" } } });
     const props = { view, suffix: "0x" as const, stocks, costRows: [], limitsText: "", feePercent: "0" };

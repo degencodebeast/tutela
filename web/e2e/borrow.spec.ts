@@ -106,7 +106,8 @@ test("the screen is labelled, shows the cost box from Aave and the shared limits
   // Not connected: the primary button is the connect button, not a disabled borrow button.
   await expect(page.getByRole("button", { name: "Borrow", exact: true })).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("button", { name: "Connect wallet" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Turn on the guard for this loan" })).toBeVisible();
+  // A new borrower has no loan yet: no link to turn the guard on (the loan page would say there is no loan).
+  await expect(page.getByRole("link", { name: "Turn on the guard for this loan" })).toHaveCount(0);
   await expect(page.getByTestId("deposit-help")).toContainText("Connect your wallet to see your NVDAc.");
   await expect(page.getByTestId("deposit-help")).not.toContainText("unknown until");
   await connectWallet(page);
@@ -145,8 +146,11 @@ test("deposit and borrow: four writes that end with the Builder Code, then Aave'
   await page.locator("#borrow-amount").fill(fmt(borrow));
   await expect(page.getByTestId("health-after-value")).toHaveText(/^1\.[56]\d$/, { timeout: 20_000 });
   const shown = (await page.getByTestId("health-after-value").textContent()) ?? "";
+  await expect(page.getByRole("link", { name: "Turn on the guard for this loan" })).toHaveCount(0);
   await page.getByRole("button", { name: "Deposit and borrow" }).click();
   await expect(page.getByTestId("borrow-message")).toHaveText(`Borrowed ${fmt(borrow)} USDC.`, { timeout: 40_000 });
+  // The first borrow opened the loan: the link to turn the guard on shows with no reload.
+  await expect(page.getByRole("link", { name: "Turn on the guard for this loan" })).toBeVisible();
   // The question is closed after the borrow: no warning, and no new "after" that would add the borrow twice.
   const borrowRegion = page.getByRole("region", { name: "Deposit and borrow" });
   await expect(borrowRegion.getByTestId("borrow-blocked")).toHaveCount(0);
