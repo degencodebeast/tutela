@@ -43,6 +43,8 @@ type Options struct {
 	// Nodes is the ordered list of nodes (the first is the one the client dials). Empty or one: the request is left as it is. A read picks the first node
 	// that is not backing off after a 429 and keeps it for the whole read (see WithSession).
 	Nodes []*url.URL
+	// RecoverAfter is how long a node that failed (an error, a 5xx) rests before the reads try it first again. Default 60 s. A 429 rests for its backoff window.
+	RecoverAfter time.Duration
 	// RetryDelay is the pause before the one quick retry; MinRetryRoom is the time that must be left before the caller's deadline after it.
 	RetryDelay   time.Duration
 	MinRetryRoom time.Duration
@@ -62,6 +64,7 @@ type session struct {
 	mu   sync.Mutex
 	node int
 	set  bool
+	ok   bool // the read has an answer from its node: it never moves to another one
 }
 
 // WithSession starts a read: the first node call picks a node and the rest of the read keeps it.
@@ -139,6 +142,9 @@ func New(next http.RoundTripper, o Options) http.RoundTripper {
 	}
 	if g.o.BackoffMax <= 0 {
 		g.o.BackoffMax = 30 * time.Second
+	}
+	if g.o.RecoverAfter <= 0 {
+		g.o.RecoverAfter = 60 * time.Second
 	}
 	if g.o.RetryDelay <= 0 {
 		g.o.RetryDelay = 150 * time.Millisecond
@@ -335,8 +341,67 @@ func (g *guard) prune() {
 }
 
 // send makes the node call: not at all inside a 429 window, and with one quick retry after a failure that is not a 429.
+// send makes the call on the node of this read. With several nodes, a read that has no answer yet from its node moves, whole, to the next node after an
+// error or a 429 (nothing is mixed: it has nothing from the first). A read that has an answer stays on its node.
 func (g *guard) send(ctx context.Context, req *http.Request, body []byte) (int, []byte, error) {
 	node := g.pick(ctx)
+	s, _ := ctx.Value(sessionKey).(*session)
+	tried := map[int]bool{}
+	for {
+		status, out, err := g.sendOn(ctx, req, body, node)
+		if err == nil && status < 500 && status != http.StatusTooManyRequests {
+			if s != nil {
+				s.mu.Lock()
+				s.ok = true
+				s.mu.Unlock()
+			}
+			return status, out, err
+		}
+		if len(g.state) == 1 || s == nil {
+			return status, out, err
+		}
+		s.mu.Lock()
+		answered := s.ok
+		s.mu.Unlock()
+		if answered {
+			return status, out, err
+		}
+		if status != http.StatusTooManyRequests {
+			g.rest(node)
+		}
+		tried[node] = true
+		next := g.nextNode(tried)
+		if next < 0 {
+			return status, out, err
+		}
+		s.mu.Lock()
+		s.node = next
+		s.mu.Unlock()
+		node = next
+	}
+}
+
+// rest keeps a node that failed out of the first choice for RecoverAfter.
+func (g *guard) rest(node int) {
+	g.mu.Lock()
+	g.state[node].until = g.o.Now().Add(g.o.RecoverAfter)
+	g.mu.Unlock()
+}
+
+// nextNode is the first node in order that was not tried and is not resting; -1 when there is none.
+func (g *guard) nextNode(tried map[int]bool) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.o.Now()
+	for i, st := range g.state {
+		if !tried[i] && !now.Before(st.until) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (g *guard) sendOn(ctx context.Context, req *http.Request, body []byte, node int) (int, []byte, error) {
 	if g.waiting(node) {
 		return http.StatusTooManyRequests, []byte("the node asked us to slow down; waiting before the next call"), nil
 	}

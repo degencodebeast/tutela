@@ -369,48 +369,97 @@ func TestPreviewContext_keepsEveryReadForTwoSeconds_butOnlyForPreviews(t *testin
 	}
 }
 
-// More than one node: a read picks a node once and keeps it (no mixing of two nodes' answers in one read); a node that said 429 is skipped by the
-// reads that start after it.
-func TestNodes_aReadKeepsOneNode_andTheNextReadSkipsANodeInItsWindow(t *testing.T) {
+// More than one node, an ordered list: always the first entry first; a read that gets an error or a 429 from its node BEFORE any answer starts again on the
+// next node (nothing is mixed: it has no answer from the first); once a read has an answer from a node it stays there, also when that node then fails;
+// the first entry is tried again after it had time to recover.
+func twoNodes(t *testing.T, answer func(host string, n int) (int, string), c *clock) (http.RoundTripper, *[]string) {
+	t.Helper()
 	a, _ := url.Parse("https://node-a.invalid")
 	b, _ := url.Parse("https://node-b.invalid")
 	var mu sync.Mutex
-	hosts := []string{}
+	hosts := &[]string{}
 	node := &hostNode{host: func(h string) (int, string) {
 		mu.Lock()
 		defer mu.Unlock()
-		hosts = append(hosts, h)
-		if h == "node-a.invalid" && len(hosts) == 1 {
-			return 429, "slow down"
-		}
-		return 200, `{"jsonrpc":"2.0","id":1,"result":"0x01"}`
+		*hosts = append(*hosts, h)
+		return answer(h, len(*hosts))
 	}}
-	c := &clock{t: time.Unix(1_800_000_000, 0)}
 	rt := nodeguard.New(node, nodeguard.Options{Nodes: []*url.URL{a, b}, Now: c.now, Rand: func() float64 { return 1 }, BackoffBase: time.Second, BackoffMax: 8 * time.Second,
-		Sleep: func(ctx context.Context, d time.Duration) error { return nil }})
+		RecoverAfter: 60 * time.Second, Sleep: func(ctx context.Context, d time.Duration) error { return nil }})
+	return rt, hosts
+}
+
+const okBody = `{"jsonrpc":"2.0","id":1,"result":"0x01"}`
+
+func TestNodes_aFirstCallThatFails_movesTheWholeReadToTheNextNode(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		status int
+	}{{"429", 429}, {"error 503", 503}} {
+		t.Run(c.name, func(t *testing.T) {
+			clk := &clock{t: time.Unix(1_800_000_000, 0)}
+			rt, hosts := twoNodes(t, func(h string, n int) (int, string) {
+				if h == "node-a.invalid" {
+					return c.status, "no"
+				}
+				return 200, okBody
+			}, clk)
+			one := nodeguard.WithSession(context.Background())
+			for i := 1; i <= 3; i++ {
+				if status, _ := doCtx(t, rt, one, call(i, userSel, "0x"+itoa(i))); status != 200 {
+					t.Fatalf("call %d of the read: status %d", i, status)
+				}
+			}
+			for _, h := range (*hosts)[len(*hosts)-3:] {
+				if h != "node-b.invalid" {
+					t.Fatalf("the read must stay on node B after the move: %v", *hosts)
+				}
+			}
+			// The next read starts on B (A is resting), not on A.
+			before := len(*hosts)
+			doCtx(t, rt, nodeguard.WithSession(context.Background()), call(9, userSel, "0xf9"))
+			if (*hosts)[before] != "node-b.invalid" {
+				t.Errorf("the next read starts on B while A rests: %v", *hosts)
+			}
+			// After a minute the first entry is tried first again.
+			clk.add(61 * time.Second)
+			before = len(*hosts)
+			doCtx(t, rt, nodeguard.WithSession(context.Background()), call(10, userSel, "0xfa"))
+			if (*hosts)[before] != "node-a.invalid" {
+				t.Errorf("after the rest the first entry is tried first: %v", *hosts)
+			}
+		})
+	}
+}
+
+func TestNodes_aReadThatHasAnAnswer_neverMovesToAnotherNode(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt, hosts := twoNodes(t, func(h string, n int) (int, string) {
+		if h == "node-a.invalid" && n >= 2 {
+			return 503, "gone"
+		}
+		return 200, okBody
+	}, clk)
 	one := nodeguard.WithSession(context.Background())
-	status, _ := doCtx(t, rt, one, call(1, userSel, "0xaa")) // node A answers 429
-	if status != 429 {
-		t.Fatalf("status %d", status)
+	if status, _ := doCtx(t, rt, one, call(1, userSel, "0xaa")); status != 200 {
+		t.Fatalf("first call: %d", status)
 	}
-	// The same read goes on with the same node: it is inside A's window, so it is not asked, and B is not used for this read.
-	status, _ = doCtx(t, rt, one, call(2, userSel, "0xbb"))
-	if status != 429 || len(hosts) != 1 {
-		t.Fatalf("the same read must not move to another node: status %d, hosts %v", status, hosts)
+	if status, _ := doCtx(t, rt, one, call(2, userSel, "0xbb")); status != 503 {
+		t.Fatalf("the second call fails on the node that answered the first, and is not moved: %d", status)
 	}
-	// The next read starts on B.
-	two := nodeguard.WithSession(context.Background())
-	status, _ = doCtx(t, rt, two, call(3, userSel, "0xcc"))
-	status2, _ := doCtx(t, rt, two, call(4, userSel, "0xdd"))
-	if status != 200 || status2 != 200 || hosts[1] != "node-b.invalid" || hosts[2] != "node-b.invalid" {
-		t.Fatalf("the next read uses node B for all its calls: %d %d %v", status, status2, hosts)
+	for _, h := range *hosts {
+		if h != "node-a.invalid" {
+			t.Errorf("a read with an answer from A never uses B: %v", *hosts)
+		}
 	}
-	// After A's window, new reads go back to the first node of the list.
-	c.add(1100 * time.Millisecond)
-	three := nodeguard.WithSession(context.Background())
-	doCtx(t, rt, three, call(5, userSel, "0xee"))
-	if hosts[3] != "node-a.invalid" {
-		t.Errorf("after the window the first node is used again: %v", hosts)
+}
+
+func TestNodes_ifEveryNodeFails_theLastFailureIsReturned(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt, hosts := twoNodes(t, func(string, int) (int, string) { return 429, "slow" }, clk)
+	status, _ := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0xaa"))
+	if status != 429 || len(*hosts) != 2 {
+		t.Errorf("status %d, hosts %v: each node asked once", status, *hosts)
 	}
 }
 
