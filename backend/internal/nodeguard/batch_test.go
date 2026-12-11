@@ -474,3 +474,21 @@ func (n *batchNode) hosts() []string {
 	defer n.mu.Unlock()
 	return append([]string(nil), n.batchHost...)
 }
+
+// A 429 on a batch rests the node for the 429 window only (10 s by default): 15 s later the first node is tried first again, not 60 s later.
+func TestBatch_a429OnTheBatch_restsForTheWindowOnly_notTheMinute(t *testing.T) {
+	node := echoNode()
+	node.hostBatch = map[string]int{"node-a.invalid": 429}
+	c := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt := batching2(node, c)
+	sessions(t, rt, []string{readCall(1, "0xaaaaaaaa", t1, "00"), readCall(2, "0xaaaaaaaa", t2, "01")})
+	c.add(15 * time.Second)
+	node.mu.Lock()
+	node.hostBatch = nil
+	node.mu.Unlock()
+	before := len(node.hosts())
+	sessions(t, rt, []string{readCall(3, "0xaaaaaaaa", t1, "02"), readCall(4, "0xaaaaaaaa", t2, "03")})
+	if h := node.hosts(); len(h) <= before || h[before] != "node-a.invalid" {
+		t.Fatalf("15 s after a 429 the batch goes to the first node again: %v", h)
+	}
+}

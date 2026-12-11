@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -174,5 +175,38 @@ func TestRest_a503WithTwoNodes_stillRestsForTheMinute(t *testing.T) {
 	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(2, userSel, "0x02"))
 	if len(*hosts) == 0 || (*hosts)[0] != "node-b.invalid" {
 		t.Fatalf("30 s after a 503 the first node must still rest: %v", *hosts)
+	}
+}
+
+// The reviewer's case: one 429 on A, 15 s later the next read goes to A again (the default window is 10 s, not the minute of an error).
+func TestRest_oneA429_15sLater_theReadGoesToAAgain(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	var aLimited atomic.Bool
+	aLimited.Store(true)
+	var mu sync.Mutex
+	var hosts []string
+	node := &hostNode{host: func(h string) (int, string) {
+		mu.Lock()
+		hosts = append(hosts, h)
+		mu.Unlock()
+		if h == "node-a.invalid" && aLimited.Load() {
+			return 429, "slow"
+		}
+		return 200, okBody
+	}}
+	rt := nodeguard.New(node, nodeguard.Options{Nodes: nodesAB(), Now: clk.now, Rand: func() float64 { return 1 }})
+	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0x01"))
+	aLimited.Store(false)
+	clk.add(15 * time.Second)
+	mu.Lock()
+	before := len(hosts)
+	mu.Unlock()
+	if status, _ := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(2, userSel, "0x02")); status != 200 {
+		t.Fatal("the read failed")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if hosts[before] != "node-a.invalid" {
+		t.Fatalf("15 s after one 429 on A the next read went to %s: %v", hosts[before], hosts)
 	}
 }
