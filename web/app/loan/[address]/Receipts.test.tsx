@@ -46,7 +46,7 @@ describe("Receipts", () => {
   });
   it("says it is still reading, and never says no receipts found, while the history is not complete", async () => {
     const out = await html(<Receipts receipts={[]} history="reading" mode="fork" address={receipt.borrower} />);
-    expect(out).toContain("Still reading past activity.");
+    expect(out).toContain("We&#x27;re loading this loan&#x27;s history. Rescues will show here.");
     expect(out).not.toContain("No receipts found");
     expect(out).toContain('data-testid="history-reading"');
     expect(out).toContain(`href="/loan/${receipt.borrower}"`);
@@ -55,7 +55,7 @@ describe("Receipts", () => {
   it("shows a receipt that was found before the history is complete, with the reading note", async () => {
     const out = await html(<Receipts receipts={[receipt]} history="reading" mode="fork" address={receipt.borrower} />);
     expect(out).toContain("Receipt: protect run by");
-    expect(out).toContain("Still reading past activity");
+    expect(out).toContain("We&#x27;re still loading. More may appear.");
     expect(out).not.toContain("No receipts found");
   });
   it("a complete history shows no reading note", async () => {

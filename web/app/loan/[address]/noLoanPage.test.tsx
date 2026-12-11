@@ -57,7 +57,7 @@ describe("the loan page for an address with no loan and no stock", () => {
     const stream = await renderToReadableStream(await LoanPage({ params: Promise.resolve({ address: ADDRESS }) }));
     await stream.allReady;
     const out = await new Response(stream).text();
-    expect(out).toContain("Still reading past activity.");
+    expect(out).toContain("We&#x27;re loading this loan&#x27;s history. If it was liquidated, you should see it here.");
     expect(out).toContain('data-testid="history-reading"');
     expect(out).not.toContain('data-testid="liquidated"');
   });
@@ -90,12 +90,12 @@ describe("the loan page for an address with no loan and no stock", () => {
     };
     state.history = "reading";
     const reading = await render();
-    expect(reading).toContain("Still reading past activity.");
+    expect(reading).toContain("We&#x27;re loading this loan&#x27;s history.");
     expect(reading).not.toContain("No receipts found");
     state.history = "complete";
     const complete = await render();
     expect(complete).toContain("No receipts found.");
-    expect(complete).not.toContain("Still reading past activity");
+    expect(complete).not.toContain('data-testid="history-reading"');
     state.loan = false;
   });
 });

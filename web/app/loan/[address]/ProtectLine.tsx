@@ -26,10 +26,10 @@ export function ProtectLine({ view }: { view: LoanView }) {
     // While the history is still being read, "no liquidation found" does not mean there was none: the line says it cannot tell yet.
     const text =
       view.liquidation !== null
-        ? "No debt. A liquidation took part of your stock (see Liquidated above). The stock that is left is still deposited: you can withdraw it in the Withdraw tab below."
+        ? "You have no debt. A liquidator took some of your stock, as shown under Liquidated. You can withdraw the rest below."
         : view.history === "reading"
-          ? "No debt. Some stock is still deposited: you can withdraw it in the Withdraw tab below. This page is still reading past activity, so it cannot yet say whether a liquidation took part of your stock."
-          : "No debt. Your stock is still deposited: you can withdraw it in the Withdraw tab below.";
+          ? "You have no debt. You can withdraw your stock below. We're still checking if a liquidator took any of it."
+          : "You have no debt. You can withdraw your stock below.";
     return (
       <p className="t-nl" data-testid="no-debt" role="status">
         {text}

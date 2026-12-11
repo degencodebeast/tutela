@@ -249,7 +249,7 @@ describe("an open loan tab", () => {
     answer = body({ hasLoan: false, healthFactor: null, healthFactorWad: null, debtUnits: "0" });
     await pass(p, 61_000);
     expect(testId(p, "guard-plate")).toBe("No debt");
-    expect(testId(p, "loan-changed")).toBe("This loan has no debt now. Reload the page to see what changed.");
+    expect(testId(p, "loan-changed")).toBe("You no longer have any debt. Reload the page to see what changed.");
   });
 });
 

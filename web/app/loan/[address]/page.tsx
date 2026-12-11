@@ -64,7 +64,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
             </Link>
           </div>
         </section>
-        {result.view.history === "reading" && result.view.liquidation === null ? <HistoryReading what="A liquidation may show here when it is done." address={address} /> : null}
+        {result.view.history === "reading" && result.view.liquidation === null ? <HistoryReading what="We're loading this loan's history. If it was liquidated, you should see it here." address={address} /> : null}
       </ArrivalWait>
     );
   }

@@ -674,7 +674,7 @@ export function GuardPanel({
 
       {debtGone && gs.known ? (
         <p className="t-alert" role="status" data-testid="loan-changed">
-          This loan has no debt now. Reload the page to see what changed.
+          You no longer have any debt. Reload the page to see what changed.
         </p>
       ) : null}
 
@@ -771,7 +771,7 @@ export function GuardPanel({
           startReason={start.reason}
           payLines={payLines}
           estimate={estimate}
-          notice={notice ?? (view.holdings.length === 0 ? "This loan has no stock collateral for the guard to sell." : null)}
+          notice={notice ?? (view.holdings.length === 0 ? "There's no stock in this loan for the guard to sell." : null)}
           onDraft={(next) => {
             const stock = view.holdings.find((h) => h.reserveId === next.reserveId);
             setDraft(next.reserveId !== draft.reserveId && stock ? { ...next, allowance: defaultAllowance(stock.supplied, stock.decimals) } : next);

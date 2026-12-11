@@ -294,7 +294,7 @@ test("6 repay and withdraw to zero debt, from the loan page", async ({ page }) =
   // The chain is the truth, and the page must say it too: the repay line stays, the page says "No debt", and the Withdraw tab is still there.
   await expect.poll(() => chain<{ borrowCount: string }>("account", "-borrower", l1).borrowCount, { timeout: 60_000, message: "the debt is repaid" }).toBe("0");
   await expect(page.getByTestId("money-message")).toContainText("Repay done", { timeout: 60_000 });
-  await expect(page.getByTestId("no-debt")).toHaveText("No debt. Your stock is still deposited: you can withdraw it in the Withdraw tab below.");
+  await expect(page.getByTestId("no-debt")).toHaveText("You have no debt. You can withdraw your stock below.");
   await expect(page.getByTestId("health-factor")).toHaveText("No debt");
   await expect(page.locator("body")).not.toContainText("would revert");
   await expect(page.getByRole("tab", { name: "Withdraw" })).toBeVisible();

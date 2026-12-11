@@ -48,7 +48,7 @@ function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: strin
 export function HistoryReading({ what, address }: { what: string; address: string }) {
   return (
     <p className="t-note" role="status" data-testid="history-reading">
-      Still reading past activity. {what} <Link href={`/loan/${address}`}>Check again</Link>
+      {what} <Link href={`/loan/${address}`}>Check again</Link>
     </p>
   );
 }
@@ -60,7 +60,7 @@ export function Receipts({ receipts, history, mode, address }: { receipts: Recei
       <h2>Receipts</h2>
       {receipts.length === 0 ? (
         reading ? (
-          <HistoryReading what="Receipts show here when it is done." address={address} />
+          <HistoryReading what="We're loading this loan's history. Rescues will show here." address={address} />
         ) : (
           <p className="t-note">No receipts found.</p>
         )
@@ -71,7 +71,7 @@ export function Receipts({ receipts, history, mode, address }: { receipts: Recei
               <ReceiptCard key={r.txHash} receipt={r} mode={mode} address={address} />
             ))}
           </ul>
-          {reading ? <HistoryReading what="More receipts may show soon." address={address} /> : null}
+          {reading ? <HistoryReading what="We're still loading. More may appear." address={address} /> : null}
         </>
       )}
     </section>

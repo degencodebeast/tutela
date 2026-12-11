@@ -17,7 +17,7 @@ describe("ProtectLine", () => {
     const view: LoanView = { kind: "noDebt", address: "0x1", mode: "fork", history: "complete", receipts: [], liquidation: null, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
     expect(out).toContain('data-testid="no-debt"');
-    expect(out).toContain("No debt. Your stock is still deposited: you can withdraw it in the Withdraw tab below.");
+    expect(out).toContain("You have no debt. You can withdraw your stock below.");
     expect(out).not.toContain("would revert");
     expect(out).not.toContain("RuleOff");
   });
@@ -38,20 +38,18 @@ describe("ProtectLine", () => {
     const view: LoanView = { kind: "noDebt", address: "0x1", mode: "fork", history: "complete", receipts: [], liquidation: partial, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
     expect(out).not.toContain("closed the loan");
-    expect(out).toContain("A liquidation took part of your stock (see Liquidated above).");
+    expect(out).toContain("A liquidator took some of your stock, as shown under Liquidated.");
   });
   it("with no debt after a liquidation does not say the stock is all still there", async () => {
     const liquidation = { txHash: "0x1", blockNumber: 1, liquidator: "0x2", stockSymbol: "NVDAc", stockDecimals: 8, debtRepaid: 1n, collateralSeized: 2n, restoredPremiumRay: null };
     const view: LoanView = { kind: "noDebt", address: "0x1", mode: "fork", history: "complete", receipts: [], liquidation, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
-    expect(out).toContain("No debt. A liquidation took part of your stock (see Liquidated above). The stock that is left is still deposited: you can withdraw it in the Withdraw tab below.");
-    expect(out).not.toContain("Your stock is still deposited");
+    expect(out).toContain("You have no debt. A liquidator took some of your stock, as shown under Liquidated. You can withdraw the rest below.");
+    expect(out).not.toContain("You can withdraw your stock below.");
   });
   it("with no debt while the history is still being read does not imply there was no liquidation", async () => {
     const view: LoanView = { kind: "noDebt", address: "0x1", mode: "fork", history: "reading", receipts: [], liquidation: null, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
-    expect(out).toContain("still reading past activity");
-    expect(out).toContain("cannot yet say whether a liquidation took part");
-    expect(out).not.toContain("Your stock is still deposited");
+    expect(out).toContain("You have no debt. You can withdraw your stock below. We&#x27;re still checking if a liquidator took any of it.");
   });
 });
