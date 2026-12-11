@@ -25,7 +25,7 @@ const viewWith = (supplied: bigint) => ({ address: ADDRESS, chainId: 8453, holdi
 const textOf = (n: unknown): string =>
   Array.isArray(n) ? n.map(textOf).join("") : typeof n === "string" || typeof n === "number" ? String(n) : typeof n === "object" && n !== null && "props" in n ? textOf((n as { props: { children?: unknown } }).props.children) : "";
 type P = ReturnType<typeof mountPanel>;
-const mountPanel = (view: GuardView) => mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+const mountPanel = (view: GuardView) => mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
 const type = (p: P, id: string, value: string) => (find(p.tree(), (props) => props.id === id).props as { onChange: (e: unknown) => void }).onChange({ target: { value } });
 const inputValue = (p: P, id: string) => (find(p.tree(), (props) => props.id === id).props as { value: string }).value;
 const safeBtn = (p: P) => find(p.tree(), (props, t) => t === "button" && props["data-testid"] === "borrow-safe-max").props as { onClick: () => void; disabled?: boolean; "aria-label"?: string; children: unknown };

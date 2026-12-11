@@ -36,7 +36,7 @@ describe("the Max button of the Deposit box", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
-  const mountPanel = () => mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+  const mountPanel = () => mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
   const maxButton = (p: ReturnType<typeof mountPanel>) => find(p.tree(), (props, t) => t === "button" && props["data-testid"] === "deposit-max").props as { onClick: () => void; disabled?: boolean; "aria-label": string; children: unknown };
 
   it("fills the exact wallet balance, 0.01921362 NVDAc, and the box shows that exact text", async () => {

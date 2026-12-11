@@ -26,7 +26,7 @@ const stocks = [nvda] as unknown as StockReserve[];
 const viewWith = (supplied: bigint) => ({ address: ADDRESS, chainId: 8453, holdings: supplied > 0n ? [{ ...nvda, supplied }] : [], healthFactor: null, hasLoan: false, rule: { active: false } }) as unknown as GuardView;
 const textOf = (n: unknown): string =>
   Array.isArray(n) ? n.map(textOf).join("") : typeof n === "string" || typeof n === "number" ? String(n) : typeof n === "object" && n !== null && "props" in n ? textOf((n as { props: { children?: unknown } }).props.children) : "";
-const mountPanel = (view: GuardView) => mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+const mountPanel = (view: GuardView) => mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
 const type = (p: ReturnType<typeof mountPanel>, id: string, value: string) => (find(p.tree(), (props) => props.id === id).props as { onChange: (e: unknown) => void }).onChange({ target: { value } });
 const cta = (p: ReturnType<typeof mountPanel>) => find(p.tree(), (props) => props.className === "t-cta-btn").props as { disabled?: boolean; children: unknown };
 
