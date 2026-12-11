@@ -9,8 +9,8 @@ export default function NotFound() {
       <main className="t-main">
         <Plate>
           <span className="t-big404">404</span>
-          <h1 className="t-h1">This page does not exist.</h1>
-          <p className="t-lead">The link may be old or mistyped.</p>
+          <h1 className="t-h1">This page doesn&apos;t exist.</h1>
+          <p className="t-lead">The link may be old, or it may have a typo.</p>
           <div className="t-btns">
             <Link className="t-primary" href="/health">
               Go to Check a loan

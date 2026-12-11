@@ -13,6 +13,9 @@ describe("the Your loan page with no wallet", () => {
     expect(html).toContain("Connect your wallet to see your loan");
     expect(html).toMatch(/<button[^>]*>Connect wallet<\/button>/);
   });
+  it("says which loan opens, and that any loan can be checked without connecting", () => {
+    expect(html).toContain("We&#x27;ll open the loan for the wallet you connect. You can also check any loan without connecting.");
+  });
   it("links to the health page for a check without a wallet", () => {
     expect(html).toMatch(/<a [^>]*href="\/health"[^>]*>Check a loan without a wallet<\/a>/);
   });

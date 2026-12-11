@@ -27,7 +27,7 @@ export function LoanEntry() {
     <section className="t-panel t-msg t-msg-stack" aria-label="Connect to see your loan" data-hydrated={hydrated}>
       <div>
         <h1 style={{ fontSize: 20, margin: "0 0 8px" }}>Connect your wallet to see your loan</h1>
-        <p style={{ margin: 0 }}>The page opens the loan of the wallet you connect. You can also check a loan without a wallet.</p>
+        <p style={{ margin: 0 }}>We&apos;ll open the loan for the wallet you connect. You can also check any loan without connecting.</p>
       </div>
       <div className="t-msg-actions">
         <ConnectWallet className="t-cta-btn" />

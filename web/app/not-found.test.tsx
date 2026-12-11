@@ -22,8 +22,8 @@ describe("not-found page", () => {
   it("shows the 404 tag, one heading, one plain sentence and two real links on a plate", () => {
     expect(main).toContain("404");
     expect([...main.matchAll(/<h1/g)]).toHaveLength(1);
-    expect(main).toContain("This page does not exist.");
-    expect(main).toContain("The link may be old or mistyped.");
+    expect(main).toContain("This page doesn&#x27;t exist.");
+    expect(main).toContain("The link may be old, or it may have a typo.");
     expect(main).toMatch(/<a [^>]*href="\/health"[^>]*>Go to Check a loan<\/a>/);
     expect(main).toMatch(/<a [^>]*href="\/loan"[^>]*>Your loan<\/a>/);
     expect([...main.matchAll(/<a /g)]).toHaveLength(2);
