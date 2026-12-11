@@ -160,6 +160,23 @@ export REHEARSAL_DRILL_OUT="$ROOT/logs/drill.json"
 export REHEARSAL_UNPINNED="$UNPINNED"
 rm -f logs/drill.json logs/keeper-*.log logs/rehearsal-*.png
 
+# Warm the fork's reads behind the health page (health, weekend, gap) for the walk's address: a cold fork read costs seconds that a
+# real node does not. Each route is called until it answers 200 (at most 3 tries); the time of each is logged. No test limit changes.
+step "fork warm-up (health page routes)"
+warm_ok=1 warm_times=""
+for route in "api/health/$REHEARSAL_ACCOUNT_MAIN" "api/weekend/$REHEARSAL_ACCOUNT_MAIN" "api/gap"; do
+  code=000
+  for _ in 1 2 3; do
+    t0=$SECONDS
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 -H "Authorization: Bearer $TUTELA_API_TOKEN" "$TUTELA_API_URL/$route")"
+    warm_times="$warm_times  $route: $code in $((SECONDS - t0)) s\n"
+    [ "$code" = 200 ] && break
+  done
+  [ "$code" = 200 ] || warm_ok=0
+done
+if [ "$warm_ok" = 1 ]; then green; else red "a health page route did not answer 200"; fi
+printf "%b" "$warm_times"
+
 WALK_SPEC="rehearsal.spec"
 [ -n "${REHEARSAL_DEMO:-}" ] && WALK_SPEC="demo.spec"
 step "page walk (Playwright, real keeper)"
