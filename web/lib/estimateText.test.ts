@@ -7,6 +7,13 @@ describe("parseEstimateBody", () => {
   it("reads the figures", () => {
     expect(parseEstimateBody(body)).toEqual({ kind: "ok", symbol: "NVDAc", priceAtTrigger: "150.00", repayUsdc: "439.64", stockSold: "2.99540000", healthFactorAfter: "1.49" });
   });
+  it("reads a whole-loan answer: no health factor after, and the flag", () => {
+    const whole = { stockSymbol: "NVDAc", priceAtTrigger: "94.46", repayUsdc: "1.15", stockSold: "0.01218700", capped: false, wholeLoan: true, mode: "fork" };
+    expect(parseEstimateBody(whole)).toEqual({ kind: "ok", symbol: "NVDAc", priceAtTrigger: "94.46", repayUsdc: "1.15", stockSold: "0.01218700", healthFactorAfter: "", wholeLoan: true });
+  });
+  it("still needs a health factor after when the loan is not repaid in full", () => {
+    expect(parseEstimateBody({ stockSymbol: "NVDAc", priceAtTrigger: "1", repayUsdc: "1", stockSold: "1", capped: false })).toEqual({ kind: "error" });
+  });
   it("reads a reason as no estimate", () => {
     expect(parseEstimateBody({ stockSymbol: "NVDAc", reason: "this address has no loan", capped: false })).toEqual({ kind: "none", reason: "this address has no loan" });
   });
@@ -21,6 +28,10 @@ describe("estimateSentence", () => {
   const ok = parseEstimateBody(body);
   it("says estimate, the trigger, the most stock sold and the health factor it lands on, each in its own place", () => {
     expect(estimateSentence(ok, 115)).toBe("Estimate: if your health factor drops to 1.15, the guard sells up to 2.9954 NVDAc and brings your health factor to about 1.49. It uses current Aave and pool prices; live prices may differ.");
+  });
+  it("says the guard repays the whole loan when it does, with no health factor after", () => {
+    const whole = parseEstimateBody({ stockSymbol: "NVDAc", priceAtTrigger: "94.46", repayUsdc: "1.15", stockSold: "0.01218700", capped: false, wholeLoan: true });
+    expect(estimateSentence(whole, 115)).toBe("Estimate: if your health factor drops to 1.15, the guard repays the whole loan, selling up to 0.012187 NVDAc. It uses current Aave and pool prices; live prices may differ.");
   });
   it("names the reason when there is no estimate", () => {
     expect(estimateSentence({ kind: "none", reason: "the loan stays above your trigger even if this stock falls to zero" }, 115)).toBe(

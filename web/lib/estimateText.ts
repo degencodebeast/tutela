@@ -5,7 +5,7 @@ export type EstimateState =
   | { kind: "reading" }
   | { kind: "error" }
   | { kind: "none"; reason: string }
-  | { kind: "ok"; symbol: string; priceAtTrigger: string; repayUsdc: string; stockSold: string; healthFactorAfter: string };
+  | { kind: "ok"; symbol: string; priceAtTrigger: string; repayUsdc: string; stockSold: string; healthFactorAfter: string; wholeLoan?: true };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
@@ -16,10 +16,14 @@ export function parseEstimateBody(body: unknown): EstimateState {
   if (!isRecord(body) || typeof body.stockSymbol !== "string") return { kind: "error" };
   if (typeof body.reason === "string" && body.reason !== "") return { kind: "none", reason: body.reason };
   const { priceAtTrigger, repayUsdc, stockSold, healthFactorAfter } = body;
-  if (typeof priceAtTrigger !== "string" || typeof repayUsdc !== "string" || typeof stockSold !== "string" || typeof healthFactorAfter !== "string") {
+  // A loan repaid in full has no health factor after: the server sends `wholeLoan` and no figure for it.
+  const whole = body.wholeLoan === true;
+  if (typeof priceAtTrigger !== "string" || typeof repayUsdc !== "string" || typeof stockSold !== "string" || (typeof healthFactorAfter !== "string" && !whole)) {
     return { kind: "error" };
   }
-  return { kind: "ok", symbol: body.stockSymbol, priceAtTrigger, repayUsdc, stockSold, healthFactorAfter };
+  const ok: EstimateState = { kind: "ok", symbol: body.stockSymbol, priceAtTrigger, repayUsdc, stockSold, healthFactorAfter: typeof healthFactorAfter === "string" ? healthFactorAfter : "" };
+  if (whole) ok.wholeLoan = true;
+  return ok;
 }
 
 /** A health factor in hundredths as the 18-decimal integer the server reads. */
@@ -43,6 +47,9 @@ export function estimateSentence(state: EstimateState, triggerHundredths: number
     case "none":
       return `No estimate: ${state.reason}.`;
     case "ok":
+      if (state.wholeLoan) {
+        return `Estimate: if your health factor drops to ${formatHundredths(triggerHundredths)}, the guard repays the whole loan, selling up to ${trimmed(state.stockSold)} ${state.symbol}. It uses current Aave and pool prices; live prices may differ.`;
+      }
       return `Estimate: if your health factor drops to ${formatHundredths(triggerHundredths)}, the guard sells up to ${trimmed(state.stockSold)} ${state.symbol} and brings your health factor to about ${state.healthFactorAfter}. It uses current Aave and pool prices; live prices may differ.`;
     default: {
       const _exhaustive: never = state;
