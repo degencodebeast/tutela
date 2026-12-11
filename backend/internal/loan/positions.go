@@ -13,6 +13,7 @@ import (
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"tutela/backend/internal/health"
+	"tutela/backend/internal/nodeguard"
 	"tutela/backend/internal/rpcerr"
 )
 
@@ -250,6 +251,7 @@ var stockReserveOrder = []int{0, 1, 2, 3, 4, 5, 6, 8}
 
 // ReadInputs reads the loan's collateral, debt and prices live, as ReadHealth does, without computing a view.
 func (r *Reader) ReadInputs(ctx context.Context, borrower common.Address) (Inputs, error) {
+	ctx = nodeguard.WithPreview(ctx) // the weekend line and the estimate: previews, no transaction depends on them
 	data, err := ReadAccountData(ctx, r.eth, r.cfg.Spoke, borrower)
 	if err != nil {
 		return Inputs{}, fmt.Errorf("spoke read: %w", rpcerr.Safe(err))

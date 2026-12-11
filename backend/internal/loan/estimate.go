@@ -10,6 +10,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"tutela/backend/internal/health"
+	"tutela/backend/internal/nodeguard"
 	"tutela/backend/internal/rpcerr"
 )
 
@@ -32,6 +33,8 @@ func (r *Reader) ReadEstimate(ctx context.Context, borrower common.Address, rese
 	if symbol == "" || reserveID == usdcReserve {
 		return EstimateView{}, errors.New("not a stock reserve")
 	}
+	// A preview feeds no transaction: its reads may be shared for a moment with other previews (a slider drag asks again and again).
+	ctx = nodeguard.WithPreview(ctx)
 	in, err := r.ReadInputs(ctx, borrower)
 	if err != nil {
 		return EstimateView{}, err

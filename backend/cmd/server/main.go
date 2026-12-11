@@ -19,6 +19,7 @@ import (
 	"tutela/backend/internal/gap"
 	"tutela/backend/internal/loan"
 	"tutela/backend/internal/logindex"
+	"tutela/backend/internal/nodeguard"
 	"tutela/backend/internal/redact"
 	"tutela/backend/internal/server"
 	"tutela/backend/internal/weekend"
@@ -67,7 +68,10 @@ func main() {
 	}
 	ctx := context.Background()
 	// Every RPC call has a limit: a provider that never answers cannot hang a request or the start.
-	client, err := rpc.DialOptions(ctx, rpcURL, rpc.WithHTTPClient(&http.Client{Timeout: rpcCallTimeout}))
+	// The node answers 429 when asked too often. The guard shares identical reads in flight, keeps market reads for 2 s (never a check's), and backs off with
+	// jitter after a 429 (package nodeguard).
+	guarded := nodeguard.New(http.DefaultTransport, nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall})
+	client, err := rpc.DialOptions(ctx, rpcURL, rpc.WithHTTPClient(&http.Client{Timeout: rpcCallTimeout, Transport: guarded}))
 	if err != nil {
 		log.Fatal("start failed: rpc dial failed")
 	}

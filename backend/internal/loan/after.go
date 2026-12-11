@@ -10,6 +10,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"tutela/backend/internal/health"
+	"tutela/backend/internal/nodeguard"
 	"tutela/backend/internal/rpcerr"
 )
 
@@ -39,6 +40,7 @@ var SafeMaxHF = big.NewRat(141, 100)
 // withdraw moves a user to each reserve's latest key, and every latest key equals key 0 at the pinned block
 // (FORK_FACTS, Aave).
 func (r *Reader) ReadAfter(ctx context.Context, borrower common.Address, action string, reserveID int, amount *big.Int) (AfterView, error) {
+	ctx = nodeguard.WithFresh(ctx) // the 1.40 check: the node is always asked
 	if action != ActionWithdraw && action != ActionRepay {
 		return AfterView{}, errors.New("unknown action")
 	}
@@ -95,6 +97,7 @@ func IsStockReserve(id int) bool {
 // units, from the spoke's reads. A borrower with no loan has no Now. The deposit of a reserve the borrower does
 // not hold yet uses the reserve's latest collateral factor, the factor a borrow moves a holder to.
 func (r *Reader) ReadBorrowAfter(ctx context.Context, borrower common.Address, amount *big.Int, deposit *Deposit) (AfterView, error) {
+	ctx = nodeguard.WithFresh(ctx) // the 1.40 check: the node is always asked
 	data, err := ReadAccountData(ctx, r.eth, r.cfg.Spoke, borrower)
 	if err != nil {
 		return AfterView{}, fmt.Errorf("spoke read: %w", rpcerr.Safe(err))

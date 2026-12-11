@@ -1,0 +1,487 @@
+// Package nodeguard sits between the server's JSON-RPC client and its node. It exists because the node answers HTTP 429 when the
+// server asks too often, and the page then shows a failed read. It does four things, for reads only:
+//
+//   - identical reads in flight at the same time share one node call (each caller gets its own request id back);
+//   - a market read (a price, a pool) is kept for a short time (CacheTTL, 2 s) and shared; a read about one borrower is never kept, so the
+//     1.40 check and every pre-send check read the node fresh;
+//   - after an HTTP 429 the node is not asked again until a backed-off, jittered window ends (the window doubles at each 429 up to BackoffMax
+//     and resets at the next good answer); the 429 itself is never retried at once;
+//   - any other failure (a network error, a 5xx) gets one quick retry, only when the caller's deadline leaves room.
+//
+// Two marks on the request's context change what may be kept. WithFresh (the 1.40 check, a pre-send read): nothing is read from or put in the
+// kept answers, so the node is asked. WithPreview (the setup estimate, the weekend line, which feed no transaction): every read may be kept for
+// CacheTTL, also one about the borrower, but only for other previews. Without a mark only market reads are kept.
+//
+// A write (eth_sendRawTransaction and any method not listed as a read) passes through untouched.
+package nodeguard
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Options configure a guard. A zero value of each field is replaced by a default, except IsMarketRead (nil: nothing is kept).
+type Options struct {
+	// CacheTTL is how long a market read is kept. 0 keeps nothing.
+	CacheTTL time.Duration
+	// IsMarketRead says whether an eth_call (to, input as hex text) is a market read that may be shared for CacheTTL.
+	IsMarketRead func(to, input string) bool
+	Now          func() time.Time
+	// Sleep waits for d, or ends early with the context's error.
+	Sleep func(ctx context.Context, d time.Duration) error
+	// Rand returns a number in [0, 1]: the jitter.
+	Rand        func() float64
+	BackoffBase time.Duration
+	BackoffMax  time.Duration
+	// RetryDelay is the pause before the one quick retry; MinRetryRoom is the time that must be left before the caller's deadline after it.
+	RetryDelay   time.Duration
+	MinRetryRoom time.Duration
+}
+
+type ctxKey int
+
+const (
+	freshKey ctxKey = iota
+	previewKey
+)
+
+// WithFresh marks the reads made with ctx as feeding a decision to send: they always reach the node.
+func WithFresh(ctx context.Context) context.Context { return context.WithValue(ctx, freshKey, true) }
+
+// WithPreview marks the reads made with ctx as a preview that feeds no transaction: they may be shared for a moment with other previews.
+func WithPreview(ctx context.Context) context.Context {
+	return context.WithValue(ctx, previewKey, true)
+}
+
+type guard struct {
+	next http.RoundTripper
+	o    Options
+
+	mu       sync.Mutex
+	flights  map[string]*flight
+	cache    map[string]cached
+	until    time.Time // no node call before this time (after a 429)
+	hits     int       // consecutive 429s
+	randSeed uint64
+}
+
+type flight struct {
+	done   chan struct{}
+	status int
+	body   []byte
+	ids    []string
+	err    error
+}
+
+type cached struct {
+	at     time.Time
+	status int
+	body   []byte
+	ids    []string
+}
+
+// New wraps next. It is safe for concurrent use.
+func New(next http.RoundTripper, o Options) http.RoundTripper {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Sleep == nil {
+		o.Sleep = func(ctx context.Context, d time.Duration) error {
+			t := time.NewTimer(d)
+			defer t.Stop()
+			select {
+			case <-t.C:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	}
+	g := &guard{next: next, o: o, flights: map[string]*flight{}, cache: map[string]cached{}, randSeed: uint64(time.Now().UnixNano())}
+	if g.o.Rand == nil {
+		g.o.Rand = g.rand
+	}
+	if g.o.BackoffBase <= 0 {
+		g.o.BackoffBase = time.Second
+	}
+	if g.o.BackoffMax <= 0 {
+		g.o.BackoffMax = 30 * time.Second
+	}
+	if g.o.RetryDelay <= 0 {
+		g.o.RetryDelay = 150 * time.Millisecond
+	}
+	if g.o.MinRetryRoom <= 0 {
+		g.o.MinRetryRoom = 500 * time.Millisecond
+	}
+	return g
+}
+
+// rand is a small xorshift in [0, 1]: jitter needs no strong source.
+func (g *guard) rand() float64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.randSeed ^= g.randSeed << 13
+	g.randSeed ^= g.randSeed >> 7
+	g.randSeed ^= g.randSeed << 17
+	return float64(g.randSeed%1_000_001) / 1_000_000
+}
+
+var readMethods = map[string]bool{
+	"eth_call": true, "eth_blockNumber": true, "eth_chainId": true, "eth_getBalance": true, "eth_getBlockByNumber": true,
+	"eth_getBlockByHash": true, "eth_getCode": true, "eth_getLogs": true, "eth_getStorageAt": true, "eth_getTransactionByHash": true,
+	"eth_getTransactionReceipt": true, "eth_getTransactionCount": true, "eth_estimateGas": true, "eth_gasPrice": true,
+	"eth_feeHistory": true, "eth_maxPriorityFeePerGas": true, "net_version": true,
+}
+
+type rpcRequest struct {
+	ID     json.RawMessage   `json:"id"`
+	Method string            `json:"method"`
+	Params []json.RawMessage `json:"params"`
+}
+
+// parsed is one HTTP body: one request or a batch.
+type parsed struct {
+	items []rpcRequest
+	batch bool
+}
+
+func parse(body []byte) (parsed, bool) {
+	t := bytes.TrimSpace(body)
+	if len(t) == 0 {
+		return parsed{}, false
+	}
+	if t[0] == '[' {
+		var items []rpcRequest
+		if json.Unmarshal(t, &items) != nil || len(items) == 0 {
+			return parsed{}, false
+		}
+		return parsed{items: items, batch: true}, true
+	}
+	var one rpcRequest
+	if json.Unmarshal(t, &one) != nil || one.Method == "" {
+		return parsed{}, false
+	}
+	return parsed{items: []rpcRequest{one}}, true
+}
+
+func (p parsed) readOnly() bool {
+	for _, it := range p.items {
+		if !readMethods[it.Method] {
+			return false
+		}
+	}
+	return true
+}
+
+// key names the question: the methods and parameters, never the ids.
+func (p parsed) key() string {
+	var b strings.Builder
+	for _, it := range p.items {
+		b.WriteString(it.Method)
+		b.WriteByte('|')
+		for _, pr := range it.Params {
+			b.Write(pr)
+			b.WriteByte(',')
+		}
+		b.WriteByte(';')
+	}
+	return b.String()
+}
+
+func (p parsed) ids() []string {
+	out := make([]string, len(p.items))
+	for i, it := range p.items {
+		out[i] = string(it.ID)
+	}
+	return out
+}
+
+// market reports whether the whole request is one market read that may be kept for CacheTTL.
+func (g *guard) market(p parsed) bool {
+	if g.o.CacheTTL <= 0 || g.o.IsMarketRead == nil || p.batch || p.items[0].Method != "eth_call" || len(p.items[0].Params) < 2 {
+		return false
+	}
+	var block string
+	if json.Unmarshal(p.items[0].Params[1], &block) != nil || block != "latest" {
+		return false
+	}
+	var c struct{ To, Input, Data string }
+	if json.Unmarshal(p.items[0].Params[0], &c) != nil {
+		return false
+	}
+	input := c.Input
+	if input == "" {
+		input = c.Data
+	}
+	return g.o.IsMarketRead(strings.ToLower(c.To), strings.ToLower(input))
+}
+
+func (g *guard) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body == nil {
+		return g.next.RoundTrip(req)
+	}
+	body, err := io.ReadAll(req.Body)
+	_ = req.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	p, ok := parse(body)
+	if !ok || !p.readOnly() {
+		return g.next.RoundTrip(withBody(req, body))
+	}
+	ctx := req.Context()
+	key, ids := p.key(), p.ids()
+	fresh, _ := ctx.Value(freshKey).(bool)
+	preview, _ := ctx.Value(previewKey).(bool)
+	// What may be kept, and under which name: a preview's answers are only for previews.
+	keepable, cacheKey := false, key
+	switch {
+	case fresh || g.o.CacheTTL <= 0:
+	case preview:
+		keepable, cacheKey = true, "p:"+key
+	case g.market(p):
+		keepable, cacheKey = true, "m:"+key
+	}
+	if fresh {
+		key = "f:" + key // a fresh read shares only with an identical fresh read in flight
+	}
+	for {
+		g.mu.Lock()
+		if keepable {
+			if c, hit := g.cache[cacheKey]; hit && g.o.Now().Sub(c.at) < g.o.CacheTTL {
+				g.mu.Unlock()
+				return response(req, c.status, retarget(c.body, c.ids, ids)), nil
+			}
+		}
+		if f, running := g.flights[key]; running {
+			g.mu.Unlock()
+			select {
+			case <-f.done:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			if f.err != nil && ctx.Err() == nil && isContextErr(f.err) {
+				continue // the caller that went first gave up; this one asks for itself
+			}
+			if f.err != nil {
+				return nil, f.err
+			}
+			return response(req, f.status, retarget(f.body, f.ids, ids)), nil
+		}
+		f := &flight{done: make(chan struct{}), ids: ids}
+		g.flights[key] = f
+		g.mu.Unlock()
+
+		f.status, f.body, f.err = g.send(ctx, req, body)
+		g.mu.Lock()
+		delete(g.flights, key)
+		if f.err == nil && f.status == http.StatusOK && keepable && !hasRPCError(f.body) {
+			g.cache[cacheKey] = cached{at: g.o.Now(), status: f.status, body: f.body, ids: ids}
+			g.prune()
+		}
+		g.mu.Unlock()
+		close(f.done)
+		if f.err != nil {
+			return nil, f.err
+		}
+		return response(req, f.status, f.body), nil
+	}
+}
+
+func isContextErr(err error) bool {
+	return err == context.Canceled || err == context.DeadlineExceeded
+}
+
+// prune drops kept answers that are past their time. The caller holds the lock.
+func (g *guard) prune() {
+	for k, c := range g.cache {
+		if g.o.Now().Sub(c.at) >= g.o.CacheTTL {
+			delete(g.cache, k)
+		}
+	}
+}
+
+// send makes the node call: not at all inside a 429 window, and with one quick retry after a failure that is not a 429.
+func (g *guard) send(ctx context.Context, req *http.Request, body []byte) (int, []byte, error) {
+	if wait := g.waiting(); wait {
+		return http.StatusTooManyRequests, []byte("the node asked us to slow down; waiting before the next call"), nil
+	}
+	status, out, err := g.once(req, body)
+	switch {
+	case err == nil && status == http.StatusTooManyRequests:
+		g.rateLimited()
+		return status, out, nil
+	case err == nil && status < 500:
+		if status == http.StatusOK {
+			g.good()
+		}
+		return status, out, nil
+	}
+	// A network error or a 5xx: one quick retry, when the deadline leaves room for it.
+	if dl, has := ctx.Deadline(); has && time.Until(dl) < g.o.RetryDelay+g.o.MinRetryRoom {
+		return status, out, err
+	}
+	if sleepErr := g.o.Sleep(ctx, jittered(g.o.RetryDelay, g.o.Rand())); sleepErr != nil {
+		return status, out, err
+	}
+	status2, out2, err2 := g.once(req, body)
+	if err2 == nil && status2 == http.StatusTooManyRequests {
+		g.rateLimited()
+	} else if err2 == nil && status2 == http.StatusOK {
+		g.good()
+	}
+	return status2, out2, err2
+}
+
+func (g *guard) once(req *http.Request, body []byte) (int, []byte, error) {
+	resp, err := g.next.RoundTrip(withBody(req, body))
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	out, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, nil, err
+	}
+	return resp.StatusCode, out, nil
+}
+
+func (g *guard) waiting() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.o.Now().Before(g.until)
+}
+
+func (g *guard) rateLimited() {
+	g.mu.Lock()
+	g.hits++
+	window := g.o.BackoffBase << min(g.hits-1, 20)
+	if window > g.o.BackoffMax || window <= 0 {
+		window = g.o.BackoffMax
+	}
+	g.mu.Unlock()
+	j := jittered(window, g.o.Rand())
+	g.mu.Lock()
+	g.until = g.o.Now().Add(j)
+	g.mu.Unlock()
+}
+
+func (g *guard) good() {
+	g.mu.Lock()
+	g.hits = 0
+	g.mu.Unlock()
+}
+
+// jittered gives d scaled into [d/2, d] by r in [0, 1].
+func jittered(d time.Duration, r float64) time.Duration {
+	if r < 0 {
+		r = 0
+	}
+	if r > 1 {
+		r = 1
+	}
+	return time.Duration(float64(d) * (0.5 + 0.5*r))
+}
+
+func withBody(req *http.Request, body []byte) *http.Request {
+	r := req.Clone(req.Context())
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+	r.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
+	return r
+}
+
+func response(req *http.Request, status int, body []byte) *http.Response {
+	return &http.Response{
+		StatusCode: status, Status: http.StatusText(status), Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+		Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(bytes.NewReader(body)),
+		ContentLength: int64(len(body)), Request: req,
+	}
+}
+
+func hasRPCError(body []byte) bool {
+	t := bytes.TrimSpace(body)
+	if len(t) == 0 {
+		return true
+	}
+	if t[0] == '[' {
+		var items []struct {
+			Error json.RawMessage `json:"error"`
+		}
+		if json.Unmarshal(t, &items) != nil {
+			return true
+		}
+		for _, it := range items {
+			if len(it.Error) > 0 && string(it.Error) != "null" {
+				return true
+			}
+		}
+		return false
+	}
+	var one struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(t, &one) != nil {
+		return true
+	}
+	return len(one.Error) > 0 && string(one.Error) != "null"
+}
+
+// retarget rewrites the ids of an answer made for the request ids `from` so that it answers `to` (the same questions, other ids).
+func retarget(body []byte, from, to []string) []byte {
+	same := len(from) == len(to)
+	for i := 0; same && i < len(from); i++ {
+		same = from[i] == to[i]
+	}
+	if same {
+		return body
+	}
+	t := bytes.TrimSpace(body)
+	if len(t) == 0 {
+		return body
+	}
+	target := map[string]string{}
+	for i := range from {
+		if i < len(to) {
+			target[from[i]] = to[i]
+		}
+	}
+	if t[0] == '[' {
+		var items []map[string]json.RawMessage
+		if json.Unmarshal(t, &items) != nil {
+			return body
+		}
+		for _, it := range items {
+			if id, ok := it["id"]; ok {
+				if nid, found := target[string(id)]; found {
+					it["id"] = json.RawMessage(nid)
+				}
+			}
+		}
+		out, err := json.Marshal(items)
+		if err != nil {
+			return body
+		}
+		return out
+	}
+	var one map[string]json.RawMessage
+	if json.Unmarshal(t, &one) != nil {
+		return body
+	}
+	if id, ok := one["id"]; ok {
+		if nid, found := target[string(id)]; found {
+			one["id"] = json.RawMessage(nid)
+		}
+	}
+	out, err := json.Marshal(one)
+	if err != nil {
+		return body
+	}
+	return out
+}
