@@ -158,7 +158,9 @@ test("deposit and borrow: four writes that end with the Builder Code, then Aave'
   await page.getByRole("button", { name: "Deposit and borrow" }).click();
   // The last transaction confirmed: the page goes on to the loan page (a push: Back returns to the borrow page).
   await expect(page).toHaveURL(new RegExp(`/loan/${account}$`, "i"), { timeout: 40_000 });
-  await expect(page.getByTestId("loan-opened").getByRole("heading", { name: "Your loan is open" })).toBeVisible({ timeout: 30_000 });
+  const card = page.getByTestId("loan-opened");
+  await expect(card.getByRole("heading", { name: "Your loan is open" })).toBeVisible({ timeout: 30_000 });
+  await expect(card).toContainText("Turn on the guard so Tutela can step in before liquidation.");
   await expect(page.getByText("This wallet has no stock loan on Aave yet.")).toHaveCount(0);
   const { hashes } = await wallet(page);
   // approve, supply, collateral switch, borrow.
@@ -173,9 +175,12 @@ test("deposit and borrow: four writes that end with the Builder Code, then Aave'
   expect(floor2(data.healthFactor)).toBe(shown);
   expect(data.borrowCount).toBe(1n);
   await page.screenshot({ path: "../logs/borrow.png", fullPage: true });
+  // The card leads to the guard setup.
+  await card.getByRole("button", { name: "Turn on the guard" }).click();
+  await expect(page.locator("#guard-setup")).toBeFocused();
 });
 
-test("a borrow goes on to the loan page; its card leads to the guard setup, which completes; Back returns to the borrow page", async ({ page }) => {
+test("a second borrow goes on to the loan page with no loan-open card (the loan was already open); the guard setup completes; Back returns to the borrow page", async ({ page }) => {
   await openBorrow(page);
   await connectWallet(page);
   await page.locator("#deposit-amount").fill("");
@@ -186,10 +191,9 @@ test("a borrow goes on to the loan page; its card leads to the guard setup, whic
   await expect(page.getByRole("button", { name: "Borrow", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Borrow", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/loan/${account}$`, "i"), { timeout: 40_000 });
-  const card = page.getByTestId("loan-opened");
-  await expect(card).toContainText("Turn on the guard so Tutela can step in before liquidation.", { timeout: 30_000 });
-  await card.getByRole("button", { name: "Turn on the guard" }).click();
-  await expect(page.locator("#guard-setup")).toBeFocused();
+  // The loan had debt before this borrow, so "Your loan is open" would be wrong: the page shows the loan and no card.
+  await expect(page.getByTestId("health-factor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("loan-opened")).toHaveCount(0);
   await page.getByLabel(CONSENT).check();
   await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.getByTestId("sign-step")).toHaveText(/^Step 1 of 3: /);
