@@ -11,6 +11,8 @@ import { builderCodeSuffix } from "../lib/builderCode";
 export const ROOT = path.join(process.cwd(), "..");
 export const BIN = process.env.REHEARSAL_BIN ?? "";
 export const LOGS = path.join(ROOT, "logs");
+// The borrow page asks only the two eligibility statements; the guard setup adds the sale.
+export const BORROW_CONSENT = "I confirm I am not a US person and am eligible under my local law.";
 export const CONSENT =
   "I confirm I am not a US person, am eligible under my local law, and understand the guard sells part of my stock to repay my loan.";
 const sharedConfig = JSON.parse(readFileSync(path.join(ROOT, "config", "tutela.json"), "utf8")) as { builderCode: { value: string } };

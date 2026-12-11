@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { amountText } from "../lib/receiptView";
 import { figure } from "../lib/demoFigures";
 import {
-  LOGS, CONSENT, chain, keeperOnce, minedHash, receiptsOf, hfNumber, endsWithBuilderCode, expectForkTag,
+  LOGS, CONSENT, BORROW_CONSENT, chain, keeperOnce, minedHash, receiptsOf, hfNumber, endsWithBuilderCode, expectForkTag,
   openLoan, connectWallet, runSetup, pageWrites, type Snap, type Liquidation,
 } from "./helpers";
 
@@ -193,7 +193,7 @@ test("beat 5: the borrow screen with the 1.4 page limit and the cost box", async
   await page.goto(`/borrow/${account}`);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
   await expectForkTag(page);
-  await page.getByLabel(CONSENT).check();
+  await page.getByLabel(BORROW_CONSENT).check();
   await page.locator("#deposit-amount").fill("0.1");
   await page.locator("#borrow-amount").fill("1.00");
   await expect(page.getByTestId("health-after-value")).toHaveText(/^\d+\.\d\d$/, { timeout: 30_000 });
