@@ -1,7 +1,7 @@
 // A small stand-in for React's hooks, for panel tests that need a panel's effects and state to run (no DOM library is
 // installed, and renderToStaticMarkup runs no effects). A test mocks "react" with `reactWithRuntime`, then `mount` calls
 // a panel as a function and keeps its state between renders. Only what the panels use exists: useState, useEffect,
-// useRef, useCallback, and useSyncExternalStore (read on each render; no subscription). Children components are not expanded: a test finds the panel's own elements in the returned tree.
+// useRef, useCallback, and useSyncExternalStore (read on each render; it subscribes once). Children components are not expanded: a test finds the panel's own elements in the returned tree.
 import type { ReactElement, ReactNode } from "react";
 
 type EffectSlot = { deps: unknown[] | undefined; cleanup: (() => void) | void };
@@ -31,8 +31,17 @@ export function reactWithRuntime<T extends object>(actual: T): T {
       };
       return [f.hooks[i] as S, set];
     },
-    useSyncExternalStore<S>(_subscribe: unknown, getSnapshot: () => S) {
-      fiber();
+    useSyncExternalStore<S>(subscribe: unknown, getSnapshot: () => S) {
+      const f = fiber();
+      const i = f.index++;
+      // Subscribes once, as React does; a change draws the panel again.
+      if (!(i in f.hooks)) {
+        const cleanup = typeof subscribe === "function" ? (subscribe as (changed: () => void) => () => void)(() => {
+          f.dirty = true;
+          queueMicrotask(f.run);
+        }) : undefined;
+        f.hooks[i] = { deps: [], cleanup } satisfies EffectSlot;
+      }
       return getSnapshot();
     },
     useRef<R>(initial: R) {

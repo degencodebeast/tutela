@@ -150,8 +150,9 @@ export function BorrowPanel({
     setBorrowed(true);
     depositAttempt.current = null;
     setMessage({ tone: "ok", text: `Borrowed ${amount} USDC.` });
-    // The loan page says "Your loan is open" once, from this tab's own mark (never from the URL). A push, so Back returns here.
-    markLoanOpened(view.address);
+    // The loan page says "Your loan is open" once, from this tab's own mark (never from the URL), only when this borrow opened the
+    // loan: a borrow on a loan that already had debt opens nothing. A push, so Back returns here.
+    if (!(view.debtUnits > 0n)) markLoanOpened(view.address);
     router.push(`/loan/${view.address}`);
   }
 

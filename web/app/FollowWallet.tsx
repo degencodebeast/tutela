@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { sendWaitsFor } from "@/lib/kept";
+import { clearLoanOpened } from "@/lib/loanOpened";
 import { useSiteWallet } from "./useSiteWallet";
 
 const same = (a: string | null | undefined, b: string) => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
@@ -21,7 +22,10 @@ export function FollowWallet({ address, page }: { address: string; page: "borrow
     if (account === undefined) return;
     const before = last.current;
     last.current = account;
-    if (before === undefined || before === account || sendWaitsFor(address)) return;
+    if (before === undefined || before === account) return;
+    // Another wallet: a loan-open mark from this tab's borrow no longer speaks for this page.
+    clearLoanOpened(address);
+    if (sendWaitsFor(address)) return;
     if (page === "borrow") {
       if (account === null) router.replace("/borrow");
       else if (!same(account, address)) router.replace(`/borrow/${account}`);

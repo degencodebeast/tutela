@@ -72,7 +72,8 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
     result.view.liquidation !== null ? <LiquidatedPanel liquidation={result.view.liquidation} mode={result.view.mode} earlier={result.view.kind === "loan"} /> : null;
   const page = (
     <>
-      {result.view.kind === "loan" ? <LoanOpenedCard address={address} /> : null}
+      {/* Its button leads to the setup form, which shows only while the guard is off. */}
+      {result.view.kind === "loan" && guard.kind !== "error" && !guard.view.rule.active ? <LoanOpenedCard address={address} /> : null}
       {placement === "first" ? liquidatedPanel : null}
       <KeepLast
         key="guard"

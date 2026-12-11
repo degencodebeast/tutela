@@ -157,6 +157,17 @@ describe("BorrowPanel and the health factor after read", () => {
     takeLoanOpened(view.address);
     push.mockRestore();
   });
+  it("a borrow on a loan that already had debt goes on to the loan page but marks nothing: no loan opened", async () => {
+    const push = vi.spyOn(router, "push");
+    takeLoanOpened(view.address);
+    sendBorrow.mockResolvedValue(undefined);
+    const topUp = { ...view, hasLoan: true, debtUnits: 5_000_000n } as unknown as GuardView;
+    const panel = mount(BorrowPanel, { view: topUp, suffix: "0x", stocks, costRows: [] });
+    await borrowOne(panel);
+    expect(push).toHaveBeenCalledWith(`/loan/${view.address}`);
+    expect(peekLoanOpened(view.address)).toBe(false);
+    push.mockRestore();
+  });
   it("a failed borrow stays on the borrow page with its message, and marks nothing", async () => {
     const push = vi.spyOn(router, "push");
     takeLoanOpened(view.address);

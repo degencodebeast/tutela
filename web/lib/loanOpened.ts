@@ -1,4 +1,4 @@
-import { readKept, writeKept } from "./kept";
+import { listenKept, readKept, writeKept } from "./kept";
 
 // A mark this browser tab keeps when a borrow on /borrow/<wallet> is confirmed: the loan page that comes next shows "Your loan is open"
 // once. It lives only in the tab's session storage, never in the URL, so a link cannot make the page claim that a loan opened.
@@ -20,6 +20,16 @@ export function peekLoanOpened(address: string, now: number = Date.now()): boole
   } catch {
     return false;
   }
+}
+
+/** Ends the mark, for example when the wallet changes: the loan page that comes next did not open from this tab's borrow. */
+export function clearLoanOpened(address: string): void {
+  writeKept(key(address), null);
+}
+
+/** Calls `heard` when the mark for `address` is set or removed. */
+export function listenLoanOpened(address: string, heard: () => void): () => void {
+  return listenKept(key(address), heard);
 }
 
 /** True once per mark: it is removed here. */

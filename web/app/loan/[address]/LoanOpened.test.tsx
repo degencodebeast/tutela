@@ -91,3 +91,15 @@ describe("the loan page right after a borrow, on a read that is behind it", () =
     expect(html(p)).not.toContain("no stock loan");
   });
 });
+
+describe("the arrival wait and the mark", () => {
+  it("shows what the read says as soon as the mark is cleared, for example by a wallet change", async () => {
+    markLoanOpened(A);
+    const p = mount(ArrivalWait, { address: A, children: <p>READ</p> });
+    await p.settle();
+    expect(html(p)).toContain("Opening your loan");
+    takeLoanOpened(A);
+    await p.settle();
+    expect(html(p)).toContain("READ");
+  });
+});

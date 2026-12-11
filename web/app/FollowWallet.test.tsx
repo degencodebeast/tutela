@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "./hookHarness";
 import { writeKept } from "@/lib/kept";
+import { markLoanOpened, peekLoanOpened } from "@/lib/loanOpened";
 
 vi.mock("react", async (importOriginal) => (await import("./hookHarness")).reactWithRuntime(await importOriginal<object>()));
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -86,5 +87,23 @@ describe("the loan page follows the header wallet only when it showed that walle
     writeKept(`tutela:guard-sent:8453:${A}`, JSON.stringify({ at: 1 }));
     await s.to(B);
     expect(router.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("a wallet change ends this tab's loan-open mark", () => {
+  for (const page of ["loan", "borrow"] as const) {
+    it(`on the ${page} page`, async () => {
+      const s = await start(page, A);
+      markLoanOpened(A);
+      await s.to(B);
+      expect(peekLoanOpened(A)).toBe(false);
+    });
+  }
+  it("keeps it at load and when the wallet stays the same", async () => {
+    markLoanOpened(A);
+    const s = await start("loan", A);
+    expect(peekLoanOpened(A)).toBe(true);
+    await s.to(A);
+    expect(peekLoanOpened(A)).toBe(true);
   });
 });

@@ -10,7 +10,7 @@
 - Cost box: Aave's variable borrow rate (read from the Aave hub), the Tutela fee and the tip (from `docs/guard-limits.json`).
 - The eligibility box (same text as the guard setup). Deposit, borrow and setup stay off until it is ticked.
 - A retry sends only the missing step: the page reads what is already supplied and what is already switched on, and skips those (`BorrowPanel.tsx` submit, `sendDeposit` in `flows.ts`). It never supplies twice.
-- After the borrow's last transaction has a successful receipt, the page goes on to `/loan/<address>` (a push: Back returns). There the card `Your loan is open` (`loan-opened`, once, from this tab's session mark, never from the URL, only with debt) has `Turn on the guard` (scrolls to and focuses `#guard-setup`) and `Skip for now`. A read behind the borrow shows `Opening your loan` until the debt shows, with a plain link after 8 s. `Turn on the guard for this loan` on the borrow page shows only with debt.
+- After the borrow's last transaction has a successful receipt, the page goes on to `/loan/<address>` (a push: Back returns). There the card `Your loan is open` (`loan-opened`, once, from this tab's session mark, never from the URL; only after a borrow on a loan with no debt before it, and only while the guard is off; a wallet change ends the mark) has `Turn on the guard` (scrolls to and focuses `#guard-setup`) and `Skip for now`. A read behind the borrow shows `Opening your loan` until the debt shows, with a link after 8 s that opens the page without a full reload. `Turn on the guard for this loan` on the borrow page shows only with debt.
 
 ## How to get to it (user POV)
 

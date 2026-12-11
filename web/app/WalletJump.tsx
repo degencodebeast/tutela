@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -44,7 +46,7 @@ export function Opening({ testId, text, href, link, late }: { testId: string; te
       </p>
       {late ? (
         <p style={{ margin: "8px 0 0" }}>
-          This is taking longer than usual. <a href={href}>{link}</a>
+          This is taking longer than usual. <Link href={href}>{link}</Link>
         </p>
       ) : null}
     </section>
