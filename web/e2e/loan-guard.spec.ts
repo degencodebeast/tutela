@@ -510,7 +510,7 @@ test("error states: wallet rejected, transaction failed, wrong network", async (
   await setWallet(page, { failNext: true });
   await expect(page.getByTestId("sign-step")).toHaveText(/^Step 3 of 3: /);
   await page.getByRole("region", { name: "Turn the guard on" }).getByRole("button", { name: "Turn on the guard" }).click();
-  await expect(page.getByTestId("flow-text")).toContainText("The transaction failed:");
+  await expect(page.getByTestId("flow-text")).toContainText("The transaction failed. ");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   await page.getByRole("button", { name: "Back", exact: true }).click();
 

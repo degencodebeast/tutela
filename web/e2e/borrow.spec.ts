@@ -1,3 +1,4 @@
+import { CONSENT_TEXT } from "../lib/consent";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
@@ -194,7 +195,8 @@ test("a second borrow goes on to the loan page with no loan-open card (the loan 
   // The loan had debt before this borrow, so "Your loan is open" would be wrong: the page shows the loan and no card.
   await expect(page.getByTestId("health-factor")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("loan-opened")).toHaveCount(0);
-  await page.getByLabel(CONSENT).check();
+  // The guard setup keeps its own, longer box (it adds the sale of stock).
+  await page.getByLabel(CONSENT_TEXT).check();
   await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.getByTestId("sign-step")).toHaveText(/^Step 1 of 3: /);
   await page.getByRole("button", { name: "Sign in your wallet" }).click();
