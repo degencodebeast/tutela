@@ -145,6 +145,9 @@ describe("a claim needs a read by this page", () => {
       expect(pressed(p, "Off")).toBe(false);
     }
     await pass(p, 10_000);
+    // The read that never answers fails at 40 s: still checking, quietly. Two minutes with no good read end it.
+    expect(testId(p, "guard-word")).toBe("Checking the guard");
+    await pass(p, 150_000);
     expect(testId(p, "guard-word")).toBe("Guard state not known");
   });
   it("an off rule is not claimed either", async () => {
@@ -188,19 +191,29 @@ describe("an open loan tab", () => {
     expect(testId(p, "guard-word")).toBe("Guard cannot act");
     expect(refresh).not.toHaveBeenCalled();
   });
-  it("never keeps Guard on when the guard cannot be read again, and comes back when it can", async () => {
+  it("when the guard cannot be read, it stays quiet at first, then says it is updating, then warns after two minutes, and comes back when it can", async () => {
     const p = await open();
     answer = "fail";
     await pass(p, 61_000);
+    // One or two failed reads: the last good state as it was, no banner, nothing may be turned on.
+    expect(testId(p, "guard-word")).toBe("Guard on");
+    expect(testId(p, "guard-banner")).toBeNull();
+    expect(testId(p, "guard-updating")).toBe("Updating. Last checked 61 seconds ago.");
+    expect(disabled(p, "On")).toBe(true);
+    await pass(p, 70_000);
+    // Two minutes without a good read: one plain warning, the state is no longer shown as the guard's.
     expect(testId(p, "guard-word")).toBe("Guard state not known");
     expect(pressed(p, "On")).toBe(false);
     expect(pressed(p, "Off")).toBe(false);
     expect(testId(p, "guard-plate")).toBe("Not current");
-    expect(testId(p, "guard-banner")).toContain("The guard's state is not known now");
+    expect(testId(p, "guard-banner")).toContain("We cannot check your guard right now. This page may be out of date. Try again in a minute.");
+    expect(testId(p, "guard-banner")).not.toMatch(/UTC|last read was/);
+    expect(testId(p, "guard-updating")).toBeNull();
     answer = body();
     await pass(p, 31_000);
     expect(testId(p, "guard-word")).toBe("Guard on");
     expect(testId(p, "guard-banner")).toBeNull();
+    expect(testId(p, "guard-updating")).toBeNull();
   });
   it("reads nothing while hidden and reads at once when it returns", async () => {
     const p = await open();

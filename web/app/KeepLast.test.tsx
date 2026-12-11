@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "./hookHarness";
 
 vi.mock("react", async (importOriginal) => (await import("./hookHarness")).reactWithRuntime(await importOriginal<object>()));
@@ -17,9 +17,52 @@ describe("KeepLast", () => {
     expect(parts(p)).toEqual([null, "panel", null]);
     Object.assign(props, { failure: "The server is not reachable.", children: null });
     p.render();
-    const [alert, kept, empty] = parts(p) as [ReactElement<{ role: string }>, unknown, unknown];
-    expect(alert.props.role).toBe("alert");
+    const [notice, kept, empty] = parts(p) as [unknown, unknown, unknown];
+    expect(notice).toBeNull(); // a failed read says nothing at first
     expect(kept).toBe("panel");
     expect(empty).toBeNull();
+  });
+});
+
+describe("KeepLast stays quiet while a read keeps failing", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_800_000_000_000);
+  });
+  afterEach(() => vi.useRealTimers());
+  const textOf = (n: unknown): string =>
+    Array.isArray(n) ? n.map(textOf).join("") : typeof n === "string" || typeof n === "number" ? String(n) : typeof n === "object" && n !== null && "props" in n ? textOf((n as { props: { children?: unknown } }).props.children) : "";
+  const kept = () => {
+    const props = { failure: null as string | null, empty: "empty", children: "panel" as string | null };
+    const p = mount(KeepLast, props);
+    Object.assign(props, { failure: "The loan could not be read.", children: null });
+    p.render();
+    return p;
+  };
+  it("shows nothing for the first 30 seconds of failing", async () => {
+    const p = kept();
+    vi.advanceTimersByTime(29_000);
+    await p.settle();
+    const [notice] = parts(p) as [unknown, unknown, unknown];
+    expect(notice).toBeNull();
+  });
+  it("then a neutral line with the live count, not an alert", async () => {
+    const p = kept();
+    vi.advanceTimersByTime(45_000);
+    await p.settle();
+    const [notice] = parts(p) as [ReactElement<{ role: string; children: unknown }>, unknown, unknown];
+    expect(notice.props.role).toBe("status");
+    expect(textOf(notice)).toBe("Updating. Last checked 45 seconds ago.");
+  });
+  it("after two minutes one plain warning, never claiming the loan or the guard still works", async () => {
+    const p = kept();
+    vi.advanceTimersByTime(121_000);
+    await p.settle();
+    const [notice] = parts(p) as [ReactElement<{ role: string }>, unknown, unknown];
+    expect(notice.props.role).toBe("alert");
+    expect(textOf(notice)).toBe("We cannot check your loan right now. Try again in a minute.");
+  });
+  it("shows the failure at once when there was never a good read to keep", () => {
+    expect(parts(mount(KeepLast, { failure: "no", empty: "empty", children: null }))).toEqual([null, null, "empty"]);
   });
 });

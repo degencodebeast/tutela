@@ -1,21 +1,41 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+/** The page says nothing for this long after a read fails, then a quiet line; after the longer time one plain warning. */
+const QUIET_MS = 30_000;
+const WARN_MS = 120_000;
 
 /**
- * Keeps the last good page on the screen when the page is read again and that read fails: the failure is said above it, and the forms and
- * wallet steps in it stay open. `empty` is shown when the first read already failed.
+ * Keeps the last good page on the screen when the page is read again and that read fails, and stays quiet about it: nothing for the first 30
+ * seconds, then "Updating. Last checked N seconds ago.", and after two minutes one plain warning. The forms and wallet steps in the kept page
+ * stay open. `empty` is shown when the first read already failed.
  */
 export function KeepLast({ failure, empty, children }: { failure: string | null; empty: ReactNode; children: ReactNode }) {
   const last = useRef<ReactNode>(null);
-  if (failure === null) last.current = children;
+  const lastGoodAt = useRef(Date.now());
+  const [, tick] = useState(0);
+  if (failure === null) {
+    last.current = children;
+    lastGoodAt.current = Date.now();
+  }
   const keeping = failure !== null && last.current !== null;
+  useEffect(() => {
+    if (!keeping) return;
+    const id = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [keeping]);
+  const age = Date.now() - lastGoodAt.current;
   return (
     <>
-      {keeping ? (
+      {keeping && age >= WARN_MS ? (
         <section className="t-panel t-msg" role="alert">
-          <p>{failure}</p>
+          <p>We cannot check your loan right now. Try again in a minute.</p>
         </section>
+      ) : keeping && age >= QUIET_MS ? (
+        <p className="t-note" role="status" data-testid="updating-line">
+          {`Updating. Last checked ${Math.floor(age / 1000)} seconds ago.`}
+        </p>
       ) : null}
       {failure === null ? children : last.current}
       {failure !== null && !keeping ? empty : null}

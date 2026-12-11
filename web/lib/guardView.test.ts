@@ -467,16 +467,27 @@ describe("a state that is not known now is never shown as on", () => {
     expect(s.on).toEqual({ kind: "none" });
     expect(s.off).toEqual({ kind: "turnOff", restart: false });
     expect(s.banner?.actions).toEqual([]);
-    expect(s.banner?.text).toMatch(/^The guard's state is not known/);
+    expect(s.banner?.text).toMatch(trust === "old" ? /^We cannot check your guard right now/ : /^The guard's state is not known/);
     expect(s.banner?.text).not.toMatch(/guard is (on|off|waiting)|can act/i);
     for (const kind of ["setup", "turnOff", "restart"] as const) {
       expect(flowMessage(kind, "The guard is on.", s, v.rule.active) ?? "").not.toMatch(/guard is (on|off)/i);
     }
   });
-  it("an old state says when it was read", () => {
-    expect(guardState(view({}), null, "old", 1_795_651_425_000).banner?.text).toBe(
-      `The guard's state is not known now: this page could not read it again. Its last read was at ${utcText(1_795_651_425)}. It keeps trying.`,
-    );
+  it("an old state says plainly that the page cannot check, never when it last did, and never that the guard works", () => {
+    const text = guardState(view({}), null, "old", 1_795_651_425_000).banner?.text;
+    expect(text).toBe("We cannot check your guard right now. This page may be out of date. Try again in a minute.");
+    expect(text).not.toMatch(/UTC|\d{4}|works|is on|can act/);
+  });
+  it("a quiet state shows the last good state as it was, with no banner, and nothing may be signed on it", () => {
+    const v = view({});
+    const now = guardState(v, null, "now");
+    const quiet = guardState(v, null, "quiet");
+    expect(quiet.banner).toBeNull();
+    expect(quiet.word).toBe(now.word);
+    expect(quiet.plate).toEqual(now.plate);
+    expect(quiet.canAct).toBe(false);
+    expect(quiet.onDisabled).toBe(true);
+    expect(quiet.on).toEqual({ kind: "none" });
   });
   it("the guard's plan shows only while the guard acts", () => {
     expect(guardState(view({})).showPlan).toBe(true);

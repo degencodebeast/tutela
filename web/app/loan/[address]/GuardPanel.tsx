@@ -45,7 +45,7 @@ import { UnknownResult } from "../../UnknownResult";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 import { afterSetRuleText, raiseEffectText, restToWalletText, stressReachesTrigger, stressStillReachesText, warningApplies, type WeekendWarning } from "@/lib/weekendWarning";
 import { PauseWarning } from "./PauseWarning";
-import { ageOf, changeFromNow, changeIsOver, guardTrust } from "@/lib/guardLive";
+import { ageOf, changeFromNow, changeIsOver, guardTrust, updatingSeconds } from "@/lib/guardLive";
 import { parseGuardChange, parseGuardSent, switchesGuard, type GuardFlowEnd, type GuardSent } from "@/lib/guardSent";
 import { newSendId, NO_ANSWER, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, untilStopped } from "@/lib/sentTx";
 import { contradictsRule } from "@/lib/plainRefusal";
@@ -169,6 +169,13 @@ export function GuardPanel({
 }) {
   const router = useRouter();
   const { read, readSoon, readNow } = useLiveGuard(firstView, readAt);
+  // While reads fail, the line "Updating. Last checked N seconds ago." counts live (once a second); otherwise nothing ticks.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!read.failing) return;
+    const id = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [read.failing]);
   const view = read.view;
   // The last transaction of this panel that turns the guard on or off. A read from before it never counts for the guard's state.
   const [change, setChange] = useKept("guard-change", firstView, parseGuardChange);
@@ -546,6 +553,7 @@ export function GuardPanel({
   // ---- view ---------------------------------------------------------------------------------------------------
   const on = rule.active;
   const trust = guardTrust(read, change);
+  const updating = trust === "quiet" ? updatingSeconds(read) : null;
   // The loan lost its debt while the tab was open: the plate says "No debt", and a line asks for a reload.
   const debtGone = firstView.hasLoan && !view.hasLoan;
   const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals), trust, read.startedAt, { debtGone, liquidated });
@@ -591,6 +599,11 @@ export function GuardPanel({
               </span>
             </div>
             <span className="t-sub">{`Your loan. Liquidation at 1.00.${view.debtUnits > 0n ? ` Debt ${amountText(view.debtUnits, 6, 2)} USDC.` : ""}`}</span>
+            {updating !== null ? (
+              <span className="t-sub" role="status" data-testid="guard-updating">
+                {`Updating. Last checked ${updating} seconds ago.`}
+              </span>
+            ) : null}
           </div>
           <div className="t-switchbox">
             {on ? (

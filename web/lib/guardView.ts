@@ -465,23 +465,27 @@ export type GuardState = {
 export type LoanFacts = { debtGone?: boolean; liquidated?: boolean };
 
 /** The banner while the guard's state is not known. None for the moment in which a page that just opened makes its first read. `readAt` is when the last good read started (milliseconds). */
-function unknownBanner(trust: Exclude<GuardTrust, "now">, readAt: number): Banner | null {
+function unknownBanner(trust: Exclude<GuardTrust, "now" | "quiet">): Banner | null {
   if (trust === "checking") return null;
   const text =
     trust === "beforeChange"
       ? "The guard's state is not known yet: the last read is from before your transaction. This page is reading it again."
-      : `The guard's state is not known now: this page could not read it again. Its last read was at ${utcText(Math.floor(readAt / 1000))}. It keeps trying.`;
+      : "We cannot check your guard right now. This page may be out of date. Try again in a minute.";
   return { text, actions: [] };
 }
 
 export function guardState(v: GuardView, oneProtectUnits: bigint | null = null, trust: GuardTrust = "now", readAt = 0, loan: LoanFacts = {}): GuardState {
+  if (trust === "quiet") {
+    // The last read failed but is not old: show the last good state as it was, with no banner, and let nothing be signed on it (the guard cannot be turned on).
+    return { ...guardState(v, oneProtectUnits, "now", readAt, loan), banner: null, canAct: false, onDisabled: true, on: { kind: "none" } };
+  }
   if (trust !== "now") {
     return {
       known: false,
       canAct: false,
       sw: "neither",
       word: trust === "checking" ? "Checking the guard" : "Guard state not known",
-      banner: unknownBanner(trust, readAt),
+      banner: unknownBanner(trust),
       on: { kind: "none" },
       off: { kind: "turnOff", restart: false },
       onDisabled: true,

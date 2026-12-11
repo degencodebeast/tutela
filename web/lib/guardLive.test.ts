@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { changeIsOver, guardTrust, startGuardLive, type GuardLive, type GuardRead } from "./guardLive";
+import { changeIsOver, guardTrust, startGuardLive, updatingSeconds, type GuardLive, type GuardRead } from "./guardLive";
 import type { GuardView } from "./guardView";
 
 const T0 = 1_800_000_000_000;
@@ -63,13 +63,24 @@ describe("an open loan tab reads the guard again by itself", () => {
     }
     expect(t.reads()).toBeLessThanOrEqual(2);
   });
-  it("a failed read makes the state old at once, and it is tried again", async () => {
+  it("a failed read keeps the last good state and marks it failing, quietly; the next good read clears the mark", async () => {
     const t = setup({ answer: () => "fail" });
     await pass(SECOND);
-    expect(t.last()).toMatchObject({ kind: "old", startedAt: T0, view: { label: "first" } });
+    expect(t.last()).toMatchObject({ kind: "checking", failing: true, startedAt: T0, view: { label: "first" } });
     t.answer.next = () => view("back");
     await pass(31 * SECOND);
     expect(t.last()).toMatchObject({ kind: "now", view: { label: "back" } });
+    expect(t.last().failing).toBeFalsy();
+  });
+  it("after a good read, a failed one keeps it as now but failing; two minutes with no good read make it old", async () => {
+    const t = setup();
+    await pass(SECOND);
+    expect(t.last().kind).toBe("now");
+    t.answer.next = () => "fail";
+    await pass(70 * SECOND);
+    expect(t.last()).toMatchObject({ kind: "now", failing: true, view: { label: "read 1" } });
+    await pass(2 * MINUTE);
+    expect(guardTrust(t.last(), null)).toBe("old");
   });
   it("while every read fails it reads at most 120 times in an hour", async () => {
     const t = setup({ answer: () => "fail" });
@@ -79,7 +90,7 @@ describe("an open loan tab reads the guard again by itself", () => {
   it("a read that never answers makes the state old", async () => {
     const t = setup({ takes: 10 * MINUTE });
     await pass(3 * MINUTE);
-    expect(t.last().kind).toBe("old");
+    expect(guardTrust(t.last(), null)).toBe("old");
   });
   it("a computer that slept shows the state as old before it reads", async () => {
     const t = setup({ takes: 5 * SECOND });
@@ -207,6 +218,29 @@ describe("what the page may claim after a transaction", () => {
     expect(guardTrust(read(T0, true), later)).toBe("beforeChange");
     expect(guardTrust(read(T0, false), later)).toBe("now");
     expect(changeIsOver(read(T0, true), later)).toBe(false);
+  });
+  it("a failed read after a good one is quiet for two minutes: the state shows as before, and nothing may be signed on it", () => {
+    expect(guardTrust({ ...read(T0, true), failing: true }, null)).toBe("quiet");
+    vi.setSystemTime(T0 + 119 * SECOND);
+    expect(guardTrust({ ...read(T0, true), failing: true }, null)).toBe("quiet");
+    vi.setSystemTime(T0 + 2 * MINUTE + 1);
+    expect(guardTrust({ ...read(T0, true), failing: true }, null)).toBe("old");
+  });
+  it("a page that came with a read and cannot check it stays 'checking' for two minutes, then old", () => {
+    expect(guardTrust({ ...read(T0, true, "checking"), failing: true }, null)).toBe("checking");
+    vi.setSystemTime(T0 + 2 * MINUTE + 1);
+    expect(guardTrust({ ...read(T0, true, "checking"), failing: true }, null)).toBe("old");
+  });
+  it("the updating line: nothing before 30 seconds of failing, then the whole seconds since the last good read, until it is old", () => {
+    const failing = { ...read(T0, true), failing: true };
+    expect(updatingSeconds(failing)).toBeNull();
+    vi.setSystemTime(T0 + 29 * SECOND);
+    expect(updatingSeconds(failing)).toBeNull();
+    vi.setSystemTime(T0 + 45 * SECOND + 400);
+    expect(updatingSeconds(failing)).toBe(45);
+    expect(updatingSeconds(read(T0, true))).toBeNull(); // not failing: an ordinary wait for the next read says nothing
+    vi.setSystemTime(T0 + 2 * MINUTE + 1);
+    expect(updatingSeconds(failing)).toBeNull(); // old: the warning takes over
   });
   it("what the page came with is only being checked", () => {
     expect(guardTrust(read(T0, true, "checking"), null)).toBe("checking");
