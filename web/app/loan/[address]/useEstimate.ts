@@ -14,28 +14,32 @@ export async function readEstimate(address: string, reserveId: number, trigger: 
   }
 }
 
+/** How long the estimate waits after the last change of a slider or field before it asks. */
+export const ESTIMATE_PAUSE_MS = 400;
+
 /**
- * The setup estimate for the trigger, target and allowance on screen. It reads again only when the stock, the trigger, the target or the
- * allowance change (after a short pause), never on a timer or a new block, and an answer for an older question never shows.
+ * The setup estimate for the trigger, target and allowance on screen. It asks only after the values rest for ESTIMATE_PAUSE_MS and never
+ * while a slider is held (`holding`), so a drag sends one request at the end. A newer change cancels the older request, and an answer for
+ * an older question never shows: until the answer for the values on screen arrives, the state is "reading", never an old figure.
  */
-export function useEstimate(address: string, reserveId: number, trigger: number, target: number, allowance: bigint | null, enabled: boolean): EstimateState {
+export function useEstimate(address: string, reserveId: number, trigger: number, target: number, allowance: bigint | null, enabled: boolean, holding = false): EstimateState {
   const [read, setRead] = useState<{ key: string; state: EstimateState } | null>(null);
   const key = estimateKey(reserveId, trigger, target, allowance);
   useEffect(() => {
-    if (!enabled || allowance === null) return;
+    if (!enabled || allowance === null || holding) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       const state = await readEstimate(address, reserveId, trigger, target, allowance, controller.signal);
       if (!controller.signal.aborted) setRead({ key, state });
-    }, 300);
+    }, ESTIMATE_PAUSE_MS);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [address, reserveId, trigger, target, allowance, key, enabled]);
+  }, [address, reserveId, trigger, target, allowance, key, enabled, holding]);
   // No valid allowance typed: nothing to ask. The limit line beside it says what is needed.
   if (enabled && allowance === null) return { kind: "none", reason: "enter a guard limit above 0 to see it" };
-  return read !== null && read.key === key ? read.state : { kind: "reading" };
+  return read !== null && read.key === key && !holding ? read.state : { kind: "reading" };
 }
 
 /**

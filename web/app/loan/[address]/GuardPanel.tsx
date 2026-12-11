@@ -181,6 +181,8 @@ export function GuardPanel({
   const [step, setStep] = useState<Step>(IDLE);
   const [message, setMessage] = useState<{ kind: FlowKind; text: string } | null>(null);
   const [draft, setDraft] = useState<SetupDraft>(() => initialDraft(view));
+  // A setup slider held with a pointer: the estimate waits until it is let go.
+  const [holding, setHolding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const flowRef = useRef<HTMLDivElement>(null);
   const [topUpText, setTopUpText] = useState("");
@@ -379,7 +381,7 @@ export function GuardPanel({
   const draftStock = view.holdings.find((h) => h.reserveId === draft.reserveId);
   const draftAllowance = draftStock ? parseAllowance(draft.allowance, draftStock.decimals) : null;
   // The setup estimate follows the draft's own stock, trigger, target and allowance; it is read only while setup is on screen.
-  const estimate = useEstimate(view.address, draft.reserveId, draft.trigger, draft.target, draftAllowance, !view.rule.active && view.holdings.length > 0);
+  const estimate = useEstimate(view.address, draft.reserveId, draft.trigger, draft.target, draftAllowance, !view.rule.active && view.holdings.length > 0, holding);
   // The active rule's own estimate, read only while the guard is on and the status is plain "on".
   const activeEstimate = useActiveEstimate(
     view.address, rule.stockReserveId, Math.round(Number(rule.trigger) * 100), Math.round(Number(rule.target) * 100), view.rule.active && view.status.kind === "on",
@@ -742,6 +744,7 @@ export function GuardPanel({
             setDraft(next.reserveId !== draft.reserveId && stock ? { ...next, allowance: defaultAllowance(stock.supplied, stock.decimals) } : next);
           }}
           onStart={startSetup}
+          onHold={setHolding}
         />
       ) : (
         <section className="t-section" aria-label="Guard rule">

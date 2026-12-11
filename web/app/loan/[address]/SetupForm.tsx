@@ -12,6 +12,9 @@ import {
   type RuleBounds,
 } from "@/lib/ruleInput";
 
+/** While the estimate for the values on screen is on its way: never an old figure. */
+const UPDATING_ESTIMATE = "Updating the estimate.";
+
 export type SetupDraft = { reserveId: number; trigger: number; target: number; allowance: string; consent: boolean };
 
 /** The rule fields: trigger, target and the R53 warning. Shared by setup and change rule. */
@@ -22,6 +25,7 @@ export function RuleFields({
   bounds,
   disabled,
   onChange,
+  onHold,
 }: {
   bounds: RuleBounds;
   trigger: number;
@@ -29,8 +33,16 @@ export function RuleFields({
   healthFactor: string | null;
   disabled: boolean;
   onChange: (next: { trigger: number; target: number }) => void;
+  /** True while a slider is held with a pointer, false when it is let go: the estimate waits for the end of a drag. */
+  onHold?: (holding: boolean) => void;
 }) {
   const targetMin = trigger + bounds.minTargetGap;
+  const hold = {
+    onPointerDown: () => onHold?.(true),
+    onPointerUp: () => onHold?.(false),
+    onPointerCancel: () => onHold?.(false),
+    onBlur: () => onHold?.(false),
+  };
   return (
     <>
       <div className="t-field">
@@ -48,6 +60,7 @@ export function RuleFields({
           step={0.01}
           value={trigger / 100}
           disabled={disabled}
+          {...hold}
           onChange={(e) => {
             const t = Math.round(Number(e.target.value) * 100);
             onChange({ trigger: t, target: Math.max(target, t + bounds.minTargetGap) });
@@ -80,6 +93,7 @@ export function RuleFields({
           step={0.01}
           value={target / 100}
           disabled={disabled}
+          {...hold}
           onChange={(e) => onChange({ trigger, target: Math.max(targetMin, Math.round(Number(e.target.value) * 100)) })}
         />
         <div className="ends">
@@ -113,6 +127,7 @@ export function SetupForm({
   estimate,
   onDraft,
   onStart,
+  onHold,
 }: {
   stocks: Holding[];
   bounds: RuleBounds;
@@ -126,6 +141,7 @@ export function SetupForm({
   estimate: EstimateState;
   onDraft: (next: SetupDraft) => void;
   onStart: () => void;
+  onHold?: (holding: boolean) => void;
 }) {
   const stock = stocks.find((s) => s.reserveId === draft.reserveId);
   const rule = checkRule(draft.trigger, draft.target, bounds);
@@ -162,6 +178,7 @@ export function SetupForm({
           bounds={bounds}
           disabled={false}
           onChange={(next) => onDraft({ ...draft, ...next })}
+          onHold={onHold}
         />
         <div className="t-field">
           <label htmlFor="allowance">Guard limit</label>
@@ -196,7 +213,7 @@ export function SetupForm({
         <div>
           <span className="t-tag">estimate</span>
           <p className="statement" data-testid="setup-estimate">
-            {estimateSentence(estimate, draft.trigger)}
+            {estimate.kind === "reading" ? UPDATING_ESTIMATE : estimateSentence(estimate, draft.trigger)}
           </p>
         </div>
         <p className="costs" data-testid="limits-text">

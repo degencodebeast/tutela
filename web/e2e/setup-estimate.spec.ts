@@ -12,7 +12,7 @@ test("the setup form shows the full estimate sentence, labelled estimate, and th
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
   const estimate = page.getByTestId("setup-estimate");
-  // Not "Loading the estimate.": the read has answered.
+  // Not "Updating the estimate.": the read has answered.
   await expect(estimate).toHaveText(
     /^Estimate: if your health factor drops to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and brings your health factor to about 1\.\d\d\. It uses current Aave and pool prices; live prices may differ\.$/,
     { timeout: 30_000 },
