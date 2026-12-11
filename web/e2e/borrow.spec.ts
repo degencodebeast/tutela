@@ -148,13 +148,8 @@ test("deposit and borrow: four writes that end with the Builder Code, then Aave'
   const shown = (await page.getByTestId("health-after-value").textContent()) ?? "";
   await expect(page.getByRole("link", { name: "Turn on the guard for this loan" })).toHaveCount(0);
   await page.getByRole("button", { name: "Deposit and borrow" }).click();
-  await expect(page.getByTestId("borrow-message")).toHaveText(`Borrowed ${fmt(borrow)} USDC.`, { timeout: 40_000 });
-  // The first borrow opened the loan: the link to turn the guard on shows with no reload.
-  await expect(page.getByRole("link", { name: "Turn on the guard for this loan" })).toBeVisible();
-  // The question is closed after the borrow: no warning, and no new "after" that would add the borrow twice.
-  const borrowRegion = page.getByRole("region", { name: "Deposit and borrow" });
-  await expect(borrowRegion.getByTestId("borrow-blocked")).toHaveCount(0);
-  await expect(borrowRegion.getByTestId("health-after-value")).toHaveText("–");
+  // The last transaction confirmed: the page goes on to the loan page (a push: Back returns to the borrow page).
+  await expect(page).toHaveURL(new RegExp(`/loan/${account}$`, "i"), { timeout: 40_000 });
   const { hashes } = await wallet(page);
   // approve, supply, collateral switch, borrow.
   expect(hashes).toHaveLength(4);
@@ -170,11 +165,9 @@ test("deposit and borrow: four writes that end with the Builder Code, then Aave'
   await page.screenshot({ path: "../logs/borrow.png", fullPage: true });
 });
 
-test("the guard setup is offered on the same screen after the borrow and completes", async ({ page }) => {
+test("a borrow goes on to the loan page, where the guard is set up; Back returns to the borrow page", async ({ page }) => {
   await openBorrow(page);
   await connectWallet(page);
-  // A borrower who already has the loan has nothing to set up here until it borrows again: the offer shows only after a borrow in this visit.
-  await expect(page.getByTestId("guard-setup-offer")).toHaveCount(0);
   await page.locator("#deposit-amount").fill("");
   await page.getByLabel(CONSENT).check();
   const more = (await borrowFor(1.6)) / 20n;
@@ -182,15 +175,9 @@ test("the guard setup is offered on the same screen after the borrow and complet
   await expect(page.getByTestId("health-after-value")).toHaveText(/^1\.\d\d$/, { timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Borrow", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Borrow", exact: true }).click();
-  await expect(page.getByTestId("borrow-message")).toContainText("Borrowed", { timeout: 40_000 });
-  const offer = page.getByTestId("guard-setup-offer");
-  await expect(offer).toBeVisible({ timeout: 20_000 });
-  await offer.getByLabel(CONSENT).check();
-  await offer.getByRole("button", { name: "Turn guard on" }).click();
-  await offer.getByRole("button", { name: "Sign 1 of 2" }).click();
-  await offer.getByRole("button", { name: "Sign 2 of 2" }).click();
-  await offer.getByRole("button", { name: "Send" }).click();
-  await expect(offer.getByTestId("guard-message")).toHaveText("The guard is on.", { timeout: 30_000 });
-  await expect(offer.getByTestId("plate-trigger")).toHaveText("1.15", { timeout: 20_000 });
-  await page.screenshot({ path: "../logs/borrow-guard.png", fullPage: true });
+  await expect(page).toHaveURL(new RegExp(`/loan/${account}$`, "i"), { timeout: 40_000 });
+  await expect(page.getByTestId("guard-setup-offer")).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/borrow/${account}$`, "i"));
 });
+

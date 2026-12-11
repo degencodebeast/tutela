@@ -43,7 +43,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("the borrow panel with a connected wallet", () => {
   it("settles after it reads the wallet's stock: it does not draw again and again", async () => {
-    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
     for (let i = 0; i < 5; i++) await panel.settle();
     const settled = draws.n;
     for (let i = 0; i < 5; i++) await panel.settle();
@@ -54,7 +54,7 @@ describe("the borrow panel with a connected wallet", () => {
   });
 
   it("reads the wallet's stock once, not once per key typed", async () => {
-    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
     await panel.settle();
     const reads = tokenBalance.mock.calls.length;
     const input = (id: string) => find(panel.tree(), (p) => p.id === id).props as { onChange: (e: unknown) => void };

@@ -12,7 +12,6 @@ import type { GuardView } from "@/lib/guardView";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { parseAllowance } from "@/lib/ruleInput";
 import Link from "next/link";
-import { GuardPanel } from "../../loan/[address]/GuardPanel";
 import { loadGuard } from "../../loan/[address]/useLiveGuard";
 import { didNotMove, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, type ReadAgain } from "@/lib/sentTx";
 import { UnknownResult } from "../../UnknownResult";
@@ -23,6 +22,7 @@ import { WithdrawTab } from "./WithdrawTab";
 import { walletStockLine } from "@/lib/walletStockLine";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 import { healthFactorText } from "@/lib/healthFactorText";
+import { markLoanOpened } from "@/lib/loanOpened";
 
 const USDC_DECIMALS = 6;
 const BORROW_LIMIT = "This would take your health factor under 1.4. Borrow less or add stock.";
@@ -62,28 +62,21 @@ function useBorrowAfter(address: string, key: string | null, borrowUnits: bigint
 }
 
 /**
- * Deposit stock and borrow USDC, with the 1.4 page limit, the cost box and, after a confirmed borrow, the guard
- * setup of the loan page on the same screen. Every write goes through lib/flows.ts, which appends the Builder Code
+ * Deposit stock and borrow USDC, with the 1.4 page limit and the cost box. A confirmed borrow goes on to the loan page, where the
+ * guard is set up; this page holds no guard setup. Every write goes through lib/flows.ts, which appends the Builder Code
  * suffix (`suffix`, from the shared config) and checks the chain and the owner right before the wallet call.
  */
 export function BorrowPanel({
   view,
-  readAt,
   suffix,
   stocks,
   costRows,
-  limitsText,
-  feePercent,
   mode,
 }: {
   view: GuardView;
-  /** When the page server read `view` (milliseconds). */
-  readAt?: number;
   suffix: Hex;
   stocks: StockReserve[];
   costRows: CostRow[];
-  limitsText: string;
-  feePercent: string;
   /** The shared config's mode: the Aero link shows on mainnet pages only. */
   mode?: "fork" | "mainnet";
 }) {
@@ -157,8 +150,9 @@ export function BorrowPanel({
     setBorrowed(true);
     depositAttempt.current = null;
     setMessage({ tone: "ok", text: `Borrowed ${amount} USDC.` });
-    router.refresh();
-    void refreshWalletStock();
+    // The loan page says "Your loan is open" once, from this tab's own mark (never from the URL). A push, so Back returns here.
+    markLoanOpened(view.address);
+    router.push(`/loan/${view.address}`);
   }
 
   function onKnown(u: BorrowSent, result: "success" | "failed") {
@@ -434,9 +428,8 @@ export function BorrowPanel({
                 </div>
               ))}
             </dl>
-            {/* Only for an open loan (debt above zero): with none, the loan page says there is no loan. A confirmed borrow here opens one
-                at once; the page's new read (router.refresh) then carries the debt. */}
-            {view.rule.active || !(view.debtUnits > 0n || borrowed) ? null : (
+            {/* Only for an open loan (debt above zero): with none, the loan page says there is no loan. */}
+            {view.rule.active || !(view.debtUnits > 0n) ? null : (
             <Link className="t-guardlink" href={`/loan/${view.address}`}>
               Turn on the guard for this loan
             </Link>
@@ -446,12 +439,6 @@ export function BorrowPanel({
         )}
         <WalletBar w={walletConn} address={view.address} compact />
       </section>
-      {borrowed && view.hasLoan ? (
-        <section aria-label="Turn the guard on" data-testid="guard-setup-offer">
-          <p className="t-note">Your loan is open. Turn the guard on for it below, or skip this and come back from the loan page.</p>
-          <GuardPanel view={view} readAt={readAt} suffix={suffix} limitsText={limitsText} feePercent={feePercent} />
-        </section>
-      ) : null}
     </>
   );
 }

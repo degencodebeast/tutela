@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StockReserve } from "@/lib/borrowApi";
 import type { GuardView } from "@/lib/guardView";
 import { find, mount } from "../../hookHarness";
+import { peekLoanOpened, takeLoanOpened } from "@/lib/loanOpened";
 
 vi.mock("react", async (importOriginal) => (await import("../../hookHarness")).reactWithRuntime(await importOriginal<object>()));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const router = vi.hoisted(() => ({ refresh: () => {}, push: (_to: string) => {} }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("../../WalletConnection", () => ({ useWalletConnection: () => ({ wallet: {}, walletReady: true }), WalletBar: () => null }));
 vi.mock("../../loan/[address]/GuardPanel", () => ({ GuardPanel: () => null }));
 const sendBorrow = vi.fn();
@@ -39,7 +41,7 @@ describe("BorrowPanel and the health factor after read", () => {
   const readsFor = (units: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(`amount=${units}&`) || String(url).endsWith(`amount=${units}`)).length;
 
   it("says deposit, not supply, and names this site for the 1.40 stop", async () => {
-    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
     await panel.settle();
     const help = find(panel.tree(), (p) => (p as Record<string, unknown>)["data-testid"] === "deposit-help").props.children;
     expect([help].flat().join("")).toBe("In your wallet: 0 NVDAc. Already deposited: 0. Leave empty to borrow against your deposit.");
@@ -49,7 +51,7 @@ describe("BorrowPanel and the health factor after read", () => {
     expect(out).not.toContain("This page stops");
   });
   it("starts no read while a borrow is being sent, and one fresh read when the send ends", async () => {
-    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
     const input = (id: string) => find(panel.tree(), (p) => p.id === id).props as { onChange: (e: unknown) => void };
     input("borrow-amount").onChange({ target: { value: "1" } });
     await panel.settle();
@@ -81,7 +83,7 @@ describe("BorrowPanel and the health factor after read", () => {
   });
 
   it("cancels a read that has not started when the panel goes away or a send starts", async () => {
-    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
     const input = (id: string) => find(panel.tree(), (p) => p.id === id).props as { onChange: (e: unknown) => void };
     input("borrow-amount").onChange({ target: { value: "1" } });
     await panel.settle();
@@ -92,7 +94,7 @@ describe("BorrowPanel and the health factor after read", () => {
   });
 
   it("a send that starts while a read is pending cancels it: only the send's own read goes out", async () => {
-    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
     const input = (id: string) => find(panel.tree(), (p) => p.id === id).props as { onChange: (e: unknown) => void };
     input("borrow-amount").onChange({ target: { value: "1" } });
     await panel.settle();
@@ -113,7 +115,7 @@ describe("BorrowPanel and the health factor after read", () => {
 
   it("a borrow whose result is not known is not a failure, cannot be sent twice, and is done when its receipt says so", async () => {
     sendBorrow.mockRejectedValue({ failure: { kind: "unknown", text: "", sent: { hash: "0xab", step: "main" } } });
-    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
     (find(panel.tree(), (p) => p.id === "borrow-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
     await panel.settle();
     vi.advanceTimersByTime(300);
@@ -133,18 +135,7 @@ describe("BorrowPanel and the health factor after read", () => {
     await panel.settle();
     expect(message()).toMatchObject({ role: "status", children: "Borrowed 1 USDC." });
   });
-  it("a confirmed first borrow shows the link to turn the guard on at once, before the page's new read arrives", async () => {
-    sendBorrow.mockResolvedValue(undefined);
-    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [], limitsText: "", feePercent: "0" });
-    const guardLink = () => {
-      try {
-        find(panel.tree(), (p) => p.href === `/loan/${view.address}`);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    expect(guardLink()).toBe(false);
+  async function borrowOne(panel: ReturnType<typeof mount>) {
     (find(panel.tree(), (p) => p.id === "borrow-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
     await panel.settle();
     vi.advanceTimersByTime(300);
@@ -153,12 +144,33 @@ describe("BorrowPanel and the health factor after read", () => {
     await panel.settle();
     await (find(panel.tree(), (p) => p.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
     await panel.settle();
-    expect(find(panel.tree(), (p) => p["data-testid"] === "borrow-message").props).toMatchObject({ children: "Borrowed 1 USDC." });
-    expect(guardLink()).toBe(true);
+  }
+  it("a confirmed borrow goes on to the loan page (a push, so Back works) and marks this tab for the loan-open card", async () => {
+    const push = vi.spyOn(router, "push");
+    takeLoanOpened(view.address);
+    sendBorrow.mockResolvedValue(undefined);
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
+    await borrowOne(panel);
+    expect(push).toHaveBeenCalledWith(`/loan/${view.address}`);
+    expect(peekLoanOpened(view.address)).toBe(true);
+    expect(() => find(panel.tree(), (p) => p["data-testid"] === "guard-setup-offer")).toThrow();
+    takeLoanOpened(view.address);
+    push.mockRestore();
+  });
+  it("a failed borrow stays on the borrow page with its message, and marks nothing", async () => {
+    const push = vi.spyOn(router, "push");
+    takeLoanOpened(view.address);
+    sendBorrow.mockRejectedValue({ failure: { kind: "failed", text: "The wallet said no." } });
+    const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
+    await borrowOne(panel);
+    expect(push).not.toHaveBeenCalled();
+    expect(peekLoanOpened(view.address)).toBe(false);
+    expect(find(panel.tree(), (p) => p["data-testid"] === "borrow-message").props).toMatchObject({ role: "alert" });
+    push.mockRestore();
   });
   it("the lock outlives the page (a link, then Back)", async () => {
     sendBorrow.mockRejectedValue({ failure: { kind: "unknown", text: "", sent: { hash: "0xab", step: "main" } } });
-    const props = { view, suffix: "0x" as const, stocks, costRows: [], limitsText: "", feePercent: "0" };
+    const props = { view, suffix: "0x" as const, stocks, costRows: [] };
     const panel = mount(BorrowPanel, props);
     (find(panel.tree(), (p) => p.id === "borrow-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
     await panel.settle();

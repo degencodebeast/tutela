@@ -12,7 +12,6 @@ import { builderCodeSuffix } from "@/lib/builderCode";
 import { fetchBorrowInfo } from "@/lib/borrowApi";
 import { costRows } from "@/lib/borrowCost";
 import { fetchGuard } from "@/lib/guardApi";
-import { limitsSummary, percent } from "@/lib/guardLimits";
 import { isAddress } from "@/lib/loanApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
 import { shortAddress } from "@/lib/shortAddress";
@@ -22,7 +21,6 @@ import { guardLimits } from "@/lib/termsConfig";
 export const dynamic = "force-dynamic";
 
 async function Body({ address }: { address: `0x${string}` & { readonly __brand: "Address" } }) {
-  const readAt = Date.now();
   const [guard, info, config] = await Promise.all([fetchGuard(address), fetchBorrowInfo(address), readSharedConfig()]);
   const failure = guard.kind === "error" ? guard.message : info.kind === "error" ? info.message : null;
   const limits = guardLimits();
@@ -40,12 +38,9 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
         {guard.kind === "error" || info.kind === "error" ? null : (
           <BorrowPanel
             view={guard.view}
-            readAt={readAt}
             suffix={builderCodeSuffix(config.builderCode.value)}
             stocks={info.info.stocks}
             costRows={costRows({ aprPercent: info.info.aprPercent, limits })}
-            limitsText={limitsSummary(limits)}
-            feePercent={percent(limits.feeBps)}
             mode={config.mode}
           />
         )}
