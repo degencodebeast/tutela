@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import limitsFile from "../../docs/guard-limits.json";
+import { BUDGET_WINDOW_MINUTES, FULL_COOLDOWN_MINUTES } from "./guardLimits";
 import { payLines } from "./setupCopy";
 import { guardLimits } from "./termsConfig";
 
@@ -19,5 +22,13 @@ describe("the guard caps on the loan page", () => {
     expect(fee).toContain(`up to ${file.feeBps! / 100}% `);
     expect(tip).toContain(`up to ${file.tipMaxBps! / 100}% `);
     expect(band).toContain(`up to ${file.bandCeilingBps! / 100}% below`);
+  });
+});
+
+describe("the guard's waits the page names", () => {
+  it("are the contract's own constants", () => {
+    const sol = readFileSync(path.resolve(__dirname, "../../contracts/src/TutelaGuard.sol"), "utf8");
+    expect(Number(/FULL_COOLDOWN = (\d+) minutes;/.exec(sol)?.[1])).toBe(FULL_COOLDOWN_MINUTES);
+    expect(Number(/BUDGET_WINDOW = (\d+) minutes;/.exec(sol)?.[1])).toBe(BUDGET_WINDOW_MINUTES);
   });
 });

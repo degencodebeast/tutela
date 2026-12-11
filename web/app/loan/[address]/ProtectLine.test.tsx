@@ -40,7 +40,7 @@ describe("ProtectLine", () => {
     const view: LoanView = { kind: "loan", address: "0x1", mode: "fork", history: "complete", healthFactor: "1.10", receipts: [], liquidation: null, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
     expect(out).toContain("The guard can&#x27;t step in right now. ");
-    expect(out).toContain("The guard is off for this loan, so protect cannot run.");
+    expect(out).toContain(">The guard is off.</span>");
     expect(out).not.toContain("RuleOff");
     expect(out).not.toContain('data-testid="no-debt"');
   });

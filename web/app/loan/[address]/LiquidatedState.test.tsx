@@ -135,7 +135,7 @@ describe("the protect stuck page", () => {
     const out = await html(<GuardPanel view={stuck} suffix="0x" payLines={[]} feePercent="0.1" />);
     expect(out).toMatch(/data-testid="guard-plate"[^>]*>(?:<[^>]*>)*Healthy/);
     expect(out).not.toContain("Protect stuck");
-    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*couldn&#x27;t\. The repay would be too small to run\./);
+    expect(out).toMatch(/data-testid="guard-banner"[\s\S]*couldn&#x27;t\. The amount to repay is too small\./);
   });
 });
 

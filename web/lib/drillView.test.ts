@@ -123,7 +123,7 @@ describe("drill replay view", () => {
   it("says the refused check of the 'settled' step in plain words, never the raw error", () => {
     const v = drillView({});
     expect(drill.steps[3]?.note).toContain("FeeAtCeiling(reserveId=5, feePpm=44900)");
-    expect(v.steps[3]?.note).toBe("Protect check right after the fall. The pool fee for this stock is too high, so protect cannot run now.");
+    expect(v.steps[3]?.note).toBe("Protect check right after the fall. The trading fee for this stock is too high right now.");
     expect(JSON.stringify(v)).not.toMatch(/FeeAtCeiling|feePpm|reserveId/);
     expect(v.steps[0]?.note).toBe("loan above its trigger, guard off");
     // The last step's recorded "protect mined 0x..." is a hash on the copy of Base, which Basescan cannot find: it is not shown.

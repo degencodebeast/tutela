@@ -120,9 +120,9 @@ function fakeWallet(opts: { missingReceipts?: number; clock?: number; code?: Hex
 describe("a guard error name in a wallet message", () => {
   it("is replaced by plain words in what the page shows for a failed call", () => {
     const err = Object.assign(new Error("long trace"), { shortMessage: "The contract function reverted with custom error 'RuleOff()'" });
-    expect(reasonOf(err)).toBe("The guard is off for this loan, so protect cannot run.");
+    expect(reasonOf(err)).toBe("The guard is off.");
     const out = describeFailure(err);
-    expect(out.text).toBe("The transaction failed. The guard is off for this loan, so protect cannot run.");
+    expect(out.text).toBe("The transaction failed. The guard is off.");
   });
 });
 
