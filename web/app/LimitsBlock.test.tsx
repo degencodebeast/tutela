@@ -56,3 +56,11 @@ describe("the block on the pages", () => {
     expectBlock(await html(await LoanPage({ params: Promise.resolve({ address: ADDRESS }) })));
   });
 });
+
+describe("the Known limits heading", () => {
+  it("has an anchor, so the guard form can link to it on the same page", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { LimitsBlock: Block } = await import("./LimitsBlock");
+    expect(renderToStaticMarkup(<Block />)).toMatch(/<h2 class="t-how-limits" id="known-limits"( tabindex="-1")?>Known limits<\/h2>/);
+  });
+});

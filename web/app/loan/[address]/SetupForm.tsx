@@ -1,12 +1,34 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { ruleStatement } from "@/lib/ruleStatement";
 import { estimateSentence, type EstimateState } from "@/lib/estimateText";
 import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
 import { SETUP_START_LABEL } from "@/lib/setupStart";
+import {
+  AFTER_TARGET_WAIT,
+  GUARD_LIMIT_HIGHER,
+  GUARD_LIMIT_LOW,
+  LARGE_LOAN_STEPS,
+  NO_SETTING_REMOVES_RISK,
+  RISK_TERMS_SUMMARY,
+  TARGET_BLACK_AT,
+  TARGET_HIGHER,
+  TARGET_LOWER,
+  TRIGGER_BLACK_AT,
+  TRIGGER_HIGHER,
+  TRIGGER_LOWER,
+  TRIGGER_RED_AT,
+  inkShare,
+  riskFill,
+  riskValueText,
+  triggerNote,
+} from "@/lib/riskNotes";
 import type { Holding } from "@/lib/guardView";
 import {
   checkRule,
+  DEFAULT_TARGET,
+  DEFAULT_TRIGGER,
   fallToTrigger,
   formatHundredths,
   parseAllowance,
@@ -23,6 +45,24 @@ function article(n: number): string {
 const UPDATING_ESTIMATE = "Updating the estimate.";
 
 export type SetupDraft = { reserveId: number; trigger: number; target: number; allowance: string; consent: boolean };
+
+/** The slider's own colour and filled part: red where liquidation risk is highest, black at `blackAt`, a smooth mix between. */
+function riskStyle(value: number, min: number, max: number, redAt: number, blackAt: number): CSSProperties {
+  const pct = max > min ? Math.round(((value - min) / (max - min)) * 10000) / 100 : 0;
+  return { "--fill": riskFill(inkShare(value, redAt, blackAt)), "--pct": `${pct}%` } as CSSProperties;
+}
+
+/** The big value, with the tag "Default" when it is the default. Nothing more is said about the default. */
+function Value({ testId, value, preset }: { testId: string; value: number; preset: number }) {
+  return (
+    <span className="t-valuebox">
+      {value === preset ? <span className="t-tag">Default</span> : null}
+      <span className="big" data-testid={testId}>
+        {formatHundredths(value)}
+      </span>
+    </span>
+  );
+}
 
 /** The rule fields: trigger, target and the R53 warning. Shared by setup and change rule. */
 export function RuleFields({
@@ -65,13 +105,14 @@ export function RuleFields({
             <span className="t-kicker">Trigger</span>
             <span className="t-q">When should Tutela step in?</span>
           </label>
-          <span className="big" data-testid="trigger-value">
-            {formatHundredths(trigger)}
-          </span>
+          <Value testId="trigger-value" value={trigger} preset={DEFAULT_TRIGGER} />
         </div>
         <input
           id="trigger"
           type="range"
+          className="t-risk"
+          style={riskStyle(trigger, bounds.minTrigger, bounds.maxTrigger, TRIGGER_RED_AT, TRIGGER_BLACK_AT)}
+          aria-valuetext={riskValueText(trigger, TRIGGER_RED_AT, TRIGGER_BLACK_AT)}
           min={bounds.minTrigger / 100}
           max={bounds.maxTrigger / 100}
           step={0.01}
@@ -84,11 +125,20 @@ export function RuleFields({
           }}
         />
         <div className="ends">
-          <span>{formatHundredths(bounds.minTrigger)}</span>
-          <span>{formatHundredths(bounds.maxTrigger)}</span>
+          <span>
+            <b>{formatHundredths(bounds.minTrigger)}</b>
+            {` ${TRIGGER_LOWER}`}
+          </span>
+          <span>
+            <b>{formatHundredths(bounds.maxTrigger)}</b>
+            {` ${TRIGGER_HIGHER}`}
+          </span>
         </div>
         <span className="help">
           {`Tutela can step in when your health factor falls below ${formatHundredths(trigger)}.${fall !== null ? ` That is about ${article(fall)} ${fall}% fall in ${fallStock} from now.` : ""}`}
+        </span>
+        <span className="help" data-testid="trigger-note">
+          {triggerNote(trigger, healthFactor)}
         </span>
       </div>
       {triggerAboveHealth(trigger, healthFactor) ? (
@@ -103,13 +153,14 @@ export function RuleFields({
             <span className="t-kicker">Target</span>
             <span className="t-q">How far should it bring your loan back?</span>
           </label>
-          <span className="big" data-testid="target-value">
-            {formatHundredths(target)}
-          </span>
+          <Value testId="target-value" value={target} preset={DEFAULT_TARGET} />
         </div>
         <input
           id="target"
           type="range"
+          className="t-risk"
+          style={riskStyle(target, targetMin, bounds.maxTarget, targetMin, TARGET_BLACK_AT)}
+          aria-valuetext={riskValueText(target, targetMin, TARGET_BLACK_AT)}
           min={targetMin / 100}
           max={bounds.maxTarget / 100}
           step={0.01}
@@ -119,14 +170,57 @@ export function RuleFields({
           onChange={(e) => onChange({ trigger, target: Math.max(targetMin, Math.round(Number(e.target.value) * 100)) })}
         />
         <div className="ends">
-          <span>{formatHundredths(targetMin)}</span>
-          <span>{formatHundredths(bounds.maxTarget)}</span>
+          <span>
+            <b>{formatHundredths(targetMin)}</b>
+            {` ${TARGET_LOWER}`}
+          </span>
+          <span>
+            <b>{formatHundredths(bounds.maxTarget)}</b>
+            {` ${TARGET_HIGHER}`}
+          </span>
         </div>
         <span className="help">
           {`Tutela repays enough to bring your health factor back to about ${formatHundredths(target)}.${repaysWholeLoan ? " This loan is small, so Tutela repays all of it." : ""}`}
         </span>
       </div>
     </>
+  );
+}
+
+/** "What do these mean?": a closed box with what a lower and a higher value of each setting does, and what no setting changes. */
+function RiskTerms() {
+  const rows: [string, string, string][] = [
+    ["Trigger", TRIGGER_LOWER, TRIGGER_HIGHER],
+    ["Target", TARGET_LOWER, TARGET_HIGHER],
+    ["Guard limit", GUARD_LIMIT_LOW, GUARD_LIMIT_HIGHER],
+  ];
+  return (
+    <details className="t-riskterms">
+      <summary>{RISK_TERMS_SUMMARY}</summary>
+      <table>
+        <thead>
+          <tr>
+            <td />
+            <th scope="col">Lower</th>
+            <th scope="col">Higher</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, lower, higher]) => (
+            <tr key={name}>
+              <th scope="row">{name}</th>
+              <td>{lower}</td>
+              <td>{higher}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>{AFTER_TARGET_WAIT}</p>
+      <p>{LARGE_LOAN_STEPS}</p>
+      <p>
+        {NO_SETTING_REMOVES_RISK} <a href="#known-limits">Known limits</a>
+      </p>
+    </details>
   );
 }
 
@@ -241,7 +335,13 @@ export function SetupForm({
             </span>
           ) : null}
           <span className="help">Tutela can never take more than this. You can raise it later.</span>
+          {stock && allowance !== null && allowance < stock.supplied ? (
+            <span className="help" data-testid="limit-low">
+              {GUARD_LIMIT_LOW}
+            </span>
+          ) : null}
         </div>
+        <RiskTerms />
         {!rule.ok ? (
           <p className="t-warn" role="alert">
             <i aria-hidden="true" />

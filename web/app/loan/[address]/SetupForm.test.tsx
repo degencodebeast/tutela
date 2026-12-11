@@ -193,3 +193,63 @@ describe("the form passes the loan facts to the fields", () => {
     expect(await setup({ repaysWholeLoan: true })).toContain("This loan is small, so Tutela repays all of it.");
   });
 });
+
+describe("risk notes on the form", () => {
+  const bounds = { minTrigger: 113, maxTrigger: 136, minTargetGap: 6, maxTarget: 161 };
+  const fields = (trigger = 118, target = 133, healthFactor: string | null = "1.30") =>
+    html(<RuleFields trigger={trigger} target={target} healthFactor={healthFactor} bounds={bounds} disabled={false} onChange={() => {}} />);
+  const input = (out: string, id: string) => out.match(new RegExp(`<input id="${id}"[^>]*>`))?.[0] ?? "";
+  it("names both ends of each slider beside its number", async () => {
+    const out = await fields();
+    expect(out).toContain("1.13</b> Steps in later. More risk of liquidation.");
+    expect(out).toContain("1.36</b> Steps in sooner. May sell after a small fall.");
+    expect(out).toContain("1.24</b> Sells less. Leaves less room if the price keeps falling.");
+    expect(out).toContain("1.61</b> Sells more. Leaves more room if the price keeps falling.");
+  });
+  it("gives the trigger note, which follows the trigger", async () => {
+    expect(await fields(118)).toMatch(/data-testid="trigger-note"[^>]*>1\.18 is 0\.18 above liquidation at 1\.00 and 0\.12 below your health factor now, 1\.30\.</);
+    expect(await fields(121)).toMatch(/data-testid="trigger-note"[^>]*>1\.21 is 0\.21 above/);
+  });
+  it("colours each slider from red to black by liquidation risk, and says the same in words to a screen reader", async () => {
+    const out = await fields(118, 133);
+    const t = input(out, "trigger");
+    expect(t).toContain('class="t-risk"');
+    expect(t).toContain('aria-valuetext="1.18, closer to the higher liquidation risk end"');
+    // 1.18 is 6 of the 23 hundredths from 1.12 to 1.35.
+    expect(t).toContain("--fill:color-mix(in srgb, var(--ink) 26.1%, var(--danger))");
+    // The filled part: 1.18 is 5 of the 23 hundredths from 1.13 to 1.36.
+    expect(t).toContain("--pct:21.74%");
+    const g = input(out, "target");
+    // The target is red at its lowest allowed value (1.24 here) and black at 1.60.
+    expect(g).toContain('aria-valuetext="1.33, closer to the higher liquidation risk end"');
+    expect(g).toContain("--fill:color-mix(in srgb, var(--ink) 25%, var(--danger))");
+  });
+  it("labels the defaults only Default", async () => {
+    const out = await fields(115, 125);
+    expect(out.match(/>Default</g)).toHaveLength(2);
+    expect(await fields(118, 133)).not.toContain(">Default<");
+  });
+  it("warns that a low guard limit may not save the loan, only while it is below all the stock", async () => {
+    expect(await form({ kind: "reading" }, { allowance: "7.5" })).toMatch(/data-testid="limit-low">A low limit may not be enough to save your loan\.</);
+    expect(await form({ kind: "reading" }, { allowance: "10" })).not.toContain('data-testid="limit-low"');
+  });
+  it("explains the settings in a closed box, with the two lines, no promise, and a link to Known limits", async () => {
+    const out = await form({ kind: "reading" });
+    const box = out.match(/<details[^>]*>.*<\/details>/)?.[0] ?? "";
+    expect(box).not.toMatch(/<details[^>]* open/);
+    expect(box).toContain("<summary>What do these mean?</summary>");
+    for (const row of [
+      ["Trigger", "Steps in later. More risk of liquidation.", "Steps in sooner. May sell after a small fall."],
+      ["Target", "Sells less. Leaves less room if the price keeps falling.", "Sells more. Leaves more room if the price keeps falling."],
+      ["Guard limit", "A low limit may not be enough to save your loan.", "Lets Tutela sell more of the stock when it steps in."],
+    ]) {
+      expect(box).toContain(`<th scope="row">${row[0]}</th><td>${row[1]}</td><td>${row[2]}</td>`);
+    }
+    expect(box).toContain('<th scope="col">Lower</th><th scope="col">Higher</th>');
+    expect(box).toContain("After the guard brings a loan back to its target, it waits 15 minutes before it can act again.");
+    expect(box).toContain("A large loan may need more than one step-in.");
+    expect(box).toContain("No setting removes all risk.");
+    expect(box).toMatch(/<a href="#known-limits">Known limits<\/a>/);
+    expect(box).not.toContain("small, so Tutela repays all");
+  });
+});

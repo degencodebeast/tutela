@@ -233,7 +233,33 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-qlabel .t-q { font-size: 17px; font-weight: 800; text-wrap: pretty; }
 .t-field .big { font-size: 32px; font-weight: 900; line-height: 1; }
 .t-field input[type="range"] { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); }
-.t-field .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink2); }
+.t-field .ends { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; line-height: 1.35; color: var(--ink2); }
+.t-field .ends span { max-width: 48%; }
+.t-field .ends span:last-child { text-align: right; }
+.t-field .ends b { color: var(--ink); }
+.t-valuebox { display: inline-flex; align-items: center; gap: 8px; }
+/* Risk sliders: the filled part and the thumb carry the risk colour (--fill, set per value), the rest of the track is --line.
+   The colour never stands alone: the ends say the same in words, and aria-valuetext says it to a screen reader. */
+.t-field input[type="range"].t-risk { -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
+.t-risk::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--fill) 0 var(--pct), var(--line) var(--pct) 100%); }
+.t-risk::-moz-range-track { height: 8px; border-radius: 4px; background: var(--line); }
+.t-risk::-moz-range-progress { height: 8px; border-radius: 4px; background: var(--fill); }
+.t-risk::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 26px; height: 26px; margin-top: -9px; border-radius: 50%; background: var(--fill); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--fill); }
+.t-risk::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: var(--fill); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--fill); }
+/* The focus ring sits on the thumb, not around the whole input. */
+.tutela input.t-risk:focus { outline: none; }
+.t-risk:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px var(--focus); }
+.t-risk:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px var(--focus); }
+.t-risk:disabled { cursor: default; opacity: 0.5; }
+/* "What do these mean?" */
+.t-riskterms { font-size: 14px; color: var(--ink2); }
+.t-riskterms summary { cursor: pointer; font-weight: 700; color: var(--ink); min-height: 44px; display: flex; align-items: center; }
+.t-riskterms summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.t-riskterms table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 4px 0 8px; }
+.t-riskterms th, .t-riskterms td { text-align: left; vertical-align: top; padding: 6px 8px 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.t-riskterms thead th, .t-riskterms thead td { border-top: 0; color: var(--ink); }
+.t-riskterms th[scope="row"] { color: var(--ink); width: 24%; }
+.t-riskterms p { margin: 6px 0 0; }
 .t-field .help { font-size: 14px; color: var(--ink2); }
 .t-input { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border: 2px solid var(--edge); border-radius: 10px; background: var(--well); max-width: 360px; }
 .t-input input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font-family: "Overpass Mono", ui-monospace, monospace; font-size: 16px; height: 40px; }
