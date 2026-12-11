@@ -2,6 +2,10 @@
 
 **Tutela cannot save every loan.** These are the main limits.
 
+## Not audited yet
+
+No outside company has checked the contract yet. Start with a small loan.
+
 ## Sudden falls
 
 A very fast fall can be too fast. The guard never sells below its minimum price, so it may not be able to act. After a sudden drop it also waits for its one-minute average price to catch up.
@@ -14,19 +18,20 @@ Aave's stock prices pause when the market closes. The guard stops once the oldes
 
 ## Large loans
 
-Each stock has a limit on how much one protect may repay. A large loan may need several protects, and each sale can cost up to 2.5%.
+Each stock has a limit on how much one rescue may repay. A large loan may need several rescues, and each sale can cost up to 2.5%.
 
 ## Other risks
 
-- The company behind a stock token can pause it or block an address. USDC can be paused too. A protect may then fail.
+- The company behind a stock token can pause it or block an address. USDC can be paused too. A rescue may then fail.
 - Very high trading fees can make the guard wait.
-- If the keeper stops, someone else must run the protect.
+- If the keeper stops, someone else must run the rescue.
 
-## What the Tutela owner can do
+## What we can and can't change
 
-| The owner can | The owner can't |
+| We can | We can't |
 | --- | --- |
-| Lower a sale limit, or turn a stock off | Raise a sale limit |
-| Lower the fee | Raise the fee |
-| Change the smallest tip, from 0.05 to 1.00 USDC | Change where stock is sold or who gets the fee |
-| Hand over or give up ownership | Move your stock or change the contract's code |
+| Lower the most Tutela may sell in one rescue. Setting it to 0 stops rescues for that stock | Touch your money or your stock |
+| Lower our fee | Raise our fee |
+| Change the minimum tip, between 0.05 and 1 USDC | Raise a sale limit |
+| Hand control to someone else, or give it up for good | Change where your stock is sold, or who gets our fee |
+| | Change the contract's code |

@@ -1,6 +1,6 @@
 # Set up a guard
 
-You need a stock loan on Aave on Base.
+You need a stock loan on Aave on Base. Start at [usetutela.xyz](https://usetutela.xyz/loan).
 
 ## Your rule
 

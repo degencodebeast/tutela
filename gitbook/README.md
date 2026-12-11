@@ -4,7 +4,7 @@
 
 People can hold US stocks as tokens on Base and borrow USDC against them on Aave. If the stock price falls too far, a liquidator can repay the loan and take a piece of the stock at a discount.
 
-Tutela steps in before that. When your loan gets close, it sells a small, limited amount of one stock you chose, repays part of the loan, and puts the unsold stock back. You do not need to be online.
+Tutela steps in before that. When your loan gets close, it sells a small, limited amount of one stock you chose, repays part of the loan, and puts the unsold stock back. A small loan may be repaid in full. You do not need to be online.
 
 ## What makes it different
 
@@ -15,11 +15,13 @@ Tutela steps in before that. When your loan gets close, it sells a small, limite
 
 ## Where it is today
 
-| What | Status on December 10, 2026 |
+| What | Status on December 11, 2026 |
 | --- | --- |
 | Guard contract | Live on Base, with its code published |
 | Keeper, the helper that watches loans | Running |
-| Rescues on real loans | None yet |
+| Real rescues | 1, on our own test loan. [See it](check-it-yourself.md#a-real-rescue) |
+| Audit | Not audited yet, so start small |
+| Website | [usetutela.xyz](https://usetutela.xyz) |
 
 Tutela cannot save every loan. Please read [Limits and risks](limits-and-risks.md) before you use it.
 
