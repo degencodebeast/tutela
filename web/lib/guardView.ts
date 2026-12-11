@@ -240,20 +240,20 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
     case "off":
       return null;
     case "stopped":
-      return { text: "The guard is stopped: its guard limit on Aave is 0. Turn guard on or leave it off.", actions: ["turnOnAgain", "leaveOff"] };
+      return { text: "The guard can't step in because its limit is 0. Turn it on again, or leave it off.", actions: ["turnOnAgain", "leaveOff"] };
     case "approvalsRemoved": {
       const after = `${defaultAllowance(v.supplied, v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8)} ${stock}`;
       return {
-        text: `The guard cannot act: its Aave permissions were removed. Turn the guard off and on again to restore them. Trigger ${v.rule.trigger} and target ${v.rule.target} stay. Guard limit after: ${after}.`,
+        text: `The guard lost its permission on Aave, so it can't step in. Turn it off and on again to fix this. Your trigger stays at ${v.rule.trigger} and your target at ${v.rule.target}. Your guard limit will be ${after}.`,
         actions: ["offAndOn"],
       };
     }
     case "notEnoughStock":
-      return { text: `The guard cannot act: not enough ${stock} left for the next protect. Deposit more ${stock} or choose another guarded stock.`, actions: ["supplyMore", "changeStock"] };
+      return { text: `There isn't enough ${stock} left for the guard to step in. Deposit more, or choose another stock.`, actions: ["supplyMore", "changeStock"] };
     case "allowanceTooLow": {
       const decimals = v.holdings.find((h) => h.reserveId === v.rule.stockReserveId)?.decimals ?? 8;
       return {
-        text: `The guard cannot act: its guard limit (${stockText(v.allowanceLeft, decimals)} ${stock}) is below the smallest sale (${stockText(v.minSlice, decimals)} ${stock}). Raise it so it can act again.`,
+        text: `Your guard limit is too low. It has ${stockText(v.allowanceLeft, decimals)} ${stock} left, but the smallest sale is ${stockText(v.minSlice, decimals)} ${stock}. Raise the limit.`,
         actions: ["topUp"],
       };
     }
@@ -268,29 +268,29 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
       };
     case "stuck":
       if (v.cannotAct === "allowance") {
-        return { text: "The guard cannot act: the loan is below 1 and the guard limit is too low for this protect. Raise the guard limit.", actions: ["topUp"] };
+        return { text: "Your health factor is below 1.00, and your guard limit is too low to help. Raise the limit.", actions: ["topUp"] };
       }
       if (v.cannotAct === "stock") {
-        return { text: `The guard cannot act: the loan is below 1 and the ${stock} deposited limits this protect. Deposit more ${stock}.`, actions: ["supplyMore"] };
+        return { text: `Your health factor is below 1.00, and there isn't enough ${stock} for the guard to help. Deposit more ${stock}.`, actions: ["supplyMore"] };
       }
       if (v.cannotAct === "cap") {
-        return { text: "The guard cannot act: the loan is below 1 and the largest sale per protect is too small. Repay part of the loan to bring it back above 1.", actions: [] };
+        return { text: "Your health factor is below 1.00, and the guard can't sell enough at once to help. Repay part of your loan.", actions: [] };
       }
       if (v.cannotAct === "stockOff") {
         return v.holdings.some((h) => h.reserveId !== v.rule.stockReserveId)
-          ? { text: "The guard cannot act: this stock can no longer be guarded. Choose another stock.", actions: ["changeStock"] }
-          : { text: "The guard cannot act: this stock can no longer be guarded, and the loan has no other stock to guard.", actions: [] };
+          ? { text: "The guard no longer supports this stock. Choose another one.", actions: ["changeStock"] }
+          : { text: "The guard no longer supports this stock, and your loan has no other stock it can use.", actions: [] };
       }
       if (v.cannotAct === "stockCapped") {
-        const why = "The guard may not act: its limit for this stock is under its smallest normal repay, so it acts only when a repay within that limit is enough.";
+        const why = "The guard may not be able to step in, because it can only sell a little of this stock at a time.";
         return v.holdings.some((h) => h.reserveId !== v.rule.stockReserveId)
           ? { text: `${why} Choose another stock.`, actions: ["changeStock"] }
-          : { text: `${why} The loan has no other stock to guard.`, actions: [] };
+          : { text: `${why} Your loan has no other stock it can use.`, actions: [] };
       }
       if (v.cannotAct === "waits") {
         return { text: "Your health factor is below 1.00, and the guard can only repay a little right now. It will keep trying.", actions: [] };
       }
-      return { text: `The guard tried to protect this loan and could not. ${plainRefusal(v.stuckReason ?? "")} It will try again.`, actions: [] };
+      return { text: `The guard tried to rescue your loan but couldn't. ${plainRefusal(v.stuckReason ?? "")} It will try again.`, actions: [] };
     default: {
       const _exhaustive: never = v.status.kind;
       return _exhaustive;
@@ -528,8 +528,8 @@ export function flowMessage(kind: FlowKind, text: string, gs: GuardState, ruleAc
     case "setup":
       if (!gs.known) return ruleActive ? "The transaction went through." : `The transaction went through. ${notReadYet}`;
       if (!ruleActive) return null;
-      if (gs.word === "Guard may not act") return "The transaction went through, but the guard may not act. The banner says why.";
-      if (gs.sw !== "on") return "The transaction went through, but the guard cannot act yet. The banner says why.";
+      if (gs.word === "Guard may not act") return "Your transaction went through, but the guard may not be able to step in. The status message says why.";
+      if (gs.sw !== "on") return "Your transaction went through, but the guard can't step in yet. The status message says why.";
       return gs.word === "Guard waiting" ? "The guard is on, but it's waiting. The status message says why." : text;
     case "turnOff":
     case "restart":

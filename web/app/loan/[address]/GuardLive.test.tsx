@@ -332,7 +332,7 @@ describe("a transaction that was sent but whose result is not known", () => {
   });
   it.each([
     ["a banner's top-up", { status: { kind: "stopped" } }, "Turn guard on"],
-    ["a banner's turn-off", { status: { kind: "approvalsRemoved" } }, "Restore guard"],
+    ["a banner's turn-off", { status: { kind: "approvalsRemoved" } }, "Fix the guard"],
   ])("turn-off: %s is locked too", async (_, over, label) => {
     sendRevoke.mockRejectedValue(unknown());
     const p = await open();

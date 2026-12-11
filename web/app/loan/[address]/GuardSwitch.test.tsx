@@ -43,7 +43,7 @@ describe("the guard switch beside the banner and the plate", () => {
     expect(word(out)).toBe("Guard cannot act");
     expect(out).toContain('aria-describedby="guard-switch-word"');
     expect(out).toContain('id="guard-switch-word"');
-    expect(out).toContain("The guard cannot act:");
+    expect(out).toMatch(/id="guard-banner-text">[^<]*(can&#x27;t step in|is too low|isn&#x27;t enough)/);
     expect(out).not.toContain("The guard is off");
   });
   it("stopped: Off pressed, the word says stopped", async () => {
@@ -71,7 +71,7 @@ describe("the guard switch beside the banner and the plate", () => {
     const out = await render("stuck", { cannotAct: "allowance", stuckReason: "text the page must not read" });
     expect(pressed(out)).toEqual({ on: "false", off: "false" });
     expect(word(out)).toBe("Guard cannot act");
-    expect(out).toContain("The guard cannot act: the loan is below 1");
+    expect(out).toContain("Your health factor is below 1.00, and your guard limit is too low to help.");
     expect(out).toContain("Raise limit");
   });
   it("stuck without the field (an older server): On pressed as before", async () => {
@@ -81,7 +81,7 @@ describe("the guard switch beside the banner and the plate", () => {
   it("stuck with the slice cap: neither side, the banner names repaying and On points at it", async () => {
     const out = await render("stuck", { cannotAct: "cap" });
     expect(pressed(out)).toEqual({ on: "false", off: "false" });
-    expect(out).toContain("Repay part of the loan");
+    expect(out).toContain("Repay part of your loan.");
     expect(out).toContain('id="guard-banner-text"');
   });
   it("stuck with a limit that clears by itself: On with the waiting word", async () => {

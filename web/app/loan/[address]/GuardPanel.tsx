@@ -114,7 +114,7 @@ export function Rail({ view }: { view: GuardView }) {
 const BANNER_LABELS: Record<BannerAction, (v: GuardView) => string> = {
   turnOnAgain: () => "Turn guard on",
   leaveOff: () => "Leave it off",
-  offAndOn: () => "Restore guard",
+  offAndOn: () => "Fix the guard",
   supplyMore: (v) => `Deposit more ${v.rule.stockSymbol}`,
   changeStock: () => "Change guarded stock",
   topUp: () => "Raise limit",
@@ -691,7 +691,7 @@ export function GuardPanel({
 
       {supplyHint && gs.known && !gs.canAct ? (
         <p className="t-alert" role="status" data-testid="supply-hint">
-          {`The deposit form is open below. Deposit more ${rule.stockSymbol} so the guard can act again.`}
+          {`Use the form below to deposit more ${rule.stockSymbol}.`}
         </p>
       ) : null}
 

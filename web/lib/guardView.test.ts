@@ -75,24 +75,24 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
   });
   it("stopped from your wallet offers Turn it on again", () => {
     const b = bannerFor(view({ status: { kind: "stopped" }, allowanceLeft: "0" }));
-    expect(b?.text).toBe("The guard is stopped: its guard limit on Aave is 0. Turn guard on or leave it off.");
+    expect(b?.text).toBe("The guard can't step in because its limit is 0. Turn it on again, or leave it off.");
     expect(b?.actions).toEqual(["turnOnAgain", "leaveOff"]);
   });
   it("approvals removed names the old trigger and target and the default allowance after", () => {
     const b = bannerFor(view({ status: { kind: "approvalsRemoved" }, approvals: { giver: false, taker: true } }));
     expect(b?.text).toBe(
-      "The guard cannot act: its Aave permissions were removed. Turn the guard off and on again to restore them. Trigger 1.15 and target 1.25 stay. Guard limit after: 10 NVDAc.",
+      "The guard lost its permission on Aave, so it can't step in. Turn it off and on again to fix this. Your trigger stays at 1.15 and your target at 1.25. Your guard limit will be 10 NVDAc.",
     );
     expect(b?.actions).toEqual(["offAndOn"]);
   });
   it("not enough stock offers Deposit more or Change guarded stock", () => {
     const b = bannerFor(view({ status: { kind: "notEnoughStock" } }));
-    expect(b?.text).toBe("The guard cannot act: not enough NVDAc left for the next protect. Deposit more NVDAc or choose another guarded stock.");
+    expect(b?.text).toBe("There isn't enough NVDAc left for the guard to step in. Deposit more, or choose another stock.");
     expect(b?.actions).toEqual(["supplyMore", "changeStock"]);
   });
   it("allowance too low is the only status that offers Top up", () => {
     const b = bannerFor(view({ status: { kind: "allowanceTooLow" }, allowanceLeft: "500000000", minSlice: "2617949000" }));
-    expect(b?.text).toBe("The guard cannot act: its guard limit (5 NVDAc) is below the smallest sale (26.17949 NVDAc). Raise it so it can act again.");
+    expect(b?.text).toBe("Your guard limit is too low. It has 5 NVDAc left, but the smallest sale is 26.17949 NVDAc. Raise the limit.");
     expect(b?.actions).toEqual(["topUp"]);
     for (const kind of ["on", "off", "stopped", "approvalsRemoved", "notEnoughStock", "stockPaused", "pricesTooOld", "stuck"]) {
       expect(bannerFor(view({ status: { kind } }))?.actions ?? []).not.toContain("topUp");
@@ -138,7 +138,7 @@ describe("plateFor", () => {
     expect(plateFor(stuck("1252900000000000000"))).toEqual({ tone: "healthy", word: "Healthy" });
     expect(plateFor(stuck("1200000000000000000"))).toEqual({ tone: "near", word: "Near trigger" });
     expect(plateFor(stuck("1100000000000000000"))).toEqual({ tone: "under", word: "Under trigger" });
-    expect(bannerFor(stuck("1252900000000000000"))?.text).toContain("could not");
+    expect(bannerFor(stuck("1252900000000000000"))?.text).toContain("couldn't");
     expect(guardWord(stuck("1252900000000000000"))).toBe("Guard on");
   });
   it("keeps the other problem states' plates as they are", () => {
@@ -228,12 +228,12 @@ describe("cannotAct from the server: the page never reads the stuck reason text"
     expect(switchState(v)).toBe("neither");
     expect(guardWord(v)).toBe("Guard cannot act");
     expect(bannerFor(v)?.actions).toEqual(["topUp"]);
-    expect(bannerFor(v)?.text).toBe("The guard cannot act: the loan is below 1 and the guard limit is too low for this protect. Raise the guard limit.");
+    expect(bannerFor(v)?.text).toBe("Your health factor is below 1.00, and your guard limit is too low to help. Raise the limit.");
   });
   it("cannotAct stock offers Supply more", () => {
     const v = stuckWith("stock");
     expect(switchState(v)).toBe("neither");
-    expect(bannerFor(v)).toMatchObject({ actions: ["supplyMore"], text: "The guard cannot act: the loan is below 1 and the NVDAc deposited limits this protect. Deposit more NVDAc." });
+    expect(bannerFor(v)).toMatchObject({ actions: ["supplyMore"], text: "Your health factor is below 1.00, and there isn't enough NVDAc for the guard to help. Deposit more NVDAc." });
   });
   it("the reason text alone changes nothing; a missing or unknown field behaves as before", () => {
     for (const v of [stuckWith(undefined, "Loan is below 1. The allowance limits this protect, so it cannot bring the loan back; the guard cannot act."), stuckWith("bogus")]) {
@@ -387,7 +387,7 @@ describe("slice cap and waiting limits", () => {
   it("cap: neither side, On disabled, the banner names repaying", () => {
     const s = guardState(view({ status: { kind: "stuck" }, cannotAct: "cap" }));
     expect(s).toMatchObject({ sw: "neither", word: "Guard cannot act", onDisabled: true, canAct: false });
-    expect(s.banner?.text).toContain("Repay part of the loan");
+    expect(s.banner?.text).toContain("Repay part of your loan.");
   });
   it("waits: On with the waiting word", () => {
     const s = guardState(view({ status: { kind: "stuck" }, cannotAct: "waits" }));
@@ -401,20 +401,20 @@ describe("stock turned off for good", () => {
     const v = view({ status: { kind: "stuck" }, cannotAct: "stockOff", holdings: [...(body.holdings as unknown[]), other] });
     const s = guardState(v);
     expect(s).toMatchObject({ sw: "neither", word: "Guard cannot act", canAct: false, onDisabled: false, on: { kind: "fix", action: "changeStock" } });
-    expect(s.banner?.text).toBe("The guard cannot act: this stock can no longer be guarded. Choose another stock.");
+    expect(s.banner?.text).toBe("The guard no longer supports this stock. Choose another one.");
   });
   it.each(STATUSES.filter((s) => s !== "off"))("status %s: the server's word that the stock is off wins over it, and nothing says that the guard can act", (status) => {
     const v = view({ status: { kind: status }, cannotAct: "stockOff", ...(status === "waiting" ? { wait: { kind: "cooldown", endsAt: 1 } } : {}) });
     const s = guardState(v);
     expect(s).toMatchObject({ sw: "neither", word: "Guard cannot act", canAct: false });
-    expect(s.banner?.text).toContain("this stock can no longer be guarded");
+    expect(s.banner?.text).toContain("The guard no longer supports this stock");
     expect(s.banner?.text).not.toMatch(/can act again|waiting|try again/i);
     expect(v.wait).toBeNull();
   });
   it("with no other stock: On is disabled and the banner says why", () => {
     const s = guardState(view({ status: { kind: "stuck" }, cannotAct: "stockOff" }));
     expect(s).toMatchObject({ sw: "neither", onDisabled: true });
-    expect(s.banner?.text).toBe("The guard cannot act: this stock can no longer be guarded, and the loan has no other stock to guard.");
+    expect(s.banner?.text).toBe("The guard no longer supports this stock, and your loan has no other stock it can use.");
   });
 });
 
@@ -446,7 +446,7 @@ describe("flow messages never contradict the guard state", () => {
   }
   it("setup after the transaction says what the state is", () => {
     const cannot = guardState(view({ status: { kind: "stuck" }, cannotAct: "allowance" }));
-    expect(flowMessage("setup", "The guard is on.", cannot, true)).toBe("The transaction went through, but the guard cannot act yet. The banner says why.");
+    expect(flowMessage("setup", "The guard is on.", cannot, true)).toBe("Your transaction went through, but the guard can't step in yet. The status message says why.");
     expect(flowMessage("setup", "The guard is on.", guardState(view({})), true)).toBe("The guard is on.");
     expect(flowMessage("setup", "The guard is on.", guardState(view({})), false)).toBeNull();
     expect(flowMessage("setup", "The guard is on.", guardState(view({ status: { kind: "stockPaused" } })), true)).toBe("The guard is on, but it's waiting. The status message says why.");
@@ -506,10 +506,10 @@ describe("a guarded stock capped under the smallest repay", () => {
     const s = guardState(capped());
     expect(s).toMatchObject({ known: true, canAct: false, sw: "neither", word: "Guard may not act", showPlan: false });
     expect(s.banner?.text).toBe(
-      "The guard may not act: its limit for this stock is under its smallest normal repay, so it acts only when a repay within that limit is enough. The loan has no other stock to guard.",
+      "The guard may not be able to step in, because it can only sell a little of this stock at a time. Your loan has no other stock it can use.",
     );
     expect(s.banner?.text).not.toContain("cannot act");
-    expect(flowMessage("setup", "The guard is on.", s, true)).toBe("The transaction went through, but the guard may not act. The banner says why.");
+    expect(flowMessage("setup", "The guard is on.", s, true)).toBe("Your transaction went through, but the guard may not be able to step in. The status message says why.");
   });
   it("offers another stock when the loan has one, also while the guard waits", () => {
     const other = { reserveId: 0, symbol: "AAPLc", decimals: 8, supplied: "1", underlying: "0xb20000000000000000000078ee7ce2fE4908108C" };

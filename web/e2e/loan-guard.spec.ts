@@ -69,7 +69,7 @@ async function runSetup(page: Page, allowance: string | null) {
   await page.getByRole("region", { name: "Turn the guard on" }).getByRole("button", { name: "Turn on the guard" }).click();
   // The line says what the state is: on, on and waiting, or the transaction went through but the guard cannot act yet.
   await expect(page.getByTestId("guard-message")).toHaveText(
-    /^(The guard is on\.|The guard is on, but it's waiting\. The status message says why\.|The transaction went through, but the guard cannot act yet\. The banner says why\.)$/,
+    /^(The guard is on\.|The guard is on, but it's waiting\. The status message says why\.|Your transaction went through, but the guard can't step in yet\. The status message says why\.)$/,
     { timeout: 20_000 },
   );
 }
@@ -163,7 +163,7 @@ test("setup takes two signatures and one transaction; an allowance under one sli
   await expect(page.getByTestId("plate-allowance")).toHaveText("0.01 NVDAc", { timeout: 20_000 });
   // Fork case 3: allowance below one minimum slice.
   await expect(page.getByTestId("guard-plate")).toHaveText("Guard limit too low", { timeout: 20_000 });
-  await expect(page.getByTestId("guard-banner")).toContainText("The guard cannot act: its guard limit (0.01 NVDAc) is below the smallest sale (", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-banner")).toContainText("Your guard limit is too low. It has 0.01 NVDAc left, but the smallest sale is ", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByRole("button", { name: "On", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: "Off", exact: true })).toHaveAttribute("aria-pressed", "false");
@@ -323,7 +323,7 @@ test("Raise my trigger: disabled with no wallet, prefilled, states its effect, e
   await keepHashes(page);
 });
 
-test("fork case 1: permissions removed shows its own status and Restore guard turns it back on", async ({ page }) => {
+test("fork case 1: permissions removed shows its own status and Fix the guard turns it back on", async ({ page }) => {
   // The borrower removes the Giver's approval on Aave, outside Tutela.
   await asBorrower(spoke, encodeFunctionData({ abi: parseAbi(["function setUserPositionManager(address positionManager, bool approve)"]), functionName: "setUserPositionManager", args: [giver, false] }));
   await openLoan(page);
@@ -331,9 +331,9 @@ test("fork case 1: permissions removed shows its own status and Restore guard tu
   await expect(page.getByTestId("guard-plate")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByTestId("guard-banner")).toContainText(
-    "The guard cannot act: its Aave permissions were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Guard limit after: 10 NVDAc.",
+    "The guard lost its permission on Aave, so it can't step in. Turn it off and on again to fix this. Your trigger stays at 1.20 and your target at 1.25. Your guard limit will be 10 NVDAc.",
   );
-  await page.getByRole("button", { name: "Restore guard" }).click();
+  await page.getByRole("button", { name: "Fix the guard" }).click();
   await page.getByRole("button", { name: "Turn guard off" }).click();
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is off. Review the form and turn it on again.", { timeout: 20_000 });
   // The old trigger and target are filled in and the allowance is back to the default.
@@ -346,16 +346,16 @@ test("fork case 1: permissions removed shows its own status and Restore guard tu
   await keepHashes(page);
 });
 
-test("fork case 1b: the Taker permission removed alone says the guard cannot act and why, and Restore guard turns it back on", async ({ page }) => {
+test("fork case 1b: the Taker permission removed alone says the guard cannot act and why, and Fix the guard turns it back on", async ({ page }) => {
   // Only the Taker's approval goes; the Giver's stays.
   await asBorrower(spoke, encodeFunctionData({ abi: parseAbi(["function setUserPositionManager(address positionManager, bool approve)"]), functionName: "setUserPositionManager", args: [taker, false] }));
   await openLoan(page);
   await connectWallet(page);
   await expect(page.getByTestId("guard-plate")).toHaveText("Guard cannot act", { timeout: 20_000 });
   await expect(page.getByTestId("guard-banner")).toContainText(
-    "The guard cannot act: its Aave permissions were removed. Turn the guard off and on again to restore them. Trigger 1.20 and target 1.25 stay. Guard limit after: 10 NVDAc.",
+    "The guard lost its permission on Aave, so it can't step in. Turn it off and on again to fix this. Your trigger stays at 1.20 and your target at 1.25. Your guard limit will be 10 NVDAc.",
   );
-  await page.getByRole("button", { name: "Restore guard" }).click();
+  await page.getByRole("button", { name: "Fix the guard" }).click();
   await page.getByRole("button", { name: "Turn guard off" }).click();
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is off. Review the form and turn it on again.", { timeout: 20_000 });
   await runSetup(page, null);
@@ -376,7 +376,7 @@ test("fork case 2: stock below one minimum slice shows Not enough stock, with De
   await expect(page.getByTestId("guard-plate")).toHaveText("Not enough stock", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard cannot act", { timeout: 20_000 });
   const banner = page.getByTestId("guard-banner");
-  await expect(banner).toContainText("The guard cannot act: not enough AAPLc left for the next protect. Deposit more AAPLc or choose another guarded stock.", { timeout: 20_000 });
+  await expect(banner).toContainText("There isn't enough AAPLc left for the guard to step in. Deposit more, or choose another stock.", { timeout: 20_000 });
   await expect(banner.getByRole("button", { name: "Deposit more AAPLc" })).toBeVisible({ timeout: 20_000 });
   await expect(banner.getByRole("button", { name: "Change guarded stock" })).toBeVisible({ timeout: 20_000 });
   await expect(banner.getByRole("button", { name: "Raise limit" })).toHaveCount(0, { timeout: 20_000 });
