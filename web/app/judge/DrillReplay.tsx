@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { DrillStep, DrillView } from "@/lib/drillView";
-import { shortAddress } from "@/lib/shortAddress";
 import "./verify.css";
 
 /** How long the replay holds each step before the next, in ms, by the RECORDED step name. A step with no entry holds the default. */
@@ -292,7 +291,7 @@ export function DrillReplay({
       ) : null}
       {view.mainnetReceipt ? (
         <p className="tv-small">
-          Rescue on Base (our test): <a href={view.mainnetReceipt.href}>{shortAddress(view.mainnetReceipt.hash)}</a>
+          <a href={view.mainnetReceipt.href}>See our real rescue on Base</a>
         </p>
       ) : null}
     </section>

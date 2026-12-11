@@ -9,7 +9,7 @@ test("the Verify page is short and plain, links resolve, and the test run replay
   await page.goto("/judge");
   await expect(page.getByRole("heading", { level: 1, name: "Verify it yourself" })).toBeVisible();
   await expect(page.getByText("You can check Tutela in about 2 minutes. Start here.")).toBeVisible();
-  for (const h of ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "What the owner can and can’t do", "Known limits"]) {
+  for (const h of ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "A real rescue on Base", "What the owner can and can’t do", "Known limits"]) {
     await expect(page.getByRole("heading", { level: 2, name: h })).toBeVisible();
   }
   await expect(page.locator("main li.tv-step")).toHaveCount(4);
@@ -29,6 +29,7 @@ test("the Verify page is short and plain, links resolve, and the test run replay
   const allowed = [`https://basescan.org/address/${mainnet.guard}#code`, REAL_CASE.txUrl, ...proofLinks];
   expect(hrefs.filter((h) => h.includes("basescan.org") && !allowed.includes(h))).toEqual([]);
   for (const h of allowed) expect(hrefs, h).toContain(h);
+  await expect(page.getByRole("link", { name: "See it on Basescan" })).toHaveCount(proofLinks.length);
   await expect(page.getByText("Protect on Base: none recorded yet.")).toHaveCount(0);
   await expect(page.getByText("Technical checks")).toHaveCount(0);
   for (const href of hrefs.filter((h) => h.startsWith("/"))) {

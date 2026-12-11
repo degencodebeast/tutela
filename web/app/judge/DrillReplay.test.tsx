@@ -71,11 +71,12 @@ describe("DrillReplay", () => {
     const out = await html(<DrillReplay view={drillView({})} initiallyOpen />);
     expect(out).not.toMatch(/Mainnet protect|None is recorded|none recorded yet|basescan\.org/);
   });
-  it("links the mainnet protect once it exists, labelled our test, with the hash shortened", async () => {
+  it("links the mainnet protect once it exists, as our real rescue on Base", async () => {
     const tx = "0x" + "ef".repeat(32);
     const out = await html(<DrillReplay view={drillView({ protectTx: tx })} />);
     expect(out).toContain(`href="https://basescan.org/tx/${tx}"`);
-    expect(out).toContain(`Rescue on Base (our test): <a href="https://basescan.org/tx/${tx}">0xefef...efef</a>`);
+    expect(out).toContain(`<a href="https://basescan.org/tx/${tx}">See our real rescue on Base</a>`);
+    expect(out).not.toContain("our test");
     expect(out).not.toContain("not yet");
   });
   it("shows no 'protect mined' line or transaction hash at the last step", async () => {

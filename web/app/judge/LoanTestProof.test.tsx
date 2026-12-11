@@ -16,15 +16,18 @@ const goodTx = "0x" + "cd".repeat(32);
 const css = readFileSync(new URL("./loanProof.css", import.meta.url), "utf8");
 
 describe("LoanTestProof", () => {
-  it("shows the heading and six rows, each linked to Basescan and labelled our test", async () => {
+  it("shows the heading and six rows, each linked to Basescan, with no label", async () => {
     const out = await html(<LoanTestProof view={loanTestProofView()} />);
-    expect(out).toContain("Loan test proof");
+    expect(out).toMatch(/<h2[^>]*>A real rescue on Base<\/h2>/);
+    expect(out).not.toContain("Loan test proof");
+    expect(out).not.toContain("tv-tag");
+    expect(out.match(/<a href="https:\/\/basescan\.org\/tx\/0x[0-9a-fA-F]{64}">See it on Basescan<\/a>/g)?.length).toBe(6);
     expect(out.match(/<dt>/g)?.length).toBe(6);
     expect(out).not.toContain("Basescan: not yet");
-    expect(out.match(/our test/g)?.length).toBeGreaterThanOrEqual(6);
+    expect(out).not.toContain("our test");
     expect(out.match(/href="https:\/\/basescan\.org\/tx\/0x[0-9a-fA-F]{64}"/g)?.length).toBe(6);
     for (const step of ["Buy", "Deposit", "Borrow", "Guard on", "Set off the rescue", "Rescue"]) expect(out).toContain(step);
-    expect(out).toContain("We tested Tutela on Base with our own loan of about 1.27 USDC. We borrowed a little more on Aave to set off the rescue, so no price fell. This is our test, not a customer&#x27;s loan.");
+    expect(out).toContain("We tested Tutela with our own loan of 1.27 USDC. We borrowed a little more on Aave to set off the rescue, and Tutela repaid the loan about 3 seconds later. Check every step on Basescan.");
     expect(out).not.toContain("small");
     expect(out).not.toContain("traction");
     expect(out).not.toContain("supplies");
@@ -42,7 +45,9 @@ describe("LoanTestProof", () => {
   });
   it("says the guard row and the rescue row in plain words", async () => {
     const out = await html(<LoanTestProof view={loanTestProofView()} />);
-    expect(out).toContain("The builder turns on the guard, so Tutela can repay some or all of the loan if it falls under the trigger.");
+    expect(out).toContain("We turned on the guard: trigger 1.35, target 1.40.");
+    expect(out).toContain("Tutela sold some NVDAc and repaid the full loan.");
+    expect(out).not.toContain("The builder");
     expect(out).not.toContain("sets the Rule and the Guard limit");
     expect(out).not.toMatch(/<(td|th|strong)[^>]*>Protect</);
   });

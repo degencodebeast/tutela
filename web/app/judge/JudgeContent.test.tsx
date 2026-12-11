@@ -29,13 +29,13 @@ describe("the Verify page", () => {
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
-  it("shows the loan test proof after the replay and before the owner section, every row linked and labelled our test", async () => {
+  it("shows the loan test proof after the replay and before the owner section, every row linked, with no label", async () => {
     const out = await page();
-    const at = ["Replay the test run", "Loan test proof", "What the owner can and can"].map((h) => out.indexOf(h));
+    const at = ["Replay the test run", "A real rescue on Base", "What the owner can and can"].map((h) => out.indexOf(h));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(out).not.toContain("Basescan: not yet");
-    expect(out).toContain("our test");
+    expect(out).not.toContain("our test");
   });
   it("has no table and none of the build-log words", async () => {
     const out = await page();

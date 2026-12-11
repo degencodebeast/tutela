@@ -1,8 +1,8 @@
 import proofFile from "../../docs/loan-test-proof.json";
 
-export type ProofFile = { label: string; rows: { id: string; step: string; shows: string; tx: string | null }[] };
+export type ProofFile = { rows: { id: string; step: string; shows: string; tx: string | null }[] };
 export type ProofRow = { id: string; step: string; shows: string; link: { hash: string; href: string } | null };
-export type LoanTestProofView = { label: string; rows: ProofRow[] };
+export type LoanTestProofView = { rows: ProofRow[] };
 
 const HASH = /^0x[0-9a-fA-F]{64}$/;
 
@@ -20,10 +20,10 @@ export function loanTestProofView(file: ProofFile = proofFile): LoanTestProofVie
     seen.add(key);
     return { id: r.id, step: r.step, shows: r.shows, link: { hash: r.tx, href: `https://basescan.org/tx/${r.tx}` } };
   });
-  return { label: file.label, rows };
+  return { rows };
 }
 
-/** One README table row as written: step, what it shows, the Basescan link or "not yet", and the label. */
-export function readmeRowCells(row: ProofRow, label = proofFile.label): string[] {
-  return [row.step, row.shows, row.link === null ? "not yet" : `[${row.link.hash}](${row.link.href})`, label];
+/** One README table row as written: step, what it shows, and the Basescan link or "not yet". */
+export function readmeRowCells(row: ProofRow): string[] {
+  return [row.step, row.shows, row.link === null ? "not yet" : `[See it on Basescan](${row.link.href})`];
 }

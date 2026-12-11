@@ -47,18 +47,18 @@ The Official Rules (section 7) say a panel scores "the criteria included on the 
 | --- | --- |
 | Basescan | [Guard 0x4542E059B49391e515977D17F1E1E17bEcF8E493](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) |
 
-### Loan test proof
+### A real rescue on Base
 
-A test loan by the builder on Base. Each step links its transaction on Base. Every row is labelled "our test". These rows are the builder's own test, not users. This table and the Verify page both read [docs/loan-test-proof.json](docs/loan-test-proof.json); a test keeps them equal.
+We tested Tutela with our own loan of 1.27 USDC. We borrowed a little more on Aave to set off the rescue, and Tutela repaid the loan about 3 seconds later. Check every step on Basescan. This table and the Verify page both read [docs/loan-test-proof.json](docs/loan-test-proof.json); a test keeps them equal.
 
-| Step | What it shows | Basescan | Label |
-| --- | --- | --- | --- |
-| Buy | The builder buys a stock token with USDC on Base. | [0x6642d3eae72f786b8ab87a792a9b9cbd97f53e3d1e6f45dbd363e442e6f7c861](https://basescan.org/tx/0x6642d3eae72f786b8ab87a792a9b9cbd97f53e3d1e6f45dbd363e442e6f7c861) | our test |
-| Deposit | The builder deposits the stock token in Aave as collateral. | [0x68ab9513de2d1773020427f9dbf263b8b25f816f139fa3df6b4d3bd55081cc57](https://basescan.org/tx/0x68ab9513de2d1773020427f9dbf263b8b25f816f139fa3df6b4d3bd55081cc57) | our test |
-| Borrow | The builder borrows USDC against it. | [0x6505186f8e0089508e55e9b48abb215bd214fbd1ad9c6623a3e5d54e84c7f50b](https://basescan.org/tx/0x6505186f8e0089508e55e9b48abb215bd214fbd1ad9c6623a3e5d54e84c7f50b) | our test |
-| Guard on | The builder turns on the guard, so Tutela can repay some or all of the loan if it falls under the trigger. | [0x15986cfb022c152dd807287f7d05e5dd34198040e65716f04d4f329d7b6ebb7e](https://basescan.org/tx/0x15986cfb022c152dd807287f7d05e5dd34198040e65716f04d4f329d7b6ebb7e) | our test |
-| Set off the rescue | The builder borrows a little more USDC directly on Aave, so the health factor falls below the trigger. No price fell. | [0xd97a24809287122c8c2bf4837fa394a4cd44fedcddc9811f630f585481c6fcd4](https://basescan.org/tx/0xd97a24809287122c8c2bf4837fa394a4cd44fedcddc9811f630f585481c6fcd4) | our test |
-| Rescue | Repaid the full loan. We borrowed a little more on Aave to set it off; no price fell. | [0x2b2569640d4e19a126fb6cf0843a0ebae4bbdda736f9e92f43962abfcfea529b](https://basescan.org/tx/0x2b2569640d4e19a126fb6cf0843a0ebae4bbdda736f9e92f43962abfcfea529b) | our test |
+| Step | What it shows | Basescan |
+| --- | --- | --- |
+| Buy | We bought Nvidia stock tokens (NVDAc) with USDC. | [See it on Basescan](https://basescan.org/tx/0x6642d3eae72f786b8ab87a792a9b9cbd97f53e3d1e6f45dbd363e442e6f7c861) |
+| Deposit | We deposited them on Aave. | [See it on Basescan](https://basescan.org/tx/0x68ab9513de2d1773020427f9dbf263b8b25f816f139fa3df6b4d3bd55081cc57) |
+| Borrow | We borrowed 1.15 USDC. | [See it on Basescan](https://basescan.org/tx/0x6505186f8e0089508e55e9b48abb215bd214fbd1ad9c6623a3e5d54e84c7f50b) |
+| Guard on | We turned on the guard: trigger 1.35, target 1.40. | [See it on Basescan](https://basescan.org/tx/0x15986cfb022c152dd807287f7d05e5dd34198040e65716f04d4f329d7b6ebb7e) |
+| Set off the rescue | We borrowed 0.12 USDC more, straight from Aave, to go below the trigger. | [See it on Basescan](https://basescan.org/tx/0xd97a24809287122c8c2bf4837fa394a4cd44fedcddc9811f630f585481c6fcd4) |
+| Rescue | Tutela sold some NVDAc and repaid the full loan. | [See it on Basescan](https://basescan.org/tx/0x2b2569640d4e19a126fb6cf0843a0ebae4bbdda736f9e92f43962abfcfea529b) |
 
 ### For agents
 

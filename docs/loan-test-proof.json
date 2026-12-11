@@ -1,11 +1,10 @@
 {
-  "label": "our test",
   "rows": [
-    { "id": "buy", "step": "Buy", "shows": "The builder buys a stock token with USDC on Base.", "tx": "0x6642d3eae72f786b8ab87a792a9b9cbd97f53e3d1e6f45dbd363e442e6f7c861" },
-    { "id": "deposit", "step": "Deposit", "shows": "The builder deposits the stock token in Aave as collateral.", "tx": "0x68ab9513de2d1773020427f9dbf263b8b25f816f139fa3df6b4d3bd55081cc57" },
-    { "id": "borrow", "step": "Borrow", "shows": "The builder borrows USDC against it.", "tx": "0x6505186f8e0089508e55e9b48abb215bd214fbd1ad9c6623a3e5d54e84c7f50b" },
-    { "id": "guard-on", "step": "Guard on", "shows": "The builder turns on the guard, so Tutela can repay some or all of the loan if it falls under the trigger.", "tx": "0x15986cfb022c152dd807287f7d05e5dd34198040e65716f04d4f329d7b6ebb7e" },
-    { "id": "set-off", "step": "Set off the rescue", "shows": "The builder borrows a little more USDC directly on Aave, so the health factor falls below the trigger. No price fell.", "tx": "0xd97a24809287122c8c2bf4837fa394a4cd44fedcddc9811f630f585481c6fcd4" },
-    { "id": "rescue", "step": "Rescue", "shows": "Repaid the full loan. We borrowed a little more on Aave to set it off; no price fell.", "tx": "0x2b2569640d4e19a126fb6cf0843a0ebae4bbdda736f9e92f43962abfcfea529b" }
+    { "id": "buy", "step": "Buy", "shows": "We bought Nvidia stock tokens (NVDAc) with USDC.", "tx": "0x6642d3eae72f786b8ab87a792a9b9cbd97f53e3d1e6f45dbd363e442e6f7c861" },
+    { "id": "deposit", "step": "Deposit", "shows": "We deposited them on Aave.", "tx": "0x68ab9513de2d1773020427f9dbf263b8b25f816f139fa3df6b4d3bd55081cc57" },
+    { "id": "borrow", "step": "Borrow", "shows": "We borrowed 1.15 USDC.", "tx": "0x6505186f8e0089508e55e9b48abb215bd214fbd1ad9c6623a3e5d54e84c7f50b" },
+    { "id": "guard-on", "step": "Guard on", "shows": "We turned on the guard: trigger 1.35, target 1.40.", "tx": "0x15986cfb022c152dd807287f7d05e5dd34198040e65716f04d4f329d7b6ebb7e" },
+    { "id": "set-off", "step": "Set off the rescue", "shows": "We borrowed 0.12 USDC more, straight from Aave, to go below the trigger.", "tx": "0xd97a24809287122c8c2bf4837fa394a4cd44fedcddc9811f630f585481c6fcd4" },
+    { "id": "rescue", "step": "Rescue", "shows": "Tutela sold some NVDAc and repaid the full loan.", "tx": "0x2b2569640d4e19a126fb6cf0843a0ebae4bbdda736f9e92f43962abfcfea529b" }
   ]
 }
