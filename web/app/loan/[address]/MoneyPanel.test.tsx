@@ -328,3 +328,24 @@ describe("MoneyPanel and the health factor after read", () => {
     expect(t.cta().disabled).toBe(false);
   });
 });
+
+describe("MoneyPanel: a repay of the whole loan", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  it("shows No debt after, never Aave's no-debt number", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ now: "1.30", after: "115792089237316195423570985008687907853269984665640564039457.58", allowed: true }))));
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    const panel = mount(MoneyPanel, { view, wallet: {} as never, walletReady: true, tab: "repay" as const, onTab: vi.fn(), onChanged: vi.fn(), readNow: async () => view });
+    (find(panel.tree(), (p) => p.id === "money-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "5000" } });
+    await panel.settle();
+    vi.advanceTimersByTime(300);
+    await panel.settle();
+    await panel.settle();
+    expect(find(panel.tree(), (p) => p["data-testid"] === "health-after-value").props.children).toBe("No debt");
+    expect(find(panel.tree(), (p) => p.className === "now").props.children).toBe("No debt");
+  });
+});

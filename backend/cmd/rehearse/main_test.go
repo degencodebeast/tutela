@@ -91,8 +91,8 @@ func TestLiquidationPremiumRay_readsWordSixOfTheSpokesLog(t *testing.T) {
 	}
 }
 
-func TestWadText_noDebtIsNone(t *testing.T) {
-	if got := wadText(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))); got != "none" {
+func TestWadText_noDebtReadsNoDebt(t *testing.T) {
+	if got := wadText(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))); got != "No debt" {
 		t.Fatalf("got %s", got)
 	}
 }

@@ -10,6 +10,7 @@ import { moneyReadAgain, suppliedIn, type MoneySent, type useWithdrawLock, type 
 import { UnknownResult } from "../../UnknownResult";
 import type { GuardView } from "@/lib/guardView";
 import { parseAllowance } from "@/lib/ruleInput";
+import { healthFactorText } from "@/lib/healthFactorText";
 
 const LIMIT = "This would take your health factor under 1.4. Withdraw less.";
 
@@ -215,12 +216,12 @@ export function WithdrawTab({
         <div className="pair">
           <span className="n">
             <small>now</small>
-            <span className="now">{view.healthFactor ?? "none"}</span>
+            <span className="now">{healthFactorText(view.healthFactor)}</span>
           </span>
           <span aria-label="to">→</span>
           <span className="n">
             <small>after</small>
-            <span className={shown === null || shown === "error" ? "next empty" : "next"}>{shown === null ? "–" : shown === "error" ? "?" : (shown.after ?? "no debt")}</span>
+            <span className={shown === null || shown === "error" ? "next empty" : "next"}>{shown === null ? "–" : shown === "error" ? "?" : healthFactorText(shown.after)}</span>
           </span>
         </div>
         <span className="t-sub">{shown === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. On this site, withdrawals stop at 1.40."}</span>

@@ -54,6 +54,7 @@ import { useLiveGuard } from "./useLiveGuard";
 import "./loan-v5.css";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { setupStart } from "@/lib/setupStart";
+import { NO_DEBT, healthFactorText } from "@/lib/healthFactorText";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
 import { useActiveEstimate, useEstimate } from "./useEstimate";
 import { estimateSentence, protectNeedUnits, type EstimateState } from "@/lib/estimateText";
@@ -581,8 +582,8 @@ export function GuardPanel({
               {view.label ? <span className="t-tag">{view.label}</span> : null}
             </div>
             <div className="t-hf-row">
-              <span className={view.healthFactor === null ? "t-hf-none" : "t-hf"} data-testid="health-factor">
-                {view.healthFactor ?? "No debt"}
+              <span className={healthFactorText(view.healthFactor) === NO_DEBT ? "t-hf-none" : "t-hf"} data-testid="health-factor">
+                {healthFactorText(view.healthFactor)}
               </span>
               <span className={`t-status ${plate.tone}`} data-testid="guard-plate">
                 <i aria-hidden="true" />
@@ -635,6 +636,12 @@ export function GuardPanel({
             </button>
           ))}
         </div>
+      ) : null}
+
+      {on && view.debtUnits === 0n && !debtGone ? (
+        <p className="t-alert" role="status" data-testid="repaid-guard-on">
+          Your loan is repaid. The guard is still on.
+        </p>
       ) : null}
 
       {debtGone && gs.known ? (

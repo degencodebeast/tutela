@@ -132,3 +132,13 @@ describe("drill replay view", () => {
     expect(JSON.stringify(v.steps)).not.toMatch(/protect mined|0xa60e/);
   });
 });
+
+describe("the replay of a protect that repaid the whole loan", () => {
+  it("reads No debt after, never Aave's no-debt number", () => {
+    const max = (2n ** 256n - 1n).toString();
+    const repaid = { ...drill, protect: { ...drill.protect, receipt: { ...drill.protect.receipt, healthFactorAfter: max } } };
+    const view = drillView({}, repaid as never);
+    expect(view.receiptHf.after).toBe("No debt");
+    expect(JSON.stringify(view)).not.toContain("115792089237316195423570985008687907853269984665640564039457");
+  });
+});

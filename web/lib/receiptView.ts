@@ -1,4 +1,5 @@
 import type { Receipt } from "./loanApi";
+import { healthFactorText } from "./healthFactorText";
 
 const USDC_DECIMALS = 6;
 const PRICE_DECIMALS = 18;
@@ -42,8 +43,8 @@ export function receiptRows(r: Receipt): ReceiptRow[] {
     { label: "Minimum sale price", value: price(r.floorPrice) },
     { label: "Fee", value: usdc(r.fee) },
     { label: "Tip", value: usdc(r.tip) },
-    { label: "Health factor before", value: r.healthFactorBefore },
-    { label: "Health factor after", value: r.healthFactor },
+    { label: "Health factor before", value: healthFactorText(r.healthFactorBefore) },
+    { label: "Health factor after", value: healthFactorText(r.healthFactor) },
     { label: "Run by", value: r.caller },
   ];
 }

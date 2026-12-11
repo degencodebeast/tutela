@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { amountText, basescanTxUrl, receiptRows } from "@/lib/receiptView";
 import type { HistoryState, Receipt } from "@/lib/loanApi";
+import { healthFactorText, isNoDebt } from "@/lib/healthFactorText";
 
 /** One protect receipt: the sentence the page has always shown, every field of the event, and the Basescan link on the real chain. */
 function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: string; address: string }) {
@@ -10,7 +11,9 @@ function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: strin
       <div className="t-rec-row">
         <strong>{`Block ${receipt.blockNumber}`}</strong>
         <span>
-          {`Sold ${amountText(receipt.stockSold, receipt.stockDecimals, 6)} ${receipt.stockSymbol}, repaid ${amountText(receipt.repay, 6, 6)} USDC. Health factor ${receipt.healthFactorBefore} to ${receipt.healthFactor}.`}
+          {`Sold ${amountText(receipt.stockSold, receipt.stockDecimals, 6)} ${receipt.stockSymbol}, repaid ${amountText(receipt.repay, 6, 6)} USDC. ${
+            isNoDebt(receipt.healthFactor) ? "Your loan is fully repaid." : `Health factor ${healthFactorText(receipt.healthFactorBefore)} to ${receipt.healthFactor}.`
+          }`}
         </span>
         <Link href={`/loan/${address}/receipt/${receipt.txHash}`} data-testid="receipt-open">
           Open receipt
@@ -19,7 +22,7 @@ function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: strin
       <details>
         <summary>All fields</summary>
         <p>
-          Receipt: protect run by {receipt.caller}, health factor after {receipt.healthFactor}, block {receipt.blockNumber}, transaction <code>{receipt.txHash}</code>
+          Receipt: protect run by {receipt.caller}, {`health factor after ${healthFactorText(receipt.healthFactor)}`}, block {receipt.blockNumber}, transaction <code>{receipt.txHash}</code>
         </p>
         {link !== null ? (
           <a href={link} target="_blank" rel="noreferrer" data-testid="receipt-basescan">

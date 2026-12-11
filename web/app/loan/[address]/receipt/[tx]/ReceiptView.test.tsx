@@ -111,3 +111,11 @@ describe("the receipt route", () => {
     }
   });
 });
+
+describe("the receipt page of a protect that repaid the whole loan", () => {
+  it("shows No debt after, never Aave's no-debt number", async () => {
+    const out = await html(<ReceiptView address={address} receipt={{ ...receipt, healthFactor: "115792089237316195423570985008687907853269984665640564039457.58" }} mode="mainnet" />);
+    expect(out).toContain("No debt");
+    expect(out).not.toContain("115792089237316195423570985008687907853269984665640564039457");
+  });
+});

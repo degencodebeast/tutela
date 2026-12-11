@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ShareRow } from "./ShareRow";
 import { shortAddress } from "@/lib/shortAddress";
 import type { ReactNode } from "react";
+import { healthFactorText } from "@/lib/healthFactorText";
 import {
   groupThousands,
   railPercent,
@@ -23,7 +24,7 @@ function Rail({ wad, healthFactor }: { wad: bigint; healthFactor: string }) {
     <div
       className="t-rail"
       role="img"
-      aria-label={`Rail from 1.00 to 1.60. Liquidation at 1.00. Trigger at 1.15, target at 1.25, health factor now ${healthFactor}.`}
+      aria-label={`Rail from 1.00 to 1.60. Liquidation at 1.00. Trigger at 1.15, target at 1.25, health factor now ${healthFactorText(healthFactor)}.`}
     >
       <span className="lbl" style={{ left: targ, top: 0 }}>
         target 1.25
@@ -118,7 +119,7 @@ export function HealthResult({
           </div>
           <div className="t-hf-row">
             <span className="t-hf" data-testid="health-factor">
-              {loan.healthFactor}
+              {healthFactorText(loan.healthFactor)}
             </span>
             <span className={`t-status ${status}`} data-testid="status">
               <i aria-hidden="true" />

@@ -52,8 +52,8 @@ func usd(v, unit *big.Int) string {
 }
 
 func wadText(v *big.Int) string {
-	if v.Cmp(new(big.Int).Lsh(big.NewInt(1), 255)) >= 0 {
-		return "none" // no debt: the spoke reports the largest number
+	if v.Cmp(loan.NoDebtFrom) >= 0 {
+		return loan.NoDebtText // no debt: the spoke reports the largest number
 	}
 	x := new(big.Int).Div(v, big.NewInt(1e12))
 	return fmt.Sprintf("%d.%04d", new(big.Int).Div(x, big.NewInt(1e6)), new(big.Int).Mod(x, big.NewInt(1e6)).Int64()/100)

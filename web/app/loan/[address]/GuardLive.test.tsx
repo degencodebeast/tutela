@@ -652,3 +652,16 @@ describe("what protect would do now is never shown beside a guard that cannot ac
     expect(text(p.tree())).not.toContain("Protect line");
   });
 });
+
+describe("a loan repaid in full while the guard is on", () => {
+  const repaid = () => body({ healthFactor: "115792089237316195423570985008687907853269984665640564039457.58", healthFactorWad: (2n ** 256n - 1n).toString(), debtUnits: "0", hasLoan: false });
+  it("the plate reads No debt, and the page says the loan is repaid and the guard is still on", async () => {
+    answer = repaid();
+    const p = await open(repaid());
+    expect(testId(p, "health-factor")).toBe("No debt");
+    expect(testId(p, "repaid-guard-on")).toBe("Your loan is repaid. The guard is still on.");
+  });
+  it("says nothing of the kind while there is debt", async () => {
+    expect(testId(await open(body()), "repaid-guard-on")).toBeNull();
+  });
+});

@@ -338,7 +338,7 @@ func formatArg(name string, v any) string {
 	switch x := v.(type) {
 	case *big.Int:
 		if name == "healthFactor" || name == "trigger" {
-			return FormatHealthFactor(x)
+			return HealthFactorText(x)
 		}
 		return x.String()
 	case common.Address:
@@ -349,6 +349,22 @@ func formatArg(name string, v any) string {
 }
 
 // FormatHealthFactor shows a WAD health factor with two decimals, rounded down so the page never shows a safer value than the real one.
+// NoDebtFrom is where a health factor means no debt: Aave reports a position with no debt as type(uint256).max, and no real loan
+// comes near half of it (2^255).
+var NoDebtFrom = new(big.Int).Lsh(big.NewInt(1), 255)
+
+// NoDebtText is what people read for a position with no debt, never Aave's largest number.
+const NoDebtText = "No debt"
+
+// HealthFactorText is a health factor for people (logs, alerts, refusal text, rehearsal output): "No debt" at and above NoDebtFrom,
+// else FormatHealthFactor. The server's JSON keeps FormatHealthFactor, the raw value; the page turns it into words.
+func HealthFactorText(wad *big.Int) string {
+	if wad.Cmp(NoDebtFrom) >= 0 {
+		return NoDebtText
+	}
+	return FormatHealthFactor(wad)
+}
+
 func FormatHealthFactor(wad *big.Int) string {
 	hundredths := new(big.Int).Div(wad, big.NewInt(1e16))
 	whole, frac := new(big.Int).DivMod(hundredths, big.NewInt(100), new(big.Int))

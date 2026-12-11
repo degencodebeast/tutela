@@ -1200,7 +1200,7 @@ func (k *Keeper) logDecisions(head Head, loans []LoanRead) {
 		}
 		hf, trig := "-", "-"
 		if lr.ReadOK && lr.HasLoan && lr.HealthFactor != nil && lr.Trigger != nil {
-			hf, trig = loan.FormatHealthFactor(lr.HealthFactor), loan.FormatHealthFactor(lr.Trigger)
+			hf, trig = loan.HealthFactorText(lr.HealthFactor), loan.HealthFactorText(lr.Trigger)
 		}
 		k.logf("cycle block %d: loan %s health factor %s trigger %s: %s", head.Number, lr.Borrower.Hex(), hf, trig, d)
 		delete(k.decisions, lr.Borrower)

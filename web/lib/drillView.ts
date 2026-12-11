@@ -4,6 +4,7 @@ import { mainnetLinks, type MainnetValues } from "./judgeLinks";
 import type { Receipt } from "./loanApi";
 import { plainRefusal } from "./plainRefusal";
 import { amountText, receiptRows } from "./receiptView";
+import { healthFactorFromWad } from "./healthFactorText";
 
 export type DrillStatus = { key: "healthy" | "near" | "under"; word: string };
 export type DrillStep = {
@@ -87,7 +88,7 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
       title: TITLES[s.name] ?? s.name,
       block: s.block,
       blockText: s.block.toLocaleString("en-US"),
-      healthFactor: amountText(hf, 18, 4),
+      healthFactor: healthFactorFromWad(hf, 4),
       oraclePrice: amountText(BigInt(s.oraclePrice), 8, 2),
       note: note === undefined || note === null ? null : plainNote(note),
       status,
@@ -102,8 +103,8 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
   }));
   const r = drill.protect.receipt;
   const usdc = (v: string) => `${amountText(BigInt(v), 6, 2)} USDC`;
-  const hfBefore = amountText(BigInt(r.healthFactorBefore), 18, 4);
-  const hfAfter = amountText(BigInt(r.healthFactorAfter), 18, 4);
+  const hfBefore = healthFactorFromWad(BigInt(r.healthFactorBefore), 4);
+  const hfAfter = healthFactorFromWad(BigInt(r.healthFactorAfter), 4);
   const full: Receipt = {
     txHash: drill.protect.txHash,
     blockNumber: drill.protect.blockNumber,

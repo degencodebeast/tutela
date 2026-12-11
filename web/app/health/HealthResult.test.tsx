@@ -44,3 +44,13 @@ describe("the no-loan card", () => {
     expect(renderToStaticMarkup(<NoLoanCard guardDeployed={false} />)).not.toContain("/borrow");
   });
 });
+
+describe("the health result for Aave's no-debt value", () => {
+  it("reads No debt, never the 78-digit number", () => {
+    const out = renderToStaticMarkup(
+      <HealthResult loan={{ ...loan, healthFactor: "115792089237316195423570985008687907853269984665640564039457.58", healthFactorWad: 2n ** 256n - 1n }} dataLabel={null} guardDeployed />,
+    );
+    expect(out).toContain("No debt");
+    expect(out).not.toContain("115792089237316195423570985008687907853269984665640564039457");
+  });
+});

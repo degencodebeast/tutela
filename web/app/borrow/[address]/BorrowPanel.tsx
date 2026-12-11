@@ -22,6 +22,7 @@ import { BuyStock } from "./BuyStock";
 import { WithdrawTab } from "./WithdrawTab";
 import { walletStockLine } from "@/lib/walletStockLine";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
+import { healthFactorText } from "@/lib/healthFactorText";
 
 const USDC_DECIMALS = 6;
 const BORROW_LIMIT = "This would take your health factor under 1.4. Borrow less or add stock.";
@@ -404,13 +405,13 @@ export function BorrowPanel({
               <div className="pair">
                 <span className="n">
                   <small>now</small>
-                  <span className="now">{view.healthFactor ?? "none"}</span>
+                  <span className="now">{healthFactorText(view.healthFactor)}</span>
                 </span>
                 <span aria-label="to">→</span>
                 <span className="n">
                   <small>after</small>
                   <span className={borrowed || shown === null || shown === "error" ? "next empty" : "next"} data-testid="health-after-value">
-                    {borrowed ? "–" : shown === null ? "–" : shown === "error" ? "?" : (shown.after ?? "no debt")}
+                    {borrowed ? "–" : shown === null ? "–" : shown === "error" ? "?" : healthFactorText(shown.after)}
                   </span>
                 </span>
               </div>

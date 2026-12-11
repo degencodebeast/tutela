@@ -10,6 +10,7 @@ import { parseAllowance } from "@/lib/ruleInput";
 import { UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT } from "@/lib/sentTx";
 import { UnknownResult } from "../../UnknownResult";
 import { type MoneySent, moneyReadAgain, suppliedIn, useRepayLock, useWithdrawLock, type Withdrawn } from "../../moneyLock";
+import { healthFactorText } from "@/lib/healthFactorText";
 
 export type MoneyTab = "repay" | "withdraw" | "supply";
 
@@ -298,13 +299,13 @@ export function MoneyPanel({
             <div className="pair">
               <span className="n">
                 <small>now</small>
-                <span className="now">{view.healthFactor ?? "none"}</span>
+                <span className="now">{healthFactorText(view.healthFactor)}</span>
               </span>
               <span aria-label="to">→</span>
               <span className="n">
                 <small>after</small>
                 <span className="next" data-testid="health-after-value">
-                  {shown === null ? "–" : shown === "error" ? "?" : (shown.after ?? "no debt")}
+                  {shown === null ? "–" : shown === "error" ? "?" : healthFactorText(shown.after)}
                 </span>
               </span>
             </div>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { basescanTxUrl, receiptRows } from "@/lib/receiptView";
 import type { HistoryState, Receipt } from "@/lib/loanApi";
 import { ReceiptLooking } from "../../ReceiptLooking";
+import { healthFactorText } from "@/lib/healthFactorText";
 
 export function isTxHash(v: string): boolean {
   return /^0x[0-9a-fA-F]{64}$/.test(v);
@@ -34,11 +35,11 @@ export function ReceiptView({ address, receipt, mode }: { address: string; recei
           <div className="t-rcard-hf">
             <div className="before">
               <span>Health factor before</span>
-              <span className="n">{receipt.healthFactorBefore}</span>
+              <span className="n">{healthFactorText(receipt.healthFactorBefore)}</span>
             </div>
             <div className="after">
               <span>Health factor after</span>
-              <span className="n">{receipt.healthFactor}</span>
+              <span className="n">{healthFactorText(receipt.healthFactor)}</span>
             </div>
           </div>
           <dl className="t-rcard-fields">

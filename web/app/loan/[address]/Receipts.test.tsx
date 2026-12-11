@@ -62,3 +62,14 @@ describe("Receipts", () => {
     expect(await html(<Receipts receipts={[receipt]} history="complete" mode="fork" address={receipt.borrower} />)).not.toContain("history-reading");
   });
 });
+
+describe("a protect that repaid the whole loan", () => {
+  const repaid: Receipt = { ...receipt, healthFactorBefore: "1.31", healthFactor: "115792089237316195423570985008687907853269984665640564039457.58" };
+  it("says the loan is fully repaid, and never prints Aave's no-debt number", async () => {
+    const out = await html(<Receipts receipts={[repaid]} history="complete" mode="mainnet" address={repaid.borrower} />);
+    expect(out).toContain("Your loan is fully repaid.");
+    expect(out).toContain("health factor after No debt");
+    expect(out).toMatch(/<dt>Health factor after<\/dt><dd>No debt<\/dd>/);
+    expect(out).not.toContain("115792089237316195423570985008687907853269984665640564039457");
+  });
+});
