@@ -8,7 +8,7 @@
 - The margin line.
 - The weekend line: a panel under the health panel while the stock feeds are paused (all 8 stocks, estimates, labels, health factor at the estimate). It has its own file: [Weekend line](weekend-line.md).
 - The overnight gap panel below the health result: all 8 stocks, worst gap and date. It has its own file: [Overnight gap](overnight-gap.md).
-- A "Protect this loan" link to `/loan/<address>`. It shows only when a guard is deployed (`HealthResult.tsx`). The fork always has one.
+- A "Your loan? Set up a guard" link to `/loan/<address>`. It shows only when a guard is deployed (`HealthResult.tsx`). The fork always has one.
 - The address is shown short (`0x15d3...6A65`, full on hover). `Share` shows only where the browser can share or copy a link, and posts nothing; beside it, "Share only your own loan."
 - No loan: "This wallet has no stock loan on Aave yet." with a link `Borrow against your stock` when a guard is deployed. Bad input: "That is not a Base wallet address." plus the rule that it starts with 0x and has 40 more characters (`web/app/health/[address]/page.tsx`).
 
@@ -18,7 +18,7 @@ Open `/health`, type a loan address in `Wallet address`, press `Check a loan`. N
 
 ## Driving it with Playwright
 
-`web/e2e/health.spec.ts` (read project). The weekend panel is on this page too, but its spec, setup and handles are in [weekend-line.md](weekend-line.md). Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Wallet address`, button `Check a loan`, link `Protect this loan`, `data-testid` `health-factor`, `status`, `stock-row`, `liquidation-price`, `margin-line`, `collateral` and `debt`. Proof: health factor `1.10`, status `Under trigger`, one NVDAc row, margin line about `9.5%` (in the staged range), screenshot at `logs/verify/health-page.png`. The same file checks the 390 px fold rule (light and dark) and the focus ring.
+`web/e2e/health.spec.ts` (read project). The weekend panel is on this page too, but its spec, setup and handles are in [weekend-line.md](weekend-line.md). Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Wallet address`, button `Check a loan`, link `Your loan? Set up a guard`, `data-testid` `health-factor`, `status`, `stock-row`, `liquidation-price`, `margin-line`, `collateral` and `debt`. Proof: health factor `1.10`, status `Under trigger`, one NVDAc row, margin line about `9.5%` (in the staged range), screenshot at `logs/verify/health-page.png`. The same file checks the 390 px fold rule (light and dark) and the focus ring.
 
 ## Gotchas
 

@@ -33,8 +33,8 @@ test("an address typed on the health page shows health factor, liquidation price
   await expectStagedMargin(page.getByTestId("liquidation-price"), page.getByTestId("margin-line"));
   await expect(page.getByTestId("collateral")).toHaveText(/^\$[\d,]+\.\d{2}$/);
   await expect(page.getByTestId("debt")).toHaveText(/^[\d,]+\.\d{2} USDC$/);
-  await expect(page.getByRole("link", { name: "Protect this loan" })).toHaveAttribute("href", `/loan/${stagedBorrower}`);
-  const cta = page.getByRole("link", { name: "Protect this loan" });
+  await expect(page.getByRole("link", { name: "Your loan? Set up a guard" })).toHaveAttribute("href", `/loan/${stagedBorrower}`);
+  const cta = page.getByRole("link", { name: "Your loan? Set up a guard" });
   const colors = await cta.evaluate((el) => ({ text: getComputedStyle(el).color, fill: getComputedStyle(el).backgroundColor }));
   expect(colors.text, "link text must differ from its fill").not.toBe(colors.fill);
   await page.screenshot({ path: "../logs/health-page.png", fullPage: true });
@@ -55,9 +55,9 @@ test("a link with the address loads that loan, and no page lists loans", async (
   await expect(page.getByTestId("stock-row")).toHaveCount(0);
 });
 
-test("the Protect this loan link opens the loan page for the same address", async ({ page }) => {
+test("the Your loan? Set up a guard link opens the loan page for the same address", async ({ page }) => {
   await page.goto(`/health/${stagedBorrower}`);
-  await page.getByRole("link", { name: "Protect this loan" }).click();
+  await page.getByRole("link", { name: "Your loan? Set up a guard" }).click();
   await expect(page).toHaveURL(new RegExp(`/loan/${stagedBorrower}$`, "i"));
   await expectStagedHealthFactor(page.getByTestId("health-factor"));
 });
@@ -83,18 +83,18 @@ test("the response page never carries the RPC address or the API token", async (
   expect(html).not.toContain("127.0.0.1:8545");
 });
 
-// Fold rule (design check): at 390 x 844 the health factor, the status and the Protect this loan link end at or above 844.
+// Fold rule (design check): at 390 x 844 the health factor, the status and the Your loan? Set up a guard link end at or above 844.
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(`fold rule at 390 px, ${colorScheme}`, () => {
     // The fixture's own page, so the failure capture records this test's requests.
     test.use({ viewport: { width: 390, height: FOLD }, colorScheme });
-    test(`health factor, status and Protect this loan sit above ${FOLD}`, async ({ page }) => {
+    test(`health factor, status and Your loan? Set up a guard sit above ${FOLD}`, async ({ page }) => {
       await page.goto(`/health/${stagedBorrower}`);
       await expect(page.getByTestId("health-factor")).toBeVisible();
       for (const locator of [
         page.getByTestId("health-factor"),
         page.getByTestId("status"),
-        page.getByRole("link", { name: "Protect this loan" }),
+        page.getByRole("link", { name: "Your loan? Set up a guard" }),
       ]) {
         const box = await locator.boundingBox();
         expect(box, "box").not.toBeNull();
@@ -108,7 +108,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 test("every control shows a 3 px focus ring", async ({ page }) => {
   await page.goto(`/health/${stagedBorrower}`);
-  for (const target of [page.getByRole("textbox", { name: "Wallet address" }), page.getByRole("button", { name: "Check a loan" }), page.getByRole("link", { name: "Protect this loan" })]) {
+  for (const target of [page.getByRole("textbox", { name: "Wallet address" }), page.getByRole("button", { name: "Check a loan" }), page.getByRole("link", { name: "Your loan? Set up a guard" })]) {
     // focus() waits only for the element to be attached, so wait for it to be shown first, then check that it holds focus. A failure then says which step broke.
     await expect(target).toBeVisible();
     await target.focus();

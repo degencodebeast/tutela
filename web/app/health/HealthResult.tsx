@@ -136,7 +136,7 @@ export function HealthResult({
         <Rail wad={loan.healthFactorWad} healthFactor={loan.healthFactor} />
         {guardDeployed ? (
           <Link className="t-cta" href={`/loan/${loan.address}`}>
-            Protect this loan
+            Your loan? Set up a guard
           </Link>
         ) : null}
       </section>

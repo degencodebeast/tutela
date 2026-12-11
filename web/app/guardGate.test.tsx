@@ -51,16 +51,17 @@ const loan = {
 };
 
 describe("health result", () => {
-  it("shows Protect this loan when a guard is deployed (fork)", async () => {
+  it("shows Your loan? Set up a guard when a guard is deployed (fork)", async () => {
     const html = await renderToStaticMarkup(<HealthResult loan={loan} dataLabel="Replay on a copy of Base" guardDeployed />);
-    expect(html).toContain("Protect this loan");
+    expect(html).toContain("Your loan? Set up a guard");
+    expect(html).not.toContain("Protect this loan");
     expect(html).toContain(`href="/loan/${loan.address}"`);
     expect(html).toContain("Replay on a copy of Base");
   });
 
-  it("hides Protect this loan and its link while no guard is deployed, and shows no fork label", async () => {
+  it("hides Your loan? Set up a guard and its link while no guard is deployed, and shows no fork label", async () => {
     const html = await renderToStaticMarkup(<HealthResult loan={loan} dataLabel={null} guardDeployed={false} />);
-    expect(html).not.toContain("Protect this loan");
+    expect(html).not.toContain("Your loan? Set up a guard");
     expect(html).not.toContain("/loan/");
     expect(html).not.toContain("Replay on a copy of Base");
     expect(html).toContain("1.31");

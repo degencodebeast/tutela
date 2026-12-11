@@ -163,7 +163,7 @@ test("2 health page to loan page; setup with the consent box and the estimate se
   const gap = page.getByRole("region", { name: "Biggest overnight price move" });
   await expect(gap.getByTestId("gap-row")).toHaveCount(8);
   await page.screenshot({ path: path.join(LOGS, "rehearsal-health-page.png"), fullPage: true });
-  await page.getByRole("link", { name: "Protect this loan" }).click();
+  await page.getByRole("link", { name: "Your loan? Set up a guard" }).click();
   await expect(page).toHaveURL(new RegExp(`/loan/${l1}$`, "i"));
 
   // The loan page: Guard off, no trigger warning (the loan is above the default trigger), the estimate sentence, the consent box.
