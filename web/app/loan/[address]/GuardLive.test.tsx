@@ -678,6 +678,13 @@ describe("a loan repaid in full while the guard is on", () => {
     expect(testId(p, "health-factor")).toBe("No debt");
     expect(testId(p, "repaid-guard-on")).toBe("Your loan is repaid. The guard is still on.");
   });
+  it("after a liquidation it never says repaid: it says a liquidator closed the loan, and the guard is still on", async () => {
+    answer = repaid();
+    const p = await open(repaid(), { liquidated: true });
+    expect(testId(p, "health-factor")).toBe("No debt");
+    expect(testId(p, "repaid-guard-on")).toBeNull();
+    expect(testId(p, "liquidated-guard-on")).toBe("A liquidator closed this loan. The guard is still on.");
+  });
   it("says nothing of the kind while there is debt", async () => {
     expect(testId(await open(body()), "repaid-guard-on")).toBeNull();
   });

@@ -659,9 +659,15 @@ export function GuardPanel({
       ) : null}
 
       {on && view.debtUnits === 0n && !debtGone ? (
-        <p className="t-alert" role="status" data-testid="repaid-guard-on">
-          Your loan is repaid. The guard is still on.
-        </p>
+        liquidated ? (
+          <p className="t-alert" role="status" data-testid="liquidated-guard-on">
+            A liquidator closed this loan. The guard is still on.
+          </p>
+        ) : (
+          <p className="t-alert" role="status" data-testid="repaid-guard-on">
+            Your loan is repaid. The guard is still on.
+          </p>
+        )
       ) : null}
 
       {debtGone && gs.known ? (
