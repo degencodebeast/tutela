@@ -72,6 +72,7 @@ const (
 	freshKey ctxKey = iota
 	previewKey
 	sessionKey
+	feedKey
 )
 
 // session is one read of the page (one HTTP request to the server): all its node calls go to the same node, so the answers of two nodes are never
@@ -90,6 +91,10 @@ func WithSession(ctx context.Context) context.Context {
 
 // WithFresh marks the reads made with ctx as feeding a decision to send: they always reach the node.
 func WithFresh(ctx context.Context) context.Context { return context.WithValue(ctx, freshKey, true) }
+
+// WithFeed marks the reads made with ctx as the log index's own (receipts must not go stale): in the pacer of a node they go after the fresh reads and before
+// the page reads, also when the node is one of the guard's. Give it the log index's context, never a request's.
+func WithFeed(ctx context.Context) context.Context { return context.WithValue(ctx, feedKey, true) }
 
 // WithPreview marks the reads made with ctx as a preview that feeds no transaction: they may be shared for a moment with other previews.
 func WithPreview(ctx context.Context) context.Context {

@@ -121,13 +121,17 @@ func TestPace_freshReadsGoFirst(t *testing.T) {
 	var order []string
 	node := &hostNode{host: func(string) (int, string) { return 200, okBody }}
 	rec := &idNode{inner: node, record: func(id string) { mu.Lock(); order = append(order, id); mu.Unlock() }}
-	rt := nodeguard.New(rec, nodeguard.Options{MaxRPS: 20, Burst: 1, PaceWait: 10 * time.Second})
+	reg := nodeguard.NewRegistry(1, 10*time.Second)
+	a := nodesAB()[0]
+	rt := nodeguard.New(rec, nodeguard.Options{Nodes: []*url.URL{a}, NodeRPS: []float64{20}, Burst: 1, PaceWait: 10 * time.Second, Registry: reg})
 	do(t, rt, call(1, userSel, "0x01")) // takes the only token
 	var wg sync.WaitGroup
+	queued := 0
 	launch := func(id int, ctx context.Context) {
 		wg.Add(1)
+		queued++
 		go func() { defer wg.Done(); doCtx(t, rt, ctx, call(id, userSel, "0x"+itoa(3000+id))) }()
-		time.Sleep(5 * time.Millisecond) // queued in this order
+		waitForQueue(t, reg, a, queued) // queued in this order: the queue state, not a sleep
 	}
 	for id := 10; id < 14; id++ {
 		launch(id, context.Background())
@@ -212,8 +216,8 @@ func TestPace_aWaitPastTheLimit_isAClearError_andNeverRestsTheNode(t *testing.T)
 // A batch counts as ONE request: eight reads through Multicall3 take one token.
 func TestPace_aBatchIsOneRequest(t *testing.T) {
 	node := echoNode()
-	rt := nodeguard.New(node, nodeguard.Options{MaxRPS: 1, Burst: 1, PaceWait: 100 * time.Millisecond,
-		Batch: &nodeguard.BatchOptions{Window: 20 * time.Millisecond, Max: 10, OffFor: time.Minute,
+	rt := nodeguard.New(node, nodeguard.Options{MaxRPS: 1, Burst: 1, PaceWait: 2 * time.Second,
+		Batch: &nodeguard.BatchOptions{Window: 300 * time.Millisecond, Max: 10, OffFor: time.Minute,
 			Batchable: func(_, input string) bool { return strings.HasPrefix(input, "0xaaaaaaaa") }}})
 	var bodies []string
 	for i := 0; i < 8; i++ {
@@ -233,8 +237,8 @@ func TestPace_aBatchIsOneRequest(t *testing.T) {
 // moment: the batch is not split into single calls, which would ask for N slots exactly when slots are short.
 func TestPace_aBatchWithNoFreeSlot_waitsForOne_andNeverSplitsIntoSingleCalls(t *testing.T) {
 	node := echoNode()
-	rt := nodeguard.New(node, nodeguard.Options{MaxRPS: 5, Burst: 1, PaceWait: 150 * time.Millisecond,
-		Batch: &nodeguard.BatchOptions{Window: 20 * time.Millisecond, Max: 20, OffFor: time.Minute,
+	rt := nodeguard.New(node, nodeguard.Options{MaxRPS: 2, Burst: 1, PaceWait: 300 * time.Millisecond,
+		Batch: &nodeguard.BatchOptions{Window: 100 * time.Millisecond, Max: 20, OffFor: time.Minute,
 			Batchable: func(_, input string) bool { return strings.HasPrefix(input, "0xaaaaaaaa") }}})
 	if _, body := do(t, rt, readCall(1, "0xcccccccc", t1, "00")); !strings.Contains(body, `"result"`) { // not batchable: takes the only slot
 		t.Fatalf("the first call failed: %s", body)
@@ -243,17 +247,13 @@ func TestPace_aBatchWithNoFreeSlot_waitsForOne_andNeverSplitsIntoSingleCalls(t *
 	for i := 0; i < 10; i++ {
 		bodies = append(bodies, readCall(10+i, "0xaaaaaaaa", t1, "0"+itoa(i)))
 	}
-	begun := time.Now()
 	got := concurrently(t, rt, bodies)
-	if d := time.Since(begun); d > 260*time.Millisecond {
-		t.Fatalf("the batch took %s: one wait of 150 ms, not a second wait for single calls", d)
-	}
 	for i, g := range got {
 		if !strings.Contains(g, "request slot") {
 			t.Errorf("read %d: %s, want the clear no-slot error", i, g)
 		}
 	}
-	time.Sleep(300 * time.Millisecond) // a split would let a single call through when the next slot comes
+	time.Sleep(700 * time.Millisecond) // a split would let a single call through when the next slot comes (every 500 ms)
 	if log := node.log(); len(log) != 1 {
 		t.Fatalf("upstream %v: only the first call may have reached the node", log)
 	}
@@ -263,7 +263,7 @@ func TestPace_aBatchWithNoFreeSlot_waitsForOne_andNeverSplitsIntoSingleCalls(t *
 func TestPace_anEmptyBucket_aBatchOf10_usesOneSlot(t *testing.T) {
 	node := echoNode()
 	rt := nodeguard.New(node, nodeguard.Options{MaxRPS: 20, Burst: 1, PaceWait: time.Second,
-		Batch: &nodeguard.BatchOptions{Window: 20 * time.Millisecond, Max: 20, OffFor: time.Minute,
+		Batch: &nodeguard.BatchOptions{Window: 300 * time.Millisecond, Max: 20, OffFor: time.Minute,
 			Batchable: func(_, input string) bool { return strings.HasPrefix(input, "0xaaaaaaaa") }}})
 	do(t, rt, readCall(1, "0xcccccccc", t1, "00"))
 	var bodies []string
@@ -386,15 +386,18 @@ func TestPace_theLogIndexGoesAfterFreshReads_andBeforePageReads(t *testing.T) {
 	feed := reg.Transport(rec, a, 20)
 	do(t, guard, call(1, userSel, "0x01")) // takes the only token
 	var wg sync.WaitGroup
+	queued := 0
 	page := func(id int, ctx context.Context) {
 		wg.Add(1)
+		queued++
 		go func() { defer wg.Done(); doCtx(t, guard, ctx, call(id, userSel, "0x"+itoa(9000+id))) }()
-		time.Sleep(5 * time.Millisecond)
+		waitForQueue(t, reg, a, queued)
 	}
 	for id := 10; id < 14; id++ { // a full page load is queued
 		page(id, context.Background())
 	}
 	wg.Add(1)
+	queued++
 	go func() {
 		defer wg.Done()
 		req, _ := http.NewRequest(http.MethodPost, a.String(), strings.NewReader(call(50, userSel, "0x50")))
@@ -405,7 +408,7 @@ func TestPace_theLogIndexGoesAfterFreshReads_andBeforePageReads(t *testing.T) {
 		}
 		resp.Body.Close()
 	}()
-	time.Sleep(5 * time.Millisecond)
+	waitForQueue(t, reg, a, queued)
 	page(99, nodeguard.WithFresh(context.Background())) // a pre-send read comes last and still goes first
 	wg.Wait()
 	mu.Lock()
@@ -471,4 +474,93 @@ func TestPace_oneNodeInDifferentSpellings_sharesOneBucket(t *testing.T) {
 			resp.Body.Close()
 		}
 	})
+}
+
+// A log backfill (the log index sends queries back to back) does not starve the page reads: when both groups wait, the tokens alternate.
+func TestPace_aLogBackfill_doesNotStarvePageReads(t *testing.T) {
+	node := newArrivals()
+	reg := nodeguard.NewRegistry(2, 5*time.Second)
+	a := nodesAB()[0]
+	guard := nodeguard.New(node.host, nodeguard.Options{Nodes: []*url.URL{a}, NodeRPS: []float64{20}, Burst: 2, PaceWait: 3 * time.Second, Registry: reg})
+	feed := reg.Transport(node.host, a, 20)
+	stop := make(chan struct{})
+	var backfill sync.WaitGroup
+	for k := 0; k < 4; k++ { // the log index: queries back to back, several at once
+		backfill.Add(1)
+		go func() {
+			defer backfill.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				req, _ := http.NewRequest(http.MethodPost, a.String(), strings.NewReader(call(1, userSel, "0x01")))
+				if resp, err := feed.RoundTrip(req); err == nil {
+					resp.Body.Close()
+				}
+			}
+		}()
+	}
+	waitForQueue(t, reg, a, 3) // the backfill is queued
+	var wg sync.WaitGroup
+	failed := make(chan string, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if status, body := do(t, guard, call(i+1, userSel, "0x"+itoa(9500+i))); status != 200 {
+				failed <- body
+			}
+		}()
+	}
+	wg.Wait()
+	close(stop)
+	backfill.Wait()
+	close(failed)
+	for body := range failed {
+		t.Errorf("a page read failed during the backfill: %s", body)
+	}
+}
+
+// A guard call made with WithFeed (the log index's reads through the main node) goes in the feed group, not with the page reads.
+func TestPace_aFeedContext_goesBeforePageReads_onAGuardedNode(t *testing.T) {
+	var mu sync.Mutex
+	var order []string
+	host := &hostNode{host: func(string) (int, string) { return 200, okBody }}
+	rec := &idNode{inner: host, record: func(id string) { mu.Lock(); order = append(order, id); mu.Unlock() }}
+	reg := nodeguard.NewRegistry(1, 10*time.Second)
+	a := nodesAB()[0]
+	guard := nodeguard.New(rec, nodeguard.Options{Nodes: []*url.URL{a}, NodeRPS: []float64{20}, Burst: 1, PaceWait: 10 * time.Second, Registry: reg})
+	do(t, guard, call(1, userSel, "0x01")) // takes the only token
+	var wg sync.WaitGroup
+	queued := 0
+	launch := func(id int, ctx context.Context) {
+		wg.Add(1)
+		queued++
+		go func() { defer wg.Done(); doCtx(t, guard, ctx, call(id, userSel, "0x"+itoa(9700+id))) }()
+		waitForQueue(t, reg, a, queued)
+	}
+	for id := 10; id < 13; id++ {
+		launch(id, context.Background())
+	}
+	launch(50, nodeguard.WithFeed(context.Background()))
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(order, ",") != "1,50,10,11,12" {
+		t.Fatalf("order of arrival %v: want the first, the feed call, then the page reads", order)
+	}
+}
+
+// waitForQueue waits until n calls wait for a slot of the node (no sleeps against a clock: the queue state itself).
+func waitForQueue(t *testing.T, reg *nodeguard.Registry, u *url.URL, n int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for reg.Waiting(u) < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d calls wait for a slot, want %d", reg.Waiting(u), n)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }

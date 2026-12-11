@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -79,5 +81,58 @@ func TestNewRPCClient_aBadRateRefusesTheStart_withoutTheAddress(t *testing.T) {
 	_, err := newRPCClient(context.Background(), []string{"http://secret-node.example/KEY99", "http://other.example/KEY98"}, config.Config{}, nodeguard.NewRegistry(0, 0))
 	if err == nil || strings.Contains(err.Error(), "KEY9") || strings.Contains(err.Error(), "secret-node") {
 		t.Fatalf("a bad rate must refuse the start with no address in the message: %v", err)
+	}
+}
+
+// The log index runs with a feed context: its reads through the guard (the main node, also a node of the server list) go before the page reads in that node's bucket.
+func TestLogIndexContext_goesBeforePageReads_throughTheGuardedClient(t *testing.T) {
+	t.Setenv("TUTELA_SERVER_RPC_MAX_RPS", "20")
+	var mu sync.Mutex
+	var order []string
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage   `json:"id"`
+			Params []json.RawMessage `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		var c struct{ To string }
+		_ = json.Unmarshal(req.Params[0], &c)
+		mu.Lock()
+		order = append(order, c.To[len(c.To)-2:])
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":"0x10"}`))
+	}))
+	defer stub.Close()
+	pacers := nodeguard.NewRegistry(1, 20*time.Second)
+	client, err := newRPCClient(context.Background(), []string{stub.URL}, config.Config{}, pacers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	u, _ := url.Parse(stub.URL)
+	// eth_call is a read: the guard paces it. The target (the last two digits) says who asked.
+	call := func(ctx context.Context, who string) {
+		var out string
+		_ = client.CallContext(ctx, &out, "eth_call", map[string]string{"to": "0x00000000000000000000000000000000000000" + who, "input": "0x01020304"}, "latest")
+	}
+	call(context.Background(), "01") // takes the only token
+	var wg sync.WaitGroup
+	for k := 0; k < 3; k++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); call(context.Background(), "0"+string(rune('2'+k))) }()
+		for pacers.Waiting(u) < k+1 {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	wg.Add(1)
+	go func() { defer wg.Done(); call(nodeguard.WithFeed(context.Background()), "99") }()
+	for pacers.Waiting(u) < 4 {
+		time.Sleep(time.Millisecond)
+	}
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if got := strings.Join(order, ","); got != "01,99,02,03,04" {
+		t.Fatalf("order of arrival %s: the log index's read must go before the page reads", got)
 	}
 }

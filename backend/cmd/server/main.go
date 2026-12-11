@@ -149,7 +149,7 @@ func main() {
 			logNodes = append(logNodes, newCheckedNode(node, ethclient.NewClient(client)))
 		}
 		history := reader.EnableHistory(loan.HistoryOptions{LogNodes: logNodes, Range: rangeBlocks, Poll: poll, Logf: log.Printf})
-		go history.Run(ctx)
+		go history.Run(nodeguard.WithFeed(ctx)) // its reads through the guard (the main node) go in the pacer's feed group, after the pre-send reads and before the page reads
 	}
 	addr := listenAddr()
 	if cfg.GuardDeployed() {

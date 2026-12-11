@@ -33,6 +33,9 @@ type bucket struct {
 	tokens float64
 	last   time.Time
 	queues [3][]*waiter // by priority: prioFresh, prioFeed, prioPage
+	// lastFeed says the last token of the feed or page groups went to the feed group: when both wait, the tokens alternate, so a backfill of the log index
+	// never starves the page reads (and the page reads never starve the log index).
+	lastFeed bool
 }
 
 const (
@@ -42,7 +45,7 @@ const (
 )
 
 // waiter has a field so that each one has an address of its own (zero-size values may share one).
-type waiter struct{ _ byte }
+type waiter struct{ prio int }
 
 func newBucket(rate float64, burst int, now time.Time) *bucket {
 	return &bucket{rate: rate, burst: float64(burst), tokens: float64(burst), last: now}
@@ -57,10 +60,20 @@ func (b *bucket) refill(now time.Time) {
 }
 
 func (b *bucket) head() *waiter {
-	for _, q := range b.queues {
-		if len(q) > 0 {
-			return q[0]
+	if len(b.queues[prioFresh]) > 0 {
+		return b.queues[prioFresh][0]
+	}
+	feed, page := b.queues[prioFeed], b.queues[prioPage]
+	switch {
+	case len(feed) > 0 && len(page) > 0:
+		if b.lastFeed {
+			return page[0]
 		}
+		return feed[0]
+	case len(feed) > 0:
+		return feed[0]
+	case len(page) > 0:
+		return page[0]
 	}
 	return nil
 }
@@ -115,7 +128,7 @@ func (b *bucket) hasRoom(now time.Time) bool {
 
 // take waits for a token: until the call is at the head of the queue and a token exists. It gives up with ErrNoSlot after maxWait, or with the context's error.
 func (b *bucket) take(ctx context.Context, prio int, maxWait time.Duration, now func() time.Time, sleep func(context.Context, time.Duration) error) error {
-	w := &waiter{}
+	w := &waiter{prio: prio}
 	deadline := now().Add(maxWait)
 	b.mu.Lock()
 	b.queues[prio] = append(b.queues[prio], w)
@@ -124,6 +137,12 @@ func (b *bucket) take(ctx context.Context, prio int, maxWait time.Duration, now 
 		b.refill(t)
 		if b.head() == w && b.tokens >= 1 {
 			b.tokens--
+			switch w.prio {
+			case prioFeed:
+				b.lastFeed = true
+			case prioPage:
+				b.lastFeed = false
+			}
 			b.remove(w)
 			b.mu.Unlock()
 			return nil
@@ -158,6 +177,8 @@ func (g *guard) pace(ctx context.Context, node int) error {
 	prio := prioPage
 	if fresh, _ := ctx.Value(freshKey).(bool); fresh {
 		prio = prioFresh
+	} else if feed, _ := ctx.Value(feedKey).(bool); feed {
+		prio = prioFeed
 	}
 	return g.buckets[node].take(ctx, prio, g.o.PaceWait, g.o.Now, g.o.Sleep)
 }
@@ -230,6 +251,14 @@ func bucketKey(u *url.URL) string {
 		key += "?" + u.RawQuery
 	}
 	return key
+}
+
+// Waiting is the number of calls that wait for a slot of the node at u.
+func (r *Registry) Waiting(u *url.URL) int {
+	b := r.bucketFor(u, DefaultRPS)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.waiting()
 }
 
 // Transport paces the requests of another client of the node at u (the log index) through the bucket of that address, then sends them with next. They go after
