@@ -65,7 +65,7 @@ function PriceChart({ points, at, holdMs }: { points: DrillView["chart"]["points
       <svg viewBox="0 0 100 100" preserveAspectRatio="none">
         <polyline points={toText(shown.slice(0, Math.max(at, 1)))} fill="none" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         {at >= 1 ? (
-          <polyline key={at} className="tv-seg" pathLength={1} points={toText(shown.slice(at - 1))} fill="none" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          <polyline key={at} className="tv-seg" points={toText(shown.slice(at - 1))} fill="none" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         ) : null}
       </svg>
       {shown.map((p, i) => (

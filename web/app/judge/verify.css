@@ -105,8 +105,8 @@
 .tv-ver a:focus-visible, .tv-ver button:focus-visible, .tv-ver [tabindex="-1"]:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .tv-steps2 .knob { transition: left 0.5s ease; }
-  .tv-seg { stroke-dasharray: 1; animation: tvDraw var(--seg-ms) linear both; }
-  @keyframes tvDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  .tv-seg { animation: tvDraw var(--seg-ms) linear both; }
+  @keyframes tvDraw { from { clip-path: inset(-10px 100% -10px -10px); } to { clip-path: inset(-10px -10px -10px -10px); } }
   .tv-btn1:active, .tv-btn2:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 0 0 transparent; }
 }
 

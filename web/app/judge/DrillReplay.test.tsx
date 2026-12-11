@@ -171,10 +171,17 @@ describe("the replay styles", () => {
     expect(css).not.toMatch(/\.tv-wHf[^}]*grid-row: span 2/);
     expect(css).toMatch(/\.tv-wGuard[^}]*grid-column: 1 \/ -1/);
   });
-  it("draws the newest price segment over the step time, only when motion is allowed", () => {
+  it("reveals the newest price segment over the step time with a clip, only when motion is allowed, and never as a dashed stroke", () => {
     const at = css.indexOf("prefers-reduced-motion: no-preference");
     expect(css.slice(0, at)).not.toMatch(/\.tv-seg[^}]*animation/);
     expect(css.slice(at)).toMatch(/\.tv-seg[^}]*animation: tvDraw var\(--seg-ms\)/);
+    expect(css).toMatch(/@keyframes tvDraw \{[^}]*clip-path: inset\([^}]*\}[^}]*clip-path: inset\(/);
+    // A dash pattern with a non-scaling stroke makes one-pixel dashes: the line would stay dashed after the draw.
+    expect(css).not.toMatch(/stroke-dasharray|stroke-dashoffset/);
+  });
+  it("leaves the newest segment a plain solid line after the draw", async () => {
+    const out = await html(<DrillReplay view={drillView({})} startAtReceipt />);
+    expect(out).not.toMatch(/pathLength|stroke-dasharray/i);
   });
   it("moves the rail knob only when the reader has not asked for less motion", () => {
     const at = css.indexOf("prefers-reduced-motion: no-preference");
