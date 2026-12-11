@@ -6,8 +6,8 @@ import { formatUnits } from "viem";
  */
 export function walletStockLine(o: { symbol: string; decimals: number; connected: boolean; canAct: boolean; balance: bigint | null | "error" }): string {
   if (!o.connected) return `Connect your wallet to see your ${o.symbol}.`;
-  if (!o.canAct) return `Your ${o.symbol} shows when the wallet of this loan is connected on Base.`;
-  if (o.balance === null) return `In your wallet: reading your ${o.symbol}.`;
-  if (o.balance === "error") return `Could not read your ${o.symbol}. Reload the page to try again.`;
+  if (!o.canAct) return `Your ${o.symbol} balance shows when the wallet that owns this loan is connected on Base.`;
+  if (o.balance === null) return `Loading your ${o.symbol} balance.`;
+  if (o.balance === "error") return `We couldn't load your ${o.symbol} balance. Reload the page.`;
   return `In your wallet: ${formatUnits(o.balance, o.decimals)} ${o.symbol}.`;
 }

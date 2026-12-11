@@ -4,7 +4,7 @@
 export function ReadingChain() {
   return (
     <section className="t-panel t-msg" role="status">
-      <p>Loading loan data. This can take a few seconds.</p>
+      <p>Loading the loan. This can take a few seconds.</p>
     </section>
   );
 }

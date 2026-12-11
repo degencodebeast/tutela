@@ -3,6 +3,7 @@
 import type { Hex } from "viem";
 import type { Connection, Eip1193, Wallet } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
+import { shortAddress } from "@/lib/shortAddress";
 import { siteWallet } from "@/lib/siteWallet";
 import { ConnectWallet } from "./ConnectWallet";
 import { useSiteWallet } from "./useSiteWallet";
@@ -45,7 +46,7 @@ export function WalletBar({ w, address, compact = false }: { w: WalletConnection
     <div className="t-wallet" data-testid="wallet-bar">
       {conn ? (
         !isOwner ? (
-          <span role="status">This wallet is not the owner of this loan. Connect {address} to change it.</span>
+          <span role="status">{`This isn't the connected wallet's loan. To change it, connect ${shortAddress(address)}.`}</span>
         ) : null
       ) : compact ? null : (
         <ConnectWallet className="t-key" />

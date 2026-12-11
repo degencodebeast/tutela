@@ -17,7 +17,7 @@ describe("the loan and borrow pages show a loading state while the chain is read
   it("is a status line that says the chain is being read", async () => {
     const out = await html(<ReadingChain />);
     expect(out).toContain('role="status"');
-    expect(out).toContain("Loading loan data");
+    expect(out).toContain("Loading the loan. This can take a few seconds.");
   });
   it("has no timer: it is still there after 10 s and gone only when the page replaces it", () => {
     expect(readFileSync(path.join(here, "ReadingChain.tsx"), "utf8")).not.toMatch(/setTimeout|setInterval|useEffect|useState/);
