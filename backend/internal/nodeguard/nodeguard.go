@@ -43,6 +43,8 @@ type Options struct {
 	// Nodes is the ordered list of nodes (the first is the one the client dials). Empty or one: the request is left as it is. A read picks the first node
 	// that is not backing off after a 429 and keeps it for the whole read (see WithSession).
 	Nodes []*url.URL
+	// Batch turns on Multicall3 batching of plain read calls (see BatchOptions). nil: no batching.
+	Batch *BatchOptions
 	// RecoverAfter is how long a node that failed (an error, a 5xx) rests before the reads try it first again. Default 60 s. A 429 rests for its backoff window.
 	RecoverAfter time.Duration
 	// RetryDelay is the pause before the one quick retry; MinRetryRoom is the time that must be left before the caller's deadline after it.
@@ -89,6 +91,9 @@ type guard struct {
 	cache    map[string]cached
 	state    []nodeState
 	randSeed uint64
+
+	queues        map[int]*batchQueue
+	batchOffUntil time.Time
 }
 
 // nodeState is the 429 backoff of one node.
@@ -142,6 +147,17 @@ func New(next http.RoundTripper, o Options) http.RoundTripper {
 	}
 	if g.o.BackoffMax <= 0 {
 		g.o.BackoffMax = 30 * time.Second
+	}
+	if g.o.Batch != nil {
+		if g.o.Batch.Window <= 0 {
+			g.o.Batch.Window = 2 * time.Millisecond
+		}
+		if g.o.Batch.Max <= 0 {
+			g.o.Batch.Max = 60
+		}
+		if g.o.Batch.OffFor <= 0 {
+			g.o.Batch.OffFor = 5 * time.Minute
+		}
 	}
 	if g.o.RecoverAfter <= 0 {
 		g.o.RecoverAfter = 60 * time.Second
@@ -311,7 +327,7 @@ func (g *guard) RoundTrip(req *http.Request) (*http.Response, error) {
 		g.flights[key] = f
 		g.mu.Unlock()
 
-		f.status, f.body, f.err = g.send(ctx, req, body)
+		f.status, f.body, f.err = g.sendBatched(ctx, req, body, p)
 		g.mu.Lock()
 		delete(g.flights, key)
 		if f.err == nil && f.status == http.StatusOK && keepable && !hasRPCError(f.body) {
