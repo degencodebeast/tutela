@@ -17,6 +17,7 @@ import (
 )
 
 type guardJSON struct {
+	Block        uint64  `json:"block"`
 	Address      string  `json:"address"`
 	Label        string  `json:"label"`
 	HasLoan      bool    `json:"hasLoan"`
@@ -92,6 +93,7 @@ func wad(s string) *big.Int {
 
 func activeGuard() loan.GuardView {
 	return loan.GuardView{
+		Block:   69_147_129,
 		HasLoan: true, HealthFactor: wad("1100000000000000000"),
 		Rule:  loan.Rule{Trigger: wad("1150000000000000000"), Target: wad("1255000000000000000"), GuardedStock: 5, Active: true},
 		Giver: common.HexToAddress("0x01"), Taker: common.HexToAddress("0x02"), GiverApproved: true, TakerApproved: false,
@@ -145,6 +147,10 @@ func TestGuardRoute_showsRuleApprovalsAndStatus(t *testing.T) {
 	}
 	if len(g.Holdings) != 1 || g.Holdings[0].Symbol != "NVDAc" || g.Holdings[0].Decimals != 8 {
 		t.Errorf("holdings %+v", g.Holdings)
+	}
+	// The block every figure above was read at: the page takes a verdict only from an answer that names it.
+	if g.Block != 69_147_129 {
+		t.Errorf("block %d", g.Block)
 	}
 }
 

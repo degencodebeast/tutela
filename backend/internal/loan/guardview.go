@@ -15,7 +15,6 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
-	"github.com/ethereum/go-ethereum/ethclient"
 
 	"tutela/backend/internal/rpcerr"
 )
@@ -74,7 +73,7 @@ func (l GuardLimits) Slice() SliceLimits {
 	return SliceLimits{MinRepay: l.MinRepay, FeeBps: l.FeeBps, TipMaxBps: l.TipMaxBps, BandBps: l.BandBps}
 }
 
-func readLimits(ctx context.Context, eth *ethclient.Client, a abi.ABI, guard common.Address) (GuardLimits, error) {
+func readLimits(ctx context.Context, eth ethereum.ContractCaller, a abi.ABI, guard common.Address) (GuardLimits, error) {
 	var l GuardLimits
 	reads := []struct {
 		name string
@@ -124,6 +123,8 @@ func parallel(fns ...func() error) error {
 
 // GuardView is what the loan page shows about the guard for one address.
 type GuardView struct {
+	// Block is the block every call of this read asked at: the position and the guard's state are from that one block.
+	Block        uint64
 	HasLoan      bool
 	HealthFactor *big.Int
 	DebtUnits    *big.Int // USDC units
@@ -167,7 +168,16 @@ type ProtectPreview struct {
 
 // ReadGuard reads the rule, the Giver and Taker approvals, the allowance left, the stock supplied and the
 // market causes that stop protect. Nothing is cached and errors never contain the RPC address.
+// Every call asks at one block, the head read first, so the position and the guard's state are never from two blocks.
 func (r *Reader) ReadGuard(ctx context.Context, borrower common.Address) (GuardView, error) {
+	at, err := r.atHead(ctx)
+	if err != nil {
+		return GuardView{}, fmt.Errorf("guard read: %w", rpcerr.Safe(err))
+	}
+	return at.readGuardHere(ctx, borrower)
+}
+
+func (r *Reader) readGuardHere(ctx context.Context, borrower common.Address) (GuardView, error) {
 	g, err := r.readGuard(ctx, borrower)
 	if err != nil {
 		return GuardView{}, fmt.Errorf("guard read: %w", rpcerr.Safe(err))
@@ -177,13 +187,17 @@ func (r *Reader) ReadGuard(ctx context.Context, borrower common.Address) (GuardV
 
 // ReadPageGuard is ReadGuard plus one read for the page: whether the guarded stock is turned off or capped under the smallest
 // repay. Above the trigger, and during a cooldown, the guard refuses before it looks at the cap, so only the cap itself tells.
-// The keeper reads with ReadGuard and does not make this call.
+// The keeper reads with ReadGuard and does not make this call. The cap is read at the same block as the rest.
 func (r *Reader) ReadPageGuard(ctx context.Context, borrower common.Address) (GuardView, error) {
-	v, err := r.ReadGuard(ctx, borrower)
+	at, err := r.atHead(ctx)
+	if err != nil {
+		return GuardView{}, fmt.Errorf("guard read: %w", rpcerr.Safe(err))
+	}
+	v, err := at.readGuardHere(ctx, borrower)
 	if err != nil || !v.Rule.Active {
 		return v, err
 	}
-	sliceCap, err := readUint(ctx, r.eth, r.cfg.GuardABI, r.cfg.Guard, "sliceCap", big.NewInt(int64(v.Rule.GuardedStock)))
+	sliceCap, err := readUint(ctx, at.eth, r.cfg.GuardABI, r.cfg.Guard, "sliceCap", big.NewInt(int64(v.Rule.GuardedStock)))
 	if err != nil {
 		return GuardView{}, fmt.Errorf("guard read: %w", rpcerr.Safe(err))
 	}
@@ -201,6 +215,9 @@ func (r *Reader) readGuard(ctx context.Context, borrower common.Address) (GuardV
 	eth, cfg := r.eth, r.cfg
 	guard := cfg.Guard
 	v := GuardView{AllowanceLeft: new(big.Int), Supplied: new(big.Int), MinSlice: new(big.Int)}
+	if at, ok := eth.(atBlock); ok {
+		v.Block = at.head.Number.Uint64()
+	}
 	var data AccountData
 	var usdcRes reserveData
 	// The reads that depend on nothing run together; the ones that need an answer (the approvals need the giver and the taker, the holdings need the rule)
@@ -542,7 +559,7 @@ func previewProtectInput(guardABI abi.ABI, borrower common.Address) ([]byte, err
 	return guardABI.Pack("previewProtect", borrower, false, LargestRepay)
 }
 
-func readRule(ctx context.Context, eth *ethclient.Client, a abi.ABI, guard, borrower common.Address) (Rule, error) {
+func readRule(ctx context.Context, eth ethereum.ContractCaller, a abi.ABI, guard, borrower common.Address) (Rule, error) {
 	out, err := callABI(ctx, eth, a, guard, "ruleOf", borrower)
 	if err != nil {
 		return Rule{}, err
@@ -569,7 +586,7 @@ func guardedStockOf(r Rule) int {
 	return -1
 }
 
-func readHoldings(ctx context.Context, eth *ethclient.Client, spoke, user common.Address, alsoList int) ([]StockHolding, error) {
+func readHoldings(ctx context.Context, eth ethereum.ContractCaller, spoke, user common.Address, alsoList int) ([]StockHolding, error) {
 	var ids []int
 	for id := range reserveSymbols {
 		if id != usdcReserve {
@@ -617,7 +634,7 @@ func sortHoldings(h []StockHolding) {
 	}
 }
 
-func isPositionManager(ctx context.Context, eth *ethclient.Client, spoke, user, manager common.Address) (bool, error) {
+func isPositionManager(ctx context.Context, eth ethereum.ContractCaller, spoke, user, manager common.Address) (bool, error) {
 	out, err := callABI(ctx, eth, guardReadABI, spoke, "isPositionManager", user, manager)
 	if err != nil {
 		return false, err
@@ -625,7 +642,7 @@ func isPositionManager(ctx context.Context, eth *ethclient.Client, spoke, user, 
 	return out[0].(bool), nil
 }
 
-func readAddress(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Address, method string, args ...any) (common.Address, error) {
+func readAddress(ctx context.Context, eth ethereum.ContractCaller, a abi.ABI, to common.Address, method string, args ...any) (common.Address, error) {
 	out, err := callABI(ctx, eth, a, to, method, args...)
 	if err != nil {
 		return common.Address{}, err
@@ -637,7 +654,7 @@ func readAddress(ctx context.Context, eth *ethclient.Client, a abi.ABI, to commo
 	return addr, nil
 }
 
-func readUint(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Address, method string, args ...any) (*big.Int, error) {
+func readUint(ctx context.Context, eth ethereum.ContractCaller, a abi.ABI, to common.Address, method string, args ...any) (*big.Int, error) {
 	out, err := callABI(ctx, eth, a, to, method, args...)
 	if err != nil {
 		return nil, err
@@ -645,7 +662,7 @@ func readUint(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.A
 	return out[0].(*big.Int), nil
 }
 
-func callABI(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Address, method string, args ...any) ([]any, error) {
+func callABI(ctx context.Context, eth ethereum.ContractCaller, a abi.ABI, to common.Address, method string, args ...any) ([]any, error) {
 	input, err := a.Pack(method, args...)
 	if err != nil {
 		return nil, err

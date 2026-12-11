@@ -36,6 +36,8 @@ type guardNode struct {
 	multicallDown bool
 	calls         map[string]int
 	totalCalls    int
+	// blocks counts the eth_calls by the block they ask at ("latest" or a number).
+	blocks map[string]int
 }
 
 func (n *guardNode) answer(method string, args []byte) (words []*big.Int, refused bool) {
@@ -134,7 +136,7 @@ func (n *guardNode) readWith(t *testing.T, read func(*Reader, context.Context, c
 		}
 	}
 	head, _ := json.Marshal(&types.Header{Number: big.NewInt(100), Difficulty: new(big.Int), Time: 1_800_000_000})
-	n.calls = map[string]int{}
+	n.calls, n.blocks = map[string]int{}, map[string]int{}
 	var mu sync.Mutex // the reads of one guard read run together
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -156,6 +158,9 @@ func (n *guardNode) readWith(t *testing.T, read func(*Reader, context.Context, c
 				t.Errorf("a call the test does not know: %x", data[:4])
 			}
 			n.calls[name]++
+			var block string
+			_ = json.Unmarshal(req.Params[1], &block)
+			n.blocks[block]++
 			words, refused := n.answer(name, data[4:])
 			part = `"error":{"code":3,"message":"execution reverted","data":"0x` + hex.EncodeToString(n.refusal) + `"}`
 			if !refused {
@@ -226,6 +231,31 @@ func TestReadPageGuard_noRule_readsNoSliceCap(t *testing.T) {
 	}
 }
 
+// One guard read asks every call at one block: the head it read first (block 100 here). A read whose calls spanned a new block could mix a
+// position from before a protect with a guard limit from after it, and the page would show a verdict that was never true at any block.
+func TestReadPageGuard_asksEveryCallAtOneBlock_theHead(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		node *guardNode
+		read func(*Reader, context.Context, common.Address) (GuardView, error)
+	}{
+		{"page, above the trigger", &guardNode{sliceCap: 5_000_000, healthE2: 130}, (*Reader).ReadPageGuard},
+		{"page, under the trigger, waiting", &guardNode{sliceCap: 5_000_000, healthE2: 110, refusal: revertData("WindowBudgetUsed(uint256)", 1_800_000_500)}, (*Reader).ReadPageGuard},
+		{"keeper, under the trigger", &guardNode{healthE2: 110, refusal: revertData("InCooldown(uint256)", 1_800_000_500)}, (*Reader).ReadGuard},
+		{"no rule", &guardNode{ruleOff: true, healthE2: 130}, (*Reader).ReadPageGuard},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := c.node.readWith(t, c.read)
+			if len(c.node.blocks) != 1 || c.node.blocks["0x64"] == 0 {
+				t.Errorf("eth_calls by block %v: want every call at 0x64", c.node.blocks)
+			}
+			if v.Block != 100 {
+				t.Errorf("block %d, want 100", v.Block)
+			}
+		})
+	}
+}
+
 // What one guard read costs at the node. An open page reads once a minute, so a change here changes the node's load.
 func TestReadPageGuard_costInNodeCalls(t *testing.T) {
 	healthy, low := &guardNode{sliceCap: 5_000_000, healthE2: 130}, &guardNode{sliceCap: 5_000_000, healthE2: 110, refusal: revertData("InCooldown(uint256)", 1_800_000_500)}
@@ -246,7 +276,8 @@ func TestReadGuard_theKeepersRead_makesNoPageCall(t *testing.T) {
 	}{
 		{"above the trigger", &guardNode{healthE2: 130}, 53},
 		{"under the trigger, waiting", &guardNode{healthE2: 110, refusal: revertData("InCooldown(uint256)", 1_800_000_500)}, 54},
-		{"no rule", &guardNode{ruleOff: true, healthE2: 130}, 25},
+		// The head read that pins the read to one block; with a rule, the market check already read the head.
+		{"no rule", &guardNode{ruleOff: true, healthE2: 130}, 26},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			v := c.node.readWith(t, (*Reader).ReadGuard)

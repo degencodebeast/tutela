@@ -10,7 +10,6 @@ import (
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/ethclient"
 
 	"tutela/backend/internal/health"
 	"tutela/backend/internal/rpcerr"
@@ -101,7 +100,7 @@ func (r *Reader) ReadHealth(ctx context.Context, borrower common.Address) (Healt
 	return HealthView{HasLoan: true, HealthFactor: data.HealthFactor, Result: health.Compute(collateral, debt)}, nil
 }
 
-func call(ctx context.Context, eth *ethclient.Client, to common.Address, method string, args ...any) ([]any, error) {
+func call(ctx context.Context, eth ethereum.ContractCaller, to common.Address, method string, args ...any) ([]any, error) {
 	input, err := positionsABI.Pack(method, args...)
 	if err != nil {
 		return nil, err
@@ -113,7 +112,7 @@ func call(ctx context.Context, eth *ethclient.Client, to common.Address, method 
 	return positionsABI.Unpack(method, out)
 }
 
-func readPositions(ctx context.Context, eth *ethclient.Client, spoke, user common.Address) ([]health.Collateral, health.Debt, error) {
+func readPositions(ctx context.Context, eth ethereum.ContractCaller, spoke, user common.Address) ([]health.Collateral, health.Debt, error) {
 	oracleOut, err := call(ctx, eth, spoke, "ORACLE")
 	if err != nil {
 		return nil, health.Debt{}, err
@@ -165,7 +164,7 @@ func readPositions(ctx context.Context, eth *ethclient.Client, spoke, user commo
 }
 
 // readCollateral returns nil when the reserve is not collateral of this user or has nothing supplied.
-func readCollateral(ctx context.Context, eth *ethclient.Client, spoke, oracle common.Address, id int, user common.Address) (*health.Collateral, error) {
+func readCollateral(ctx context.Context, eth ethereum.ContractCaller, spoke, oracle common.Address, id int, user common.Address) (*health.Collateral, error) {
 	symbol, known := reserveSymbols[id]
 	rid := big.NewInt(int64(id))
 	status, err := call(ctx, eth, spoke, "getUserReserveStatus", rid, user)
@@ -210,7 +209,7 @@ func readCollateral(ctx context.Context, eth *ethclient.Client, spoke, oracle co
 	}, nil
 }
 
-func readReserve(ctx context.Context, eth *ethclient.Client, spoke common.Address, id int) (reserveData, error) {
+func readReserve(ctx context.Context, eth ethereum.ContractCaller, spoke common.Address, id int) (reserveData, error) {
 	out, err := call(ctx, eth, spoke, "getReserve", big.NewInt(int64(id)))
 	if err != nil {
 		return reserveData{}, err
@@ -218,7 +217,7 @@ func readReserve(ctx context.Context, eth *ethclient.Client, spoke common.Addres
 	return *abi.ConvertType(out[0], new(reserveData)).(*reserveData), nil
 }
 
-func readPrice(ctx context.Context, eth *ethclient.Client, oracle common.Address, id int) (*big.Int, error) {
+func readPrice(ctx context.Context, eth ethereum.ContractCaller, oracle common.Address, id int) (*big.Int, error) {
 	out, err := call(ctx, eth, oracle, "getReservePrice", big.NewInt(int64(id)))
 	if err != nil {
 		return nil, err

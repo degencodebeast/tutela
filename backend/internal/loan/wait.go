@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/ethereum/go-ethereum"
-	"github.com/ethereum/go-ethereum/ethclient"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
@@ -103,7 +102,7 @@ func (r *Reader) ReadWait(ctx context.Context, borrower common.Address, reason s
 	return &Wait{Kind: WaitWindow, EndsAt: windowEnd(start, window), BudgetLeft: left}, nil
 }
 
-func uintAt(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Address, block *big.Int, method string, args ...any) (*big.Int, error) {
+func uintAt(ctx context.Context, eth ethereum.ContractCaller, a abi.ABI, to common.Address, block *big.Int, method string, args ...any) (*big.Int, error) {
 	out, err := callABIAt(ctx, eth, a, to, block, method, args...)
 	if err != nil {
 		return nil, err
@@ -111,7 +110,7 @@ func uintAt(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Add
 	return out[0].(*big.Int), nil
 }
 
-func callABIAt(ctx context.Context, eth *ethclient.Client, a abi.ABI, to common.Address, block *big.Int, method string, args ...any) ([]any, error) {
+func callABIAt(ctx context.Context, eth ethereum.ContractCaller, a abi.ABI, to common.Address, block *big.Int, method string, args ...any) ([]any, error) {
 	input, err := a.Pack(method, args...)
 	if err != nil {
 		return nil, err

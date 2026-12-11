@@ -33,6 +33,8 @@ type GuardReader interface {
 var pageLimitWad = new(big.Int).Mul(big.NewInt(14), new(big.Int).Exp(big.NewInt(10), big.NewInt(17), nil))
 
 type guardResponse struct {
+	// Block is the one block that every figure of this answer was read at.
+	Block           uint64        `json:"block"`
 	Address         string        `json:"address"`
 	Mode            config.Mode   `json:"mode"`
 	Label           string        `json:"label,omitempty"`
@@ -303,7 +305,7 @@ func toAfterResponse(action string, v loan.AfterView) afterResponse {
 
 func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardView) guardResponse {
 	resp := guardResponse{
-		Address: borrower.Hex(), Mode: cfg.Mode, HasLoan: v.HasLoan,
+		Block: v.Block, Address: borrower.Hex(), Mode: cfg.Mode, HasLoan: v.HasLoan,
 		Guard: cfg.Guard.Hex(), Spoke: cfg.Spoke.Hex(), Giver: v.Giver.Hex(), Taker: v.Taker.Hex(), UsdcToken: v.UsdcToken.Hex(), ChainID: cfg.ChainID,
 		Approvals:     approvalsJSON{Giver: v.GiverApproved, Taker: v.TakerApproved},
 		AllowanceLeft: v.AllowanceLeft.String(), Supplied: v.Supplied.String(), MinSlice: v.MinSlice.String(),

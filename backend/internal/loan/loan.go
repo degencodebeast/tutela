@@ -97,7 +97,7 @@ type ProtectCheck struct {
 }
 
 type Reader struct {
-	eth     *ethclient.Client
+	eth     chain
 	cfg     config.Config
 	history *logindex.Index // set once by EnableHistory before the reader serves; nil: no history
 }
@@ -199,7 +199,7 @@ func AccountFlags(d AccountData) (hasLoan, hasCollateral bool) {
 }
 
 // ReadAccountData calls the spoke's getUserAccountData for one user.
-func ReadAccountData(ctx context.Context, eth *ethclient.Client, spoke, user common.Address) (AccountData, error) {
+func ReadAccountData(ctx context.Context, eth ethereum.ContractCaller, spoke, user common.Address) (AccountData, error) {
 	input, err := SpokeABI.Pack("getUserAccountData", user)
 	if err != nil {
 		return AccountData{}, err
@@ -266,7 +266,7 @@ func ProtectCalldata(guardABI abi.ABI, borrower common.Address) ([]byte, error) 
 
 // SimulateProtect runs protect(borrower, false, LargestRepay) as an eth_call from the given caller. It returns the decoded
 // revert reason, or "" when the call would succeed. An error means the chain could not be read.
-func SimulateProtect(ctx context.Context, eth *ethclient.Client, cfg config.Config, from, borrower common.Address) (string, error) {
+func SimulateProtect(ctx context.Context, eth ethereum.ContractCaller, cfg config.Config, from, borrower common.Address) (string, error) {
 	if !cfg.GuardDeployed() {
 		return "", ErrGuardNotDeployed
 	}
