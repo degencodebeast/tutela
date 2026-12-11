@@ -3,6 +3,8 @@ import { apiRequestPlain } from "./apiClient";
 export type DirectionWord = "up" | "down";
 export type StockGap = { symbol: string; percent: string; direction: DirectionWord; date: string; historyFrom: string; before: string; after: string };
 export type GapData = { window: string; gaps: StockGap[] };
+/** Said when the past price moves could not be loaded. */
+export const GAP_ERROR_TEXT = "We couldn't load past price moves.";
 export type GapResult = { kind: "ok"; data: GapData } | { kind: "error"; message: string };
 
 function field(r: Record<string, unknown>, key: string): string {
@@ -27,9 +29,9 @@ export function parseGaps(raw: unknown): GapData {
 export async function fetchGaps(): Promise<GapResult> {
   try {
     const res = await apiRequestPlain("gap");
-    if (!res.ok) return { kind: "error", message: "The overnight move history is not available right now." };
+    if (!res.ok) return { kind: "error", message: GAP_ERROR_TEXT };
     return { kind: "ok", data: parseGaps(await res.json()) };
   } catch {
-    return { kind: "error", message: "The overnight move history is not available right now." };
+    return { kind: "error", message: GAP_ERROR_TEXT };
   }
 }

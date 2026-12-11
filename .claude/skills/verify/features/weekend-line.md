@@ -6,7 +6,7 @@
 - Feeds paused (Friday 20:00 to Sunday 20:00 New York time, and the evening before to 20:00 on a full-day market closure; early closes do not pause): the line "The US market is closed. Aave's stock prices are frozen.", then all 8 stocks, one row each. The stocks the loan holds carry the tag "in your loan" (`AAPLc`, `AMZNc`, `GOOGLc`, `METAc`, `MSFTc`, `NVDAc`, `TSLAc`, `SPCXc`; the staged loan holds only `NVDAc`).
 - Each row has Aave's frozen price and the weekend estimate with its signed change from Aave's price, one decimal. Source order (`weekend.Build`): the perp price first, then the Chainlink 24/7 feed for NVDA, TSLA and GOOGL only (`feed.go`), else the text "no weekend estimate for this stock".
 - Each estimate has "updated N min ago" (or "updated under 1 min ago" in the first minute). A perp price is aged from its fetch; a Chainlink price from the feed's last update.
-- Two labels, word for word: "Estimate from stock futures, not a stock trade." and "Futures prices lag during large moves.".
+- Two labels, word for word: "This estimate uses stock futures, not real stock trades." and "It can be slow when prices move fast.".
 - "Estimated health factor": every held stock with an estimate moves to it together. A held stock with no estimate stays at Aave's price and the page names it (`weekend-missing`). USDC collateral stays fixed.
 - The link "How far stocks can fall at Aave's price" goes to `#margin-line`, the existing margin line of the health page. The panel never draws a second margin line.
 - Feeds live (any other time, including weekday evenings and nights when the US market is closed): one line, "Aave's stock prices are live.", no word "frozen", and no rows. A failed read gives one plain line and the health page stays whole.

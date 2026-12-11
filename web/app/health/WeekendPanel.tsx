@@ -3,8 +3,7 @@ import { ageText, estimateText, FALLBACK_SOURCE, guardLine, heldWithoutEstimate,
 import type { WeekendResult } from "@/lib/weekendApi";
 
 function missingText(symbols: string[]): string {
-  const price = symbols.length === 1 ? "its Aave price" : "their Aave price";
-  return `No weekend estimate for ${symbols.join(", ")}. The estimated health factor uses ${price}.`;
+  return `There's no weekend estimate for ${symbols.join(", ")}, so we used Aave's price.`;
 }
 
 function WeekendRow({ stock }: { stock: WeekendStock }) {
@@ -53,7 +52,7 @@ export function WeekendPanel({ result }: { result: WeekendResult }) {
     case "noCalendar":
       return (
         <section className="t-weekend" aria-label="Weekend" data-testid="weekend-panel">
-          <p className="t-wk-line">The weekend line has no market calendar for this date.</p>
+          <p className="t-wk-line">We don&apos;t have market hours for this date.</p>
         </section>
       );
     case "paused":
@@ -67,7 +66,7 @@ export function WeekendPanel({ result }: { result: WeekendResult }) {
           ) : null}
           {view.guard !== null && view.guard.canAct ? (
             <p className="t-wk-line" data-testid="weekend-guard-needs">
-              The guard also needs a rule that is on, a guard limit, and a stock that Aave has not paused.
+              The guard must also be on, with enough limit left, and Aave must not have paused the stock.
             </p>
           ) : null}
           <div className="t-wk-labels">

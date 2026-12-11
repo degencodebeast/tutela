@@ -42,6 +42,6 @@ describe("fetchGaps", () => {
     vi.stubGlobal("fetch", async () => {
       throw new Error("down");
     });
-    expect((await fetchGaps()).kind).toBe("error");
+    expect(await fetchGaps()).toEqual({ kind: "error", message: "We couldn't load past price moves." });
   });
 });

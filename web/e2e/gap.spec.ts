@@ -31,7 +31,7 @@ test("the gap panel lists all 8 stocks with their worst gap, date and prices fro
     await expect(row).toContainText("$" + s.before + " to $" + s.after);
   }
   await expect(panel).toContainText(result.window.text);
-  await expect(panel).toContainText("Past moves do not limit future ones.");
+  await expect(panel).toContainText("Prices can move more than they have before.");
   // The staged loan holds NVDA only: one row is marked.
   await expect(panel.locator('[data-held="true"]')).toHaveCount(1);
   await expect(panel.locator('[data-held="true"]')).toContainText("NVDA");

@@ -33,16 +33,16 @@ describe("GapPanel", () => {
   it("names the window and source and says past moves do not limit future ones", async () => {
     const html = await render(<GapPanel data={{ window: WINDOW, gaps }} held={[]} />);
     expect(html).toContain(WINDOW);
-    expect(html).toContain("Past moves do not limit future ones.");
+    expect(html).toContain(`${WINDOW}. A weekend or holiday counts as one overnight move. Prices can move more than they have before.`);
   });
   it("marks only the held stocks", async () => {
     const html = await render(<GapPanel data={{ window: WINDOW, gaps }} held={["TSLAc"]} />);
     expect(html.match(/data-held="true"/g)).toHaveLength(1);
-    expect(html).toMatch(/TSLA[\s\S]*you hold/);
+    expect(html).toMatch(/TSLA[\s\S]*in this loan/);
   });
   it("shows a plain message when the gaps could not be read", async () => {
     const html = await render(<GapPanel data={null} held={[]} />);
-    expect(html).toContain("The overnight move history is not available right now.");
+    expect(html).toContain("We couldn&#x27;t load past price moves.");
     expect(html).not.toContain("gap-row");
     expect(html).not.toContain("Date");
   });

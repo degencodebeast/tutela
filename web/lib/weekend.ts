@@ -4,7 +4,7 @@ import { etText } from "./weekendWarning";
 // Pure pieces of the weekend line: parsing the server's answer and the words on the page. No secrets, no fetch.
 
 /** The two labels, exactly the spec's words (spec 4.7). */
-export const WEEKEND_LABELS = ["Estimate from stock futures, not a stock trade.", "Futures prices lag during large moves."] as const;
+export const WEEKEND_LABELS = ["This estimate uses stock futures, not real stock trades.", "It can be slow when prices move fast."] as const;
 
 export type WeekendSource = "perp" | "chainlink" | "none";
 
@@ -79,8 +79,8 @@ function parseGuard(raw: Record<string, unknown>): WeekendGuard | null {
  * the stock's reserve state, so the fresh state says what the prices allow and names what else the guard needs.
  */
 export function guardLine(g: WeekendGuard): string {
-  if (g.canAct) return `Aave's prices are fresh enough for the guard until ${etText(g.stopsAt)}, when the oldest price is 25 hours old.`;
-  return g.resumesAt === null ? "The guard cannot act now." : `The guard cannot act until ${etText(g.resumesAt)}.`;
+  if (g.canAct) return `The guard can use Aave's prices until ${etText(g.stopsAt)}. After that, they're too old.`;
+  return g.resumesAt === null ? "The guard can't step in now." : `The guard can't step in until ${etText(g.resumesAt)}.`;
 }
 
 /** Parses the server's /api/weekend response at the boundary. */
@@ -109,7 +109,7 @@ export function estimateText(s: WeekendStock): string {
 }
 
 /** The source line of a row that has no perp trade and shows the Chainlink 24/7 feed instead. */
-export const FALLBACK_SOURCE = "Aave's price, no weekend trade";
+export const FALLBACK_SOURCE = "Aave's last price, no weekend trades";
 
 /** Above this many minutes an age shows in hours. */
 const HOURS_ABOVE_MINUTES = 120;

@@ -5,10 +5,10 @@
 - A panel below the health result on `/health/<address>` (`web/app/health/GapPanel.tsx`, data from `GET /api/gap`, `backend/internal/gap`). It shows for any address, with or without a loan.
 - One row for each of the 8 stocks: the worst gap since Sep 1 as an absolute percent with its direction ("down" or "up"), the UTC date of the first update after the pause, and the prices "$before to $after".
 - A gap is the move across one feed pause (Friday 20:00 to Sunday 20:00 New York time, and a full-day market closure, joined when adjacent), from the last update before the pause to the first update after it (`weekend.PauseWindows`). A weekend or a holiday is one gap.
-- A stock that the loan holds says "you hold this stock". On an address with no loan nothing is marked.
+- A stock that the loan holds says "in this loan". On an address with no loan nothing is marked.
 - A stock whose history starts later than the others says "history from <date>".
-- One line names the window and the source ("Chainlink feed data on Base, Sep 1 to Dec 1, 2026"), says that a weekend or holiday counts as one overnight move, and says "Past moves do not limit future ones."
-- When the server cannot give the history the panel shows only "The overnight move history is not available right now." with no table.
+- One line names the window and the source ("Chainlink feed data on Base, Sep 1 to Dec 1, 2026"), says that a weekend or holiday counts as one overnight move, and says "Prices can move more than they have before."
+- When the server cannot give the history the panel shows only "We couldn't load past price moves." with no table.
 - The numbers are the committed file `backend/internal/gap/gap-history.json`, rebuilt from public Base data by `backend/cmd/gaphistory` (reads `AnswerUpdated` logs of each stock's Chainlink aggregators; no round walk). The file also holds `largestFall`, the number the Friday warning reads.
 
 ## How to get to it (user POV)

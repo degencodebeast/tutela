@@ -34,8 +34,8 @@ test("the weekend panel lists all 8 stocks with both labels, the paused price, t
   const panel = page.getByTestId("weekend-panel");
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("The US market is closed. Aave's stock prices are paused.");
-  await expect(panel.getByText("Estimate from stock futures, not a stock trade.", { exact: true })).toBeVisible();
-  await expect(panel.getByText("Futures prices lag during large moves.", { exact: true })).toBeVisible();
+  await expect(panel.getByText("This estimate uses stock futures, not real stock trades.", { exact: true })).toBeVisible();
+  await expect(panel.getByText("It can be slow when prices move fast.", { exact: true })).toBeVisible();
   const rows = panel.getByTestId("weekend-row");
   await expect(rows).toHaveCount(8);
   await expect(panel.getByText("in your loan")).toHaveCount(1);
@@ -64,7 +64,7 @@ test("the stub leaves NVDA out, so the held NVDAc shows the Chainlink 24/7 price
   // A Chainlink price (the pinned block's NVDA answer, about $149.92) with a signed change, never the "no estimate" line.
   await expect(nvda.getByTestId("weekend-estimate")).toHaveText(/^\$\d{3}\.\d{2} \([−+]\d+\.\d%\)$/);
   // The fallback row names its source and shows the age in hours: 17.5 h is "updated 17 h ago".
-  await expect(nvda.getByTestId("weekend-source")).toHaveText("Aave's price, no weekend trade");
+  await expect(nvda.getByTestId("weekend-source")).toHaveText("Aave's last price, no weekend trades");
   await expect(nvda.getByTestId("weekend-age")).toHaveText("updated 17 h ago");
   await expect(page.getByTestId("weekend-missing")).toHaveCount(0);
   await expect(page.getByTestId("weekend-health-factor")).toBeVisible();

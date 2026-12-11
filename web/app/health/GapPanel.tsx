@@ -7,7 +7,7 @@ export function GapPanel({ data, held }: { data: GapData | null; held: string[] 
     <section className="t-panel" aria-label="Biggest overnight price move">
       <h2 className="t-gap-title">Biggest overnight price move since Sep 1</h2>
       {data === null ? (
-        <p role="status">The overnight move history is not available right now.</p>
+        <p role="status">We couldn&apos;t load past price moves.</p>
       ) : (
         <div className="t-rows">
           {data.gaps.map((g) => {
@@ -29,14 +29,14 @@ export function GapPanel({ data, held }: { data: GapData | null; held: string[] 
                   <small>Before, after</small>
                   {"$" + g.before + " to $" + g.after}
                   {g.historyFrom > earliest ? <small>{`history from ${g.historyFrom}`}</small> : null}
-                  {isHeld ? <small> you hold this stock</small> : null}
+                  {isHeld ? <small> in this loan</small> : null}
                 </div>
               </div>
             );
           })}
         </div>
       )}
-      {data === null ? null : <p className="t-note">{`${data.window}. A weekend or holiday counts as one overnight move. Past moves do not limit future ones.`}</p>}
+      {data === null ? null : <p className="t-note">{`${data.window}. A weekend or holiday counts as one overnight move. Prices can move more than they have before.`}</p>}
     </section>
   );
 }
