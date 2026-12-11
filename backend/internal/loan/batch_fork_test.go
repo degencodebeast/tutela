@@ -24,16 +24,29 @@ type countMulticalls struct {
 	next  http.RoundTripper
 	calls atomic.Int64
 	total atomic.Int64
+	// ok counts the Multicall3 requests the node answered with data (HTTP 200, a result and no error): the batch ran, it did not fall back.
+	ok atomic.Int64
 }
 
 func (c *countMulticalls) RoundTrip(req *http.Request) (*http.Response, error) {
 	body, _ := io.ReadAll(req.Body)
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	c.total.Add(1)
-	if strings.Contains(strings.ToLower(string(body)), strings.ToLower(nodeguard.Multicall3)) {
+	multicall := strings.Contains(strings.ToLower(string(body)), strings.ToLower(nodeguard.Multicall3))
+	if multicall {
 		c.calls.Add(1)
 	}
-	return c.next.RoundTrip(req)
+	resp, err := c.next.RoundTrip(req)
+	if err != nil || !multicall {
+		return resp, err
+	}
+	answer, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(answer))
+	if resp.StatusCode == http.StatusOK && !strings.Contains(string(answer), `"error"`) && strings.Contains(string(answer), `"result":"0x`) && len(answer) > 200 {
+		c.ok.Add(1)
+	}
+	return resp, nil
 }
 
 // Batched and unbatched reads give the same answers at one block (on the fork a block is made only when a transaction is sent, so both readers see the same
@@ -98,5 +111,9 @@ func TestBatchedReads_equalUnbatchedReads_atOneBlock_onFork(t *testing.T) {
 	if counter.calls.Load() == 0 {
 		t.Fatal("no request went to Multicall3: the test compared two unbatched reads")
 	}
-	t.Logf("batched reads made %d requests, %d of them to Multicall3", counter.total.Load(), counter.calls.Load())
+	// Every aggregate3 call must have succeeded and decoded: a batch that failed falls back to single calls, which would give equal answers and hide the failure.
+	if counter.ok.Load() != counter.calls.Load() {
+		t.Fatalf("%d of %d requests to Multicall3 did not answer with data: the batch fell back to single calls", counter.calls.Load()-counter.ok.Load(), counter.calls.Load())
+	}
+	t.Logf("batched reads made %d requests, %d of them to Multicall3, all answered with data", counter.total.Load(), counter.calls.Load())
 }
