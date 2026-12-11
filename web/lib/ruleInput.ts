@@ -69,6 +69,18 @@ export function triggerAboveHealth(trigger: number, healthFactorShown: string | 
   return hf !== null && trigger > hf;
 }
 
+/**
+ * How far the guarded stock may fall from now before the health factor reaches `trigger`, in whole percent rounded down. It holds only
+ * when that stock is the only collateral: the health factor then moves with its price. Null when the health factor is not known or is
+ * not above the trigger. Exact integer math on hundredths: floor(100 x (1 - trigger / health factor)).
+ */
+export function fallToTrigger(trigger: number, healthFactorShown: string | null): number | null {
+  if (healthFactorShown === null) return null;
+  const hf = parseHundredths(healthFactorShown);
+  if (hf === null || trigger >= hf) return null;
+  return Number((100n * BigInt(hf - trigger)) / BigInt(hf));
+}
+
 /** The default allowance is all the guarded stock supplied. */
 export function defaultAllowance(supplied: bigint, decimals: number): string {
   return formatUnits(supplied, decimals);

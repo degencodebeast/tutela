@@ -336,7 +336,7 @@ test("8 a trigger above the health factor shows the warning, and protect follows
   chain("stage", "-borrower", l2, "-hf", "1.105");
   await openLoan(page, l2);
   // The default trigger 1.15 is above this loan's health factor (R53): the form says the guard can act right away.
-  await expect(page.getByTestId("trigger-warning")).toHaveText("Your health factor is already under this trigger. The guard can act right away.", { timeout: 30_000 });
+  await expect(page.getByTestId("trigger-warning")).toHaveText("Your loan is already below this, so Tutela can step in right away.", { timeout: 30_000 });
   await connectWallet(page, l2);
   await runSetup(page);
   await expect(page.getByTestId("guard-word")).toHaveText("Guard on", { timeout: 30_000 });

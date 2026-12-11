@@ -7,11 +7,17 @@ import { SETUP_START_LABEL } from "@/lib/setupStart";
 import type { Holding } from "@/lib/guardView";
 import {
   checkRule,
+  fallToTrigger,
   formatHundredths,
   parseAllowance,
   triggerAboveHealth,
   type RuleBounds,
 } from "@/lib/ruleInput";
+
+/** "an" before a number said with a vowel sound (8, 11, 18, 80 to 89), "a" before the rest. */
+function article(n: number): string {
+  return n === 8 || n === 11 || n === 18 || (n >= 80 && n <= 89) ? "an" : "a";
+}
 
 /** While the estimate for the values on screen is on its way: never an old figure. */
 const UPDATING_ESTIMATE = "Updating the estimate.";
@@ -27,6 +33,8 @@ export function RuleFields({
   disabled,
   onChange,
   onHold,
+  fallStock = null,
+  repaysWholeLoan = false,
 }: {
   bounds: RuleBounds;
   trigger: number;
@@ -36,7 +44,12 @@ export function RuleFields({
   onChange: (next: { trigger: number; target: number }) => void;
   /** True while a slider is held with a pointer, false when it is let go: the estimate waits for the end of a drag. */
   onHold?: (holding: boolean) => void;
+  /** The guarded stock's symbol when it is the only collateral, so the trigger can be told as a fall in that stock; null otherwise. */
+  fallStock?: string | null;
+  /** The loan is small enough that one step-in repays all of it. */
+  repaysWholeLoan?: boolean;
 }) {
+  const fall = fallStock === null ? null : fallToTrigger(trigger, healthFactor);
   const targetMin = trigger + bounds.minTargetGap;
   const hold = {
     onPointerDown: () => onHold?.(true),
@@ -48,7 +61,10 @@ export function RuleFields({
     <>
       <div className="t-field">
         <div className="line">
-          <label htmlFor="trigger">Trigger</label>
+          <label htmlFor="trigger" className="t-qlabel">
+            <span className="t-kicker">Trigger</span>
+            <span className="t-q">When should Tutela step in?</span>
+          </label>
           <span className="big" data-testid="trigger-value">
             {formatHundredths(trigger)}
           </span>
@@ -71,17 +87,22 @@ export function RuleFields({
           <span>{formatHundredths(bounds.minTrigger)}</span>
           <span>{formatHundredths(bounds.maxTrigger)}</span>
         </div>
-        <span className="help">The guard can act when your health factor falls under this.</span>
+        <span className="help">
+          {`Tutela can step in when your health factor falls below ${formatHundredths(trigger)}.${fall !== null ? ` That is about ${article(fall)} ${fall}% fall in ${fallStock} from now.` : ""}`}
+        </span>
       </div>
       {triggerAboveHealth(trigger, healthFactor) ? (
         <p className="t-warn" role="status" data-testid="trigger-warning">
           <i aria-hidden="true" />
-          Your health factor is already under this trigger. The guard can act right away.
+          Your loan is already below this, so Tutela can step in right away.
         </p>
       ) : null}
       <div className="t-field">
         <div className="line">
-          <label htmlFor="target">Target</label>
+          <label htmlFor="target" className="t-qlabel">
+            <span className="t-kicker">Target</span>
+            <span className="t-q">How far should it bring your loan back?</span>
+          </label>
           <span className="big" data-testid="target-value">
             {formatHundredths(target)}
           </span>
@@ -101,7 +122,9 @@ export function RuleFields({
           <span>{formatHundredths(targetMin)}</span>
           <span>{formatHundredths(bounds.maxTarget)}</span>
         </div>
-        <span className="help">The guard repays your loan up to this health factor.</span>
+        <span className="help">
+          {`Tutela repays enough to bring your health factor back to about ${formatHundredths(target)}.${repaysWholeLoan ? " This loan is small, so Tutela repays all of it." : ""}`}
+        </span>
       </div>
     </>
   );
@@ -129,6 +152,8 @@ export function SetupForm({
   onDraft,
   onStart,
   onHold,
+  stockIsOnlyCollateral = false,
+  repaysWholeLoan = false,
 }: {
   stocks: Holding[];
   bounds: RuleBounds;
@@ -144,6 +169,10 @@ export function SetupForm({
   onDraft: (next: SetupDraft) => void;
   onStart: () => void;
   onHold?: (holding: boolean) => void;
+  /** The chosen stock is the loan's only collateral: the trigger help then says how far that stock may fall from now. */
+  stockIsOnlyCollateral?: boolean;
+  /** One step-in repays the whole loan. */
+  repaysWholeLoan?: boolean;
 }) {
   const stock = stocks.find((s) => s.reserveId === draft.reserveId);
   const rule = checkRule(draft.trigger, draft.target, bounds);
@@ -189,9 +218,14 @@ export function SetupForm({
           disabled={false}
           onChange={(next) => onDraft({ ...draft, ...next })}
           onHold={onHold}
+          fallStock={stockIsOnlyCollateral && stock ? stock.symbol : null}
+          repaysWholeLoan={repaysWholeLoan}
         />
         <div className="t-field">
-          <label htmlFor="allowance">Guard limit</label>
+          <label htmlFor="allowance" className="t-qlabel">
+            <span className="t-kicker">Guard limit</span>
+            <span className="t-q">How much stock may it sell?</span>
+          </label>
           <div className="t-input">
             <input
               id="allowance"
@@ -206,7 +240,7 @@ export function SetupForm({
               Enter an amount above 0 with at most {stock?.decimals ?? 8} decimals.
             </span>
           ) : null}
-          <span className="help">The most stock the guard may withdraw in total. You can raise it later.</span>
+          <span className="help">Tutela can never take more than this. You can raise it later.</span>
         </div>
         {!rule.ok ? (
           <p className="t-warn" role="alert">
