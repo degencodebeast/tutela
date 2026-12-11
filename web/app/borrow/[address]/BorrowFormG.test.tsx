@@ -153,3 +153,21 @@ describe("the borrow consent box", () => {
     expect(terms.rel).toBe("noreferrer");
   });
 });
+
+describe("the wallet balance after a withdraw", () => {
+  it("reads the wallet's stock again when the withdraw tab says it changed something", async () => {
+    const flows = await import("@/lib/flows");
+    const p = mountPanel(viewWith(0n));
+    await p.settle();
+    // The Withdraw tab is its own component; the page hands it onChanged.
+    const tab = find(p.tree(), (props, t) => t === "button" && props.role === "tab" && props.children === "Withdraw").props as { onClick: () => void };
+    tab.onClick();
+    await p.settle();
+    const withdraw = find(p.tree(), (props) => typeof props.onChanged === "function" && props.lock !== undefined).props as { onChanged: () => void };
+    const before = vi.mocked(flows.tokenBalance).mock.calls.length;
+    balance.value = 5_000_000n; // the withdraw brought stock back to the wallet
+    withdraw.onChanged();
+    await p.settle();
+    expect(vi.mocked(flows.tokenBalance).mock.calls.length).toBeGreaterThan(before);
+  });
+});

@@ -208,6 +208,7 @@ export function BorrowPanel({
     if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
     if (u.stage === "borrow") return borrowDone(u.amount);
     setMessage({ tone: "ok", text: "The transaction for the deposit went through. Press the button again to continue." });
+    void refreshWalletStock(); // a deposit whose result was found late took stock out of the wallet
   }
 
   async function readAgain(u: BorrowSent): Promise<ReadAgain> {
@@ -321,7 +322,10 @@ export function BorrowPanel({
             walletReady={walletReady}
             connected={!notConnected}
             onConnect={walletConn.onConnect}
-            onChanged={() => router.refresh()}
+            onChanged={() => {
+              router.refresh();
+              void refreshWalletStock(); // a withdraw brings stock back to the wallet
+            }}
             readNow={() => loadGuard(view.address).catch(() => null)}
             lock={withdrawLock}
             busy={withdrawBusy}
