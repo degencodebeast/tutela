@@ -3,7 +3,7 @@
 ## Sub-features
 
 - Address entry on the start page (the form at the bottom, `Wallet address` and `Check a loan`; the start page itself is checked by `web/e2e/landing.spec.ts`).
-- Loan link at `/loan/<address>`.
+- Loan page at `/health/<address>` (the start page form opens it; `/loan?address=` still redirects to `/loan/<address>` for old links).
 - Health factor display.
 - Receipt after a protect on the real guard (a second staged loan, armed, protected once by the keeper).
 
@@ -11,7 +11,7 @@
 
 Open the start page, type a loan address in `Wallet address`, press `Check a loan`.
 
-The form sends a GET to `/loan?address=<address>`, and `web/app/loan/page.tsx` redirects it to `/loan/<address>`. With no guard deployed (mainnet config only), the form sends the GET to `/health` instead, and `/loan` shows "Not deployed yet". The fork always has a guard, so verify drives the `/loan` route.
+The form always sends a GET to `/health?address=<address>`, and `web/app/health/page.tsx` redirects it to `/health/<address>`, which shows any wallet's loan. Old links to `/loan?address=<address>` still redirect to `/loan/<address>` (`web/app/loan/page.tsx`).
 
 ## Driving it with Playwright
 

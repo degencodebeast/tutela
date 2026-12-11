@@ -158,7 +158,7 @@ describe("start page links", () => {
 describe("the address form", () => {
   it("is a real form with the label, the field and the button the checks use", async () => {
     const html = await page();
-    expect(html).toContain('action="/loan"');
+    expect(html).toContain('action="/health"');
     expect(html).toContain('method="get"');
     expect(html).toMatch(/<label[^>]*for="address"[^>]*>Wallet address<\/label>/);
     expect(html).toMatch(/<input[^>]*id="address"[^>]*name="address"/);

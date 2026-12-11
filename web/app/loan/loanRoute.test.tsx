@@ -20,7 +20,7 @@ describe("/loan", () => {
     expect(html).not.toContain("Connect wallet");
     expect(html).toMatch(/aria-current="page"[^>]*>Your loan/);
   });
-  it("still sends the start page form's address to that loan", async () => {
+  it("still sends an old link, /loan?address=, to that loan", async () => {
     await expect(LoanPage({ searchParams: Promise.resolve({ address: ` ${ADDRESS} ` }) })).rejects.toThrow(`REDIRECT /loan/${ADDRESS}`);
   });
   it("says not deployed when no guard is deployed", async () => {

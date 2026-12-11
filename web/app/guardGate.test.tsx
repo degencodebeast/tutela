@@ -92,19 +92,21 @@ describe("loan routes while no guard is deployed (mainnet config)", () => {
 });
 
 describe("start page", () => {
-  it("fork mode: Check loan goes to /loan, as today", async () => {
+  it("fork mode: Check a loan goes to /health, which shows any wallet's loan", async () => {
     useConfig("config/tutela.json");
     const html = await renderToStaticMarkup(await StartPage());
-    expect(html).toContain('action="/loan"');
+    expect(html).toContain('action="/health"');
+    expect(html).not.toContain('action="/loan"');
   });
 
-  it("mainnet mode with the deployed guard: Check loan goes to /loan", async () => {
+  it("mainnet mode with the deployed guard: Check a loan goes to /health, never to /loan", async () => {
     useConfig("config/tutela.mainnet.json");
     const html = await renderToStaticMarkup(await StartPage());
-    expect(html).toContain('action="/loan"');
+    expect(html).toContain('action="/health"');
+    expect(html).not.toContain('action="/loan"');
   });
 
-  it("mainnet mode before a guard is deployed: Check loan goes to the health page", async () => {
+  it("mainnet mode before a guard is deployed: Check a loan goes to /health", async () => {
     useMainnetWithoutGuard();
     const html = await renderToStaticMarkup(await StartPage());
     expect(html).toContain('action="/health"');

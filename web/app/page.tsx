@@ -11,12 +11,12 @@ import { readSharedConfig } from "@/lib/sharedConfig";
 export const dynamic = "force-dynamic";
 
 export default async function StartPage() {
-  // While no guard is deployed, the form goes to the health page: there is no loan page to open.
-  const { guardDeployed, mode } = await readSharedConfig();
+  // The address box always opens the health page: the address may be someone else's, and that page shows any wallet's loan.
+  const { mode } = await readSharedConfig();
   const sources = await readJudgeSources();
   return (
     <PageFrame current={null} className="tl-root" header={<LandingHeader />} footer={<LandingFooter github={GITHUB_URL} />}>
-      <Landing formAction={guardDeployed ? "/loan" : "/health"} mode={mode} sources={sources} forkLabel={<ForkLabel />} drill={drillView(sources)} />
+      <Landing formAction="/health" mode={mode} sources={sources} forkLabel={<ForkLabel />} drill={drillView(sources)} />
     </PageFrame>
   );
 }

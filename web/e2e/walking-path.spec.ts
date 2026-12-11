@@ -12,7 +12,8 @@ test("an address typed on the start page opens its loan link with the health fac
   page,
 }) => {
   expect(stagedBorrower).toMatch(/^0x[0-9a-fA-F]{40}$/);
-  const loanUrl = new RegExp(`/loan/${stagedBorrower}$`, "i");
+  // The address box opens the health page, which shows any wallet's loan.
+  const loanUrl = new RegExp(`/health/${stagedBorrower}$`, "i");
   await page.goto("/");
   // The page can hydrate after the field is filled, which empties the field and drops a click that came just before.
   // The wait is on the outcome, not on a delay: fill, check the field holds the address, click, and expect the loan
