@@ -553,7 +553,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await page.getByRole("region", { name: "Repay, withdraw and deposit" }).getByRole("radio", { name: "NVDAc" }).click();
   await page.locator("#money-amount").fill("0.001");
   await expect(withdrawButton).toBeDisabled({ timeout: 500 });
-  await expect(page.getByTestId("money-reason")).toHaveText("Reading the health factor after.");
+  await expect(page.getByTestId("money-reason")).toHaveText("Working out your new health factor.");
   await withdrawButton.click({ force: true });
   expect((await wallet(page)).hashes).toHaveLength(0);
   await expect(page.getByTestId("withdraw-blocked")).toBeVisible({ timeout: 10_000 });
@@ -561,14 +561,14 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   expect((await wallet(page)).hashes).toHaveLength(0);
   delayMs = 0;
   await page.locator("#money-amount").fill("1");
-  await expect(page.getByTestId("withdraw-blocked")).toHaveText("This would take your health factor under 1.4. Withdraw less.");
+  await expect(page.getByTestId("withdraw-blocked")).toHaveText("This would take your health factor below 1.40. Withdraw less.");
   await expect(page.getByRole("button", { name: "Withdraw stock" })).toBeDisabled();
 
   await page.getByRole("tab", { name: "Repay" }).click();
   await page.locator("#money-amount").fill("900");
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–");
   await page.getByRole("button", { name: /^Repay [\d.]+ USDC$/ }).click();
-  await expect(page.getByTestId("money-message")).toHaveText("Repay done: 900 USDC.", { timeout: 20_000 });
+  await expect(page.getByTestId("money-message")).toHaveText("You repaid 900 USDC.", { timeout: 20_000 });
   await expect.poll(async () => Number(await page.getByTestId("health-factor").innerText()), { timeout: 20_000 }).toBeGreaterThan(1.4);
 
   await page.getByRole("tab", { name: "Withdraw" }).click();
@@ -577,7 +577,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–");
   await expect(page.getByTestId("withdraw-blocked")).toHaveCount(0);
   await page.getByRole("button", { name: "Withdraw stock" }).click();
-  await expect(page.getByTestId("money-message")).toHaveText("Withdraw done: 1 NVDAc.", { timeout: 20_000 });
+  await expect(page.getByTestId("money-message")).toHaveText("You withdrew 1 NVDAc.", { timeout: 20_000 });
 
   // Small then large, fast: the small amount is allowed, the large one is not, and the old "allowed" never carries over.
   await page.locator("#money-amount").fill("0.5");
@@ -588,7 +588,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await withdrawButton.click({ force: true });
   await expect(page.getByTestId("withdraw-blocked")).toBeVisible({ timeout: 10_000 });
   await expect(withdrawButton).toBeDisabled();
-  await expect(page.getByTestId("money-message")).not.toContainText("Withdraw done: 9");
+  await expect(page.getByTestId("money-message")).not.toContainText("You withdrew 9");
 
   // The network changes while the last re-read is still on its way: nothing is sent and the page does not say done.
   delayMs = 2500;
@@ -611,7 +611,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await page.getByRole("button", { name: /^Repay [\d.]+ USDC$/ }).click();
   await expect(page.getByTestId("money-message")).toHaveText("Switch your wallet to Base and try again. Nothing was sent.", { timeout: 15_000 });
   expect((await wallet(page)).hashes).toHaveLength(sentBefore + 1);
-  await expect(page.getByTestId("money-message")).not.toContainText("Repay done");
+  await expect(page.getByTestId("money-message")).not.toContainText("You repaid");
   await keepHashes(page);
 });
 

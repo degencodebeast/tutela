@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatUnits, type Hex } from "viem";
-import { confirmBeforeSend, gateAfter, type After, type AfterRead } from "@/lib/afterGate";
+import { AFTER_ERROR_TEXT, BORROW_LIMIT_TEXT, confirmBeforeSend, gateAfter, type After, type AfterRead } from "@/lib/afterGate";
 import { borrowKey, readBorrowAfter, type DepositLeg, type StockReserve } from "@/lib/borrowApi";
 import type { CostRow } from "@/lib/borrowCost";
 import { BORROW_CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
@@ -29,7 +29,7 @@ import { riskWarning } from "@/lib/riskWarning";
 import { RiskCard } from "./RiskCard";
 
 const USDC_DECIMALS = 6;
-const BORROW_LIMIT = "This would take your health factor under 1.4. Borrow less or add stock.";
+const BORROW_LIMIT = BORROW_LIMIT_TEXT;
 
 /** What a sent transaction of this form was for. `debtBefore`: USDC units, as text, when it was read. */
 type BorrowAbout = { stage: "deposit" | "borrow"; amount: string; debtBefore: string | null };
@@ -207,7 +207,7 @@ export function BorrowPanel({
     lock.unlock();
     if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
     if (u.stage === "borrow") return borrowDone(u.amount);
-    setMessage({ tone: "ok", text: "The transaction for the deposit went through. Press the button again to continue." });
+    setMessage({ tone: "ok", text: "That step went through. Press the button again to continue." });
     void refreshWalletStock(); // a deposit whose result was found late took stock out of the wallet
   }
 
@@ -256,7 +256,8 @@ export function BorrowPanel({
           }
           const balance = await tokenBalance(wallet, stock.underlying);
           if (balance < depositLeg.units) {
-            throw new Error(`Your wallet holds ${formatUnits(balance, stock.decimals)} ${stock.symbol}, less than this deposit`);
+            setMessage({ tone: "error", text: `You only have ${formatUnits(balance, stock.decimals)} ${stock.symbol} in your wallet.` });
+            return;
           }
         }
         // Each missing step only: the supply, then the collateral switch. A step already done is skipped.
@@ -281,7 +282,7 @@ export function BorrowPanel({
       const f = describeFailure(err);
       if (f.kind === "unknown") return send.keep(f.sent);
       const failure = f.text;
-      const kept = supplyDone ? " Your deposit went through. Fix the problem and press the button again to continue." : "";
+      const kept = supplyDone ? " Your deposit went through. Press the button again to continue." : "";
       send.release();
       if (!send.stopped()) setMessage({ tone: "error", text: `${failure}${kept}` });
     } finally {
@@ -446,7 +447,7 @@ export function BorrowPanel({
               ) : (
                 <>
                   <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
-                    {busy ? "Working" : !ready && nextMissing !== null ? nextMissing : label}
+                    {busy ? "Working..." : !ready && nextMissing !== null ? nextMissing : label}
                   </button>
                   {busy ? (
                     <button type="button" className="t-key" onClick={onStop}>
@@ -456,12 +457,12 @@ export function BorrowPanel({
                 </>
               )}
               {!hasStocks ? (
-                <p className="t-note">The server returned no stock to deposit.</p>
+                <p className="t-note">There are no stocks to deposit right now.</p>
               ) : !walletReady ? (
                 <p className="t-note">Connect your wallet to Base to continue.</p>
               ) : withdrawBusy || withdrawLock.unknown !== null ? (
                 <p className="t-note" data-testid="borrow-other-open">
-                  A withdraw of this loan is open. Wait for its result.
+                  Wait for your withdrawal to finish.
                 </p>
 ) : !consentOk ? (
                 <p className="t-note">Tick the box above to continue.</p>
@@ -492,7 +493,7 @@ export function BorrowPanel({
           </div>
           <div className="t-fields">
             <div className="t-after" data-testid="health-after">
-              <span className="label">Health factor after</span>
+              <span className="label">New health factor</span>
               <div className="pair">
                 <span className="n">
                   <small>now</small>
@@ -500,7 +501,6 @@ export function BorrowPanel({
                 </span>
                 <span aria-label="to">→</span>
                 <span className="n">
-                  <small>after</small>
                   <span className={borrowed || shown === null || shown === "error" ? "next empty" : "next"} data-testid="health-after-value">
                     {borrowed ? "–" : shown === null ? "–" : shown === "error" ? "?" : healthFactorText(shown.after)}
                   </span>
@@ -508,10 +508,10 @@ export function BorrowPanel({
               </div>
               <span className="t-sub">
                 {borrowed
-                  ? "Borrow done. The health factor now is on the left."
+                  ? "Done. Your new health factor is on the left."
                   : shown === "error"
-                    ? "The health factor after could not be read. Try again."
-                    : "Liquidation at 1.00. This site stops at 1.40."}
+                    ? AFTER_ERROR_TEXT
+                    : "Liquidation happens at 1.00. This site won't let you borrow below 1.40."}
               </span>
             </div>
             <dl className="t-cost" data-testid="cost-box" aria-label="Cost">

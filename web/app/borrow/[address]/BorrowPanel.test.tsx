@@ -47,7 +47,9 @@ describe("BorrowPanel and the health factor after read", () => {
     expect(() => find(panel.tree(), (p) => (p as Record<string, unknown>)["data-testid"] === "deposit-help")).toThrow();
     const textOf = (n: unknown): string => (Array.isArray(n) ? n.map(textOf).join("") : typeof n === "string" || typeof n === "number" ? String(n) : typeof n === "object" && n !== null && "props" in n ? textOf((n as { props: { children?: unknown } }).props.children) : "");
     const out = textOf(panel.tree());
-    expect(out).toContain("Liquidation at 1.00. This site stops at 1.40.");
+    expect(out).toContain("Liquidation happens at 1.00. This site won't let you borrow below 1.40.");
+    expect(out).toContain("New health factor");
+    expect(out).not.toContain("Health factor after");
     expect(out).not.toContain("This page stops");
   });
   it("warns above the button from the after-check answer: blocked under 1.40, little room up to 1.50, the guard's trigger when on", async () => {

@@ -15,14 +15,18 @@ export type Gate = { ok: true; reason: null } | { ok: false; reason: string | nu
  * read is pending (the read on screen is for an older amount), or after a failed read, the button stays off with
  * a plain reason. `current` is null while nothing valid is typed.
  */
-export function gateAfter(
-  read: AfterRead | null,
-  current: AfterKey | null,
-  limitReason = "This would take your health factor under 1.4. Withdraw less.",
-): Gate {
+const BELOW_LIMIT = "This would take your health factor below 1.40.";
+/** Said when a withdraw would end under the page limit. */
+export const WITHDRAW_LIMIT_TEXT = `${BELOW_LIMIT} Withdraw less.`;
+/** Said when a borrow would end under the page limit. */
+export const BORROW_LIMIT_TEXT = `${BELOW_LIMIT} Borrow less or deposit more.`;
+/** Said when the new health factor could not be read. */
+export const AFTER_ERROR_TEXT = "We couldn't work out your new health factor. Try again.";
+
+export function gateAfter(read: AfterRead | null, current: AfterKey | null, limitReason = WITHDRAW_LIMIT_TEXT): Gate {
   if (current === null) return { ok: false, reason: null };
-  if (read === null || read.key !== current) return { ok: false, reason: "Reading the health factor after." };
-  if (read.result === "error") return { ok: false, reason: "The health factor after could not be read. Try again." };
+  if (read === null || read.key !== current) return { ok: false, reason: "Working out your new health factor." };
+  if (read.result === "error") return { ok: false, reason: AFTER_ERROR_TEXT };
   if (!read.result.allowed) return { ok: false, reason: limitReason };
   return { ok: true, reason: null };
 }
@@ -41,9 +45,7 @@ export function parseAfterBody(body: unknown): After | "error" {
 /** The last check before a withdraw is sent: a fresh read for the amount being sent. */
 export async function confirmBeforeSend(read: () => Promise<After | "error">, limitReason?: string): Promise<Gate> {
   const result = await read();
-  if (result === "error") return { ok: false, reason: "The health factor after could not be read. Nothing was sent." };
-  if (!result.allowed) {
-    return { ok: false, reason: limitReason ? `${limitReason} Nothing was sent.` : "This would take your health factor under 1.4. Nothing was sent." };
-  }
+  if (result === "error") return { ok: false, reason: "We couldn't work out your new health factor. Nothing was sent." };
+  if (!result.allowed) return { ok: false, reason: `${limitReason ?? BELOW_LIMIT} Nothing was sent.` };
   return { ok: true, reason: null };
 }

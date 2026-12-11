@@ -6,7 +6,7 @@ import { describeFailure, sendRepay, sendSupply, sendWithdraw, SENT_FAILED_TEXT,
 import { maxFill } from "@/lib/maxFill";
 import type { GuardView } from "@/lib/guardView";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
-import { afterKey, confirmBeforeSend, gateAfter, type After, type AfterKey, type AfterRead } from "@/lib/afterGate";
+import { AFTER_ERROR_TEXT, afterKey, confirmBeforeSend, gateAfter, WITHDRAW_LIMIT_TEXT, type After, type AfterKey, type AfterRead } from "@/lib/afterGate";
 import { parseAllowance } from "@/lib/ruleInput";
 import { UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT } from "@/lib/sentTx";
 import { UnknownResult } from "../../UnknownResult";
@@ -21,6 +21,7 @@ const USDC_DECIMALS = 6;
 type Unknown = MoneySent & { lock: { unlock: () => void } };
 
 const TITLES: Record<MoneyTab, string> = { repay: "Repay", withdraw: "Withdraw", supply: "Deposit" };
+const DONE_VERBS: Record<MoneyTab, string> = { repay: "repaid", withdraw: "withdrew", supply: "deposited" };
 
 /** One health-factor-after read through the page server. "error" for any failure. */
 async function readAfter(address: string, action: "repay" | "withdraw", reserve: number, units: bigint, signal?: AbortSignal): Promise<After | "error"> {
@@ -154,7 +155,7 @@ export function MoneyPanel({
 
   async function submit() {
     if (!wallet || units === null) return;
-    const doneText = `${TITLES[tab]} done: ${amount} ${symbol}.`;
+    const doneText = `You ${DONE_VERBS[tab]} ${amount} ${symbol}.`;
     let withdrawn: Withdrawn | null = null;
     const send = lock.begin(wallet, () => ({ title: TITLES[tab], done: doneText, withdrawn }));
     stopSend.current = lock.stop;
@@ -171,7 +172,10 @@ export function MoneyPanel({
       }
       if (tab === "repay") {
         const balance = await usdcBalance(wallet);
-        if (balance < units) throw new Error(`Your wallet holds ${formatUnits(balance, USDC_DECIMALS)} USDC, less than this repay`);
+        if (balance < units) {
+          setMessage({ tone: "error", text: `You only have ${formatUnits(balance, USDC_DECIMALS)} USDC in your wallet.` });
+          return;
+        }
         await sendRepay(send.wallet, units);
       } else if (tab === "withdraw") {
         const before = suppliedIn(await readNow(), reserveId);
@@ -200,7 +204,7 @@ export function MoneyPanel({
   function onKnown(u: Unknown, result: "success" | "failed") {
     u.lock.unlock();
     if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
-    if (u.sent.step === "approval") return setMessage({ tone: "ok", text: `The permission went through. Press ${u.title} to go on.` });
+    if (u.sent.step === "approval") return setMessage({ tone: "ok", text: `Permission granted. Press ${u.title} to continue.` });
     setMessage({ tone: "ok", text: u.done });
     changed();
   }
@@ -304,12 +308,12 @@ export function MoneyPanel({
           {underLimit ? (
             <p className="t-warn" role="status" data-testid="withdraw-blocked">
               <i aria-hidden="true" />
-              This would take your health factor under 1.4. Withdraw less.
+              {WITHDRAW_LIMIT_TEXT}
             </p>
           ) : null}
           <div>
             <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
-              {busy ? "Working" : tab === "repay" ? (units === null ? "Repay" : `Repay ${formatUnits(units, USDC_DECIMALS)} USDC`) : `${TITLES[tab]} stock`}
+              {busy ? "Working..." : tab === "repay" ? (units === null ? "Repay" : `Repay ${formatUnits(units, USDC_DECIMALS)} USDC`) : `${TITLES[tab]} stock`}
             </button>
             {busy ? (
               <button type="button" className="t-key" onClick={onStop}>
@@ -348,7 +352,7 @@ export function MoneyPanel({
         </div>
         {tab !== "supply" ? (
           <div className="t-after" data-testid="health-after">
-            <span className="label">Health factor after</span>
+            <span className="label">New health factor</span>
             <div className="pair">
               <span className="n">
                 <small>now</small>
@@ -356,14 +360,13 @@ export function MoneyPanel({
               </span>
               <span aria-label="to">→</span>
               <span className="n">
-                <small>after</small>
                 <span className="next" data-testid="health-after-value">
                   {shown === null ? "–" : shown === "error" ? "?" : healthFactorText(shown.after)}
                 </span>
               </span>
             </div>
             <span className="t-sub">
-              {shown === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. On this site, withdrawals stop at 1.40."}
+              {shown === "error" ? AFTER_ERROR_TEXT : "Liquidation happens at 1.00. This site won't let you withdraw below 1.40."}
             </span>
           </div>
         ) : null}

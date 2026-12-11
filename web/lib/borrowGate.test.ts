@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { borrowKey, readBorrowAfter } from "./borrowApi";
-import { gateAfter, confirmBeforeSend, parseAfterBody, type AfterRead } from "./afterGate";
+import { BORROW_LIMIT_TEXT, gateAfter, confirmBeforeSend, parseAfterBody, type AfterRead } from "./afterGate";
 
 const dep = { reserveId: 5, units: 10_000_000n };
 const read = (key: string, allowed: boolean): AfterRead => ({ key, result: { now: "", after: "1.30", allowed } });
@@ -19,7 +19,10 @@ describe("borrowKey: the exact question a read answered", () => {
 });
 
 describe("a borrow is blocked under 1.4 with the borrow words", () => {
-  const LIMIT = "This would take your health factor under 1.4. Borrow less or add stock.";
+  const LIMIT = "This would take your health factor below 1.40. Borrow less or deposit more.";
+  it("is the page's own borrow words", () => {
+    expect(BORROW_LIMIT_TEXT).toBe(LIMIT);
+  });
   it("gives the borrow reason, not the withdraw one", () => {
     const k = borrowKey(5n, null);
     expect(gateAfter(read(k, false), k, LIMIT)).toEqual({ ok: false, reason: LIMIT });
@@ -33,7 +36,7 @@ describe("a borrow is blocked under 1.4 with the borrow words", () => {
   });
   it("the last check before sending uses the borrow reason and refuses under the limit", async () => {
     const r = await confirmBeforeSend(async () => ({ now: "", after: "1.2", allowed: false }), LIMIT);
-    expect(r).toEqual({ ok: false, reason: "This would take your health factor under 1.4. Borrow less or add stock. Nothing was sent." });
+    expect(r).toEqual({ ok: false, reason: "This would take your health factor below 1.40. Borrow less or deposit more. Nothing was sent." });
   });
 });
 

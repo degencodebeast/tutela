@@ -11,6 +11,6 @@ export function costRows({ aprPercent, limits }: { aprPercent: string; limits: G
   return [
     { label: "Aave borrow rate", value: `${aprPercent}% a year`, note: "Variable. It can change." },
     { label: "Tutela fee", value: `${percent(limits.feeBps)}% of the amount repaid`, note: null },
-    { label: "Protect tip", value: `up to ${percent(limits.tipMaxBps)}% of the amount repaid`, note: null },
+    { label: "Rescue tip", value: `up to ${percent(limits.tipMaxBps)}% of the amount repaid`, note: null },
   ];
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatUnits } from "viem";
-import { afterKey, confirmBeforeSend, gateAfter, parseAfterBody, type After, type AfterRead } from "@/lib/afterGate";
+import { AFTER_ERROR_TEXT, afterKey, confirmBeforeSend, gateAfter, parseAfterBody, WITHDRAW_LIMIT_TEXT, type After, type AfterRead } from "@/lib/afterGate";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { describeFailure, sendWithdraw, SENT_FAILED_TEXT, type Wallet } from "@/lib/flows";
 import { UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT } from "@/lib/sentTx";
@@ -14,7 +14,7 @@ import { healthFactorText } from "@/lib/healthFactorText";
 import { riskWarning } from "@/lib/riskWarning";
 import { RiskCard } from "./RiskCard";
 
-const LIMIT = "This would take your health factor under 1.4. Withdraw less.";
+const LIMIT = WITHDRAW_LIMIT_TEXT;
 
 async function readAfter(address: string, reserve: number, units: bigint, signal?: AbortSignal): Promise<After | "error"> {
   try {
@@ -93,7 +93,7 @@ export function WithdrawTab({
 
   async function submit() {
     if (!wallet || units === null) return;
-    const doneText = `Withdraw done: ${amount} ${stock?.symbol ?? ""}.`;
+    const doneText = `You withdrew ${amount} ${stock?.symbol ?? ""}.`;
     let withdrawn: Withdrawn | null = null;
     const send = lock.begin(wallet, () => ({ title: "Withdraw", done: doneText, withdrawn }));
     stopSend.current = lock.stop;
@@ -177,7 +177,7 @@ export function WithdrawTab({
           ) : (
             <>
               <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
-                {busy ? "Working" : "Withdraw stock"}
+                {busy ? "Working..." : "Withdraw stock"}
               </button>
               {busy ? (
                 <button type="button" className="t-key" onClick={() => { setBusy(false); stopSend.current(); }}>
@@ -186,7 +186,7 @@ export function WithdrawTab({
               ) : null}
             </>
           )}
-          {connected && !walletReady ? <p className="t-note">Connect your wallet to Base to continue.</p> : blocked ? <p className="t-note" data-testid="withdraw-other-open">A borrow of this loan is open. Wait for its result.</p> : gate.reason && !underLimit ? <p className="t-note">{gate.reason}</p> : null}
+          {connected && !walletReady ? <p className="t-note">Connect your wallet to Base to continue.</p> : blocked ? <p className="t-note" data-testid="withdraw-other-open">Wait for your borrow to finish.</p> : gate.reason && !underLimit ? <p className="t-note">{gate.reason}</p> : null}
         </div>
         {unknown && !busy ? (
           <UnknownResult
@@ -211,7 +211,7 @@ export function WithdrawTab({
         ) : null}
       </div>
       <div className="t-after" data-testid="withdraw-after">
-        <span className="label">Health factor after</span>
+        <span className="label">New health factor</span>
         <div className="pair">
           <span className="n">
             <small>now</small>
@@ -219,11 +219,10 @@ export function WithdrawTab({
           </span>
           <span aria-label="to">→</span>
           <span className="n">
-            <small>after</small>
             <span className={shown === null || shown === "error" ? "next empty" : "next"}>{shown === null ? "–" : shown === "error" ? "?" : healthFactorText(shown.after)}</span>
           </span>
         </div>
-        <span className="t-sub">{shown === "error" ? "The health factor after could not be read. Try again." : "Liquidation at 1.00. On this site, withdrawals stop at 1.40."}</span>
+        <span className="t-sub">{shown === "error" ? AFTER_ERROR_TEXT : "Liquidation happens at 1.00. This site won't let you withdraw below 1.40."}</span>
       </div>
     </div>
   );

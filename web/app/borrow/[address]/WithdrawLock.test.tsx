@@ -43,7 +43,7 @@ describe("the Withdraw tab uses the loan's shared withdraw lock", () => {
   });
   it("is off while the parent says a send is in flight, so a tab change cannot start a second one", () => {
     const { panel } = setup({ busy: true });
-    expect(button(panel, "Working").disabled).toBe(true);
+    expect(button(panel, "Working...").disabled).toBe(true);
   });
   it("is off while a borrow of this loan is in flight or unknown", () => {
     const { panel } = setup({ blocked: true });

@@ -16,6 +16,7 @@ vi.mock("@/lib/flows", () => ({
 }));
 
 const { MoneyPanel } = await import("./MoneyPanel");
+const flows = await import("@/lib/flows");
 
 const view = { address: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC", chainId: 8453, holdings: [], rule: { active: false }, debtUnits: 5_000_000_000n, healthFactor: null } as unknown as GuardView;
 
@@ -120,7 +121,7 @@ describe("MoneyPanel and the health factor after read", () => {
     expect(t.cta().disabled).toBe(true);
     t.notice().onKnown("success");
     await t.panel.settle();
-    expect(t.message()).toMatchObject({ role: "status", children: "Repay done: 1 USDC." });
+    expect(t.message()).toMatchObject({ role: "status", children: "You repaid 1 USDC." });
     expect(() => t.notice()).toThrow();
     expect(t.onChanged).toHaveBeenCalled();
   });
@@ -136,7 +137,7 @@ describe("MoneyPanel and the health factor after read", () => {
     expect(t.notice().what).toBe("The permission for the repay");
     t.notice().onKnown("success");
     await t.panel.settle();
-    expect(t.message()).toMatchObject({ role: "status", children: "The permission went through. Press Repay to go on." });
+    expect(t.message()).toMatchObject({ role: "status", children: "Permission granted. Press Repay to continue." });
     expect(t.cta().disabled).toBe(false);
   });
   it("the lock outlives the page (a link, then Back), and a repay that never runs has a way out", async () => {
@@ -189,11 +190,32 @@ describe("MoneyPanel and the health factor after read", () => {
     await (find(p.tree(), (x) => x.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
     await p.settle();
     const msg = () => find(p.tree(), (x) => x["data-testid"] === "money-message").props.children;
-    expect(msg()).toContain("Repay done");
+    expect(msg()).toContain("You repaid 10 USDC.");
     props.view = { ...owing, debtUnits: 0n } as unknown as GuardView;
     p.render();
     await p.settle();
-    expect(msg()).toContain("Repay done");
+    expect(msg()).toContain("You repaid 10 USDC.");
+  });
+  it("a repay larger than the wallet's USDC says how much there is and sends nothing", async () => {
+    vi.mocked(flows.usdcBalance).mockResolvedValueOnce(500_000n);
+    const p = mount(MoneyPanel, { view, wallet: {} as never, walletReady: true, tab: "repay" as const, onTab: vi.fn(), onChanged: vi.fn(), readNow: async () => view });
+    (find(p.tree(), (x) => x.id === "money-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
+    await p.settle();
+    vi.advanceTimersByTime(300);
+    await p.settle();
+    await (find(p.tree(), (x) => x.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
+    await p.settle();
+    expect(find(p.tree(), (x) => x["data-testid"] === "money-message").props).toMatchObject({ role: "alert", children: "You only have 0.5 USDC in your wallet." });
+    expect(sendRepay).not.toHaveBeenCalled();
+  });
+  it("names the new health factor and the page limit for a withdraw", async () => {
+    const p = mount(MoneyPanel, { view, wallet: {} as never, walletReady: true, tab: "withdraw" as const, onTab: vi.fn(), onChanged: vi.fn(), readNow: async () => view });
+    await p.settle();
+    const after = find(p.tree(), (x) => x["data-testid"] === "health-after");
+    const words = JSON.stringify(after);
+    expect(words).toContain("New health factor");
+    expect(words).toContain("Liquidation happens at 1.00. This site won't let you withdraw below 1.40.");
+    expect(words).not.toContain('"after"');
   });
   it("never moves the tab while a send is open", async () => {
     sendRepay.mockRejectedValue(unknown("main"));
