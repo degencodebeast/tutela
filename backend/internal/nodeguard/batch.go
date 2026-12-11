@@ -333,8 +333,9 @@ func (g *guard) sendMulticall(ctx context.Context, items []*batchItem, node int)
 		return nil, batchBroken
 	}
 	if resp.Error != nil {
-		if m := strings.ToLower(resp.Error.Message); resp.Error.Code == -32005 || strings.Contains(m, "rate") || strings.Contains(m, "limit") || strings.Contains(m, "429") {
-			return nil, batchNodeFail // the node's own limit in a JSON-RPC answer
+		if isLimitError(resp.Error.Code, resp.Error.Message) {
+			g.rateLimited(node, 0) // the node's own limit in a JSON-RPC answer: the 429 window, like an HTTP 429
+			return nil, batchNodeFail
 		}
 		return nil, batchBroken
 	}

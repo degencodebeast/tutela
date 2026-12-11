@@ -459,6 +459,9 @@ func (g *guard) sendOnAsked(ctx context.Context, req *http.Request, body []byte,
 
 func (g *guard) sendOnce(ctx context.Context, req *http.Request, body []byte, node int) (int, []byte, error) {
 	status, out, retryAfter, err := g.once(req, body, node)
+	if err == nil && status == http.StatusOK && isLimitAnswer(out) {
+		status = http.StatusTooManyRequests // the node's own limit in a JSON-RPC answer is a 429
+	}
 	switch {
 	case err == nil && status == http.StatusTooManyRequests:
 		g.rateLimited(node, retryAfter)
@@ -561,6 +564,34 @@ func (g *guard) once(req *http.Request, body []byte, node int) (int, []byte, tim
 		return 0, nil, 0, err
 	}
 	return resp.StatusCode, out, parseRetryAfter(resp.Header.Get("Retry-After"), g.o.Now()), nil
+}
+
+// isLimitError says whether a JSON-RPC error is the node's request limit: the code -32005, or a message about a rate or a limit. A revert (code 3) is the
+// contract's answer, whatever its text says.
+func isLimitError(code int, message string) bool {
+	if code == -32005 {
+		return true
+	}
+	if code == 3 {
+		return false
+	}
+	m := strings.ToLower(message)
+	return strings.Contains(m, "rate limit") || strings.Contains(m, "too many requests") || strings.Contains(m, "429") || strings.Contains(m, "request limit")
+}
+
+// isLimitAnswer says whether the body of one JSON-RPC answer is the node's request limit.
+func isLimitAnswer(body []byte) bool {
+	var r struct {
+		Error *struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	t := bytes.TrimSpace(body)
+	if len(t) == 0 || t[0] != '{' || json.Unmarshal(t, &r) != nil || r.Error == nil {
+		return false
+	}
+	return isLimitError(r.Error.Code, r.Error.Message)
 }
 
 // parseRetryAfter reads a Retry-After value, seconds or an HTTP date. A value that is not usable (empty, garbage, negative, a date in the past) gives 0.

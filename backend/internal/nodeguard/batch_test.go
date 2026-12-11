@@ -41,11 +41,12 @@ type subResult struct {
 // batchNode is a node that knows the Multicall3 contract. answer gives the result of one plain call: its return data, or ok=false for a revert.
 type batchNode struct {
 	mu        sync.Mutex
-	upstream  []string       // each request's "to" and, for a batch, the number of calls
-	multicall bool           // the contract exists
-	status    int            // when not 0, every batch answers with this HTTP status
-	hostBatch map[string]int // per node host: the HTTP status its batches answer with (0 or absent: works)
-	batchHost []string       // the host of each multicall request
+	upstream  []string        // each request's "to" and, for a batch, the number of calls
+	multicall bool            // the contract exists
+	status    int             // when not 0, every batch answers with this HTTP status
+	hostLimit map[string]bool // per node host: its batches answer HTTP 200 with the JSON-RPC limit error -32005
+	hostBatch map[string]int  // per node host: the HTTP status its batches answer with (0 or absent: works)
+	batchHost []string        // the host of each multicall request
 	answer    func(to common.Address, data []byte) (ret []byte, ok bool)
 }
 
@@ -77,6 +78,9 @@ func (n *batchNode) RoundTrip(req *http.Request) (*http.Response, error) {
 		calls := *abi.ConvertType(args[0], new([]subCall)).(*[]subCall)
 		n.upstream = append(n.upstream, "multicall:"+itoa(len(calls)))
 		n.batchHost = append(n.batchHost, req.URL.Hostname())
+		if n.hostLimit[req.URL.Hostname()] {
+			return reply(200, `{"jsonrpc":"2.0","id":`+string(r.ID)+`,"error":{"code":-32005,"message":"daily request limit reached"}}`)
+		}
 		if st := n.hostBatch[req.URL.Hostname()]; st != 0 {
 			return reply(st, "limited")
 		}
@@ -490,5 +494,28 @@ func TestBatch_a429OnTheBatch_restsForTheWindowOnly_notTheMinute(t *testing.T) {
 	sessions(t, rt, []string{readCall(3, "0xaaaaaaaa", t1, "02"), readCall(4, "0xaaaaaaaa", t2, "03")})
 	if h := node.hosts(); len(h) <= before || h[before] != "node-a.invalid" {
 		t.Fatalf("15 s after a 429 the batch goes to the first node again: %v", h)
+	}
+}
+
+// A JSON-RPC limit answer (HTTP 200, error -32005) on a batch is a limit like a 429: the node rests for the 429 window (10 s), not the minute of an error.
+func TestBatch_aJSONRPCLimitOnTheBatch_restsForTheWindowOnly_notTheMinute(t *testing.T) {
+	node := echoNode()
+	node.hostLimit = map[string]bool{"node-a.invalid": true}
+	c := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt := batching2(node, c)
+	got := sessions(t, rt, []string{readCall(1, "0xaaaaaaaa", t1, "00"), readCall(2, "0xaaaaaaaa", t2, "01")})
+	for i, g := range got {
+		if !strings.Contains(g, `"result"`) {
+			t.Errorf("read %d must be answered by the next node: %s", i, g)
+		}
+	}
+	c.add(15 * time.Second)
+	node.mu.Lock()
+	node.hostLimit = nil
+	node.mu.Unlock()
+	before := len(node.hosts())
+	sessions(t, rt, []string{readCall(3, "0xaaaaaaaa", t1, "02"), readCall(4, "0xaaaaaaaa", t2, "03")})
+	if h := node.hosts(); len(h) <= before || h[before] != "node-a.invalid" {
+		t.Fatalf("15 s after a JSON-RPC limit the batch goes to the first node again: %v", h)
 	}
 }

@@ -210,3 +210,51 @@ func TestRest_oneA429_15sLater_theReadGoesToAAgain(t *testing.T) {
 		t.Fatalf("15 s after one 429 on A the next read went to %s: %v", hosts[before], hosts)
 	}
 }
+
+// A single read that gets a JSON-RPC limit answer (HTTP 200, error -32005) moves to the next node, and the first node rests for the 429 window only. A revert
+// that happens to say "limit" is not a limit answer.
+func TestRest_aJSONRPCLimitOnASingleRead_isA429(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	var aLimited atomic.Bool
+	aLimited.Store(true)
+	var mu sync.Mutex
+	var hosts []string
+	node := &hostNode{host: func(h string) (int, string) {
+		mu.Lock()
+		hosts = append(hosts, h)
+		mu.Unlock()
+		if h == "node-a.invalid" && aLimited.Load() {
+			return 200, `{"jsonrpc":"2.0","id":1,"error":{"code":-32005,"message":"daily request limit reached"}}`
+		}
+		return 200, okBody
+	}}
+	rt := nodeguard.New(node, nodeguard.Options{Nodes: nodesAB(), Now: clk.now, Rand: func() float64 { return 1 }})
+	if status, body := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0x01")); status != 200 || !strings.Contains(body, `"result"`) {
+		t.Fatalf("the read must be answered by the next node: %d %s", status, body)
+	}
+	aLimited.Store(false)
+	clk.add(15 * time.Second)
+	mu.Lock()
+	before := len(hosts)
+	mu.Unlock()
+	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(2, userSel, "0x02"))
+	mu.Lock()
+	defer mu.Unlock()
+	if hosts[before] != "node-a.invalid" {
+		t.Fatalf("15 s after a JSON-RPC limit the next read went to %s: %v", hosts[before], hosts)
+	}
+}
+
+func TestRest_aRevertThatSaysLimit_isNotALimitAnswer(t *testing.T) {
+	var calls atomic.Int32
+	node := &hostNode{host: func(h string) (int, string) {
+		calls.Add(1)
+		return 200, `{"jsonrpc":"2.0","id":1,"error":{"code":3,"message":"execution reverted: borrow limit","data":"0x"}}`
+	}}
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt := nodeguard.New(node, nodeguard.Options{Nodes: nodesAB(), Now: clk.now, Rand: func() float64 { return 1 }})
+	_, body := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0x01"))
+	if calls.Load() != 1 || !strings.Contains(body, "execution reverted") {
+		t.Fatalf("a revert is the contract's answer: %d calls, %s", calls.Load(), body)
+	}
+}
