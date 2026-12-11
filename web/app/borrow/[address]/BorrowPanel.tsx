@@ -18,6 +18,7 @@ import { didNotMove, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, type ReadAgain } from 
 import { UnknownResult } from "../../UnknownResult";
 import { type SendNote, useSendLock } from "../../useSendLock";
 import { useWithdrawLock } from "../../moneyLock";
+import { BuyStock } from "./BuyStock";
 import { WithdrawTab } from "./WithdrawTab";
 import { walletStockLine } from "@/lib/walletStockLine";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
@@ -321,6 +322,7 @@ export function BorrowPanel({
                   ? "Deposit done."
                   : `${walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: stockReadKey !== null && walletStockKey === stockReadKey ? walletStock : null })} Already deposited: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against your deposit.`}
               </span>
+              <BuyStock stock={stock} />
             </div>
             <div className="t-field">
               <label htmlFor="borrow-amount">Borrow</label>
