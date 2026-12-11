@@ -29,6 +29,7 @@ const { GuardPanel } = await import("./GuardPanel");
 
 const T0 = 1_800_000_000_000;
 const body = (over: Record<string, unknown> = {}) => ({
+  block: 100,
   address: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC", mode: "mainnet", hasLoan: true, healthFactor: "1.30", healthFactorWad: "1300000000000000000", chainId: 8453,
   guard: "0x7679D40aA37eB000AAbAED470DB7ba59334Fd594", spoke: "0x17905Db0e4A3514467539956c084180616AE7B8D",
   giver: "0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08", taker: "0x8481204E528735aF2F3391AD98f36E757A56D695", usdcToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
@@ -244,12 +245,56 @@ describe("an open loan tab", () => {
     await pass(p, 61_000);
     expect(form()).toMatchObject({ ruleDraft: { trigger: 121, target: 140 }, flow: { phase: "form" } });
   });
-  it("a loan that lost its debt while the tab was open is never shown as healthy", async () => {
+  it("a loan that lost its debt while the tab was open is never shown as healthy, and the page reads the loan again by itself", async () => {
     const p = await open();
-    answer = body({ hasLoan: false, healthFactor: null, healthFactorWad: null, debtUnits: "0" });
+    answer = body({ block: 101, hasLoan: false, healthFactor: null, healthFactorWad: null, debtUnits: "0" });
     await pass(p, 61_000);
     expect(testId(p, "guard-plate")).toBe("No debt");
-    expect(testId(p, "loan-changed")).toBe("You no longer have any debt. Reload the page to see what changed.");
+    expect(testId(p, "loan-changed")).toBeNull();
+    expect(text(p.tree())).not.toContain("Reload the page");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a rescue while the tab is open", () => {
+  // Under the trigger with the guard on: a rescue is due, so the page reads the guard every 5 s.
+  const due = () => body({ healthFactor: "1.10", healthFactorWad: "1100000000000000000", debtUnits: "610002" });
+  // The guard's answer after the rescue, all at one block: less debt, the new health factor, less guard limit left.
+  const rescued = () => body({ block: 105, healthFactor: "1.26", healthFactorWad: "1260000000000000000", debtUnits: "60000", allowanceLeft: "386307" });
+
+  it("the new health factor shows within one poll of about 5 s, and the page reads the loan and its receipts again by itself", async () => {
+    const p = await open(due());
+    expect(testId(p, "health-factor")).toBe("1.10");
+    answer = rescued();
+    await pass(p, 5_000);
+    expect(testId(p, "health-factor")).toBe("1.26");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // The next read with the same position does not read the loan again.
+    await pass(p, 61_000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+  it("a read that changes only the guard's own state never reads the loan again", async () => {
+    const p = await open(due());
+    answer = body({ ...due(), block: 101, status: { kind: "approvalsRemoved" }, approvals: { giver: false, taker: true } });
+    await pass(p, 5_000);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+  it("the first render's protect check is never shown beside a newer position", async () => {
+    const p = await open(due(), { protect: { line: "Protect line", runs: false } });
+    expect(text(p.tree())).toContain("Protect line");
+    answer = rescued();
+    await pass(p, 5_000);
+    expect(text(p.tree())).not.toContain("Protect line");
+  });
+  it("an answer that does not name its block gives no verdict: the last good view stays, never a mix", async () => {
+    const p = await open(due());
+    const { block: _, ...noBlock } = body({ healthFactor: "1.32", healthFactorWad: "1320000000000000000", status: { kind: "notEnoughStock" } });
+    answer = noBlock;
+    await pass(p, 61_000);
+    expect(testId(p, "health-factor")).toBe("1.10");
+    expect(testId(p, "guard-plate")).not.toBe("Not enough stock");
+    expect(testId(p, "guard-word")).not.toBe("Guard cannot act");
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 

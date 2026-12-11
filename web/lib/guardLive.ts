@@ -1,10 +1,10 @@
-import type { GuardView } from "./guardView";
+import { rescueDue, type GuardView } from "./guardView";
 
 /** An open, visible tab reads the guard again this often: at most 60 reads an hour. */
 const READ_EVERY_MS = 60_000;
 /** After a failed read: at most 120 reads an hour. */
 const READ_AGAIN_MS = 30_000;
-/** After a transaction: every 5 s, 24 times (two minutes), then at the normal rate. */
+/** After a transaction: every 5 s, 24 times (two minutes), then at the normal rate. Also every 5 s while a rescue is due (rescueDue). */
 const READ_SOON_MS = 5_000;
 const READ_SOON_TIMES = 24;
 /** A tab that returns reads at once, but never sooner than this after the last read started. */
@@ -122,7 +122,7 @@ export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () 
   const schedule = () => {
     clearTimeout(timer);
     if (stopped || !visible) return;
-    timer = setTimeout(run, soonLeft > 0 ? READ_SOON_MS : lastFailed ? READ_AGAIN_MS : READ_EVERY_MS);
+    timer = setTimeout(run, soonLeft > 0 || (!lastFailed && rescueDue(read.view)) ? READ_SOON_MS : lastFailed ? READ_AGAIN_MS : READ_EVERY_MS);
   };
 
   async function run() {

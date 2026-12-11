@@ -29,6 +29,7 @@ import {
   turnOffPanelText,
   ruleThresholds,
   stateKey,
+  positionKey,
   type BannerAction,
   type GuardView,
 } from "@/lib/guardView";
@@ -223,11 +224,22 @@ export function GuardPanel({
     setSupplyHint(false);
   }, [view.status.kind, view.cannotAct]);
 
-  // Only after a transaction of the user. A read by the clock never refreshes the page: a refresh that fails can reload it, and forms are lost.
+  // Only after a transaction of the user. A read by the clock refreshes the page only when the loan's position changed (below).
   const refresh = useCallback(() => {
     readSoon();
     router.refresh();
   }, [router, readSoon]);
+
+  // A read of this page that shows a new position (a rescue, a repay, a borrow): the page server reads the loan and its receipts again, so the
+  // health card, the receipts and the guard's answer show the same chain. A read that changes only the guard's state reads nothing more.
+  const shownPosition = useRef(positionKey(firstView));
+  useEffect(() => {
+    if (read.kind !== "now" || read.failing) return;
+    const key = positionKey(read.view);
+    if (key === shownPosition.current) return;
+    shownPosition.current = key;
+    router.refresh();
+  }, [read, router]);
 
   /** One send. From the hash to the result the transaction is kept, so it outlives the page. */
   function sending(w: Wallet, end: GuardFlowEnd): GuardSend {
@@ -398,6 +410,7 @@ export function GuardPanel({
   // The active rule's own estimate, read only while the guard is on and the status is plain "on".
   const activeEstimate = useActiveEstimate(
     view.address, rule.stockReserveId, Math.round(Number(rule.trigger) * 100), Math.round(Number(rule.target) * 100), view.rule.active && view.status.kind === "on",
+    loanKey,
   );
 
   async function signFirst() {
@@ -556,7 +569,7 @@ export function GuardPanel({
   const on = rule.active;
   const trust = guardTrust(read, change);
   const updating = trust === "quiet" ? updatingSeconds(read) : null;
-  // The loan lost its debt while the tab was open: the plate says "No debt", and a line asks for a reload.
+  // The loan lost its debt while the tab was open: the plate says "No debt" until the page server's new read arrives.
   const debtGone = firstView.hasLoan && !view.hasLoan;
   const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals), trust, read.startedAt, { debtGone, liquidated });
   const { banner, word, plate } = gs;
@@ -675,12 +688,6 @@ export function GuardPanel({
             Your loan is repaid. You can leave the guard on: it has nothing to do until you borrow again.
           </p>
         )
-      ) : null}
-
-      {debtGone && gs.known ? (
-        <p className="t-alert" role="status" data-testid="loan-changed">
-          You no longer have any debt. Reload the page to see what changed.
-        </p>
       ) : null}
 
       {warning && gs.known && view.status.kind === "on" && warningApplies(warning, rule.trigger) ? (
@@ -826,7 +833,9 @@ export function GuardPanel({
       <div ref={moneyRef} tabIndex={-1}>
         <MoneyPanel view={view} wallet={walletConn.wallet} walletReady={walletConn.walletReady} tab={moneyTab} onTab={setMoneyTab} onChanged={refresh} readNow={readNow} />
       </div>
-      {protect && gs.known && !(protect.refusal && contradictsRule(protect.refusal, rule.active)) && (gs.showPlan || !protect.runs) && stateKey(view) === stateKey(firstView) ? protect.line : null}
+      {protect && gs.known && !(protect.refusal && contradictsRule(protect.refusal, rule.active)) && (gs.showPlan || !protect.runs) && stateKey(view) === stateKey(firstView) && positionKey(view) === positionKey(firstView)
+        ? protect.line
+        : null}
     </>
   );
 }

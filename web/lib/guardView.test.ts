@@ -6,6 +6,7 @@ import { bannerFor, parseGuardView, type GuardView } from "./guardView";
 const LIMITS = { minTriggerWad: "1130000000000000000", maxTriggerWad: "1360000000000000000", minTargetGapWad: "60000000000000000", maxTargetWad: "1610000000000000000" };
 
 const body = {
+  block: 100,
   address: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC", mode: "fork", label: "Replay on a copy of Base", hasLoan: true,
   healthFactor: "1.10", guard: "0x7679D40aA37eB000AAbAED470DB7ba59334Fd594", spoke: "0x17905Db0e4A3514467539956c084180616AE7B8D",
   giver: "0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08", taker: "0x8481204E528735aF2F3391AD98f36E757A56D695",
@@ -26,6 +27,12 @@ describe("parseGuardView", () => {
     expect(v.minSlice).toBe(2_617_949n);
     expect(v.holdings[0]).toMatchObject({ symbol: "NVDAc", decimals: 8, supplied: 1_000_000_000n });
     expect(v.status).toEqual({ kind: "on" });
+    expect(v.block).toBe(100);
+  });
+  it("refuses an answer that does not name the one block it was read at: its figures may come from two blocks", () => {
+    const { block: _, ...noBlock } = body;
+    expect(() => parseGuardView(noBlock)).toThrow("bad block");
+    expect(() => parseGuardView({ ...body, block: "100" })).toThrow("bad block");
   });
   it("reads whether the stock is the loan's only collateral; false when the server does not say", () => {
     expect(parseGuardView({ ...body, stockIsOnlyCollateral: true }).stockIsOnlyCollateral).toBe(true);

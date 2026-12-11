@@ -61,9 +61,10 @@ export function useEstimate(
  * The estimate for the guard that is on: its own stock, trigger and target, with no allowance sent so the allowance does not cap it.
  * It reads again only when those change, and an answer for an older question never shows.
  */
-export function useActiveEstimate(address: string, reserveId: number, trigger: number, target: number, enabled: boolean): EstimateState {
+export function useActiveEstimate(address: string, reserveId: number, trigger: number, target: number, enabled: boolean, loanKey = ""): EstimateState {
   const [read, setRead] = useState<{ key: string; state: EstimateState } | null>(null);
-  const key = estimateKey(reserveId, trigger, target, null);
+  // A new position (a rescue, a repay) makes the last estimate old: it is read again, and nothing is shown from the old one meanwhile.
+  const key = `${estimateKey(reserveId, trigger, target, null)}|${loanKey}`;
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();

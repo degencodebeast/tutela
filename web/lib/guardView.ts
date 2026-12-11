@@ -39,6 +39,8 @@ export type Holding = { reserveId: number; symbol: string; decimals: number; sup
 export type GuardView = {
   /** The loan's whole collateral is one stock (the server says so from reads it already made). False from an older server. */
   stockIsOnlyCollateral: boolean;
+  /** The one block that every figure of this answer was read at. An answer without it is refused: its figures may come from two blocks. */
+  block: number;
   address: Address;
   mode: string;
   label: string | null;
@@ -137,6 +139,7 @@ export function parseGuardView(raw: unknown): GuardView {
   });
   return {
     bounds,
+    block: num(raw.block, "block"),
     address: addr(raw.address, "address"),
     mode: str(raw.mode, "mode"),
     label: typeof raw.label === "string" ? raw.label : null,
@@ -301,6 +304,16 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
 /** The part of the state that decides what a protect would do. Two views with the same key get the same answer. */
 export function stateKey(v: GuardView): string {
   return JSON.stringify([v.hasLoan, v.rule, v.status, v.cannotAct, v.stuckReason, v.protectPreview !== null]);
+}
+
+/** The loan's position as the guard's answer read it. A new key means a repay, a borrow or a rescue: what the page server rendered is old. */
+export function positionKey(v: GuardView): string {
+  return JSON.stringify([v.hasLoan, v.debtUnits.toString()]);
+}
+
+/** The guard is on and the loan is under its trigger: a rescue is due, so the page reads the guard often. */
+export function rescueDue(v: GuardView): boolean {
+  return v.hasLoan && v.rule.active && v.status.kind === "on" && v.healthFactorWad !== null && v.healthFactorWad < wadOf(v.rule.trigger);
 }
 
 export type Plate = { tone: "under" | "near" | "healthy" | "stopped"; word: string };
