@@ -186,6 +186,7 @@ const (
 	batchOK       batchOutcome = iota
 	batchSkipped               // the node rests: it was not asked. Says nothing about the node or about batching.
 	batchNodeFail              // the node was asked and failed (an error, a timeout, a 5xx, a 429): the node-list rules apply, batching stays on
+	batchNoSlot                // no request slot came in time: the reads of the batch fail at once with ErrNoSlot; the batch is never split into single calls
 	batchBroken                // the node answered but the Multicall3 call itself is wrong (no contract, a revert, a bad answer): batching is switched off for a while
 )
 
@@ -205,6 +206,12 @@ func (g *guard) flush(ctx context.Context, node int, items []*batchItem) {
 	var alone []*batchItem // reads that cannot go in the batch any more: they go alone, with the node choice of an unbatched read
 	tried := map[int]bool{node: true}
 	results, outcome := g.sendMulticall(ctx, items, node)
+	if outcome == batchNoSlot {
+		for _, it := range items {
+			it.done <- batchResult{0, nil, ErrNoSlot}
+		}
+		return
+	}
 	for outcome == batchNodeFail && len(g.state) > 1 {
 		// A node that was really asked and failed rests, and the batch is made again on the next node. A read that already has an answer from the failed node
 		// cannot move (nothing from two nodes is mixed in one read): it goes alone.
@@ -237,6 +244,12 @@ func (g *guard) flush(ctx context.Context, node int, items []*batchItem) {
 		items, node = movable, next
 		tried[next] = true
 		results, outcome = g.sendMulticall(ctx, items, node)
+	}
+	if outcome == batchNoSlot {
+		for _, it := range items {
+			it.done <- batchResult{0, nil, ErrNoSlot}
+		}
+		items, outcome = nil, batchSkipped
 	}
 	if outcome == batchOK {
 		for i, it := range items {
@@ -300,6 +313,8 @@ func (g *guard) sendMulticall(ctx context.Context, items []*batchItem, node int)
 	req.Header = items[0].req.Header.Clone()
 	status, out, err, asked := g.sendOnAsked(bctx, req, payload, node, false)
 	switch {
+	case !asked && err != nil: // the pacer gave no slot
+		return nil, batchNoSlot
 	case !asked:
 		return nil, batchSkipped
 	case err != nil || status >= 500 || status == http.StatusTooManyRequests:

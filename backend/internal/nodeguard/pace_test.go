@@ -228,3 +228,54 @@ func TestPace_aBatchIsOneRequest(t *testing.T) {
 		t.Fatalf("upstream %v, want one multicall of 8", log)
 	}
 }
+
+// A batch with no free slot waits for ONE slot, like a single call (up to PaceWait). When none comes in time, every read of the batch gets the clear error at that
+// moment: the batch is not split into single calls, which would ask for N slots exactly when slots are short.
+func TestPace_aBatchWithNoFreeSlot_waitsForOne_andNeverSplitsIntoSingleCalls(t *testing.T) {
+	node := echoNode()
+	rt := nodeguard.New(node, nodeguard.Options{MaxRPS: 5, Burst: 1, PaceWait: 150 * time.Millisecond,
+		Batch: &nodeguard.BatchOptions{Window: 20 * time.Millisecond, Max: 20, OffFor: time.Minute,
+			Batchable: func(_, input string) bool { return strings.HasPrefix(input, "0xaaaaaaaa") }}})
+	if _, body := do(t, rt, readCall(1, "0xcccccccc", t1, "00")); !strings.Contains(body, `"result"`) { // not batchable: takes the only slot
+		t.Fatalf("the first call failed: %s", body)
+	}
+	var bodies []string
+	for i := 0; i < 10; i++ {
+		bodies = append(bodies, readCall(10+i, "0xaaaaaaaa", t1, "0"+itoa(i)))
+	}
+	begun := time.Now()
+	got := concurrently(t, rt, bodies)
+	if d := time.Since(begun); d > 260*time.Millisecond {
+		t.Fatalf("the batch took %s: one wait of 150 ms, not a second wait for single calls", d)
+	}
+	for i, g := range got {
+		if !strings.Contains(g, "request slot") {
+			t.Errorf("read %d: %s, want the clear no-slot error", i, g)
+		}
+	}
+	time.Sleep(300 * time.Millisecond) // a split would let a single call through when the next slot comes
+	if log := node.log(); len(log) != 1 {
+		t.Fatalf("upstream %v: only the first call may have reached the node", log)
+	}
+}
+
+// An empty bucket and a batch that gets its slot in time: the batch uses one slot.
+func TestPace_anEmptyBucket_aBatchOf10_usesOneSlot(t *testing.T) {
+	node := echoNode()
+	rt := nodeguard.New(node, nodeguard.Options{MaxRPS: 20, Burst: 1, PaceWait: time.Second,
+		Batch: &nodeguard.BatchOptions{Window: 20 * time.Millisecond, Max: 20, OffFor: time.Minute,
+			Batchable: func(_, input string) bool { return strings.HasPrefix(input, "0xaaaaaaaa") }}})
+	do(t, rt, readCall(1, "0xcccccccc", t1, "00"))
+	var bodies []string
+	for i := 0; i < 10; i++ {
+		bodies = append(bodies, readCall(10+i, "0xaaaaaaaa", t1, "0"+itoa(i)))
+	}
+	for i, g := range concurrently(t, rt, bodies) {
+		if !strings.Contains(g, `"result"`) {
+			t.Errorf("read %d: %s", i, g)
+		}
+	}
+	if log := node.log(); len(log) != 2 || log[1] != "multicall:10" {
+		t.Fatalf("upstream %v, want the first call and one multicall of 10", log)
+	}
+}
