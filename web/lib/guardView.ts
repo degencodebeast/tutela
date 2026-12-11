@@ -427,16 +427,16 @@ function pressSwitch(v: GuardView, side: "on" | "off", banner: Banner | null): S
 export function turnOffPanelText(o: { restart: boolean; canAct: boolean }): { title: string; text: string; note: string; cancel: string } {
   if (o.restart) {
     return {
-      title: "Turn the guard off, then on again",
-      text: "Step 1 of 2: turn the guard off with one signature and one transaction, then turn it on again.",
-      note: "You sign a permission that sets the guard limit to 0. Your Aave permissions stay. After that, the form opens with your trigger and target filled in, so you can turn the guard on again.",
+      title: "Fix the guard",
+      text: "Step 1 of 2: Turn the guard off. You'll sign once, then send one transaction.",
+      note: "Then turn it on again. Your trigger and target will already be filled in.",
       cancel: "Cancel",
     };
   }
   return {
-    title: "Turn guard off",
-    text: "Turn guard off: one signature and one transaction.",
-    note: "You sign a permission that sets the guard limit to 0. Your Aave permissions stay, because other apps may use them.",
+    title: "Turn off the guard",
+    text: "You'll sign once, then send one transaction.",
+    note: "This sets your guard limit to 0, so the guard can't sell your stock. Aave's helper contracts keep their permission, because other apps may use it.",
     cancel: o.canAct ? "Keep guard on" : "Cancel",
   };
 }
@@ -533,8 +533,8 @@ export function flowMessage(kind: FlowKind, text: string, gs: GuardState, ruleAc
       return gs.word === "Guard waiting" ? "The guard is on, but it's waiting. The status message says why." : text;
     case "turnOff":
     case "restart":
-      if (!gs.known) return ruleActive ? `The turn-off went through. ${notReadYet}` : "The turn-off went through.";
-      return ruleActive ? "The turn-off went through, but a later read shows the guard on." : text;
+      if (!gs.known) return ruleActive ? `Your turn-off went through. ${notReadYet}` : "Your turn-off went through.";
+      return ruleActive ? "Your turn-off went through, but the latest check shows the guard on. Reload the page." : text;
     default:
       return text;
   }

@@ -335,7 +335,7 @@ test("fork case 1: permissions removed shows its own status and Fix the guard tu
   );
   await page.getByRole("button", { name: "Fix the guard" }).click();
   await page.getByRole("button", { name: "Turn guard off" }).click();
-  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off. Review the form and turn it on again.", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off. Check your settings and turn it on again.", { timeout: 20_000 });
   // The old trigger and target are filled in and the allowance is back to the default.
   await expect(page.getByTestId("trigger-value")).toHaveText("1.20");
   await expect(page.getByTestId("target-value")).toHaveText("1.25");
@@ -357,7 +357,7 @@ test("fork case 1b: the Taker permission removed alone says the guard cannot act
   );
   await page.getByRole("button", { name: "Fix the guard" }).click();
   await page.getByRole("button", { name: "Turn guard off" }).click();
-  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off. Review the form and turn it on again.", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is off. Check your settings and turn it on again.", { timeout: 20_000 });
   await runSetup(page, null);
   await expect(page.getByTestId("guard-word")).toHaveText("Guard on", { timeout: 20_000 });
   await keepHashes(page);
@@ -387,11 +387,11 @@ test("turn guard off: one signature and one transaction", async ({ page }) => {
   await openLoan(page);
   await connectWallet(page);
   await page.getByRole("button", { name: "Turn guard off" }).click();
-  await expect(page.getByTestId("flow-text")).toHaveText("Turn guard off: one signature and one transaction.");
+  await expect(page.getByTestId("flow-text")).toHaveText("You'll sign once, then send one transaction.");
   // The page cannot read the guard again after the transaction: it never falls back to "Guard on".
   await page.route("**/api/guard/**", (route) => route.abort());
   await page.getByRole("button", { name: "Turn guard off" }).last().click();
-  await expect(page.getByTestId("guard-message")).toHaveText("The turn-off went through. This page has not read the guard again yet.", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-message")).toHaveText("Your turn-off went through. This page has not read the guard again yet.", { timeout: 20_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard state not known");
   await expect(page.getByRole("button", { name: "On", exact: true })).toHaveAttribute("aria-pressed", "false");
   await page.unroute("**/api/guard/**");

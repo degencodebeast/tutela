@@ -70,10 +70,10 @@ const IDLE: Step = { kind: "idle" };
 
 /** What the notice calls the transaction, per flow. */
 const SENT_WORDS: Record<Flow, string> = {
-  setup: "The transaction that turns the guard on",
-  turnOff: "The turn-off",
-  topUp: "The top-up",
-  changeRule: "The rule change",
+  setup: "The transaction to turn on the guard",
+  turnOff: "The transaction to turn off the guard",
+  topUp: "The transaction to raise your limit",
+  changeRule: "The transaction to change your settings",
 };
 
 function decimalPercent(decimal: string): number {
@@ -316,7 +316,7 @@ export function GuardPanel({
       case "changeRule":
         // The line with the guard's own amount waits for the page to read the guard again (the new trigger on the plate).
         setConfirmedRaise(end.raised ? end.trigger : null);
-        return done("changeRule", `The rule is now trigger ${(end.trigger / 100).toFixed(2)}, target ${(end.target / 100).toFixed(2)}.`);
+        return done("changeRule", `Your trigger is now ${(end.trigger / 100).toFixed(2)}, and your target is ${(end.target / 100).toFixed(2)}.`);
       case "turnOff": {
         afterOff.current = null;
         if (end.restart === null) return done("turnOff", "The guard is off.");
@@ -324,7 +324,7 @@ export function GuardPanel({
         const stock = view.holdings.find((h) => h.reserveId === reserveId);
         const allowance = stock ? defaultAllowance(stock.supplied, stock.decimals) : "";
         setDraft({ reserveId, trigger: parseHundredths(trigger) ?? DEFAULT_TRIGGER, target: parseHundredths(target) ?? DEFAULT_TARGET, allowance, consent: false });
-        done("restart", "The guard is off. Review the form and turn it on again.");
+        done("restart", "The guard is off. Check your settings and turn it on again.");
         return setNotice(`Guard limit resets to the default: all your ${symbol} deposited (${allowance || "0"}). Trigger ${trigger} and target ${target} are filled in.`);
       }
       default: {
@@ -884,10 +884,10 @@ function FlowPanel(props: {
 
   switch (flow.phase) {
     case "check":
-      text = "Checking that your wallet can sign the two permissions";
+      text = "Checking that your wallet can sign";
       break;
     case "checkFail":
-      text = `Your wallet cannot sign the two permissions: ${sentence(flow.detail ?? "unknown reason")}`;
+      text = `Your wallet can't sign these permissions. ${sentence(flow.detail ?? "")}`;
       button = { label: "Try again", on: actions.startSetup, disabled: !props.walletReady };
       break;
     case "sig1":
@@ -908,7 +908,7 @@ function FlowPanel(props: {
       text = "";
       break;
     case "working":
-      text = flow.flow === "setup" ? "Sending the transaction. Confirm it in your wallet." : "Confirm the request in your wallet.";
+      text = "Confirm in your wallet.";
       break;
     case "rejected":
     case "failed":
@@ -938,7 +938,7 @@ function FlowPanel(props: {
         {screws}
         <div className="t-formcols">
           <div className="t-fields">
-            <p className="t-formtitle">Raise limit: one signature and one transaction.</p>
+            <p className="t-formtitle">Sign once, then send one transaction.</p>
             <div className="t-field">
               <label htmlFor="topup">New guard limit</label>
               <div className="t-input">
@@ -948,12 +948,12 @@ function FlowPanel(props: {
                   All my {view.rule.stockSymbol}
                 </button>
               </div>
-              <span className="help">The most {view.rule.stockSymbol} the guard may withdraw in total. This replaces the guard limit left.</span>
+              <span className="help">The most {view.rule.stockSymbol} the guard may use from now on. This replaces your current limit.</span>
             </div>
           </div>
           <div className="t-card t-result">
             <strong>After this change</strong>
-            <p className="note">Lets the Tutela guard withdraw up to {props.topUpText || "0"} {view.rule.stockSymbol} from your loan, only to repay it.</p>
+            <p className="note">{`The guard will be able to use up to ${props.topUpText || "0"} ${view.rule.stockSymbol}, only to repay your loan.`}</p>
             <div className="t-actions">
               <button type="button" className="t-cta-btn" disabled={!valid || !props.walletReady} onClick={actions.topUp}>
                 Raise limit
@@ -975,7 +975,7 @@ function FlowPanel(props: {
         {screws}
         <div className="t-formcols">
           <div className="t-fields">
-            <p className="t-formtitle">Change rule: one transaction, no signature.</p>
+            <p className="t-formtitle">Send one transaction. No signature needed.</p>
             <RuleFields
               trigger={props.ruleDraft.trigger}
               target={props.ruleDraft.target}
@@ -986,7 +986,7 @@ function FlowPanel(props: {
             />
           </div>
           <div className="t-card t-result">
-            <strong>What this rule does</strong>
+            <strong>What these settings do</strong>
             <RuleStatement
               trigger={props.ruleDraft.trigger}
               target={props.ruleDraft.target}

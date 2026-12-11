@@ -273,14 +273,21 @@ describe("pressSwitch: every press leads to a real action or is disabled with a 
 describe("the turn-off panel words", () => {
   it("restore: says two steps, off then on, and Cancel", () => {
     const t = turnOffPanelText({ restart: true, canAct: false });
-    expect(t.title).toBe("Turn the guard off, then on again");
-    expect(t.text).toContain("Step 1 of 2");
-    expect(t.text).toContain("then turn it on again");
+    expect(t).toMatchObject({
+      title: "Fix the guard",
+      text: "Step 1 of 2: Turn the guard off. You'll sign once, then send one transaction.",
+      note: "Then turn it on again. Your trigger and target will already be filled in.",
+    });
     expect(t.cancel).toBe("Cancel");
   });
   it("plain: keeps the old words while the guard acts, and says Cancel where it cannot act", () => {
-    expect(turnOffPanelText({ restart: false, canAct: true })).toMatchObject({ title: "Turn guard off", cancel: "Keep guard on" });
-    expect(turnOffPanelText({ restart: false, canAct: false })).toMatchObject({ title: "Turn guard off", cancel: "Cancel" });
+    expect(turnOffPanelText({ restart: false, canAct: true })).toMatchObject({
+      title: "Turn off the guard",
+      text: "You'll sign once, then send one transaction.",
+      note: "This sets your guard limit to 0, so the guard can't sell your stock. Aave's helper contracts keep their permission, because other apps may use it.",
+      cancel: "Keep guard on",
+    });
+    expect(turnOffPanelText({ restart: false, canAct: false })).toMatchObject({ title: "Turn off the guard", cancel: "Cancel" });
   });
 });
 
@@ -453,8 +460,8 @@ describe("flow messages never contradict the guard state", () => {
   });
   it.each(["turnOff", "restart"] as const)("%s: until a later read, it says that the turn-off went through", (kind) => {
     const before = guardState(view({}), null, "beforeChange");
-    expect(flowMessage(kind, "The guard is off.", before, true)).toBe("The turn-off went through. This page has not read the guard again yet.");
-    expect(flowMessage(kind, "The guard is off.", guardState(view({})), true)).toBe("The turn-off went through, but a later read shows the guard on.");
+    expect(flowMessage(kind, "The guard is off.", before, true)).toBe("Your turn-off went through. This page has not read the guard again yet.");
+    expect(flowMessage(kind, "The guard is off.", guardState(view({})), true)).toBe("Your turn-off went through, but the latest check shows the guard on. Reload the page.");
     expect(flowMessage(kind, "The guard is off.", guardState(view({})), false)).toBe("The guard is off.");
   });
   it("setup: until a later read, it says only what the transaction did", () => {

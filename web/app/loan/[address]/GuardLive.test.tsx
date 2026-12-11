@@ -261,7 +261,7 @@ describe("after a turn-off", () => {
     expect(sendRevoke).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 20; i++) {
       expect(testId(p, "guard-word")).toBe("Guard state not known");
-      expect(testId(p, "guard-message")).toBe("The turn-off went through. This page has not read the guard again yet.");
+      expect(testId(p, "guard-message")).toBe("Your turn-off went through. This page has not read the guard again yet.");
       await pass(p, 6_000);
     }
   });
@@ -302,7 +302,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     sendRevoke.mockRejectedValue(unknown());
     const p = await open();
     await turnOff(p);
-    expect(notice(p)).toMatchObject({ sent: { hash: HASH }, what: "The turn-off" });
+    expect(notice(p)).toMatchObject({ sent: { hash: HASH }, what: "The transaction to turn off the guard" });
     expect(testId(p, "guard-word")).toBe("Guard state not known");
     expect(() => flowPanel(p)).toThrow();
     const before = reads();
@@ -392,7 +392,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     await pass(p, 1_000);
     reject(unknown());
     await pass(p, 0);
-    expect(notice(p)).toMatchObject({ sent: { hash: HASH }, what: "The turn-off" });
+    expect(notice(p)).toMatchObject({ sent: { hash: HASH }, what: "The transaction to turn off the guard" });
     expect(testId(p, "guard-word")).toBe("Guard state not known");
     site.now = { wallet: { provider: {} }, walletReady: true, isOwner: true };
     await pass(p, 6_000);
@@ -492,7 +492,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     expect(hasNotice(p)).toBe(true);
     ruleDone("0x1");
     await pass(p, 0);
-    expect(notice(p)).toMatchObject({ what: "The turn-off" });
+    expect(notice(p)).toMatchObject({ what: "The transaction to turn off the guard" });
     expect(disabled(p, "Off")).toBe(true);
   });
   it("turn-off: the receipt says that it went through", async () => {
@@ -502,7 +502,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     notice(p).onKnown("success");
     await p.settle();
     expect(hasNotice(p)).toBe(false);
-    expect(testId(p, "guard-message")).toBe("The turn-off went through. This page has not read the guard again yet.");
+    expect(testId(p, "guard-message")).toBe("Your turn-off went through. This page has not read the guard again yet.");
   });
   it("turn-off: the receipt says that it failed, and the next read is believed again", async () => {
     sendRevoke.mockRejectedValue(unknown());
@@ -526,7 +526,7 @@ describe("a transaction that was sent but whose result is not known", () => {
       await flowPanel(p).actions[step]!();
       await p.settle();
     }
-    expect(notice(p).what).toBe("The transaction that turns the guard on");
+    expect(notice(p).what).toBe("The transaction to turn on the guard");
     const locked = find(p.tree(), (x) => x.onStart !== undefined).props as unknown as { onStart: () => Promise<void>; canStart: boolean };
     expect(locked.canStart).toBe(false);
     await locked.onStart();
@@ -552,7 +552,7 @@ describe("a transaction that was sent but whose result is not known", () => {
       const p = await open();
       await turnOff(p);
       const q = await back(p);
-      expect(notice(q)).toMatchObject({ sent: { hash: HASH }, what: "The turn-off" });
+      expect(notice(q)).toMatchObject({ sent: { hash: HASH }, what: "The transaction to turn off the guard" });
       expect(testId(q, "guard-word")).toBe("Guard state not known");
       expect(disabled(q, "Turn guard off")).toBe(true);
       answer = body(OFF);

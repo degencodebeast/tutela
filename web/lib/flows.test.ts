@@ -303,7 +303,7 @@ describe("wallet check (story 49)", () => {
   it("fails a smart wallet that does not answer, with the reason", async () => {
     const r = await checkWallet(fakeWallet({ code: "0x6001", callError: true }).wallet);
     expect(r).toMatchObject({ ok: false });
-    if (!r.ok) expect(r.reason).toContain("EIP-1271");
+    if (!r.ok) expect(r.reason).toBe("This smart wallet doesn't support the signatures Aave needs.");
   });
 });
 

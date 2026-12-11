@@ -258,7 +258,7 @@ test("5 revoke from the loan page; a further fall gives no protect", async ({ pa
   await connectWallet(page, l1);
   await expect(page.getByTestId("guard-word")).toHaveText("Guard on", { timeout: 30_000 });
   await page.getByRole("button", { name: "Turn guard off" }).click();
-  await expect(page.getByTestId("flow-text")).toHaveText("Turn guard off: one signature and one transaction.");
+  await expect(page.getByTestId("flow-text")).toHaveText("You'll sign once, then send one transaction.");
   await page.getByRole("button", { name: "Turn guard off" }).last().click();
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is off.", { timeout: 30_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard off", { timeout: 30_000 });

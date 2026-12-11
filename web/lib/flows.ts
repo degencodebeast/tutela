@@ -243,7 +243,7 @@ export async function checkWallet(w: Wallet): Promise<WalletCheck> {
     });
     return { ok: true, kind: "smart" };
   } catch {
-    return { ok: false, reason: "this smart wallet does not answer EIP-1271 signature checks, which Aave needs" };
+    return { ok: false, reason: "This smart wallet doesn't support the signatures Aave needs." };
   }
 }
 
