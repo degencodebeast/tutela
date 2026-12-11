@@ -95,7 +95,7 @@ describe("the Verify page", () => {
     expect(at).toBeGreaterThan(out.indexOf('aria-labelledby="v3"'));
     expect(at).toBeLessThan(out.indexOf('id="drill"'));
     const sec = out.slice(at, out.indexOf("</section>", at));
-    const t = sec.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    const t = sec.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").replace(/&#x27;/g, "'");
     for (const s of realCaseSentences()) expect(t, s).toContain(s);
     for (const [k, v] of realCaseFields()) {
       expect(t, k).toContain(k);

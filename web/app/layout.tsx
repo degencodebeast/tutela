@@ -3,7 +3,7 @@ import { themeInitScript } from "@/lib/theme";
 import "./design.css";
 import { WalletRoot } from "./WalletRoot";
 
-export const metadata = { title: "Tutela", description: "A guard for USDC loans against tokenized stocks on Aave V4 on Base." };
+export const metadata = { title: "Tutela", description: "A guard for stock loans on Aave, on Base." };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   // The inline script sets data-theme before the first paint, so the html attribute can differ from the server markup.

@@ -27,8 +27,8 @@ export function realCaseSentences(): string[] {
   return [
     `On ${c.date} at ${c.time}, a loan on the Aave stock market on Base was liquidated. It held ${c.stock}.`,
     `A liquidator repaid ${c.debtRepaid} USDC of its debt. The loan lost stock worth about ${c.bonus} USD more than that debt, a bonus of ${c.bonusPercent}%.`,
-    `In our replay of past prices, the loan was already under a ${c.trigger} trigger at least one day before.`,
-    `This loan did not use Tutela. Replay estimate: a Tutela guard would have cost about ${c.guardCost} USD, and at most ${c.guardCostWorst} USD in the worst case the minimum sale price allows. It is an estimate, not a promise.`,
+    `In our replay of past prices, the loan was already below a ${c.trigger} trigger at least one day earlier.`,
+    `This loan didn't use Tutela. We estimate a guard would have cost about ${c.guardCost} USD, and ${c.guardCostWorst} USD at worst. This is an estimate, not a promise.`,
   ];
 }
 

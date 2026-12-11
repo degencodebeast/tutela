@@ -3,7 +3,7 @@ import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { themeInitScript } from "@/lib/theme";
-import RootLayout from "./layout";
+import RootLayout, { metadata } from "./layout";
 
 describe("root layout theme", () => {
   const html = renderToStaticMarkup(<RootLayout>{<main />}</RootLayout>);
@@ -34,5 +34,11 @@ describe("design.css theme rules", () => {
     expect(css).toMatch(/:root:not\(\[data-theme="light"\]\)[^{]*\.dark-only/);
     expect(css).toMatch(/:root\[data-theme="dark"\][^{]*\.dark-only/);
     expect(css).toMatch(/:root\[data-theme="dark"\][^{]*\.light-only/);
+  });
+});
+
+describe("root layout metadata", () => {
+  it("describes the site in one plain line", () => {
+    expect(metadata.description).toBe("A guard for stock loans on Aave, on Base.");
   });
 });

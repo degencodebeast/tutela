@@ -277,7 +277,7 @@ function Receipt() {
     <section id="receipt" className="tl-wrap tl-sec tl-rec" aria-labelledby="h-rec">
       <div className="tl-recT">
         <h2 id="h-rec" className="tl-h2">
-          Every protect leaves a receipt.
+          Every rescue leaves a receipt.
         </h2>
         <p className="tl-lead">It shows what Tutela sold, what it repaid, what it put back and where your loan ended up.</p>
       </div>

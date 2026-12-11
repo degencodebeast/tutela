@@ -22,7 +22,7 @@ const page = async (config = "config/tutela.json") => {
   process.env.TUTELA_CONFIG = config;
   return render(await StartPage());
 };
-const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").replace(/&#x27;/g, "'");
 const css = readFileSync(path.join(import.meta.dirname, "landing.css"), "utf8");
 
 describe("start page content", () => {
@@ -30,7 +30,7 @@ describe("start page content", () => {
     const html = await page();
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(text(html)).toContain("A circuit breaker for your stock loan.");
-    for (const h of ["The same price fall, twice.", "How it works", "Every protect leaves a receipt.", "You stay in control.", "Stocks it works with", "What it can’t do", "Check it yourself.", "Paste a Base wallet address."]) {
+    for (const h of ["The same price fall, twice.", "How it works", "Every rescue leaves a receipt.", "You stay in control.", "Stocks it works with", "What it can’t do", "Check it yourself.", "Paste a Base wallet address."]) {
       expect(html, h).toMatch(new RegExp(`<h2[^>]*>${h}</h2>`));
     }
   });

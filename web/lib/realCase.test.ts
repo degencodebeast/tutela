@@ -34,9 +34,9 @@ describe("the real case facts", () => {
     expect(links, "no link but the transaction").toEqual([]);
   });
 
-  it("calls the guard figures a replay estimate, never a promise, and invents no figure", () => {
+  it("calls the guard figures an estimate, never a promise, and invents no figure", () => {
     const text = realCaseSentences().join(" ");
-    expect(text).toMatch(/replay estimate/i);
+    expect(text).toMatch(/We estimate .* This is an estimate, not a promise\./);
     for (const bad of ["guarantee", "promise to", "will save", "always", "never fail"]) expect(text.toLowerCase(), bad).not.toContain(bad);
     const figures = text.match(/\d[\d,]*(?:\.\d+)?(?:-\d{2}-\d{2}|:\d{2})?/g) ?? [];
     const allowed = new Set(["2026-11-20", "13:22", "1,344.44", "66.54", "4.95", "1.15", "4.29", "37.23"]);
@@ -62,7 +62,8 @@ describe("the real case facts", () => {
 
 describe("the real case names its own replay", () => {
   it("says it is a replay of past prices, so it is not mistaken for the test run", () => {
-    expect(realCaseSentences().join(" ")).toContain("In our replay of past prices, the loan was already under a");
+    expect(realCaseSentences().join(" ")).toContain("In our replay of past prices, the loan was already below a 1.15 trigger at least one day earlier.");
+    expect(realCaseSentences().join(" ")).toContain("This loan didn't use Tutela. We estimate a guard would have cost about 4.29 USD, and 37.23 USD at worst. This is an estimate, not a promise.");
   });
 });
 
