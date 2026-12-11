@@ -116,7 +116,7 @@ func TestLoadCheck(t *testing.T) {
 			defer wg.Done()
 			time.Sleep(time.Duration(1+2*d) * time.Second)
 			for k := 0; k < 3; k++ {
-				trigger := strconv.Itoa(1150+10*k+d) + "0000000000000000"
+				trigger := strconv.FormatInt(1_150_000_000_000_000_000+int64(10*k+d)*1_000_000_000_000_000, 10)
 				get(started, "/api/estimate/"+who+"?reserve=5&trigger="+trigger+"&target=1300000000000000000")
 				time.Sleep(400 * time.Millisecond)
 			}
@@ -143,9 +143,9 @@ func TestLoadCheck(t *testing.T) {
 	}()
 	bStart := time.Now()
 	type step struct {
-		at     time.Duration
-		status int
-		banner string
+		At     string `json:"at"`
+		Status int    `json:"status"`
+		Banner string `json:"banner"`
 	}
 	var steps []step
 	var failingSince time.Duration = -1
@@ -171,7 +171,7 @@ func TestLoadCheck(t *testing.T) {
 				banner = "quiet (nothing shown)"
 			}
 		}
-		steps = append(steps, step{at: at.Round(time.Second), status: status, banner: banner})
+		steps = append(steps, step{At: at.Round(time.Second).String(), Status: status, Banner: banner})
 	}
 	bFirst, bBackup := first.Stats(), backup.Stats()
 
@@ -212,8 +212,9 @@ func TestLoadCheck(t *testing.T) {
 	report["phaseB.steps"] = steps
 	recovered := time.Duration(-1)
 	for _, s := range steps {
-		if s.status == http.StatusOK {
-			recovered = s.at
+		if s.Status == http.StatusOK {
+			d, _ := time.ParseDuration(s.At)
+			recovered = d
 			break
 		}
 	}
