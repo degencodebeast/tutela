@@ -92,7 +92,7 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
     const note = "note" in s ? s.note : null;
     const hf = BigInt(s.healthFactor);
     const status: DrillStatus =
-      hf < trigger ? { key: "under", word: "Under trigger" } : hf < target ? { key: "near", word: "Near trigger" } : { key: "healthy", word: "Healthy" };
+      hf < trigger ? { key: "under", word: "Below trigger" } : hf < target ? { key: "near", word: "Near trigger" } : { key: "healthy", word: "Healthy" };
     return {
       name: s.name,
       title: TITLES[s.name] ?? s.name,

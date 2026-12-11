@@ -64,6 +64,14 @@ describe("start page content", () => {
   });
 });
 
+describe("the plate words on the start page", () => {
+  it("say Below trigger, never Under trigger", async () => {
+    const html = await page();
+    expect(html).toContain("Below trigger");
+    expect(html).not.toContain("Under trigger");
+  });
+});
+
 describe("the real case section", () => {
   const section = async () => {
     const html = await page();

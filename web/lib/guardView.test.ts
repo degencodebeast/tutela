@@ -137,7 +137,7 @@ describe("plateFor", () => {
     const stuck = (wad: string) => view({ healthFactorWad: wad, status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)" });
     expect(plateFor(stuck("1252900000000000000"))).toEqual({ tone: "healthy", word: "Healthy" });
     expect(plateFor(stuck("1200000000000000000"))).toEqual({ tone: "near", word: "Near trigger" });
-    expect(plateFor(stuck("1100000000000000000"))).toEqual({ tone: "under", word: "Under trigger" });
+    expect(plateFor(stuck("1100000000000000000"))).toEqual({ tone: "under", word: "Below trigger" });
     expect(bannerFor(stuck("1252900000000000000"))?.text).toContain("couldn't");
     expect(guardWord(stuck("1252900000000000000"))).toBe("Guard on");
   });

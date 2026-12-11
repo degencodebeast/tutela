@@ -342,7 +342,7 @@ export function plateFor(v: GuardView, liquidated = false): Plate {
     case "off": {
       const { trigger, target } = ruleThresholds(v);
       const hf = v.healthFactorWad ?? WAD * 2n;
-      if (hf < wadOf(trigger)) return { tone: "under", word: "Under trigger" };
+      if (hf < wadOf(trigger)) return { tone: "under", word: "Below trigger" };
       if (hf < wadOf(target)) return { tone: "near", word: "Near trigger" };
       return { tone: "healthy", word: "Healthy" };
     }

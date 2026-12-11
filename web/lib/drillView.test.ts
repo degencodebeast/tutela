@@ -43,7 +43,7 @@ describe("drill replay view", () => {
   it("places the plate and the rail from the recorded trigger 1.15 and target 1.25", () => {
     const v = drillView({});
     expect(v.rule).toMatchObject({ trigger: drill.trigger, target: drill.target });
-    expect(v.steps.map((s) => s.status.word)).toEqual(["Healthy", "Healthy", "Under trigger", "Under trigger", "Healthy"]);
+    expect(v.steps.map((s) => s.status.word)).toEqual(["Healthy", "Healthy", "Below trigger", "Below trigger", "Healthy"]);
     expect(v.rule.triggerPercent).toBeCloseTo(25, 5);
     expect(v.rule.targetPercent).toBeCloseTo((0.25 / 0.6) * 100, 5);
     const hf = drill.steps.map((s) => Number(BigInt(s.healthFactor) / 10n ** 10n) / 1e8);

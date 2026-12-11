@@ -14,7 +14,7 @@ import {
   type StockLine,
 } from "@/lib/health";
 
-const STATUS_WORD: Record<Status, string> = { under: "Under trigger", near: "Near trigger", healthy: "Healthy" };
+const STATUS_WORD: Record<Status, string> = { under: "Below trigger", near: "Near trigger", healthy: "Healthy" };
 
 function Rail({ wad, healthFactor }: { wad: bigint; healthFactor: string }) {
   const hf = `${railPercent(wad)}%`;

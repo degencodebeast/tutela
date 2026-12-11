@@ -25,7 +25,7 @@ test("an address typed on the health page shows health factor, liquidation price
   }).toPass({ timeout: 30_000 });
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   await expectStagedHealthFactor(page.getByTestId("health-factor"));
-  await expect(page.getByTestId("status")).toHaveText("Under trigger");
+  await expect(page.getByTestId("status")).toHaveText("Below trigger");
   const row = page.getByTestId("stock-row");
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("NVDAc");

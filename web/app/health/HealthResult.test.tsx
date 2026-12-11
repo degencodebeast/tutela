@@ -16,6 +16,11 @@ const loan = {
 
 describe("the health result", () => {
   const html = renderToStaticMarkup(<HealthResult loan={loan} dataLabel={null} guardDeployed />);
+  it("calls a loan under its trigger Below trigger", () => {
+    const low = renderToStaticMarkup(<HealthResult loan={{ ...loan, healthFactor: "1.10", healthFactorWad: 1_100_000_000_000_000_000n }} dataLabel={null} guardDeployed />);
+    expect(low).toMatch(/data-testid="status"[^>]*>[\s\S]*?Below trigger/);
+    expect(low).not.toContain("Under trigger");
+  });
   it("shows the short address in the well, with the full address on hover", () => {
     expect(html).toContain("0x15d3...6A65");
     expect(html).toContain(`title="${address}"`);

@@ -100,7 +100,7 @@ function Hero({ forkLabel }: { forkLabel: ReactNode }) {
               </span>
               <span className="tl-st tl-st-under tl-n2">
                 <span className="tl-i-under" />
-                Under trigger
+                Below trigger
               </span>
               <span className="tl-st tl-st-ok tl-n3">
                 <span className="tl-i-ok" />
