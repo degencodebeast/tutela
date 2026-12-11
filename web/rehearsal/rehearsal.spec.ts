@@ -24,6 +24,8 @@ const API_TOKEN = process.env.TUTELA_API_TOKEN ?? "";
 
 const CONSENT =
   "I confirm I am not a US person, am eligible under my local law, and understand the guard sells part of my stock to repay my loan.";
+// The borrow screen asks only for the two eligibility statements; the guard setup keeps the full text above.
+const BORROW_CONSENT = "I confirm I am not a US person and am eligible under my local law.";
 const sharedConfig = JSON.parse(readFileSync(path.join(ROOT, "config", "tutela.json"), "utf8")) as { builderCode: { value: string }; fork: { blockNumber: number } };
 const deployment = JSON.parse(readFileSync(path.join(ROOT, "config", "deployments", "fork.json"), "utf8")) as { guard: string };
 // The suffix every write must end with, built from the Builder Code in the shared config the page reads, never a constant here.
@@ -363,7 +365,7 @@ test("9 the borrow screen goes on to the loan page, whose card leads into guard 
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
   await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
   await expect(page.getByTestId("wallet-chip")).toContainText(account.slice(0, 6));
-  await page.getByLabel(CONSENT).check();
+  await page.getByLabel(BORROW_CONSENT).check();
   await page.locator("#deposit-amount").fill("0.1");
   // A borrow that keeps the health factor near 1.6: a small, fixed amount, read back from the page's own health after.
   await page.locator("#borrow-amount").fill("1.00");

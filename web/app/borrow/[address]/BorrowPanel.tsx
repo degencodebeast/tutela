@@ -6,7 +6,7 @@ import { formatUnits, type Hex } from "viem";
 import { confirmBeforeSend, gateAfter, type After, type AfterRead } from "@/lib/afterGate";
 import { borrowKey, readBorrowAfter, type DepositLeg, type StockReserve } from "@/lib/borrowApi";
 import type { CostRow } from "@/lib/borrowCost";
-import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
+import { BORROW_CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
 import { describeFailure, sendBorrow, sendDeposit, SENT_FAILED_TEXT, suppliedAssets, tokenBalance } from "@/lib/flows";
 import type { GuardView } from "@/lib/guardView";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
@@ -425,7 +425,12 @@ export function BorrowPanel({
             {REQUIRE_CONSENT ? (
               <label className="consent t-field" style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
                 <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ width: 24, height: 24, flex: "none" }} />
-                <span>{CONSENT_TEXT}</span>
+                <span>
+                  {BORROW_CONSENT_TEXT}{" "}
+                  <a href="/terms" target="_blank" rel="noreferrer">
+                    Terms
+                  </a>
+                </span>
               </label>
             ) : null}
             <RiskCard warning={riskNow} testIds={{ blocked: "borrow-blocked", room: "borrow-risk" }} />

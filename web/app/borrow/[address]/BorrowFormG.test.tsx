@@ -140,3 +140,16 @@ describe("the wallet balance after a deposit and a borrow", () => {
     expect(vi.mocked(flows.sendBorrow)).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the borrow consent box", () => {
+  it("says only the eligibility statements, with the Terms link, and the box is required", async () => {
+    const p = mountPanel(viewWith(0n));
+    await p.settle();
+    const label = find(p.tree(), (props) => props.className === "consent t-field").props as { children: unknown };
+    expect(textOf(label.children)).toBe("I confirm I am not a US person and am eligible under my local law. Terms");
+    expect(textOf(label.children)).not.toMatch(/guard sells/);
+    const terms = find(label.children as never, (props, t) => t === "a" && props.href === "/terms").props as { target?: string; rel?: string };
+    expect(terms.target).toBe("_blank");
+    expect(terms.rel).toBe("noreferrer");
+  });
+});

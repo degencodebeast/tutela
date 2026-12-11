@@ -12,7 +12,7 @@ import { installWallet, RPC, rpc, wallet } from "./wallet";
 // computed from chain reads in this file, never from the page.
 const account = (process.env.STAGED_BORROW_ACCOUNT ?? "") as Address;
 const CONSENT =
-  "I confirm I am not a US person, am eligible under my local law, and understand the guard sells part of my stock to repay my loan.";
+  "I confirm I am not a US person and am eligible under my local law.";
 // The Builder Code suffix every write must end with: built from the Builder Code in the shared config, the file the page
 // reads (config/tutela.json for the fork), never from a constant here. lib/builderCode.test.ts holds the hand-written encoding.
 const sharedConfig = JSON.parse(readFileSync(path.join(process.cwd(), "..", "config", "tutela.json"), "utf8")) as { builderCode: { value: string } };
