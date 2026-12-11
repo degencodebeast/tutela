@@ -528,3 +528,88 @@ func (h *hostNode) RoundTrip(req *http.Request) (*http.Response, error) {
 	status, resp := h.host(req.URL.Hostname())
 	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(resp)), Header: http.Header{}, Request: req}, nil
 }
+
+// Both nodes fail once (a short outage), then both are healthy. Reads keep coming every 30 s, as a page that polls.
+// A node must be asked again within about a minute; a read that finds every node resting must not extend the rest of a node it never called.
+func TestRev_allNodesRest_steadyReadsNeverLockThemOut(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	var down atomic.Bool
+	down.Store(true)
+	rt, hosts := twoNodes(t, func(h string, n int) (int, string) {
+		if down.Load() {
+			return 503, "down"
+		}
+		return 200, okBody
+	}, clk)
+	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0x01"))
+	down.Store(false)
+	ok := false
+	for i := 0; i < 30; i++ { // 5 minutes of reads every 10 s
+		clk.add(10 * time.Second)
+		if status, _ := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(2+i, userSel, "0x0"+itoa(i))); status == 200 {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		t.Fatalf("after a short outage of both nodes, 5 minutes of reads every 10 s never reached a node again: hosts %v", *hosts)
+	}
+}
+
+// A steady read every 10 s through a burst of 429s on every node: nothing is asked while the nodes rest, a skipped read never extends a rest, and the first
+// read after the rest goes to the first node again.
+func TestRest_aSkippedReadNeverExtendsIt_aBurstOf429s_recoversAfterTheRest(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	var limited atomic.Bool
+	limited.Store(true)
+	rt, hosts := twoNodes(t, func(h string, n int) (int, string) {
+		if limited.Load() {
+			return 429, "slow"
+		}
+		return 200, okBody
+	}, clk)
+	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0x01")) // both nodes say 429: both rest 60 s
+	limited.Store(false)
+	asked := len(*hosts)
+	for i := 1; i <= 5; i++ { // 50 s of reads every 10 s: all inside the rest, none reaches a node
+		clk.add(10 * time.Second)
+		doCtx(t, rt, nodeguard.WithSession(context.Background()), call(10+i, userSel, "0x1"+itoa(i)))
+	}
+	if len(*hosts) != asked {
+		t.Fatalf("inside the rest no node is asked: %v", *hosts)
+	}
+	clk.add(11 * time.Second) // 61 s after the 429s
+	status, _ := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(20, userSel, "0x20"))
+	if status != 200 || (*hosts)[asked] != "node-a.invalid" {
+		t.Fatalf("after the rest the first node is probed first: status %d, hosts %v", status, *hosts)
+	}
+}
+
+// Both nodes resting: when the earlier rest ends, one read is let through to that node, and the other node is not asked.
+func TestRest_bothResting_theNodeWhoseRestEndsFirstIsProbed(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	var bDown atomic.Bool
+	bDown.Store(true)
+	rt, hosts := twoNodes(t, func(h string, n int) (int, string) {
+		if h == "node-a.invalid" {
+			return 503, "a down"
+		}
+		if bDown.Load() {
+			return 503, "b down"
+		}
+		return 200, okBody
+	}, clk)
+	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0x01")) // A fails at t0, B fails at t0: both rest until t0+60 s
+	clk.add(30 * time.Second)
+	bDown.Store(false)
+	before := len(*hosts)
+	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(2, userSel, "0x02")) // both still resting: nobody is asked
+	if len(*hosts) != before {
+		t.Fatalf("both resting: nobody asked: %v", *hosts)
+	}
+	clk.add(31 * time.Second)
+	status, _ := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(3, userSel, "0x03"))
+	if status != 200 || len(*hosts) <= before {
+		t.Fatalf("a probe goes through when the rest ends: status %d, hosts %v", status, *hosts)
+	}
+}

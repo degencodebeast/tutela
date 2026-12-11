@@ -348,7 +348,7 @@ func (g *guard) send(ctx context.Context, req *http.Request, body []byte) (int, 
 	s, _ := ctx.Value(sessionKey).(*session)
 	tried := map[int]bool{}
 	for {
-		status, out, err := g.sendOn(ctx, req, body, node)
+		status, out, err, asked := g.sendOnAsked(ctx, req, body, node)
 		if err == nil && status < 500 && status != http.StatusTooManyRequests {
 			if s != nil {
 				s.mu.Lock()
@@ -366,7 +366,11 @@ func (g *guard) send(ctx context.Context, req *http.Request, body []byte) (int, 
 		if answered {
 			return status, out, err
 		}
-		g.rest(node) // for a 429 too: with other nodes to use, the first entry comes back after RecoverAfter (a minute), not after its short backoff
+		// Only a REAL answer of the node starts or extends its rest (for a 429 too: with other nodes to use, the first entry comes back after RecoverAfter, a minute).
+		// A read that was skipped because the node already rests never did: it would push the rest forward for ever and no node would be asked again.
+		if asked {
+			g.rest(node)
+		}
 		tried[node] = true
 		next := g.nextNode(tried)
 		if next < 0 {
@@ -399,10 +403,22 @@ func (g *guard) nextNode(tried map[int]bool) int {
 	return -1
 }
 
+// sendOn calls one node (see sendOnAsked).
 func (g *guard) sendOn(ctx context.Context, req *http.Request, body []byte, node int) (int, []byte, error) {
+	status, out, err, _ := g.sendOnAsked(ctx, req, body, node)
+	return status, out, err
+}
+
+// sendOnAsked calls one node. asked is false when the node was not called at all (it rests), so the answer is ours and says nothing about the node.
+func (g *guard) sendOnAsked(ctx context.Context, req *http.Request, body []byte, node int) (status int, out []byte, err error, asked bool) {
 	if g.waiting(node) {
-		return http.StatusTooManyRequests, []byte("the node asked us to slow down; waiting before the next call"), nil
+		return http.StatusTooManyRequests, []byte("the node asked us to slow down; waiting before the next call"), nil, false
 	}
+	status, out, err = g.sendOnce(ctx, req, body, node)
+	return status, out, err, true
+}
+
+func (g *guard) sendOnce(ctx context.Context, req *http.Request, body []byte, node int) (int, []byte, error) {
 	status, out, err := g.once(req, body, node)
 	switch {
 	case err == nil && status == http.StatusTooManyRequests:
