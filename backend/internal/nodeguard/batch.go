@@ -139,7 +139,7 @@ func (g *guard) sendBatched(ctx context.Context, req *http.Request, body []byte,
 			q.timer = nil
 		}
 		q.mu.Unlock()
-		go g.flush(ctx, node, items)
+		go g.flush(context.WithoutCancel(ctx), node, items)
 	case q.timer == nil:
 		q.timer = time.AfterFunc(g.o.Batch.Window, func() {
 			q.mu.Lock()
@@ -179,7 +179,19 @@ func (g *guard) queue(node int) *batchQueue {
 	return q
 }
 
-// flush sends the collected calls as one aggregate3 and gives each its own answer. A batch that fails sends each call alone.
+// batchOutcome says how an aggregate3 call ended, for the node list and for the batching switch.
+type batchOutcome int
+
+const (
+	batchOK       batchOutcome = iota
+	batchSkipped               // the node rests: it was not asked. Says nothing about the node or about batching.
+	batchNodeFail              // the node was asked and failed (an error, a timeout, a 5xx, a 429): the node-list rules apply, batching stays on
+	batchBroken                // the node answered but the Multicall3 call itself is wrong (no contract, a revert, a bad answer): batching is switched off for a while
+)
+
+// flush sends the collected calls as one aggregate3 and gives each its own answer. A batch that does not work sends each call alone, and the node-list rules
+// apply to a failing node exactly as for a single call: a node that was really asked and failed rests and the reads move to the next node. Only a broken
+// Multicall3 call (not a 429, a 5xx or a resting node) switches batching off.
 func (g *guard) flush(ctx context.Context, node int, items []*batchItem) {
 	if len(items) == 0 {
 		return
@@ -190,26 +202,65 @@ func (g *guard) flush(ctx context.Context, node int, items []*batchItem) {
 		it.done <- batchResult{s, b, err}
 		return
 	}
-	results, ok := g.sendMulticall(ctx, items, node)
-	if !ok {
-		g.mu.Lock()
-		g.batchOffUntil = g.o.Now().Add(g.o.Batch.OffFor)
-		g.mu.Unlock()
-		var wg sync.WaitGroup
-		for _, it := range items {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				s, b, err := g.send(it.ctx, it.req, it.body) // alone, with the node choice and the move to another node of an unbatched read
-				it.done <- batchResult{s, b, err}
-			}()
+	var alone []*batchItem // reads that cannot go in the batch any more: they go alone, with the node choice of an unbatched read
+	tried := map[int]bool{node: true}
+	results, outcome := g.sendMulticall(ctx, items, node)
+	for outcome == batchNodeFail && len(g.state) > 1 {
+		// A node that was really asked and failed rests, and the batch is made again on the next node. A read that already has an answer from the failed node
+		// cannot move (nothing from two nodes is mixed in one read): it goes alone.
+		g.rest(node)
+		next := g.nextNode(tried)
+		if next < 0 {
+			break
 		}
-		wg.Wait()
-		return
+		var movable []*batchItem
+		for _, it := range items {
+			sess, _ := it.ctx.Value(sessionKey).(*session)
+			if sess == nil {
+				movable = append(movable, it)
+				continue
+			}
+			sess.mu.Lock()
+			if sess.ok {
+				alone = append(alone, it)
+			} else {
+				sess.node, sess.set = next, true
+				movable = append(movable, it)
+			}
+			sess.mu.Unlock()
+		}
+		if len(movable) < 2 {
+			alone = append(alone, movable...)
+			items, results, outcome = nil, nil, batchSkipped
+			break
+		}
+		items, node = movable, next
+		tried[next] = true
+		results, outcome = g.sendMulticall(ctx, items, node)
 	}
-	for i, it := range items {
-		it.done <- batchResult{http.StatusOK, results[i], nil}
+	if outcome == batchOK {
+		for i, it := range items {
+			it.done <- batchResult{http.StatusOK, results[i], nil}
+		}
+	} else {
+		if outcome == batchBroken {
+			g.mu.Lock()
+			g.batchOffUntil = g.o.Now().Add(g.o.Batch.OffFor)
+			g.mu.Unlock()
+		}
+		alone = append(alone, items...)
 	}
+	items = alone
+	var wg sync.WaitGroup
+	for _, it := range items {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, b, err := g.send(it.ctx, it.req, it.body) // alone, with the node choice and the move to another node of an unbatched read
+			it.done <- batchResult{s, b, err}
+		}()
+	}
+	wg.Wait()
 }
 
 type multicallCall struct {
@@ -223,42 +274,66 @@ type multicallResult struct {
 	ReturnData []byte
 }
 
-// sendMulticall makes the one aggregate3 call. ok is false on any failure of the batch itself.
-func (g *guard) sendMulticall(ctx context.Context, items []*batchItem, node int) ([][]byte, bool) {
+// batchTimeout bounds the batch's own request: it belongs to no caller, so no caller's cancel or deadline can fail it.
+const batchTimeout = 10 * time.Second
+
+// sendMulticall makes the one aggregate3 call, on a request of its own (not any caller's).
+func (g *guard) sendMulticall(ctx context.Context, items []*batchItem, node int) ([][]byte, batchOutcome) {
 	calls := make([]multicallCall, len(items))
 	for i, it := range items {
 		calls[i] = multicallCall{Target: it.to, AllowFailure: true, CallData: it.data}
 	}
 	input, err := multicallABI.Pack("aggregate3", calls)
 	if err != nil {
-		return nil, false
+		return nil, batchBroken
 	}
 	payload, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "eth_call",
 		"params": []any{map[string]string{"to": Multicall3, "input": "0x" + hex.EncodeToString(input)}, "latest"},
 	})
-	status, out, err := g.sendOn(ctx, items[0].req, payload, node)
-	if err != nil || status != http.StatusOK {
-		return nil, false
+	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batchTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(bctx, http.MethodPost, items[0].req.URL.String(), bytes.NewReader(payload))
+	if err != nil {
+		return nil, batchBroken
+	}
+	req.Header = items[0].req.Header.Clone()
+	status, out, err, asked := g.sendOnAsked(bctx, req, payload, node)
+	switch {
+	case !asked:
+		return nil, batchSkipped
+	case err != nil || status >= 500 || status == http.StatusTooManyRequests:
+		return nil, batchNodeFail
+	case status != http.StatusOK:
+		return nil, batchBroken
 	}
 	var resp struct {
-		Result string          `json:"result"`
-		Error  json.RawMessage `json:"error"`
+		Result string `json:"result"`
+		Error  *struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
 	}
-	if json.Unmarshal(bytes.TrimSpace(out), &resp) != nil || (len(resp.Error) > 0 && string(resp.Error) != "null") {
-		return nil, false
+	if json.Unmarshal(bytes.TrimSpace(out), &resp) != nil {
+		return nil, batchBroken
+	}
+	if resp.Error != nil {
+		if m := strings.ToLower(resp.Error.Message); resp.Error.Code == -32005 || strings.Contains(m, "rate") || strings.Contains(m, "limit") || strings.Contains(m, "429") {
+			return nil, batchNodeFail // the node's own limit in a JSON-RPC answer
+		}
+		return nil, batchBroken
 	}
 	raw, err := hex.DecodeString(strings.TrimPrefix(resp.Result, "0x"))
 	if err != nil || len(raw) == 0 {
-		return nil, false
+		return nil, batchBroken // no Multicall3 contract answers with empty data
 	}
 	decoded, err := multicallABI.Unpack("aggregate3", raw)
 	if err != nil || len(decoded) != 1 {
-		return nil, false
+		return nil, batchBroken
 	}
 	results := abi.ConvertType(decoded[0], new([]multicallResult)).(*[]multicallResult)
 	if len(*results) != len(items) {
-		return nil, false
+		return nil, batchBroken
 	}
 	answers := make([][]byte, len(items))
 	for i, r := range *results {
@@ -272,5 +347,5 @@ func (g *guard) sendMulticall(ctx context.Context, items []*batchItem, node int)
 		}
 		answers[i] = b
 	}
-	return answers, true
+	return answers, batchOK
 }

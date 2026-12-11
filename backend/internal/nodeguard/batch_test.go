@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -40,13 +41,18 @@ type subResult struct {
 // batchNode is a node that knows the Multicall3 contract. answer gives the result of one plain call: its return data, or ok=false for a revert.
 type batchNode struct {
 	mu        sync.Mutex
-	upstream  []string // each request's "to" and, for a batch, the number of calls
-	multicall bool     // the contract exists
-	status    int      // when not 0, every batch answers with this HTTP status
+	upstream  []string       // each request's "to" and, for a batch, the number of calls
+	multicall bool           // the contract exists
+	status    int            // when not 0, every batch answers with this HTTP status
+	hostBatch map[string]int // per node host: the HTTP status its batches answer with (0 or absent: works)
+	batchHost []string       // the host of each multicall request
 	answer    func(to common.Address, data []byte) (ret []byte, ok bool)
 }
 
 func (n *batchNode) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := req.Context().Err(); err != nil { // a real transport gives up when its caller does
+		return nil, err
+	}
 	raw, _ := io.ReadAll(req.Body)
 	var r struct {
 		ID     json.RawMessage   `json:"id"`
@@ -70,6 +76,10 @@ func (n *batchNode) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		calls := *abi.ConvertType(args[0], new([]subCall)).(*[]subCall)
 		n.upstream = append(n.upstream, "multicall:"+itoa(len(calls)))
+		n.batchHost = append(n.batchHost, req.URL.Hostname())
+		if st := n.hostBatch[req.URL.Hostname()]; st != 0 {
+			return reply(st, "limited")
+		}
 		if n.status != 0 {
 			return reply(n.status, "boom")
 		}
@@ -225,47 +235,242 @@ func TestBatch_oneCallAlone_isNotWrapped(t *testing.T) {
 	}
 }
 
-// A node without the contract (or that refuses the batch): every call is made alone and gets its answer, and the next reads do not try a batch for a while.
-func TestBatch_aBatchThatFails_fallsBackToSingleCalls_andSwitchesBatchingOffForAWhile(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		node *batchNode
-	}{
-		{"no contract", func() *batchNode { n := echoNode(); n.multicall = false; return n }()},
-		{"node refuses", func() *batchNode { n := echoNode(); n.status = 500; return n }()},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			clk := &clock{t: time.Unix(1_800_000_000, 0)}
-			rt := batching(c.node, clk)
-			bodies := []string{readCall(1, "0xaaaaaaaa", t1, "00"), readCall(2, "0xaaaaaaaa", t2, "01"), readCall(3, "0xbbbbbbbb", t1, "02")}
-			got := concurrently(t, rt, bodies)
-			for i, g := range got {
-				if !strings.Contains(g, `"result"`) || !strings.Contains(g, `"id":`+itoa(i+1)) {
-					t.Errorf("call %d must still be answered: %s", i, g)
+// A node without the contract: every call is made alone and gets its answer, and the next reads do not try a batch for a while. A node that only fails
+// (a 5xx, a 429) is NOT a broken batch: batching stays on and the node-list rules handle the node.
+func TestBatch_aBrokenMulticall_fallsBackToSingleCalls_andSwitchesBatchingOffForAWhile(t *testing.T) {
+	node := echoNode()
+	node.multicall = false
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt := batching(node, clk)
+	bodies := []string{readCall(1, "0xaaaaaaaa", t1, "00"), readCall(2, "0xaaaaaaaa", t2, "01"), readCall(3, "0xbbbbbbbb", t1, "02")}
+	got := concurrently(t, rt, bodies)
+	for i, g := range got {
+		if !strings.Contains(g, `"result"`) || !strings.Contains(g, `"id":`+itoa(i+1)) {
+			t.Errorf("call %d must still be answered: %s", i, g)
+		}
+	}
+	multicalls := func() int {
+		n := 0
+		for _, l := range node.log() {
+			if strings.HasPrefix(l, "multicall") {
+				n++
+			}
+		}
+		return n
+	}
+	if multicalls() != 1 {
+		t.Errorf("one failed batch, then singles: %v", node.log())
+	}
+	before := multicalls()
+	concurrently(t, rt, []string{readCall(4, "0xaaaaaaaa", t1, "10"), readCall(5, "0xaaaaaaaa", t2, "11")})
+	if multicalls() != before {
+		t.Errorf("batching is off for a minute after a broken batch: %v", node.log())
+	}
+	clk.add(5*time.Minute + time.Second)
+	before = multicalls()
+	concurrently(t, rt, []string{readCall(6, "0xaaaaaaaa", t1, "20"), readCall(7, "0xaaaaaaaa", t2, "21")})
+	if multicalls() == before {
+		t.Errorf("after the pause a batch is tried again: %v", node.log())
+	}
+}
+
+func TestBatch_aNodeThatRefusesWith5xx_isNotABrokenBatch_batchingStaysOn(t *testing.T) {
+	node := echoNode()
+	node.status = 500
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt := batching(node, clk)
+	got := concurrently(t, rt, []string{readCall(1, "0xaaaaaaaa", t1, "00"), readCall(2, "0xaaaaaaaa", t2, "01")})
+	for i, g := range got {
+		if !strings.Contains(g, `"result"`) {
+			t.Errorf("call %d must still be answered alone: %s", i, g)
+		}
+	}
+	node.mu.Lock()
+	node.status, node.upstream = 0, nil
+	node.mu.Unlock()
+	concurrently(t, rt, []string{readCall(3, "0xaaaaaaaa", t1, "10"), readCall(4, "0xaaaaaaaa", t2, "11")})
+	found := false
+	for _, l := range node.log() {
+		found = found || strings.HasPrefix(l, "multicall")
+	}
+	if !found {
+		t.Errorf("a 5xx must not switch batching off: %v", node.log())
+	}
+}
+
+func TestBatch_a429OnTheBatch_doesNotSwitchBatchingOff(t *testing.T) {
+	node := echoNode()
+	c := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt := batching(node, c)
+	node.mu.Lock()
+	node.status = 429
+	node.mu.Unlock()
+	concurrently(t, rt, []string{readCall(1, "0xaaaaaaaa", t1, "00"), readCall(2, "0xaaaaaaaa", t1, "01")})
+	node.mu.Lock()
+	node.status, node.upstream = 0, nil
+	node.mu.Unlock()
+	c.add(40 * time.Second) // the short backoff is over, the node answers again
+	concurrently(t, rt, []string{readCall(3, "0xaaaaaaaa", t1, "02"), readCall(4, "0xaaaaaaaa", t1, "03")})
+	for _, l := range node.log() {
+		if strings.HasPrefix(l, "multicall") {
+			return
+		}
+	}
+	t.Fatalf("after one 429 the next reads went alone: %v", node.log())
+}
+
+func batching2(node http.RoundTripper, c *clock) http.RoundTripper {
+	a, _ := url.Parse("https://node-a.invalid")
+	b, _ := url.Parse("https://node-b.invalid")
+	return nodeguard.New(node, nodeguard.Options{
+		Nodes: []*url.URL{a, b}, Now: c.now, RecoverAfter: 60 * time.Second, Rand: func() float64 { return 1 },
+		Batch: &nodeguard.BatchOptions{Window: 20 * time.Millisecond, Max: 10, OffFor: 5 * time.Minute,
+			Batchable: func(_, input string) bool { return strings.HasPrefix(input, "0xaaaaaaaa") }},
+		Sleep: func(ctx context.Context, d time.Duration) error { return nil },
+	})
+}
+
+func sessions(t *testing.T, rt http.RoundTripper, bodies []string) []string {
+	t.Helper()
+	out := make([]string, len(bodies))
+	var wg sync.WaitGroup
+	for i, b := range bodies {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, out[i] = doCtx(t, rt, nodeguard.WithSession(context.Background()), b)
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+// A real 429 on a batch follows the rules of a single call: the really asked node rests, and the reads move to the next node, still batched.
+func TestBatch_a429OnTheBatch_restsThatNode_andMovesTheReadsToTheNextNode(t *testing.T) {
+	node := echoNode()
+	node.hostBatch = map[string]int{"node-a.invalid": 429}
+	c := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt := batching2(node, c)
+	got := sessions(t, rt, []string{readCall(1, "0xaaaaaaaa", t1, "00"), readCall(2, "0xaaaaaaaa", t2, "01")})
+	for i, g := range got {
+		if !strings.Contains(g, `"result"`) {
+			t.Errorf("read %d must be answered by the next node: %s", i, g)
+		}
+	}
+	hosts := node.hosts()
+	if len(hosts) < 2 || hosts[0] != "node-a.invalid" || hosts[len(hosts)-1] != "node-b.invalid" {
+		t.Fatalf("the batch goes to A, A says 429, the reads are batched on B: %v", hosts)
+	}
+	// A rests: the next reads go to B at once, batched, and A is not asked.
+	before := len(node.hosts())
+	sessions(t, rt, []string{readCall(3, "0xaaaaaaaa", t1, "02"), readCall(4, "0xaaaaaaaa", t2, "03")})
+	for _, h := range node.hosts()[before:] {
+		if h != "node-b.invalid" {
+			t.Errorf("A rests: %v", node.hosts())
+		}
+	}
+	if len(node.hosts()) == before {
+		t.Errorf("the later reads must still be batched: %v", node.log())
+	}
+	// A minute later the first node is tried first again.
+	c.add(61 * time.Second)
+	node.mu.Lock()
+	node.hostBatch = nil
+	node.mu.Unlock()
+	before = len(node.hosts())
+	sessions(t, rt, []string{readCall(5, "0xaaaaaaaa", t1, "04"), readCall(6, "0xaaaaaaaa", t2, "05")})
+	if h := node.hosts(); len(h) <= before || h[before] != "node-a.invalid" {
+		t.Errorf("after the rest the first node comes first: %v", h)
+	}
+}
+
+// A caller that cancels does not fail the batch for the others: not the first caller (whose request the batch is made from), not the one that fills it.
+func TestBatch_aCallerThatCancels_doesNotFailTheBatch(t *testing.T) {
+	for _, which := range []string{"the first caller", "the caller that fills the batch"} {
+		t.Run(which, func(t *testing.T) {
+			node := echoNode()
+			max := 10 // the first caller cancels before the window ends
+			if which != "the first caller" {
+				max = 3 // the third call fills the batch and the flush is made at once
+			}
+			rt := nodeguard.New(node, nodeguard.Options{Now: (&clock{t: time.Unix(1_800_000_000, 0)}).now, Batch: &nodeguard.BatchOptions{Window: 30 * time.Millisecond, Max: max,
+				Batchable: func(_, input string) bool { return strings.HasPrefix(input, "0xaaaaaaaa") }}})
+			ctx, cancel := context.WithCancel(context.Background())
+			var wg sync.WaitGroup
+			results := make([]string, 3)
+			start := func(i int, c context.Context) {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					_, results[i] = doCtx(t, rt, c, readCall(i+1, "0xaaaaaaaa", t1, "0"+itoa(i)))
+				}()
+				time.Sleep(3 * time.Millisecond)
+			}
+			cancelling := 0
+			if which != "the first caller" {
+				cancelling = 2
+			}
+			for i := 0; i < 3; i++ {
+				if i == cancelling {
+					start(i, ctx)
+				} else {
+					start(i, context.Background())
 				}
 			}
-			multicalls := 0
-			for _, l := range c.node.log() {
-				if strings.HasPrefix(l, "multicall") {
-					multicalls++
+			cancel()
+			wg.Wait()
+			for i := 0; i < 3; i++ {
+				if i != cancelling && !strings.Contains(results[i], `"result"`) {
+					t.Errorf("call %d must still be answered: %s", i+1, results[i])
 				}
 			}
-			if multicalls < 1 || multicalls > 2 { // a 5xx gets the one quick retry of any read
-				t.Errorf("one failed batch (with its one quick retry), then singles: %v", c.node.log())
+			batched := false
+			for _, l := range node.log() {
+				batched = batched || strings.HasPrefix(l, "multicall")
 			}
-			before := len(c.node.log())
-			concurrently(t, rt, []string{readCall(4, "0xaaaaaaaa", t1, "10"), readCall(5, "0xaaaaaaaa", t2, "11")})
-			for _, l := range c.node.log()[before:] {
-				if strings.HasPrefix(l, "multicall") {
-					t.Errorf("batching is off for a minute after a failed batch: %v", c.node.log())
-				}
-			}
-			clk.add(61 * time.Second)
-			before = len(c.node.log())
-			concurrently(t, rt, []string{readCall(6, "0xaaaaaaaa", t1, "20"), readCall(7, "0xaaaaaaaa", t2, "21")})
-			if l := c.node.log()[before:]; len(l) == 0 || !strings.HasPrefix(l[0], "multicall") {
-				t.Errorf("after the minute a batch is tried again: %v", l)
+			if !batched {
+				t.Errorf("the batch itself must not fail for a caller's cancel (the others went alone): %v", node.log())
 			}
 		})
 	}
+}
+
+// A read pinned to a resting node gets our own 429 without any node call: it never switches batching off and never starts a rest.
+func TestBatch_aSkippedReadOnARestingNode_neverSwitchesBatchingOff(t *testing.T) {
+	node := echoNode()
+	c := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt := batching2(node, c)
+	pinned := nodeguard.WithSession(context.Background())
+	if status, _ := doCtx(t, rt, pinned, readCall(1, "0xaaaaaaaa", t1, "00")); status != 200 { // the read has an answer from A
+		t.Fatal(status)
+	}
+	node.mu.Lock()
+	node.hostBatch = map[string]int{"node-a.invalid": 429}
+	node.mu.Unlock()
+	sessions(t, rt, []string{readCall(2, "0xaaaaaaaa", t1, "01"), readCall(3, "0xaaaaaaaa", t2, "02")}) // other reads: A says 429 once and rests
+	node.mu.Lock()
+	node.hostBatch = nil
+	node.upstream, node.batchHost = nil, nil
+	node.mu.Unlock()
+	// The pinned read keeps coming while A rests: skipped, no node call.
+	for i := 0; i < 3; i++ {
+		c.add(10 * time.Second)
+		doCtx(t, rt, pinned, readCall(10+i, "0xaaaaaaaa", t1, "1"+itoa(i)))
+	}
+	// A rests a minute; a new read after that is batched again.
+	c.add(40 * time.Second)
+	sessions(t, rt, []string{readCall(20, "0xaaaaaaaa", t1, "20"), readCall(21, "0xaaaaaaaa", t2, "21")})
+	found := false
+	for _, l := range node.log() {
+		found = found || strings.HasPrefix(l, "multicall")
+	}
+	if !found {
+		t.Errorf("batching must still be on after skipped reads: %v", node.log())
+	}
+}
+
+func (n *batchNode) hosts() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return append([]string(nil), n.batchHost...)
 }
