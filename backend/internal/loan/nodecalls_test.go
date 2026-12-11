@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
@@ -17,10 +19,17 @@ import (
 
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/forktest"
+	"tutela/backend/internal/nodeguard"
 )
 
 // count runs one read against the scripted node and returns how many requests reached it.
 func (n *guardNode) count(t *testing.T, run func(*Reader) error) int {
+	t.Helper()
+	return n.countAll(t, nil, run)
+}
+
+// countAll runs the reads one after another on one reader; wrap, when set, puts a layer between the client and the node (the guard the server runs).
+func (n *guardNode) countAll(t *testing.T, wrap func(http.RoundTripper) http.RoundTripper, runs ...func(*Reader) error) int {
 	t.Helper()
 	cfg, err := config.Load(forktest.RepoRoot())
 	if err != nil {
@@ -36,6 +45,7 @@ func (n *guardNode) count(t *testing.T, run func(*Reader) error) int {
 	head, _ := json.Marshal(&types.Header{Number: big.NewInt(100), Difficulty: new(big.Int), Time: 1_800_000_000})
 	n.calls = map[string]int{}
 	n.totalCalls = 0
+	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ID     json.RawMessage   `json:"id"`
@@ -43,6 +53,7 @@ func (n *guardNode) count(t *testing.T, run func(*Reader) error) int {
 			Params []json.RawMessage `json:"params"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
 		n.totalCalls++
 		part := `"result":` + string(head)
 		if req.Method == "eth_call" {
@@ -52,6 +63,7 @@ func (n *guardNode) count(t *testing.T, run func(*Reader) error) int {
 			name := names[string(data[:4])]
 			n.calls[name]++
 			words, refused := n.answer(name, data[4:])
+			mu.Unlock()
 			part = `"error":{"code":3,"message":"execution reverted","data":"0x` + hex.EncodeToString(n.refusal) + `"}`
 			if !refused {
 				var b strings.Builder
@@ -60,17 +72,26 @@ func (n *guardNode) count(t *testing.T, run func(*Reader) error) int {
 				}
 				part = `"result":"0x` + b.String() + `"`
 			}
+		} else {
+			mu.Unlock()
 		}
 		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,` + part + `}`))
 	}))
 	t.Cleanup(srv.Close)
-	client, err := rpc.Dial(srv.URL)
+	hc := &http.Client{}
+	if wrap != nil {
+		hc.Transport = wrap(http.DefaultTransport)
+	}
+	client, err := rpc.DialOptions(context.Background(), srv.URL, rpc.WithHTTPClient(hc))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(client.Close)
-	if err := run(NewReader(client, cfg)); err != nil {
-		t.Fatal(err)
+	r := NewReader(client, cfg)
+	for _, run := range runs {
+		if err := run(r); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return n.totalCalls
 }
@@ -113,6 +134,55 @@ func TestNodeCalls_perRead(t *testing.T) {
 	for name, n := range want {
 		if got[name] != n {
 			t.Errorf("%s: %d calls, want %d", name, got[name], n)
+		}
+	}
+}
+
+// A slider drag, after the page's 400 ms debounce, sends about one to three estimates. Through the server's guard, three estimates cost a small fixed
+// number of node calls, not three times one: the prices, the feeds and the pool fee are shared for 2 s, and only what is about this borrower is read again.
+func TestNodeCalls_anEstimateBurst_hasASmallFixedMaximum(t *testing.T) {
+	who := common.HexToAddress("0xb0b")
+	estimate := func(r *Reader) error {
+		_, err := r.ReadEstimate(context.Background(), who, 5, big.NewInt(1_150_000_000_000_000_000), big.NewInt(1_250_000_000_000_000_000), nil)
+		return err
+	}
+	guarded := func(next http.RoundTripper) http.RoundTripper {
+		return nodeguard.New(next, nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: IsMarketCall})
+	}
+	one := (&guardNode{sliceCap: 5_000_000, healthE2: 130}).count(t, estimate)
+	three := (&guardNode{sliceCap: 5_000_000, healthE2: 130}).countAll(t, guarded, estimate, estimate, estimate)
+	threeNoGuard := (&guardNode{sliceCap: 5_000_000, healthE2: 130}).countAll(t, nil, estimate, estimate, estimate)
+	t.Logf("estimate: one %d calls; three without the guard %d; three through the guard %d", one, threeNoGuard, three)
+	if threeNoGuard != 3*one {
+		t.Fatalf("three estimates without the guard: %d, want %d", threeNoGuard, 3*one)
+	}
+	if three >= threeNoGuard {
+		t.Errorf("the guard saved nothing: %d calls for three estimates, %d without it", three, threeNoGuard)
+	}
+	if three > one {
+		t.Errorf("three estimates through the guard: %d node calls, want at most one estimate's %d", three, one)
+	}
+}
+
+// The 1.40 check and every pre-send read always reach the node: two checks in a row cost twice one, also through the guard.
+func TestNodeCalls_theChecks_areNeverServedFromKeptAnswers(t *testing.T) {
+	who := common.HexToAddress("0xb0b")
+	check := func(r *Reader) error {
+		_, err := r.ReadBorrowAfter(context.Background(), who, big.NewInt(1), &Deposit{ReserveID: 5, Amount: big.NewInt(1)})
+		return err
+	}
+	withdraw := func(r *Reader) error {
+		_, err := r.ReadAfter(context.Background(), who, ActionWithdraw, 5, big.NewInt(1))
+		return err
+	}
+	guarded := func(next http.RoundTripper) http.RoundTripper {
+		return nodeguard.New(next, nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: IsMarketCall})
+	}
+	for name, run := range map[string]func(*Reader) error{"borrow check": check, "withdraw check": withdraw} {
+		one := (&guardNode{sliceCap: 5_000_000, healthE2: 130}).count(t, run)
+		two := (&guardNode{sliceCap: 5_000_000, healthE2: 130}).countAll(t, guarded, run, run)
+		if two != 2*one {
+			t.Errorf("%s: %d node calls for two checks through the guard, want %d", name, two, 2*one)
 		}
 	}
 }
