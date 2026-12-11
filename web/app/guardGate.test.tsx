@@ -72,7 +72,7 @@ describe("loan routes while no guard is deployed (mainnet config)", () => {
   it("/loan/<address> shows a plain Not deployed yet page: no form, no input, no script", async () => {
     useMainnetWithoutGuard();
     const html = await renderToStaticMarkup(await LoanPage({ params: Promise.resolve({ address: loan.address }) }));
-    expect(html).toContain("Not deployed yet");
+    expect(html).toContain("Tutela isn&#x27;t live yet");
     // The header's theme button and the site wallet are not loan controls: leave them out of the check.
     const page = html.replace(/<button type="button" class="t-theme-btn"[\s\S]*?<\/button>/, "").replace(/<div class="t-head-wallet"[\s\S]*?<\/span><\/div>/, "");
     expect(page).not.toMatch(/<form|<input|<button|<script|wallet/i);
@@ -82,13 +82,13 @@ describe("loan routes while no guard is deployed (mainnet config)", () => {
   it("/loan/<not an address> shows the same page, not a not-found", async () => {
     useMainnetWithoutGuard();
     const html = await renderToStaticMarkup(await LoanPage({ params: Promise.resolve({ address: "word" }) }));
-    expect(html).toContain("Not deployed yet");
+    expect(html).toContain("Tutela isn&#x27;t live yet");
   });
 
   it("/loan?address=... shows the page instead of redirecting to the loan", async () => {
     useMainnetWithoutGuard();
     const html = await renderToStaticMarkup(await LoanFormTarget({ searchParams: Promise.resolve({ address: loan.address }) }));
-    expect(html).toContain("Not deployed yet");
+    expect(html).toContain("Tutela isn&#x27;t live yet");
   });
 });
 

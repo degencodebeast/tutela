@@ -26,6 +26,7 @@ describe("/loan", () => {
   it("says not deployed when no guard is deployed", async () => {
     deployed.value = false;
     const html = renderToStaticMarkup(await LoanPage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("Not deployed yet");
+    expect(html).toContain("Tutela isn&#x27;t live yet");
+    expect(html).toContain("You can still check any loan.");
   });
 });

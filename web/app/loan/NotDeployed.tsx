@@ -8,8 +8,8 @@ export function NotDeployed({ current = "loan" }: { current?: NavPage }) {
     <PageFrame current={current}>
       <main className="t-main">
         <section className="t-panel t-msg" role="status">
-          <p>Not deployed yet</p>
-          <p>Tutela cannot protect a loan yet. You can still check the health of any loan.</p>
+          <p>Tutela isn&apos;t live yet</p>
+          <p>You can still check any loan.</p>
           <Link className="t-link-btn" href="/health">
             Check a loan
           </Link>
