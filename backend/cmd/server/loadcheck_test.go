@@ -51,7 +51,7 @@ func TestLoadCheck(t *testing.T) {
 		variant = "run"
 	}
 	nodeCount, _ := strconv.Atoi(os.Getenv("TUTELA_LOADCHECK_NODES"))
-	if nodeCount != 1 {
+	if nodeCount != 1 && nodeCount != 3 {
 		nodeCount = 2
 	}
 	var latMin, latMax time.Duration
@@ -80,7 +80,7 @@ func TestLoadCheck(t *testing.T) {
 	var stubs []*loadcheck.Node
 	var urls []string
 	for i := 0; i < nodeCount; i++ {
-		n := loadcheck.NewNode([]string{"first", "backup"}[i], limit, names)
+		n := loadcheck.NewNode([]string{"first", "backup", "public"}[i], limit, names)
 		n.LatencyMin, n.LatencyMax = latMin, latMax
 		s := httptest.NewServer(n)
 		defer s.Close()
@@ -94,9 +94,14 @@ func TestLoadCheck(t *testing.T) {
 	}
 	defer client.Close()
 	// The log index's own traffic: once a second a block number and a log query on the log node (the first node's address), through the same bucket.
-	var logRequests, logFailures atomic.Int32
+	var logRequests, logFailures, logPasses atomic.Int32
+	var logSlowest atomic.Int64
 	if os.Getenv("TUTELA_LOADCHECK_NO_LOGINDEX") != "1" {
-		logNode, err := dialLogNode(context.Background(), urls[0], pacers)
+		logAt := 0 // the log index uses the first node's address; with three nodes, the third (the public node, as in the real list)
+		if nodeCount == 3 {
+			logAt = 2
+		}
+		logNode, err := dialLogNode(context.Background(), urls[logAt], pacers)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,10 +116,15 @@ func TestLoadCheck(t *testing.T) {
 				case <-stopLog:
 					return
 				case <-tick.C:
+					logPasses.Add(1)
+					began := time.Now()
 					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					_, err1 := logNode.BlockNumber(ctx)
 					_, err2 := logNode.FilterLogs(ctx, ethereum.FilterQuery{FromBlock: big.NewInt(1), ToBlock: big.NewInt(10)})
 					cancel()
+					if took := int64(time.Since(began)); took > logSlowest.Load() {
+						logSlowest.Store(took)
+					}
 					logRequests.Add(2)
 					if err1 != nil || err2 != nil {
 						logFailures.Add(1)
@@ -329,7 +339,7 @@ func TestLoadCheck(t *testing.T) {
 		"phaseA.nodes": nodeReport(aStats, aOver, phaseA.Seconds()), "phaseA.api": statusCounts,
 		"pages": pageCount, "drags": dragCount, "phaseA.slotErrorsInTheServerLog": phaseASlotErrors, "phaseA.pagesWithAnError": pageErrors,
 		"phaseA.pagesOk(within 8 s, no error)": pagesOK, "phaseA.slowestPage": slowest.Round(time.Millisecond).String(), "phaseA.medianPage": median.Round(time.Millisecond).String(),
-		"logIndex.requestsAskedByTheTest": logRequests.Load(), "logIndex.passesWithAFailure": logFailures.Load(),
+		"logIndex.requestsAskedByTheTest": logRequests.Load(), "logIndex.passes": logPasses.Load(), "logIndex.passesWithAFailure": logFailures.Load(), "logIndex.slowestPass": time.Duration(logSlowest.Load()).Round(time.Millisecond).String(),
 		"phaseA.dragsEndingWithAnEstimate": dragsOK,
 		"phaseB.nodes":                     nodeReport(bStats, bOver, time.Since(bStart).Seconds()), "phaseB.steps": steps,
 		"phaseB.recoveredAfterTheBurstEnded": afterBurst.Round(100 * time.Millisecond).String(),
