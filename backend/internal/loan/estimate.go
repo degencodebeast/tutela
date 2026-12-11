@@ -50,23 +50,30 @@ func (r *Reader) ReadEstimate(ctx context.Context, borrower common.Address, rese
 		}
 	}
 	eth, cfg := r.eth, r.cfg
-	fee, err := readUint(ctx, eth, cfg.GuardABI, cfg.Guard, "feeBps")
-	if err != nil {
-		return EstimateView{}, fmt.Errorf("fee: %w", rpcerr.Safe(err))
-	}
-	band, err := readUint(ctx, eth, cfg.GuardABI, cfg.Guard, "BAND_CEILING_BPS")
-	if err != nil {
-		return EstimateView{}, fmt.Errorf("band: %w", rpcerr.Safe(err))
-	}
+	// The guard's own numbers do not depend on each other: they are read together (one batch, when batching is on).
+	var fee, band, capUSDC, minRepay *big.Int
 	var tip struct{ share, max, min, ceiling *big.Int }
-	for name, dst := range map[string]**big.Int{"TIP_SHARE_BPS": &tip.share, "TIP_MAX_BPS": &tip.max, "minTip": &tip.min, "TIP_CEILING": &tip.ceiling} {
-		if *dst, err = readUint(ctx, eth, cfg.GuardABI, cfg.Guard, name); err != nil {
-			return EstimateView{}, fmt.Errorf("tip %s: %w", name, rpcerr.Safe(err))
+	read := func(dst **big.Int, what, name string, args ...any) func() error {
+		return func() error {
+			v, err := readUint(ctx, eth, cfg.GuardABI, cfg.Guard, name, args...)
+			if err != nil {
+				return fmt.Errorf("%s: %w", what, rpcerr.Safe(err))
+			}
+			*dst = v
+			return nil
 		}
 	}
-	capUSDC, err := readUint(ctx, eth, cfg.GuardABI, cfg.Guard, "sliceCap", big.NewInt(int64(reserveID)))
-	if err != nil {
-		return EstimateView{}, fmt.Errorf("slice cap: %w", rpcerr.Safe(err))
+	if err := parallel(
+		read(&fee, "fee", "feeBps"),
+		read(&band, "band", "BAND_CEILING_BPS"),
+		read(&tip.share, "tip TIP_SHARE_BPS", "TIP_SHARE_BPS"),
+		read(&tip.max, "tip TIP_MAX_BPS", "TIP_MAX_BPS"),
+		read(&tip.min, "tip minTip", "minTip"),
+		read(&tip.ceiling, "tip TIP_CEILING", "TIP_CEILING"),
+		read(&capUSDC, "slice cap", "sliceCap", big.NewInt(int64(reserveID))),
+		read(&minRepay, "minimum repay", "MIN_REPAY"),
+	); err != nil {
+		return EstimateView{}, err
 	}
 	if capUSDC.Sign() == 0 {
 		view.Reason = "the guard is switched off for this stock"
@@ -79,10 +86,6 @@ func (r *Reader) ReadEstimate(ctx context.Context, borrower common.Address, rese
 	poolFee, err := readUint(ctx, eth, guardReadABI, pool, "fee")
 	if err != nil {
 		return EstimateView{}, fmt.Errorf("pool fee: %w", rpcerr.Safe(err))
-	}
-	minRepay, err := readUint(ctx, eth, cfg.GuardABI, cfg.Guard, "MIN_REPAY")
-	if err != nil {
-		return EstimateView{}, fmt.Errorf("minimum repay: %w", rpcerr.Safe(err))
 	}
 	params := health.ProtectParams{MinRepayUSDC: minRepay, AllowanceUnits: allowance,
 		FeeBps: fee.Int64(), TipShareBps: tip.share.Int64(), TipMaxBps: tip.max.Int64(), MinTipUSDC: tip.min, TipCeilingUSDC: tip.ceiling,

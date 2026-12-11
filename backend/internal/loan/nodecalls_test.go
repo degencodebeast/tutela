@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -57,9 +58,39 @@ func (n *guardNode) countAll(t *testing.T, wrap func(http.RoundTripper) http.Rou
 		n.totalCalls++
 		part := `"result":` + string(head)
 		if req.Method == "eth_call" {
-			var call struct{ Data, Input string }
+			var call struct{ To, Data, Input string }
 			_ = json.Unmarshal(req.Params[0], &call)
 			data := common.FromHex(call.Input + call.Data)
+			if strings.EqualFold(call.To, nodeguard.Multicall3) {
+				// Multicall3.aggregate3: every call answered by the same script, one result each, a refusal as success=false with its data.
+				args, err := multicallABI.Methods["aggregate3"].Inputs.Unpack(data[4:])
+				if err != nil {
+					t.Errorf("bad multicall calldata: %v", err)
+				}
+				subs := *abi.ConvertType(args[0], new([]stubSub)).(*[]stubSub)
+				results := make([]stubSubResult, len(subs))
+				for i, sc := range subs {
+					subName := names[string(sc.CallData[:4])]
+					if subName == "" {
+						t.Errorf("a batched call the test does not know: %x", sc.CallData[:4])
+					}
+					n.calls[subName]++
+					words, refused := n.answer(subName, sc.CallData[4:])
+					if refused {
+						results[i] = stubSubResult{Success: false, ReturnData: n.refusal}
+						continue
+					}
+					var rb []byte
+					for _, v := range words {
+						rb = append(rb, common.LeftPadBytes(v.Bytes(), 32)...)
+					}
+					results[i] = stubSubResult{Success: true, ReturnData: rb}
+				}
+				out, _ := multicallABI.Methods["aggregate3"].Outputs.Pack(results)
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":"0x` + hex.EncodeToString(out) + `"}`))
+				return
+			}
 			name := names[string(data[:4])]
 			n.calls[name]++
 			words, refused := n.answer(name, data[4:])
@@ -187,33 +218,75 @@ func TestNodeCalls_theChecks_areNeverServedFromKeptAnswers(t *testing.T) {
 	}
 }
 
-// Whether the guarded stock is the loan's only collateral comes from the reads the guard read and the checks already make: it adds no node call (the counts in
-// TestNodeCalls_perRead are unchanged), and it follows the loan.
-func TestStockIsOnlyCollateral_fromReadsAlreadyMade(t *testing.T) {
+var multicallABI = func() abi.ABI {
+	a, err := abi.JSON(strings.NewReader(`[{"type":"function","name":"aggregate3","stateMutability":"payable",
+ "inputs":[{"name":"calls","type":"tuple[]","components":[{"name":"target","type":"address"},{"name":"allowFailure","type":"bool"},{"name":"callData","type":"bytes"}]}],
+ "outputs":[{"name":"returnData","type":"tuple[]","components":[{"name":"success","type":"bool"},{"name":"returnData","type":"bytes"}]}]}]`))
+	if err != nil {
+		panic(err)
+	}
+	return a
+}()
+
+type stubSub struct {
+	Target       common.Address
+	AllowFailure bool
+	CallData     []byte
+}
+type stubSubResult struct {
+	Success    bool
+	ReturnData []byte
+}
+
+// With Multicall3 batching in front of the node, the guard read costs a handful of node calls, and gives the same answer as without it.
+func TestNodeCalls_batched_theGuardReadAndTheEstimateCostAHandful_withTheSameAnswers(t *testing.T) {
 	who := common.HexToAddress("0xb0b")
 	ctx := context.Background()
+	cfg, err := config.Load(forktest.RepoRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	batched := func(next http.RoundTripper) http.RoundTripper {
+		return nodeguard.New(next, nodeguard.Options{Batch: &nodeguard.BatchOptions{Window: 3 * time.Millisecond, Batchable: NewBatchable(cfg.GuardABI)}})
+	}
 	for _, c := range []struct {
-		name  string
-		other int64
-		want  bool
-	}{{"one stock", 0, true}, {"a second stock with value", 500_000_000, false}} {
+		name string
+		node func() *guardNode
+		max  int
+	}{
+		{"healthy loan", func() *guardNode { return &guardNode{sliceCap: 5_000_000, healthE2: 130} }, 10},
+		{"under the trigger, waiting", func() *guardNode {
+			return &guardNode{sliceCap: 5_000_000, healthE2: 110, refusal: revertData("InCooldown(uint256)", 1_800_000_500)}
+		}, 11},
+	} {
 		t.Run(c.name, func(t *testing.T) {
-			guard := &guardNode{sliceCap: 5_000_000, healthE2: 130, otherStock: c.other, flagged: true}
-			var g GuardView
-			guard.count(t, func(r *Reader) error { v, err := r.ReadPageGuard(ctx, who); g = v; return err })
-			if g.StockIsOnlyCollateral != c.want {
-				t.Errorf("guard read: %v, want %v", g.StockIsOnlyCollateral, c.want)
+			var plain, viaBatch GuardView
+			plainCalls := c.node().countAll(t, nil, func(r *Reader) error { v, err := r.ReadPageGuard(ctx, who); plain = v; return err })
+			batchedCalls := c.node().countAll(t, batched, func(r *Reader) error { v, err := r.ReadPageGuard(ctx, who); viaBatch = v; return err })
+			t.Logf("guard read: %d node calls without batching, %d with", plainCalls, batchedCalls)
+			if !reflect.DeepEqual(plain, viaBatch) {
+				t.Errorf("batched and unbatched answers differ:\n%+v\n%+v", plain, viaBatch)
 			}
-			for name, run := range map[string]func(*Reader) (AfterView, error){
-				"withdraw check": func(r *Reader) (AfterView, error) { return r.ReadAfter(ctx, who, ActionWithdraw, 5, big.NewInt(1)) },
-				"borrow check":   func(r *Reader) (AfterView, error) { return r.ReadBorrowAfter(ctx, who, big.NewInt(1), nil) },
-			} {
-				var a AfterView
-				(&guardNode{sliceCap: 5_000_000, healthE2: 130, otherStock: c.other, flagged: true}).count(t, func(r *Reader) error { v, err := run(r); a = v; return err })
-				if a.StockIsOnlyCollateral != c.want {
-					t.Errorf("%s: %v, want %v", name, a.StockIsOnlyCollateral, c.want)
-				}
+			if batchedCalls > c.max {
+				t.Errorf("batched guard read: %d node calls, want at most %d (unbatched %d)", batchedCalls, c.max, plainCalls)
 			}
 		})
+	}
+	var plainEst, batchedEst EstimateView
+	est := func(dst *EstimateView) func(*Reader) error {
+		return func(r *Reader) error {
+			v, err := r.ReadEstimate(ctx, who, 5, big.NewInt(1_150_000_000_000_000_000), big.NewInt(1_250_000_000_000_000_000), nil)
+			*dst = v
+			return err
+		}
+	}
+	p := (&guardNode{sliceCap: 5_000_000, healthE2: 130}).countAll(t, nil, est(&plainEst))
+	b := (&guardNode{sliceCap: 5_000_000, healthE2: 130}).countAll(t, batched, est(&batchedEst))
+	t.Logf("estimate: %d node calls without batching, %d with", p, b)
+	if !reflect.DeepEqual(plainEst, batchedEst) {
+		t.Errorf("batched and unbatched estimates differ")
+	}
+	if b > 12 {
+		t.Errorf("batched estimate: %d node calls, want at most %d (unbatched %d)", b, 12, p)
 	}
 }

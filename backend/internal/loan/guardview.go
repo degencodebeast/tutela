@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"tutela/backend/internal/rpcerr"
@@ -73,18 +76,50 @@ func (l GuardLimits) Slice() SliceLimits {
 
 func readLimits(ctx context.Context, eth *ethclient.Client, a abi.ABI, guard common.Address) (GuardLimits, error) {
 	var l GuardLimits
-	for name, dst := range map[string]**big.Int{
-		"MIN_TRIGGER": &l.MinTrigger, "MAX_TRIGGER": &l.MaxTrigger, "MIN_TARGET_ABOVE_TRIGGER": &l.MinTargetGap,
-		"MAX_TARGET": &l.MaxTarget, "MIN_REPAY": &l.MinRepay, "FEE_BPS": &l.FeeBps, "TIP_MAX_BPS": &l.TipMaxBps,
-		"BAND_CEILING_BPS": &l.BandBps,
-	} {
-		v, err := readUint(ctx, eth, a, guard, name)
-		if err != nil {
-			return GuardLimits{}, err
+	reads := []struct {
+		name string
+		dst  **big.Int
+	}{
+		{"MIN_TRIGGER", &l.MinTrigger}, {"MAX_TRIGGER", &l.MaxTrigger}, {"MIN_TARGET_ABOVE_TRIGGER", &l.MinTargetGap},
+		{"MAX_TARGET", &l.MaxTarget}, {"MIN_REPAY", &l.MinRepay}, {"FEE_BPS", &l.FeeBps}, {"TIP_MAX_BPS", &l.TipMaxBps},
+		{"BAND_CEILING_BPS", &l.BandBps},
+	}
+	fns := make([]func() error, len(reads))
+	for i, rd := range reads {
+		fns[i] = func() error {
+			v, err := readUint(ctx, eth, a, guard, rd.name)
+			if err != nil {
+				return err
+			}
+			*rd.dst = v
+			return nil
 		}
-		*dst = v
+	}
+	if err := parallel(fns...); err != nil {
+		return GuardLimits{}, err
 	}
 	return l, nil
+}
+
+// parallel runs the functions at the same time and returns the error of the first one, in the order given, that failed. The reads of one guard read that do not
+// depend on each other run together, so a batching layer in front of the node (package nodeguard) can send them as one call.
+func parallel(fns ...func() error) error {
+	errs := make([]error, len(fns))
+	var wg sync.WaitGroup
+	for i, fn := range fns {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = fn()
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GuardView is what the loan page shows about the guard for one address.
@@ -164,42 +199,45 @@ func (r *Reader) ReadPageGuard(ctx context.Context, borrower common.Address) (Gu
 
 func (r *Reader) readGuard(ctx context.Context, borrower common.Address) (GuardView, error) {
 	eth, cfg := r.eth, r.cfg
-	data, err := ReadAccountData(ctx, eth, cfg.Spoke, borrower)
-	if err != nil {
+	guard := cfg.Guard
+	v := GuardView{AllowanceLeft: new(big.Int), Supplied: new(big.Int), MinSlice: new(big.Int)}
+	var data AccountData
+	var usdcRes reserveData
+	// The reads that depend on nothing run together; the ones that need an answer (the approvals need the giver and the taker, the holdings need the rule)
+	// run after. The error is the first failure in this order, as when they ran one after another.
+	if err := parallel(
+		func() (err error) { data, err = ReadAccountData(ctx, eth, cfg.Spoke, borrower); return },
+		func() (err error) { v.Giver, err = readAddress(ctx, eth, cfg.GuardABI, guard, "giver"); return },
+		func() (err error) { v.Taker, err = readAddress(ctx, eth, cfg.GuardABI, guard, "taker"); return },
+		func() (err error) { v.Limits, err = readLimits(ctx, eth, cfg.GuardABI, guard); return },
+		func() (err error) { v.Rule, err = readRule(ctx, eth, cfg.GuardABI, guard, borrower); return },
+		func() (err error) { usdcRes, err = readReserve(ctx, eth, cfg.Spoke, usdcReserve); return },
+		func() (err error) {
+			v.DebtUnits, err = readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserTotalDebt", big.NewInt(usdcReserve), borrower)
+			return
+		},
+	); err != nil {
 		return GuardView{}, err
 	}
-	v := GuardView{HasLoan: data.BorrowCount.Sign() > 0, AllowanceLeft: new(big.Int), Supplied: new(big.Int), MinSlice: new(big.Int)}
+	v.HasLoan = data.BorrowCount.Sign() > 0
 	if v.HasLoan {
 		v.HealthFactor = data.HealthFactor
 	}
-	guard := cfg.Guard
-	if v.Giver, err = readAddress(ctx, eth, cfg.GuardABI, guard, "giver"); err != nil {
-		return GuardView{}, err
-	}
-	if v.Taker, err = readAddress(ctx, eth, cfg.GuardABI, guard, "taker"); err != nil {
-		return GuardView{}, err
-	}
-	if v.Limits, err = readLimits(ctx, eth, cfg.GuardABI, guard); err != nil {
-		return GuardView{}, err
-	}
-	if v.Rule, err = readRule(ctx, eth, cfg.GuardABI, guard, borrower); err != nil {
-		return GuardView{}, err
-	}
-	if v.GiverApproved, err = isPositionManager(ctx, eth, cfg.Spoke, borrower, v.Giver); err != nil {
-		return GuardView{}, err
-	}
-	if v.TakerApproved, err = isPositionManager(ctx, eth, cfg.Spoke, borrower, v.Taker); err != nil {
-		return GuardView{}, err
-	}
-	usdcRes, err := readReserve(ctx, eth, cfg.Spoke, usdcReserve)
-	if err != nil {
-		return GuardView{}, err
-	}
 	v.UsdcToken = usdcRes.Underlying
-	if v.Holdings, err = readHoldings(ctx, eth, cfg.Spoke, borrower, guardedStockOf(v.Rule)); err != nil {
-		return GuardView{}, err
-	}
-	if v.DebtUnits, err = readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserTotalDebt", big.NewInt(usdcReserve), borrower); err != nil {
+	if err := parallel(
+		func() (err error) {
+			v.GiverApproved, err = isPositionManager(ctx, eth, cfg.Spoke, borrower, v.Giver)
+			return
+		},
+		func() (err error) {
+			v.TakerApproved, err = isPositionManager(ctx, eth, cfg.Spoke, borrower, v.Taker)
+			return
+		},
+		func() (err error) {
+			v.Holdings, err = readHoldings(ctx, eth, cfg.Spoke, borrower, guardedStockOf(v.Rule))
+			return
+		},
+	); err != nil {
 		return GuardView{}, err
 	}
 
@@ -225,46 +263,54 @@ func (r *Reader) readGuard(ctx context.Context, borrower common.Address) (GuardV
 func (r *Reader) readRuleFigures(ctx context.Context, borrower common.Address, v *GuardView, in *StatusInput) error {
 	eth, cfg := r.eth, r.cfg
 	stock := big.NewInt(int64(v.Rule.GuardedStock))
-	var err error
-	if v.AllowanceLeft, err = readUint(ctx, eth, guardReadABI, v.Taker, "withdrawAllowance", cfg.Spoke, stock, borrower, cfg.Guard); err != nil {
+	var oracle common.Address
+	var stockRes, usdcRes reserveData
+	if err := parallel(
+		func() (err error) {
+			v.AllowanceLeft, err = readUint(ctx, eth, guardReadABI, v.Taker, "withdrawAllowance", cfg.Spoke, stock, borrower, cfg.Guard)
+			return
+		},
+		func() (err error) {
+			v.Supplied, err = readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserSuppliedAssets", stock, borrower)
+			return
+		},
+		func() error {
+			out, err := call(ctx, eth, cfg.Spoke, "ORACLE")
+			if err != nil {
+				return err
+			}
+			oracle = out[0].(common.Address)
+			return nil
+		},
+		func() (err error) { stockRes, err = readReserve(ctx, eth, cfg.Spoke, v.Rule.GuardedStock); return },
+		func() (err error) { usdcRes, err = readReserve(ctx, eth, cfg.Spoke, usdcReserve); return },
+	); err != nil {
 		return err
 	}
-	if v.Supplied, err = readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserSuppliedAssets", stock, borrower); err != nil {
-		return err
+	var stockPrice, usdcPrice *big.Int
+	var paused, old string
+	preview := v.HasLoan && v.HealthFactor.Cmp(v.Rule.Trigger) < 0
+	var reason, cause string
+	var wait *Wait
+	var plan *ProtectPreview
+	// The prices, the market causes and the preview of a protect need the oracle and nothing from each other.
+	fns := []func() error{
+		func() (err error) { stockPrice, err = readPrice(ctx, eth, oracle, v.Rule.GuardedStock); return },
+		func() (err error) { usdcPrice, err = readPrice(ctx, eth, oracle, usdcReserve); return },
+		func() (err error) {
+			paused, old, err = r.marketCauses(ctx, borrower, oracle, v.Rule.GuardedStock)
+			return
+		},
 	}
-	oracleOut, err := call(ctx, eth, cfg.Spoke, "ORACLE")
-	if err != nil {
-		return err
+	if preview {
+		fns = append(fns, func() (err error) { reason, cause, wait, plan, err = r.previewProtect(ctx, borrower); return })
 	}
-	oracle := oracleOut[0].(common.Address)
-	stockPrice, err := readPrice(ctx, eth, oracle, v.Rule.GuardedStock)
-	if err != nil {
-		return err
-	}
-	usdcPrice, err := readPrice(ctx, eth, oracle, usdcReserve)
-	if err != nil {
-		return err
-	}
-	stockRes, err := readReserve(ctx, eth, cfg.Spoke, v.Rule.GuardedStock)
-	if err != nil {
-		return err
-	}
-	usdcRes, err := readReserve(ctx, eth, cfg.Spoke, usdcReserve)
-	if err != nil {
+	if err := parallel(fns...); err != nil {
 		return err
 	}
 	v.MinSlice = MinSlice(v.DebtUnits, usdcPrice, stockPrice, pow10(usdcRes.Decimals), pow10(stockRes.Decimals), v.Limits.Slice())
-
-	paused, old, err := r.marketCauses(ctx, borrower, oracle, v.Rule.GuardedStock)
-	if err != nil {
-		return err
-	}
-	if v.HasLoan && v.HealthFactor.Cmp(v.Rule.Trigger) < 0 {
-		reason, cause, wait, preview, err := r.previewProtect(ctx, borrower)
-		if err != nil {
-			return err
-		}
-		v.StuckReason, v.CannotAct, v.Wait, v.ProtectPreview = reason, cause, wait, preview
+	if preview {
+		v.StuckReason, v.CannotAct, v.Wait, v.ProtectPreview = reason, cause, wait, plan
 	}
 	in.AllowanceLeft, in.Supplied, in.MinSlice = v.AllowanceLeft, v.Supplied, v.MinSlice
 	in.PausedStock, in.OldFeedStock, in.StuckReason, in.Wait = paused, old, v.StuckReason, v.Wait
@@ -275,51 +321,81 @@ func (r *Reader) readRuleFigures(ctx context.Context, borrower common.Address, v
 // is older than 25 hours, at the latest block's time. The guarded stock is always checked.
 func (r *Reader) marketCauses(ctx context.Context, borrower, oracle common.Address, guarded int) (paused, old string, err error) {
 	eth, cfg := r.eth, r.cfg
-	head, err := eth.HeaderByNumber(ctx, nil)
-	if err != nil {
-		return "", "", rpcerr.Safe(err)
-	}
-	now := time.Unix(int64(head.Time), 0)
-	countOut, err := call(ctx, eth, cfg.Spoke, "getReserveCount")
-	if err != nil {
+	var head *types.Header
+	var count int
+	if err := parallel(
+		func() error {
+			h, err := eth.HeaderByNumber(ctx, nil)
+			if err != nil {
+				return rpcerr.Safe(err)
+			}
+			head = h
+			return nil
+		},
+		func() error {
+			out, err := call(ctx, eth, cfg.Spoke, "getReserveCount")
+			if err != nil {
+				return err
+			}
+			count = int(out[0].(*big.Int).Int64())
+			return nil
+		},
+	); err != nil {
 		return "", "", err
 	}
-	for id := range int(countOut[0].(*big.Int).Int64()) {
-		rid := big.NewInt(int64(id))
-		if id != guarded {
-			status, err := call(ctx, eth, cfg.Spoke, "getUserReserveStatus", rid, borrower)
+	now := time.Unix(int64(head.Time), 0)
+	type cause struct {
+		paused, old bool
+	}
+	causes := make([]cause, count)
+	fns := make([]func() error, count)
+	// Each reserve is read on its own chain, all reserves together; the first paused and the first old are then taken in reserve order, as before.
+	for id := range count {
+		fns[id] = func() error {
+			rid := big.NewInt(int64(id))
+			if id != guarded {
+				status, err := call(ctx, eth, cfg.Spoke, "getUserReserveStatus", rid, borrower)
+				if err != nil {
+					return err
+				}
+				supplied, err := readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserSuppliedAssets", rid, borrower)
+				if err != nil {
+					return err
+				}
+				if !status[0].(bool) || supplied.Sign() == 0 {
+					return nil
+				}
+			}
+			cfgOut, err := callABI(ctx, eth, guardReadABI, cfg.Spoke, "getReserveConfig", rid)
 			if err != nil {
-				return "", "", err
+				return err
 			}
-			supplied, err := readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserSuppliedAssets", rid, borrower)
+			causes[id].paused = reserveIsPaused(cfgOut[0])
+			if id == usdcReserve {
+				return nil
+			}
+			srcOut, err := callABI(ctx, eth, guardReadABI, oracle, "getReserveSource", rid)
 			if err != nil {
-				return "", "", err
+				return err
 			}
-			if !status[0].(bool) || supplied.Sign() == 0 {
-				continue
+			roundOut, err := callABI(ctx, eth, guardReadABI, srcOut[0].(common.Address), "latestRoundData")
+			if err != nil {
+				return err
 			}
+			updatedAt := time.Unix(roundOut[3].(*big.Int).Int64(), 0)
+			causes[id].old = now.Sub(updatedAt) > maxFeedAge
+			return nil
 		}
+	}
+	if err := parallel(fns...); err != nil {
+		return "", "", err
+	}
+	for id, c := range causes {
 		symbol := reserveSymbols[id]
-		cfgOut, err := callABI(ctx, eth, guardReadABI, cfg.Spoke, "getReserveConfig", rid)
-		if err != nil {
-			return "", "", err
-		}
-		if reserveIsPaused(cfgOut[0]) && paused == "" {
+		if c.paused && paused == "" {
 			paused = symbol
 		}
-		if id == usdcReserve {
-			continue
-		}
-		srcOut, err := callABI(ctx, eth, guardReadABI, oracle, "getReserveSource", rid)
-		if err != nil {
-			return "", "", err
-		}
-		roundOut, err := callABI(ctx, eth, guardReadABI, srcOut[0].(common.Address), "latestRoundData")
-		if err != nil {
-			return "", "", err
-		}
-		updatedAt := time.Unix(roundOut[3].(*big.Int).Int64(), 0)
-		if now.Sub(updatedAt) > maxFeedAge && old == "" {
+		if c.old && old == "" {
 			old = symbol
 		}
 	}
@@ -494,23 +570,40 @@ func guardedStockOf(r Rule) int {
 }
 
 func readHoldings(ctx context.Context, eth *ethclient.Client, spoke, user common.Address, alsoList int) ([]StockHolding, error) {
+	var ids []int
+	for id := range reserveSymbols {
+		if id != usdcReserve {
+			ids = append(ids, id)
+		}
+	}
+	sort.Ints(ids)
+	found := make([]*StockHolding, len(ids))
+	fns := make([]func() error, len(ids))
+	for i, id := range ids {
+		fns[i] = func() error {
+			supplied, err := readUint(ctx, eth, positionsABI, spoke, "getUserSuppliedAssets", big.NewInt(int64(id)), user)
+			if err != nil {
+				return err
+			}
+			if supplied.Sign() == 0 && id != alsoList {
+				return nil
+			}
+			res, err := readReserve(ctx, eth, spoke, id)
+			if err != nil {
+				return err
+			}
+			found[i] = &StockHolding{ReserveID: id, Symbol: reserveSymbols[id], Decimals: res.Decimals, Supplied: supplied, Underlying: res.Underlying}
+			return nil
+		}
+	}
+	if err := parallel(fns...); err != nil {
+		return nil, err
+	}
 	var out []StockHolding
-	for id, symbol := range reserveSymbols {
-		if id == usdcReserve {
-			continue
+	for _, h := range found {
+		if h != nil {
+			out = append(out, *h)
 		}
-		supplied, err := readUint(ctx, eth, positionsABI, spoke, "getUserSuppliedAssets", big.NewInt(int64(id)), user)
-		if err != nil {
-			return nil, err
-		}
-		if supplied.Sign() == 0 && id != alsoList {
-			continue
-		}
-		res, err := readReserve(ctx, eth, spoke, id)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, StockHolding{ReserveID: id, Symbol: symbol, Decimals: res.Decimals, Supplied: supplied, Underlying: res.Underlying})
 	}
 	sortHoldings(out)
 	return out, nil

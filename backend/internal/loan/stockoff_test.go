@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -123,6 +124,7 @@ func (n *guardNode) readWith(t *testing.T, read func(*Reader, context.Context, c
 	}
 	head, _ := json.Marshal(&types.Header{Number: big.NewInt(100), Difficulty: new(big.Int), Time: 1_800_000_000})
 	n.calls = map[string]int{}
+	var mu sync.Mutex // the reads of one guard read run together
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ID     json.RawMessage   `json:"id"`
@@ -130,6 +132,8 @@ func (n *guardNode) readWith(t *testing.T, read func(*Reader, context.Context, c
 			Params []json.RawMessage `json:"params"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		defer mu.Unlock()
 		n.totalCalls++
 		part := `"result":` + string(head)
 		if req.Method == "eth_call" {
