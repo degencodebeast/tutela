@@ -116,7 +116,7 @@ type guard struct {
 	buckets  []*bucket // the pacer of each node; nil when MaxRPS is 0
 	randSeed uint64
 
-	queues        map[int]*batchQueue
+	queues        map[batchKey]*batchQueue
 	batchOffUntil time.Time
 }
 

@@ -48,6 +48,7 @@ type batchNode struct {
 	hostLimit map[string]bool // per node host: its batches answer HTTP 200 with the JSON-RPC limit error -32005
 	hostBatch map[string]int  // per node host: the HTTP status its batches answer with (0 or absent: works)
 	batchHost []string        // the host of each multicall request
+	batchAt   []string        // the block tag of each multicall request
 	answer    func(to common.Address, data []byte) (ret []byte, ok bool)
 }
 
@@ -86,6 +87,9 @@ func (n *batchNode) RoundTrip(req *http.Request) (*http.Response, error) {
 		calls := *abi.ConvertType(args[0], new([]subCall)).(*[]subCall)
 		n.upstream = append(n.upstream, "multicall:"+itoa(len(calls)))
 		n.batchHost = append(n.batchHost, req.URL.Hostname())
+		var tag string
+		_ = json.Unmarshal(r.Params[1], &tag)
+		n.batchAt = append(n.batchAt, tag)
 		if n.hostLimit[req.URL.Hostname()] {
 			return reply(200, `{"jsonrpc":"2.0","id":`+string(r.ID)+`,"error":{"code":-32005,"message":"daily request limit reached"}}`)
 		}
@@ -561,5 +565,39 @@ func TestBatch_aHungNode1_theReadsAreAnsweredByNode2_inTime(t *testing.T) {
 	}
 	if h := node.hosts(); len(h) == 0 || h[len(h)-1] != "node-b.invalid" {
 		t.Fatalf("hosts %v: the batch must end on node B", h)
+	}
+}
+
+func readCallAt(id int, sel, to, arg, block string) string {
+	return `{"jsonrpc":"2.0","id":` + itoa(id) + `,"method":"eth_call","params":[{"to":"` + to + `","input":"` + sel + arg + `"},"` + block + `"]}`
+}
+
+// A read pinned to one block (every call of one guard read asks at the same block number) is batched like a read at "latest": the calls at the same
+// block go as one aggregate3 AT that block, and calls at another block, or at "latest", never share its batch.
+func TestBatch_readsAtOneBlockNumber_goAsOneMulticallAtThatBlock(t *testing.T) {
+	node := echoNode()
+	rt := batching(node, &clock{t: time.Unix(1_800_000_000, 0)})
+	got := concurrently(t, rt, []string{
+		readCallAt(1, "0xaaaaaaaa", t1, "01", "0x64"),
+		readCallAt(2, "0xbbbbbbbb", t2, "02", "0x64"),
+		readCallAt(3, "0xaaaaaaaa", t1, "03", "0x64"),
+		readCallAt(4, "0xaaaaaaaa", t1, "04", "0x65"),
+		readCallAt(5, "0xaaaaaaaa", t1, "05", "0x65"),
+		readCall(6, "0xaaaaaaaa", t1, "06"),
+		readCall(7, "0xaaaaaaaa", t1, "07"),
+	})
+	for i, g := range got {
+		if !strings.Contains(g, `"id":`+itoa(i+1)) || !strings.Contains(g, `"result":"0x`) {
+			t.Errorf("answer %d: %s", i+1, g)
+		}
+	}
+	node.mu.Lock()
+	defer node.mu.Unlock()
+	at := map[string]string{}
+	for i, tag := range node.batchAt {
+		at[tag] = node.upstream[i]
+	}
+	if len(node.upstream) != 3 || at["0x64"] != "multicall:3" || at["0x65"] != "multicall:2" || at["latest"] != "multicall:2" {
+		t.Errorf("upstream %v at %v: want one multicall per block tag", node.upstream, node.batchAt)
 	}
 }

@@ -31,7 +31,8 @@ var multicallABI = func() abi.ABI {
 }()
 
 // BatchOptions turn batching on. Reads that arrive within Window of each other, for the same node, are sent as one aggregate3 call. A call is batched only
-// when Batchable says it is a plain read (a view that does not depend on who asks) and it is a bare eth_call at "latest": no from, value, gas or state override.
+// when Batchable says it is a plain read (a view that does not depend on who asks) and it is a bare eth_call at "latest" or at one block number: no from, value,
+// gas or state override. Calls at different block tags never share a batch.
 // Any failure of the batch itself (the contract is missing, the node refuses, the answer does not decode) sends each call on its own, as if there were no batch, and
 // switches batching off for OffFor.
 type BatchOptions struct {
@@ -64,18 +65,18 @@ type batchQueue struct {
 }
 
 // batchable reports whether this parsed request may join a batch, and the call it holds.
-func (g *guard) batchable(p parsed) (to common.Address, data []byte, ok bool) {
+func (g *guard) batchable(p parsed) (to common.Address, data []byte, block string, ok bool) {
 	b := g.o.Batch
 	if b == nil || b.Batchable == nil || p.batch || p.items[0].Method != "eth_call" || len(p.items[0].Params) != 2 {
-		return to, nil, false
+		return to, nil, "", false
 	}
-	var block string
-	if json.Unmarshal(p.items[0].Params[1], &block) != nil || block != "latest" {
-		return to, nil, false
+	block, ok = batchBlock(p.items[0].Params[1])
+	if !ok {
+		return to, nil, "", false
 	}
 	var raw map[string]json.RawMessage
 	if json.Unmarshal(p.items[0].Params[0], &raw) != nil {
-		return to, nil, false
+		return to, nil, "", false
 	}
 	var target, input string
 	for k, v := range raw {
@@ -86,30 +87,47 @@ func (g *guard) batchable(p parsed) (to common.Address, data []byte, ok bool) {
 			var s string
 			_ = json.Unmarshal(v, &s)
 			if input != "" && input != s {
-				return to, nil, false
+				return to, nil, "", false
 			}
 			input = s
 		case "from":
 			// The client always sends a from; the zero address is "nobody asks". Any other sender is a call that depends on who asks: not batched.
 			var from string
 			if json.Unmarshal(v, &from) != nil || (from != "" && !strings.EqualFold(from, "0x0000000000000000000000000000000000000000")) {
-				return to, nil, false
+				return to, nil, "", false
 			}
 		default:
-			return to, nil, false // value, gas, gasPrice, ...: a call that depends on a state is not batched
+			return to, nil, "", false // value, gas, gasPrice, ...: a call that depends on a state is not batched
 		}
 	}
 	if !common.IsHexAddress(target) || !strings.HasPrefix(strings.ToLower(input), "0x") || len(input) < 10 {
-		return to, nil, false
+		return to, nil, "", false
 	}
 	if !b.Batchable(strings.ToLower(target), strings.ToLower(input)) {
-		return to, nil, false
+		return to, nil, "", false
 	}
 	data, err := hex.DecodeString(strings.TrimPrefix(strings.ToLower(input), "0x"))
 	if err != nil {
-		return to, nil, false
+		return to, nil, "", false
 	}
-	return common.HexToAddress(target), data, true
+	return common.HexToAddress(target), data, block, true
+}
+
+// batchBlock is the block tag of a call that may join a batch: "latest", or one block number (a read that asks every call at one block). The batch is
+// made at that tag, and only calls with the same tag share it.
+func batchBlock(raw json.RawMessage) (string, bool) {
+	var block string
+	if json.Unmarshal(raw, &block) != nil {
+		return "", false
+	}
+	if block == "latest" {
+		return block, true
+	}
+	digits, ok := strings.CutPrefix(block, "0x")
+	if !ok || digits == "" || len(digits) > 16 || strings.Trim(digits, "0123456789abcdefABCDEF") != "" {
+		return "", false
+	}
+	return strings.ToLower(block), true
 }
 
 // batchOff says whether batching is switched off after a batch failed.
@@ -121,13 +139,13 @@ func (g *guard) batchOff() bool {
 
 // sendBatched sends one read call through the batch of its node, or on its own when it cannot be batched.
 func (g *guard) sendBatched(ctx context.Context, req *http.Request, body []byte, p parsed) (int, []byte, error) {
-	to, data, ok := g.batchable(p)
+	to, data, block, ok := g.batchable(p)
 	if !ok || g.batchOff() {
 		return g.send(ctx, req, body)
 	}
 	node, _ := g.pick(ctx, false)
 	item := &batchItem{to: to, data: data, id: p.items[0].ID, req: req, body: body, ctx: ctx, done: make(chan batchResult, 1)}
-	q := g.queue(node)
+	q := g.queue(batchKey{node, block})
 	q.mu.Lock()
 	q.items = append(q.items, item)
 	switch {
@@ -139,14 +157,14 @@ func (g *guard) sendBatched(ctx context.Context, req *http.Request, body []byte,
 			q.timer = nil
 		}
 		q.mu.Unlock()
-		go g.flush(context.WithoutCancel(ctx), node, items)
+		go g.flush(context.WithoutCancel(ctx), node, block, items)
 	case q.timer == nil:
 		q.timer = time.AfterFunc(g.o.Batch.Window, func() {
 			q.mu.Lock()
 			items := q.items
 			q.items, q.timer = nil, nil
 			q.mu.Unlock()
-			g.flush(context.WithoutCancel(ctx), node, items)
+			g.flush(context.WithoutCancel(ctx), node, block, items)
 		})
 		q.mu.Unlock()
 	default:
@@ -165,16 +183,22 @@ func (g *guard) sendBatched(ctx context.Context, req *http.Request, body []byte,
 	}
 }
 
-func (g *guard) queue(node int) *batchQueue {
+// batchKey: one batch is for one node and one block tag.
+type batchKey struct {
+	node  int
+	block string
+}
+
+func (g *guard) queue(k batchKey) *batchQueue {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.queues == nil {
-		g.queues = map[int]*batchQueue{}
+		g.queues = map[batchKey]*batchQueue{}
 	}
-	q := g.queues[node]
+	q := g.queues[k]
 	if q == nil {
 		q = &batchQueue{}
-		g.queues[node] = q
+		g.queues[k] = q
 	}
 	return q
 }
@@ -193,7 +217,7 @@ const (
 // flush sends the collected calls as one aggregate3 and gives each its own answer. A batch that does not work sends each call alone, and the node-list rules
 // apply to a failing node exactly as for a single call: a node that was really asked and failed rests and the reads move to the next node. Only a broken
 // Multicall3 call (not a 429, a 5xx or a resting node) switches batching off.
-func (g *guard) flush(ctx context.Context, node int, items []*batchItem) {
+func (g *guard) flush(ctx context.Context, node int, block string, items []*batchItem) {
 	if len(items) == 0 {
 		return
 	}
@@ -205,7 +229,7 @@ func (g *guard) flush(ctx context.Context, node int, items []*batchItem) {
 	}
 	var alone []*batchItem // reads that cannot go in the batch any more: they go alone, with the node choice of an unbatched read
 	tried := map[int]bool{node: true}
-	results, outcome := g.sendMulticall(ctx, items, node)
+	results, outcome := g.sendMulticall(ctx, items, node, block)
 	if outcome == batchNoSlot {
 		for _, it := range items {
 			it.done <- batchResult{0, nil, ErrNoSlot}
@@ -243,7 +267,7 @@ func (g *guard) flush(ctx context.Context, node int, items []*batchItem) {
 		}
 		items, node = movable, next
 		tried[next] = true
-		results, outcome = g.sendMulticall(ctx, items, node)
+		results, outcome = g.sendMulticall(ctx, items, node, block)
 	}
 	if outcome == batchNoSlot {
 		for _, it := range items {
@@ -291,7 +315,7 @@ type multicallResult struct {
 const batchTimeout = 10 * time.Second
 
 // sendMulticall makes the one aggregate3 call, on a request of its own (not any caller's).
-func (g *guard) sendMulticall(ctx context.Context, items []*batchItem, node int) ([][]byte, batchOutcome) {
+func (g *guard) sendMulticall(ctx context.Context, items []*batchItem, node int, block string) ([][]byte, batchOutcome) {
 	calls := make([]multicallCall, len(items))
 	for i, it := range items {
 		calls[i] = multicallCall{Target: it.to, AllowFailure: true, CallData: it.data}
@@ -302,7 +326,7 @@ func (g *guard) sendMulticall(ctx context.Context, items []*batchItem, node int)
 	}
 	payload, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "eth_call",
-		"params": []any{map[string]string{"to": Multicall3, "input": "0x" + hex.EncodeToString(input)}, "latest"},
+		"params": []any{map[string]string{"to": Multicall3, "input": "0x" + hex.EncodeToString(input)}, block},
 	})
 	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batchTimeout)
 	defer cancel()
