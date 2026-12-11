@@ -31,13 +31,17 @@ type HistoryOptions struct {
 	Logf func(format string, args ...any)
 }
 
-// The index timing, by mode. Base makes a block every 0.2 s. On the real chain the newest blocks (HistoryMargin) are read
-// a little later, and the recent HistoryOverlap blocks (about 13 s) are read again each pass, so a reorg shows. A receipt
-// reaches the page about HistoryMargin blocks (1 s) plus one poll (2 s) after its block. A fork has no reorgs and makes
-// a block only when it is sent one, so it reads to the head and polls each 0.25 s; a head that falls back is a restart.
+// The index timing, by mode. Base makes a block every 0.2 s (BaseBlockTime, measured: 5 blocks a second), so the margin and the lag are sized in seconds of
+// block time and turned into block counts. On the real chain the newest blocks (HistoryMargin, 10 s) are read a little later, the cursor may be up to
+// HistoryMaxLag (50 s) behind the head before the page says the history is still being read, and the recent HistoryOverlap blocks (about 13 s) are read
+// again each pass, so a reorg shows. A receipt reaches the page about HistoryMargin (10 s) plus one poll (2 s) after its block. A fork has no reorgs and
+// makes a block only when it is sent one, so it reads to the head and polls each 0.25 s; a head that falls back is a restart.
 const (
-	HistoryMargin       = 5
-	HistoryMaxLag       = 25
+	BaseBlockTime       = 200 * time.Millisecond
+	historyMarginTime   = 10 * time.Second
+	historyMaxLagTime   = 50 * time.Second
+	HistoryMargin       = uint64(historyMarginTime / BaseBlockTime)
+	HistoryMaxLag       = uint64(historyMaxLagTime / BaseBlockTime)
 	HistoryNodeCooldown = 15 * time.Second
 	HistoryOverlap      = 64
 	HistoryPoll         = 2 * time.Second

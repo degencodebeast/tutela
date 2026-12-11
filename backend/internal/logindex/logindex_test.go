@@ -768,3 +768,44 @@ func TestSync_aFailingNodeLogsOnChangeOnly(t *testing.T) {
 		t.Fatalf("lines %q, want a recovery line", lines)
 	}
 }
+
+// Catch-up against a node that serves at most 10 blocks a query, on a chain of 5 blocks a second (Base: one block every 0.2 s). The index keeps up if one
+// pass reads more than the chain made since the last one. With the guard's real settings (margin 10 s, lag 50 s, poll 2 s, overlap 64 blocks), the index
+// stays complete for 10 minutes of chain time, and its capacity is far above 5 blocks a second.
+func TestSync_aTenBlockNodeKeepsUpWithABaseSpeedChain(t *testing.T) {
+	const blocksPerSecond = 5
+	const margin, maxLag, overlap = 50, 250, 64 // 10 s, 50 s, 12.8 s of block time at 0.2 s a block
+	node := &fakeNode{head: deploy + 100, maxRange: 10}
+	idx := newIndex(t, []logindex.Node{node}, func(c *logindex.Config) {
+		c.Range, c.Margin, c.MaxLag, c.Overlap = 10, margin, maxLag, overlap
+	})
+	ctx := context.Background()
+	if err := idx.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const pollSeconds = 2
+	worst := 0
+	for pass := 0; pass < 300; pass++ { // 600 s of chain time
+		node.set(func(n *fakeNode) { n.head += blocksPerSecond * pollSeconds; n.queries = nil })
+		if err := idx.Sync(ctx); err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+		if !idx.Status().Complete {
+			t.Fatalf("pass %d: the index fell behind a chain of %d blocks a second", pass, blocksPerSecond)
+		}
+		worst = max(worst, len(node.spans()))
+	}
+	t.Logf("a steady pass makes at most %d queries of 10 blocks (%d blocks, %d new)", worst, worst*10, blocksPerSecond*pollSeconds)
+	// Capacity: from far behind, one pass reads up to MaxQueries queries; at the pass budget this is the blocks a second the index can gain.
+	node.set(func(n *fakeNode) { n.head += 100_000; n.queries = nil })
+	before := len(node.spans())
+	if err := idx.Sync(ctx); err != nil {
+		t.Logf("catch-up pass: %v", err)
+	}
+	read := len(node.spans()) - before
+	perSecond := float64(read*10) / float64(pollSeconds)
+	t.Logf("a catch-up pass reads %d queries (%d blocks): %.0f blocks a second at one pass every %d s", read, read*10, perSecond, pollSeconds)
+	if perSecond < 5*10 {
+		t.Errorf("catch-up reaches %.0f blocks a second; it must be far above the chain's 5", perSecond)
+	}
+}
