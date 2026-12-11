@@ -55,6 +55,7 @@ import "./loan-v5.css";
 import { MoneyPanel, type MoneyTab } from "./MoneyPanel";
 import { setupStart } from "@/lib/setupStart";
 import { NO_DEBT, healthFactorText } from "@/lib/healthFactorText";
+import { toSetup } from "./toSetup";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
 import { useActiveEstimate, useEstimate } from "./useEstimate";
 import { estimateSentence, protectNeedUnits, type EstimateState } from "@/lib/estimateText";
@@ -616,9 +617,16 @@ export function GuardPanel({
                 ) : null}
               </>
             ) : (
-              <strong className="t-offtag" data-testid="guard-word">
-                {word ?? "Guard off"}
-              </strong>
+              <>
+                <strong className="t-offtag" data-testid="guard-word">
+                  {word ?? "Guard off"}
+                </strong>
+                {walletConn.isOwner && view.hasLoan && gs.known && !flow ? (
+                  <button type="button" className="t-cta-btn t-plate-setup" data-testid="plate-setup" onClick={toSetup}>
+                    Turn on the guard
+                  </button>
+                ) : null}
+              </>
             )}
           </div>
         </div>
@@ -742,7 +750,7 @@ export function GuardPanel({
           draft={draft}
           healthFactor={view.healthFactor}
           canStart={start.canStart && !locked}
-          startLabel={start.label}
+          startReason={start.reason}
           limitsText={limitsText}
           estimate={estimate}
           notice={notice ?? (view.holdings.length === 0 ? "This loan has no stock collateral for the guard to sell." : null)}

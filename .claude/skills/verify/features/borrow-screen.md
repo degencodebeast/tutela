@@ -14,7 +14,7 @@
 
 ## How to get to it (user POV)
 
-Open `/borrow`, press `Connect wallet` (in the header or in the prompt), tick the box, type a deposit and a borrow, press `Deposit and borrow`. On the loan page that opens, press `Turn on the guard` in the card, then `Turn guard on`.
+Open `/borrow`, press `Connect wallet` (in the header or in the prompt), tick the box, type a deposit and a borrow, press `Deposit and borrow`. On the loan page that opens, press `Turn on the guard` in the card, then `Turn on the guard` at the end of the form.
 
 ## Driving it with Playwright
 

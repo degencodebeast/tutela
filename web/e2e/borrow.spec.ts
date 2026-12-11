@@ -183,7 +183,7 @@ test("a borrow goes on to the loan page; its card leads to the guard setup, whic
   await card.getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.locator("#guard-setup")).toBeFocused();
   await page.getByLabel(CONSENT).check();
-  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
   await page.getByRole("button", { name: "Sign 2 of 2" }).click();
   await page.getByRole("button", { name: "Send" }).click();

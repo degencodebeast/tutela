@@ -87,7 +87,7 @@ async function connectWallet(page: Page, account: string) {
 /** Setup from the form to "Guard on": the consent box, two signatures, one transaction. */
 async function runSetup(page: Page) {
   await page.getByLabel(CONSENT).check();
-  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.getByTestId("flow-text")).toContainText("Lets two Aave contracts manage this loan for you. They cannot borrow.");
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
   await expect(page.getByTestId("flow-text")).toContainText("Lets the Tutela guard withdraw up to");
@@ -178,7 +178,7 @@ test("2 health page to loan page; setup with the consent box and the estimate se
   );
   await connectWallet(page, l1);
   await expect(page.getByLabel(CONSENT)).not.toBeChecked();
-  await expect(page.getByRole("button", { name: "Turn guard on" })).toBeDisabled();
+  await expect(page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" })).toBeDisabled();
   await runSetup(page);
   await expect(page.getByTestId("plate-trigger")).toHaveText("1.15", { timeout: 20_000 });
   await expect(page.getByTestId("plate-target")).toHaveText("1.25", { timeout: 20_000 });
@@ -374,7 +374,7 @@ test("9 the borrow screen goes on to the loan page, whose card leads into guard 
   await card.getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.locator("#guard-setup")).toBeFocused();
   await page.getByLabel(CONSENT).check();
-  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
   await page.getByRole("button", { name: "Sign 2 of 2" }).click();
   await page.getByRole("button", { name: "Send" }).click();

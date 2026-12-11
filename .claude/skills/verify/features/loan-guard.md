@@ -15,11 +15,11 @@
 
 ## How to get to it (user POV)
 
-Open `/loan/<address>` for a loan on the fork, press `Connect wallet` in the header, fill the form and press `Turn guard on`.
+Open `/loan/<address>` for a loan on the fork, press `Connect wallet` in the header, fill the form and press `Turn on the guard` at the end of the form. With the guard off, the owner also sees `Turn on the guard` under the `Guard off` plate (`plate-setup`): it scrolls to the form and focuses its heading. When the form button is off, the reason shows beside it (`setup-start-reason`).
 
 ## Driving it with Playwright
 
-`web/e2e/loan-guard.spec.ts`, run by `./.claude/skills/verify/scripts/verify.sh`. The page gets a wallet from the site connection (EIP-6963, else `window.ethereum`; see `header-wallet.md`); the spec installs one that signs and sends on Anvil for the staged loan on Anvil dev account 3 (`STAGED_GUARD_BORROWER`). Handles: `data-testid` `guard-word`, `guard-plate`, `guard-banner`, `guard-message`, `flow-text`, `result-unknown`, `plate-*`, `health-after-value`, `withdraw-blocked`, `wrong-network`. Proof: each write sent by the page ends with the Builder Code suffix, read back from the chain. Screenshot: `logs/verify/loan-guard.png`.
+`web/e2e/loan-guard.spec.ts`, run by `./.claude/skills/verify/scripts/verify.sh`. The page gets a wallet from the site connection (EIP-6963, else `window.ethereum`; see `header-wallet.md`); the spec installs one that signs and sends on Anvil for the staged loan on Anvil dev account 3 (`STAGED_GUARD_BORROWER`). Handles: `data-testid` `guard-word`, `guard-plate`, `guard-banner`, `guard-message`, `flow-text`, `result-unknown`, `plate-*`, `plate-setup`, `setup-start-reason`, `health-after-value`, `withdraw-blocked`, `wrong-network`. Proof: each write sent by the page ends with the Builder Code suffix, read back from the chain. Screenshot: `logs/verify/loan-guard.png`.
 
 ## Gotchas
 

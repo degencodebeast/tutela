@@ -3,6 +3,7 @@
 import { ruleStatement } from "@/lib/ruleStatement";
 import { estimateSentence, type EstimateState } from "@/lib/estimateText";
 import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
+import { SETUP_START_LABEL } from "@/lib/setupStart";
 import type { Holding } from "@/lib/guardView";
 import {
   checkRule,
@@ -121,7 +122,7 @@ export function SetupForm({
   draft,
   healthFactor,
   canStart,
-  startLabel,
+  startReason,
   notice,
   limitsText,
   estimate,
@@ -134,7 +135,8 @@ export function SetupForm({
   draft: SetupDraft;
   healthFactor: string | null;
   canStart: boolean;
-  startLabel: string;
+  /** Why the page cannot start setup (no debt, no wallet, no stock); null when it can. */
+  startReason: string | null;
   notice: string | null;
   limitsText: string;
   /** The setup estimate at the draft's own trigger and target. */
@@ -148,6 +150,11 @@ export function SetupForm({
   const allowance = stock ? parseAllowance(draft.allowance, stock.decimals) : null;
   const consentOk = !REQUIRE_CONSENT || draft.consent;
   const ready = canStart && stock !== undefined && rule.ok && allowance !== null && consentOk;
+  // The first thing that keeps the button off, shown beside it. The rule's own message is shown at the rule fields.
+  const reason = ready
+    ? null
+    : (startReason ??
+      (allowance === null ? "Enter a guard limit above 0." : !rule.ok ? "Change the rule above to continue." : !consentOk ? "Tick the box above to continue." : null));
   return (
     <section className="t-form" aria-label="Set up the guard">
       <div className="t-fields">
@@ -207,8 +214,30 @@ export function SetupForm({
             {rule.message}
           </p>
         ) : null}
+        {REQUIRE_CONSENT ? (
+          <label className="consent">
+            <input type="checkbox" checked={draft.consent} onChange={(e) => onDraft({ ...draft, consent: e.target.checked })} />
+            <span>
+              {CONSENT_TEXT}{" "}
+              <a href="/terms" target="_blank" rel="noreferrer">
+                Terms
+              </a>
+            </span>
+          </label>
+        ) : null}
+        {/* Directly after the fields and the consent box; pinned to the bottom of a narrow screen. */}
+        <div className="t-pin">
+          <button type="button" className="t-cta-btn" disabled={!ready} aria-describedby={reason ? "setup-start-reason" : undefined} onClick={onStart}>
+            {SETUP_START_LABEL}
+          </button>
+          {reason ? (
+            <p className="t-note" id="setup-start-reason">
+              {reason}
+            </p>
+          ) : null}
+        </div>
       </div>
-      <div className="t-card">
+      <div className="t-card t-setupcard">
         <div>
           <span className="t-tag">limit</span>
           <RuleStatement trigger={draft.trigger} target={draft.target} allowance={allowance === null ? "" : draft.allowance} symbol={stock?.symbol ?? "your stock"} />
@@ -222,17 +251,6 @@ export function SetupForm({
         <p className="costs" data-testid="limits-text">
           {limitsText}
         </p>
-        {REQUIRE_CONSENT ? (
-          <label className="consent">
-            <input type="checkbox" checked={draft.consent} onChange={(e) => onDraft({ ...draft, consent: e.target.checked })} />
-            <span>
-              {CONSENT_TEXT}{" "}
-              <a href="/terms" target="_blank" rel="noreferrer">
-                Terms
-              </a>
-            </span>
-          </label>
-        ) : null}
         <ol className="t-chips" aria-label="Steps">
           <li>Sign 1 of 2</li>
           <li>Sign 2 of 2</li>
@@ -244,12 +262,6 @@ export function SetupForm({
             {notice}
           </p>
         ) : null}
-        <div className="t-pin">
-          <button type="button" className="t-cta-btn" disabled={!ready} onClick={onStart}>
-            {startLabel}
-          </button>
-          {canStart && !consentOk ? <p className="t-note">Tick the box above to continue.</p> : null}
-        </div>
       </div>
     </section>
   );

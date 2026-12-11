@@ -56,7 +56,7 @@ async function connectWallet(page: Page) {
 async function runSetup(page: Page, allowance: string | null) {
   if (allowance !== null) await page.locator("#allowance").fill(allowance);
   await page.getByLabel(CONSENT).check();
-  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.getByTestId("flow-text")).toContainText("Lets two Aave contracts manage this loan for you. They cannot borrow.");
   await expect(page.getByTestId("flow-note")).toContainText("below the market price");
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
@@ -120,19 +120,25 @@ test("the loan has no rule: Guard off, the trigger warning, and setup needs the 
     "If your health factor drops to 1.12, the guard repays part of your loan, sells at most 10 NVDAc, and brings your health factor to about 1.25.",
   );
   await expect(page.getByText("limit", { exact: true })).toBeVisible();
-  // Not connected: the start button says why it cannot run.
-  await expect(page.getByRole("button", { name: "Connect wallet to start" })).toBeDisabled();
+  // Not connected: the start button says why it cannot run, beside it, and the button under the plate is not there.
+  const start = page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" });
+  await expect(start).toBeDisabled();
+  await expect(start).toHaveAccessibleDescription("Connect wallet to start.");
+  await expect(page.getByTestId("plate-setup")).toHaveCount(0);
   await connectWallet(page);
-  await expect(page.getByRole("button", { name: "Turn guard on" })).toBeDisabled();
+  // The owner: "Turn on the guard" under the Guard off plate takes them to the form.
+  await page.getByTestId("plate-setup").click();
+  await expect(page.locator("#guard-setup")).toBeFocused();
+  await expect(page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" })).toBeDisabled();
   await expect(page.getByText("Tick the box above to continue.")).toBeVisible();
   // The consent box: unchecked by default, the exact text, and a link to the Terms page.
   const box = page.getByLabel(CONSENT);
   await expect(box).not.toBeChecked();
   await expect(page.getByRole("main").getByRole("link", { name: "Terms", exact: true })).toHaveAttribute("href", "/terms");
   await box.check();
-  await expect(page.getByRole("button", { name: "Turn guard on" })).toBeEnabled();
+  await expect(page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" })).toBeEnabled();
   await box.uncheck();
-  await expect(page.getByRole("button", { name: "Turn guard on" })).toBeDisabled();
+  await expect(page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" })).toBeDisabled();
   // The three caps come from docs/guard-limits.json (distinct numbers: band, fee, tip).
   const limits = JSON.parse(readFileSync(path.join(process.cwd(), "..", "docs", "guard-limits.json"), "utf8")) as { bandCeilingBps: number; feeBps: number; tipMaxBps: number };
   await expect(page.getByTestId("limits-text")).toHaveText(
@@ -400,7 +406,7 @@ test("a network switch in the middle of a flow sends nothing more: setup Send an
   // An earlier test leaves a small AAPLc holding as the last guarded stock; a guard on it cannot act, so pick the large one.
   await page.getByRole("radio", { name: "NVDAc" }).click();
   await page.getByLabel(CONSENT).check();
-  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
   await page.getByRole("button", { name: "Sign 2 of 2" }).click();
   await expect(page.getByTestId("flow-text")).toHaveText("Send 1 transaction to turn the guard on.");
@@ -475,14 +481,14 @@ test("error states: wallet rejected, transaction failed, wrong network", async (
 
   // Rejected in the wallet: nothing changed, and Try again is offered.
   await setWallet(page, { rejectNext: true });
-  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
   await expect(page.getByTestId("flow-text")).toHaveText("You rejected the request in your wallet. Nothing changed.");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 
   // The transaction fails: the page says so with the wallet's reason.
   await page.getByRole("button", { name: "Back to setup" }).click();
-  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
   await page.getByRole("button", { name: "Sign 2 of 2" }).click();
   await setWallet(page, { failNext: true });
@@ -492,7 +498,7 @@ test("error states: wallet rejected, transaction failed, wrong network", async (
   await page.getByRole("button", { name: "Back to setup" }).click();
 
   // Wrong network in the middle of setup: every step button is off and the line says what to do; back on Base, the flow goes on.
-  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.getByRole("button", { name: "Sign 1 of 2" })).toBeEnabled();
   await setWallet(page, { chain: "0x1" });
   await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
@@ -508,7 +514,9 @@ test("error states: wallet rejected, transaction failed, wrong network", async (
   await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
   await expect(page.getByTestId("wrong-network")).toHaveText("Switch your wallet to Base.");
   await page.getByLabel(CONSENT).check();
-  await expect(page.getByRole("button", { name: "Connect wallet to start" })).toBeDisabled();
+  const start = page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" });
+  await expect(start).toBeDisabled();
+  await expect(start).toHaveAccessibleDescription("Connect wallet to start.");
 });
 
 test("withdraw is blocked under 1.4 and allowed above; repay lifts the health factor", async ({ page }) => {

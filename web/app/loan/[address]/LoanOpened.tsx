@@ -4,16 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { peekLoanOpened, takeLoanOpened } from "@/lib/loanOpened";
 import { JUMP_LIMIT_MS, Opening } from "../../WalletJump";
-
-const reducedMotion = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** Scrolls to the guard setup form and gives it the focus. */
-function toSetup() {
-  const target = typeof document === "undefined" ? null : document.getElementById("guard-setup");
-  if (!target) return;
-  target.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
-  target.focus({ preventScroll: true });
-}
+import { toSetup } from "./toSetup";
 
 /**
  * "Your loan is open", once, on the loan page that a confirmed borrow in this tab opened. It reads only the tab's own mark (never the

@@ -70,7 +70,7 @@ export async function connectWallet(page: Page, account: string) {
 
 export async function runSetup(page: Page) {
   await page.getByLabel(CONSENT).check();
-  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await page.getByRole("button", { name: "Sign 1 of 2" }).click();
   await page.getByRole("button", { name: "Sign 2 of 2" }).click();
   await expect(page.getByTestId("flow-text")).toHaveText("Send 1 transaction to turn the guard on.");

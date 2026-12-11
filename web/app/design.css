@@ -242,8 +242,8 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-card { display: grid; gap: 18px; background: var(--plate); border: 2px solid var(--edge); border-radius: 18px; box-shadow: 0 6px 0 var(--shadow); padding: var(--ppad); }
 .t-card .statement { margin: 0; font-size: 19px; line-height: 1.4; font-weight: 700; text-wrap: pretty; }
 .t-card .costs { margin: 0; font-size: 15px; line-height: 1.5; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.t-card .consent { display: flex; gap: 12px; align-items: flex-start; font-size: 15px; line-height: 1.45; cursor: pointer; }
-.t-card .consent input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--ink); }
+.t-form .consent { display: flex; gap: 12px; align-items: flex-start; font-size: 15px; line-height: 1.45; cursor: pointer; }
+.t-form .consent input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--ink); }
 .t-chips { margin: 0; padding: 0; list-style: none; display: flex; gap: 8px; flex-wrap: wrap; font-size: 14px; font-weight: 700; }
 .t-chips li { padding: 6px 10px; border: 2px dashed var(--ink2); border-radius: 8px; color: var(--ink2); }
 .t-chips li.done { border: 2px solid var(--edge2); background: var(--tagBg); color: var(--tagInk); }
@@ -256,6 +256,12 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-key.plain { box-shadow: none; }
 /* The start button of the setup form: below 720 px it sits in a bar at the bottom of the screen (the design's pinned bar). */
 .t-pin { display: grid; gap: 6px; }
+/* The setup card: the limit, the estimate and the legal text, unchanged but compact beside the fields. */
+.t-setupcard { gap: 12px; }
+.t-setupcard .statement { font-size: 16px; }
+.t-setupcard .costs { font-size: 14px; padding: 8px 0; }
+/* Under the Guard off plate: leads to the setup form. */
+.t-plate-setup { height: 44px; padding: 0 18px; font-size: 16px; }
 @media (max-width: 719.98px) {
   .t-pin { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 12px 16px; background: var(--plate); border-top: 2px solid var(--edge); }
   .t-pin .t-cta-btn { width: 100%; }

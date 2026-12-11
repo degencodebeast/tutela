@@ -8,7 +8,7 @@ vi.mock("react", async (importOriginal) => (await import("../../hookHarness")).r
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 // The site's wallet as the panel sees it; a test can disconnect it.
-const site = vi.hoisted(() => ({ now: { wallet: { provider: {} } as object | null, walletReady: true } }));
+const site = vi.hoisted(() => ({ now: { wallet: { provider: {} } as object | null, walletReady: true, isOwner: true } }));
 vi.mock("../../WalletConnection", () => ({ useWalletConnection: () => site.now, WalletBar: () => null }));
 vi.mock("./useEstimate", () => ({ useEstimate: () => ({ kind: "reading" }), useActiveEstimate: () => ({ kind: "reading" }) }));
 const sendRevoke = vi.fn();
@@ -53,7 +53,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(T0);
   answer = body();
-  site.now = { wallet: { provider: {} }, walletReady: true };
+  site.now = { wallet: { provider: {} }, walletReady: true, isOwner: true };
   visibility = "visible";
   refresh.mockReset();
   sendRevoke.mockReset().mockResolvedValue("0x1");
@@ -371,13 +371,13 @@ describe("a transaction that was sent but whose result is not known", () => {
     sendRevoke.mockReturnValue(new Promise((_, r) => (reject = r)));
     const p = await open();
     await turnOff(p);
-    site.now = { wallet: null, walletReady: false };
+    site.now = { wallet: null, walletReady: false, isOwner: false };
     await pass(p, 1_000);
     reject(unknown());
     await pass(p, 0);
     expect(notice(p)).toMatchObject({ sent: { hash: HASH }, what: "The turn-off" });
     expect(testId(p, "guard-word")).toBe("Guard state not known");
-    site.now = { wallet: { provider: {} }, walletReady: true };
+    site.now = { wallet: { provider: {} }, walletReady: true, isOwner: true };
     await pass(p, 6_000);
     expect(hasNotice(p)).toBe(true);
     for (const label of ["Turn guard off", "Change rule"]) {
@@ -663,5 +663,39 @@ describe("a loan repaid in full while the guard is on", () => {
   });
   it("says nothing of the kind while there is debt", async () => {
     expect(testId(await open(body()), "repaid-guard-on")).toBeNull();
+  });
+});
+
+describe("Turn on the guard under the Guard off plate", () => {
+  const plateButton = (p: Panel) => {
+    try {
+      return find(p.tree(), (x) => x["data-testid"] === "plate-setup").props as { children: string; onClick: () => void };
+    } catch {
+      return null;
+    }
+  };
+  it("shows for the connected owner while the guard is off, and takes them to the form", async () => {
+    answer = body(OFF);
+    const p = await open(body(OFF));
+    const b = plateButton(p);
+    expect(b?.children).toBe("Turn on the guard");
+    const form = { scrollIntoView: vi.fn(), focus: vi.fn() };
+    const getElementById = vi.fn(() => form);
+    vi.stubGlobal("document", { ...document, getElementById });
+    b?.onClick();
+    expect(getElementById).toHaveBeenCalledWith("guard-setup");
+    expect(form.scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    expect(form.focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+  it("does not show for a visitor who is not the owner", async () => {
+    site.now = { wallet: null, walletReady: false, isOwner: false };
+    answer = body(OFF);
+    expect(plateButton(await open(body(OFF)))).toBeNull();
+  });
+  it("waits for the page's own read: while it says Checking the guard, the guard may still be on", () => {
+    expect(plateButton(arrive(body(OFF)))).toBeNull();
+  });
+  it("does not show while the guard is on", async () => {
+    expect(plateButton(await open(body()))).toBeNull();
   });
 });
