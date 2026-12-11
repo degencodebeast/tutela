@@ -52,7 +52,11 @@ type Options struct {
 	// MaxRPS is the outgoing pace of each node in requests a second, a token bucket of Burst requests (default 5) with a queue in which a fresh read goes first.
 	// A call waits for its slot up to PaceWait (default 3 s, inside its own deadline), then fails with ErrNoSlot. A batch is one request. A new read whose first
 	// node has no slot goes to the next node that has one before it waits. 0: no pacing (the server always sets a value).
-	MaxRPS   float64
+	MaxRPS float64
+	// NodeRPS is the rate by place in Nodes (one value: for every node). It wins over MaxRPS.
+	NodeRPS []float64
+	// Registry holds the buckets, so that other clients of the same node addresses share them (see Registry). nil: the guard makes its own.
+	Registry *Registry
 	Burst    int
 	PaceWait time.Duration
 	// RetryDelay is the pause before the one quick retry; MinRetryRoom is the time that must be left before the caller's deadline after it.
@@ -157,15 +161,34 @@ func New(next http.RoundTripper, o Options) http.RoundTripper {
 	if g.o.BackoffMax <= 0 {
 		g.o.BackoffMax = 60 * time.Second
 	}
-	if g.o.MaxRPS > 0 {
+	if g.o.MaxRPS > 0 || len(g.o.NodeRPS) > 0 {
 		if g.o.Burst <= 0 {
 			g.o.Burst = DefaultBurst
 		}
 		if g.o.PaceWait <= 0 {
 			g.o.PaceWait = DefaultPaceWait
 		}
-		for range n {
-			g.buckets = append(g.buckets, newBucket(g.o.MaxRPS, g.o.Burst, g.o.Now()))
+		reg := g.o.Registry
+		if reg == nil {
+			reg = NewRegistry(g.o.Burst, g.o.PaceWait)
+			reg.now, reg.sleep = g.o.Now, g.o.Sleep
+		}
+		for i := range n {
+			rate := g.o.MaxRPS
+			switch {
+			case len(g.o.NodeRPS) == 1:
+				rate = g.o.NodeRPS[0]
+			case i < len(g.o.NodeRPS):
+				rate = g.o.NodeRPS[i]
+			}
+			if rate <= 0 {
+				rate = DefaultRPS
+			}
+			var u *url.URL
+			if i < len(g.o.Nodes) {
+				u = g.o.Nodes[i]
+			}
+			g.buckets = append(g.buckets, reg.bucketFor(u, rate))
 		}
 	}
 	if g.o.Batch != nil {
@@ -537,8 +560,19 @@ func (g *guard) pick(ctx context.Context, charge bool) (node int, paid bool) {
 		}
 	}
 	g.mu.Unlock()
-	if chosen < 0 {
-		chosen = firstFree // every node with room is paced out: wait on the first
+	if chosen < 0 && firstFree >= 0 {
+		// Every node that is not resting is paced out: join the queue that is shortest in time (the node of the first place when all are alike).
+		chosen = firstFree
+		if g.buckets != nil {
+			best := g.buckets[firstFree].eta(now)
+			for i, st := range g.state {
+				if i != firstFree && !now.Before(st.until) {
+					if e := g.buckets[i].eta(now); e < best {
+						chosen, best = i, e
+					}
+				}
+			}
+		}
 	}
 	if chosen < 0 {
 		chosen = soonest

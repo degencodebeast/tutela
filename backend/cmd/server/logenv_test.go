@@ -32,7 +32,7 @@ func TestLogRange(t *testing.T) {
 
 // A bad address fails with no part of it in the error.
 func TestDialLogNode_errorHasNoAddress(t *testing.T) {
-	_, err := dialLogNode(t.Context(), "ht!tp://secret-logs.example/KEY77")
+	_, err := dialLogNode(t.Context(), "ht!tp://secret-logs.example/KEY77", nil)
 	if err == nil {
 		t.Fatal("want an error for a bad address")
 	}

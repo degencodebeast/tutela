@@ -29,7 +29,7 @@ Set these when you run it (never in the image, never in a file in the repository
 - `TUTELA_SERVER_RPC_URL`
 - `TUTELA_API_TOKEN`
 - `TUTELA_API_TOKEN_PREVIOUS` (only while the token rotates; the server accepts both)
-- `TUTELA_SERVER_RPC_MAX_RPS` (optional): the most requests a second the server sends to each node. The default is 15. It is never unlimited. A batch counts as one request.
+- `TUTELA_SERVER_RPC_MAX_RPS` (optional): the most requests a second the server sends to each node. One value applies to all nodes; a list such as `10,15` is by place in `TUTELA_SERVER_RPC_URL`. The default is 8 for every node, with a burst of 4. It is never unlimited. A batch counts as one request. The guard reads, the estimate, the checks and the log index share one bucket for each node address. A bad value stops the start.
 
 Optional settings for the log index (see "Past activity" below):
 

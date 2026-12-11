@@ -52,22 +52,42 @@ func ServerRPCURLs() ([]string, error) {
 }
 
 // DefaultServerRPCMaxRPS is the outgoing pace of the server to each node, in requests a second, when TUTELA_SERVER_RPC_MAX_RPS is not set. It is never unlimited.
-const DefaultServerRPCMaxRPS = 15
+const DefaultServerRPCMaxRPS = 8
 
 // MaxServerRPCMaxRPS is the largest value TUTELA_SERVER_RPC_MAX_RPS may have: a bigger one is a mistake, not a pace.
 const MaxServerRPCMaxRPS = 1000
 
-// ServerRPCMaxRPS returns the pace from TUTELA_SERVER_RPC_MAX_RPS: absent gives 15 a second; a value must be a number above 0 and at most 1000.
-func ServerRPCMaxRPS() (float64, error) {
+// ServerRPCRates returns the pace of each of the server's nodes from TUTELA_SERVER_RPC_MAX_RPS: absent gives 8 a second for every node; one value applies to
+// every node; a list such as "10,15" is by place in TUTELA_SERVER_RPC_URL and must have one value per node. Each value is a number above 0 and at most 1000.
+// An error never holds the value.
+func ServerRPCRates(nodes int) ([]float64, error) {
 	raw := strings.TrimSpace(os.Getenv("TUTELA_SERVER_RPC_MAX_RPS"))
+	out := make([]float64, nodes)
 	if raw == "" {
-		return DefaultServerRPCMaxRPS, nil
+		for i := range out {
+			out[i] = DefaultServerRPCMaxRPS
+		}
+		return out, nil
 	}
-	v, err := strconv.ParseFloat(raw, 64)
-	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 || v > MaxServerRPCMaxRPS {
-		return 0, errors.New("TUTELA_SERVER_RPC_MAX_RPS must be a number above 0 and at most 1000")
+	items := strings.Split(raw, ",")
+	var values []float64
+	for _, item := range items {
+		v, err := strconv.ParseFloat(strings.TrimSpace(item), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 || v > MaxServerRPCMaxRPS {
+			return nil, errors.New("TUTELA_SERVER_RPC_MAX_RPS must be numbers above 0 and at most 1000, separated by commas")
+		}
+		values = append(values, v)
 	}
-	return v, nil
+	if len(values) != 1 && len(values) != nodes {
+		return nil, errors.New("TUTELA_SERVER_RPC_MAX_RPS must have one value, or one value for each node of TUTELA_SERVER_RPC_URL")
+	}
+	for i := range out {
+		out[i] = values[0]
+		if len(values) > 1 {
+			out[i] = values[i]
+		}
+	}
+	return out, nil
 }
 
 // KeeperRPCURL returns the keeper's RPC address from TUTELA_KEEPER_RPC_URL. It never falls back to the server's.

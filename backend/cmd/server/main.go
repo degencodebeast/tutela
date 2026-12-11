@@ -49,8 +49,8 @@ func startCheckTimeout() time.Duration {
 // newRPCClient dials the first node of the list through the node guard. Every RPC call has a limit: a provider that never answers cannot hang a request or the
 // start. The node answers 429 when asked too often. The guard shares identical reads in flight, keeps market reads for 2 s (never a check's), backs off with
 // jitter after a 429, and uses the next node of the list when one fails (package nodeguard). tune lets a test change the guard's options (a clock).
-func newRPCClient(ctx context.Context, rpcURLs []string, cfg config.Config, tune ...func(*nodeguard.Options)) (*rpc.Client, error) {
-	maxRPS, err := config.ServerRPCMaxRPS()
+func newRPCClient(ctx context.Context, rpcURLs []string, cfg config.Config, pacers *nodeguard.Registry, tune ...func(*nodeguard.Options)) (*rpc.Client, error) {
+	rates, err := config.ServerRPCRates(len(rpcURLs))
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func newRPCClient(ctx context.Context, rpcURLs []string, cfg config.Config, tune
 		u, _ := url.Parse(raw) // checked by ServerRPCURLs
 		nodes = append(nodes, u)
 	}
-	opts := nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall, Nodes: nodes, MaxRPS: maxRPS,
+	opts := nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall, Nodes: nodes, NodeRPS: rates, Registry: pacers,
 		Batch: &nodeguard.BatchOptions{Batchable: loan.NewBatchable(cfg.GuardABI)}}
 	for _, t := range tune {
 		t(&opts)
@@ -90,9 +90,11 @@ func main() {
 		log.Fatalf("start failed, config: %v", err)
 	}
 	ctx := context.Background()
-	client, err := newRPCClient(ctx, rpcURLs, cfg)
+	// One bucket for each node address: the guard and the log index (when it uses the same address) are paced together.
+	pacers := nodeguard.NewRegistry(nodeguard.DefaultBurst, nodeguard.DefaultPaceWait)
+	client, err := newRPCClient(ctx, rpcURLs, cfg, pacers)
 	if err != nil {
-		if _, paceErr := config.ServerRPCMaxRPS(); paceErr != nil {
+		if _, paceErr := config.ServerRPCRates(len(rpcURLs)); paceErr != nil {
 			log.Fatalf("start failed: %v", paceErr)
 		}
 		log.Fatal("start failed: rpc dial failed")
@@ -128,7 +130,7 @@ func main() {
 		var logNodes []logindex.Node
 		for k, url := range urls {
 			name := fmt.Sprintf("log %d", k+1)
-			node, err := dialLogNode(ctx, url)
+			node, err := dialLogNode(ctx, url, pacers)
 			if err != nil {
 				log.Printf("log index: the %s node is not used: %v", name, err)
 				logNodes = append(logNodes, deadNode{}) // keeps the names by place in the list

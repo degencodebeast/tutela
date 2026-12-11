@@ -279,3 +279,96 @@ func TestPace_anEmptyBucket_aBatchOf10_usesOneSlot(t *testing.T) {
 		t.Fatalf("upstream %v, want the first call and one multicall of 10", log)
 	}
 }
+
+func windowMax(times []time.Time, window time.Duration) int {
+	best := 0
+	for i := range times {
+		in := 0
+		for j := i; j < len(times) && times[j].Sub(times[i]) < window; j++ {
+			in++
+		}
+		best = max(best, in)
+	}
+	return best
+}
+
+// Every client of one node address shares that node's ONE bucket: the guard and any other reader (the log index) together stay inside the rate.
+func TestPace_aGuardAndAnotherClientOfTheSameAddress_shareOneBucket(t *testing.T) {
+	node := newArrivals()
+	reg := nodeguard.NewRegistry(2, 10*time.Second)
+	a := nodesAB()[0]
+	guard := nodeguard.New(node.host, nodeguard.Options{Nodes: []*url.URL{a}, NodeRPS: []float64{50}, Burst: 2, PaceWait: 10 * time.Second, Registry: reg})
+	other := reg.Transport(node.host, a, 8) // the rate of 8 is only for an address the guard does not hold: here it must be ignored
+	var wg sync.WaitGroup
+	for i := 0; i < 15; i++ {
+		wg.Add(2)
+		go func() { defer wg.Done(); do(t, guard, call(i+1, userSel, "0x"+itoa(6000+i))) }()
+		go func() {
+			defer wg.Done()
+			req, _ := http.NewRequest(http.MethodPost, a.String(), strings.NewReader(call(100+i, userSel, "0x"+itoa(7000+i))))
+			resp, err := other.RoundTrip(req)
+			if err != nil {
+				t.Errorf("the other client: %v", err)
+				return
+			}
+			resp.Body.Close()
+		}()
+	}
+	wg.Wait()
+	times := node.all()
+	if len(times) != 30 {
+		t.Fatalf("%d calls reached the node, want 30", len(times))
+	}
+	if m := windowMax(times, 100*time.Millisecond); m > 2+5+1 {
+		t.Fatalf("%d calls within 100 ms from two clients of one address: they do not share the bucket (rate 50 a second, burst 2)", m)
+	}
+	if span := times[len(times)-1].Sub(times[0]); span < 450*time.Millisecond {
+		t.Fatalf("30 calls took %s: two buckets would have been faster than one at 50 a second", span)
+	}
+}
+
+// A client of an address no guard holds gets a bucket of its own at the rate it names.
+func TestPace_anAddressOfItsOwn_getsItsOwnBucket(t *testing.T) {
+	node := newArrivals()
+	reg := nodeguard.NewRegistry(1, 10*time.Second)
+	own, _ := url.Parse("https://logs.invalid")
+	tr := reg.Transport(node.host, own, 20)
+	start := time.Now()
+	for i := 0; i < 6; i++ {
+		req, _ := http.NewRequest(http.MethodPost, own.String(), strings.NewReader(call(i+1, userSel, "0x01")))
+		resp, err := tr.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	if d := time.Since(start); d < 200*time.Millisecond {
+		t.Fatalf("6 calls at 20 a second with a burst of 1 took %s", d)
+	}
+}
+
+// The rate is by place in the node list: node A at 10 a second, node B at 80.
+func TestPace_theRateIsByPositionInTheList(t *testing.T) {
+	node := newArrivals()
+	rt := nodeguard.New(node.host, nodeguard.Options{Nodes: nodesAB(), NodeRPS: []float64{10, 80}, Burst: 1, PaceWait: 10 * time.Second})
+	start := time.Now()
+	var wg sync.WaitGroup
+	for i := 0; i < 40; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			doCtx(t, rt, nodeguard.WithSession(context.Background()), call(i+1, userSel, "0x"+itoa(8000+i)))
+		}()
+	}
+	wg.Wait()
+	elapsed := time.Since(start).Seconds()
+	node.mu.Lock()
+	a, b := len(node.at["node-a.invalid"]), len(node.at["node-b.invalid"])
+	node.mu.Unlock()
+	if float64(a) > 1+10*elapsed+1 {
+		t.Fatalf("node a (10 a second) got %d calls in %.2f s", a, elapsed)
+	}
+	if float64(b) > 1+80*elapsed+1 || b <= a {
+		t.Fatalf("node b (80 a second) got %d calls in %.2f s, node a %d", b, elapsed, a)
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"tutela/backend/internal/forktest"
 	"tutela/backend/internal/loadcheck"
 	"tutela/backend/internal/loan"
+	"tutela/backend/internal/nodeguard"
 	"tutela/backend/internal/server"
 )
 
@@ -82,7 +83,7 @@ func TestLoadCheck(t *testing.T) {
 		stubs, urls = append(stubs, n), append(urls, s.URL)
 	}
 
-	client, err := newRPCClient(context.Background(), urls, cfg)
+	client, err := newRPCClient(context.Background(), urls, cfg, nodeguard.NewRegistry(nodeguard.DefaultBurst, nodeguard.DefaultPaceWait))
 	if err != nil {
 		t.Fatal(err)
 	}

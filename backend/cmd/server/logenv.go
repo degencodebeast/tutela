@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
+
+	"tutela/backend/internal/nodeguard"
 )
 
 // logRange reads TUTELA_LOG_RANGE: the widest log query in blocks. Unset gives 0, which means the default. A value that is
@@ -49,8 +52,15 @@ func logURLs() ([]string, error) {
 
 // dialLogNode connects one log-only node. It serves eth_getLogs and its own block number for the log index and nothing else. The error
 // never holds the address.
-func dialLogNode(ctx context.Context, url string) (*ethclient.Client, error) {
-	client, err := rpc.DialOptions(ctx, url, rpc.WithHTTPClient(&http.Client{Timeout: rpcCallTimeout}))
+//
+// Its requests go through the pacer of its address (pacers): when the address is also one of the server's nodes, they share that node's bucket; an address of its
+// own gets a bucket at the default rate.
+func dialLogNode(ctx context.Context, rawURL string, pacers *nodeguard.Registry) (*ethclient.Client, error) {
+	var transport http.RoundTripper = http.DefaultTransport
+	if u, err := neturl.Parse(rawURL); err == nil && pacers != nil {
+		transport = pacers.Transport(http.DefaultTransport, u, nodeguard.DefaultRPS)
+	}
+	client, err := rpc.DialOptions(ctx, rawURL, rpc.WithHTTPClient(&http.Client{Timeout: rpcCallTimeout, Transport: transport}))
 	if err != nil {
 		return nil, errors.New("rpc dial failed")
 	}

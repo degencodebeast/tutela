@@ -89,20 +89,35 @@ func TestServerRPCURLs_anEmptyListOrABadAddress_isAnErrorThatNeverPrintsAnAddres
 	}
 }
 
-func TestServerRPCMaxRPS_absentIsTheDefault15_neverUnlimited(t *testing.T) {
+func TestServerRPCRates_absentIs8ForEveryNode_neverUnlimited(t *testing.T) {
 	t.Setenv("TUTELA_SERVER_RPC_MAX_RPS", "")
-	got, err := config.ServerRPCMaxRPS()
-	if err != nil || got != 15 {
-		t.Fatalf("absent: %v, %v, want 15", got, err)
+	got, err := config.ServerRPCRates(3)
+	if err != nil || len(got) != 3 || got[0] != 8 || got[1] != 8 || got[2] != 8 {
+		t.Fatalf("absent: %v, %v, want 8 for each of 3 nodes", got, err)
 	}
-	t.Setenv("TUTELA_SERVER_RPC_MAX_RPS", "8.5")
-	if got, err = config.ServerRPCMaxRPS(); err != nil || got != 8.5 {
-		t.Fatalf("8.5: %v, %v", got, err)
+}
+
+func TestServerRPCRates_oneValueIsForAllNodes_aListIsByPosition(t *testing.T) {
+	t.Setenv("TUTELA_SERVER_RPC_MAX_RPS", "5.5")
+	got, err := config.ServerRPCRates(2)
+	if err != nil || len(got) != 2 || got[0] != 5.5 || got[1] != 5.5 {
+		t.Fatalf("one value: %v, %v", got, err)
 	}
-	for _, bad := range []string{"0", "-3", "abc", "NaN", "Inf", "100000", "1e9"} {
+	t.Setenv("TUTELA_SERVER_RPC_MAX_RPS", " 10 , 15 ")
+	got, err = config.ServerRPCRates(2)
+	if err != nil || got[0] != 10 || got[1] != 15 {
+		t.Fatalf("list: %v, %v", got, err)
+	}
+}
+
+func TestServerRPCRates_aBadValueIsRefused_withoutEchoingIt(t *testing.T) {
+	for _, bad := range []string{"0", "-3", "abc", "NaN", "Inf", "100000", "1e9", "10,", ",10", "10,,15", "10,x", "10,15,20"} {
 		t.Setenv("TUTELA_SERVER_RPC_MAX_RPS", bad)
-		if _, err := config.ServerRPCMaxRPS(); err == nil {
-			t.Errorf("%q must be refused: a rate of zero or no limit is never accepted", bad)
+		_, err := config.ServerRPCRates(2)
+		if err == nil {
+			t.Errorf("%q must be refused: a rate of zero or no limit is never accepted, and a list must have one value or one per node", bad)
+		} else if len(bad) > 2 && strings.Contains(err.Error(), bad) {
+			t.Errorf("the error echoes %q: %v", bad, err)
 		}
 	}
 }
