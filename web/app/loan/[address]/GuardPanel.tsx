@@ -560,6 +560,9 @@ export function GuardPanel({
   const debtGone = firstView.hasLoan && !view.hasLoan;
   const gs = guardState(view, protectNeedUnits(activeEstimate, stockDecimals), trust, read.startedAt, { debtGone, liquidated });
   const { banner, word, plate } = gs;
+  // A loan with no debt, read just now: "No debt" says it all, so no "Healthy" plate and no trigger rail. After a liquidation, or a debt lost while
+  // the tab was open, the plate stays (it says what happened); while a read is going or failing, the page keeps what it showed.
+  const quietNoDebt = trust === "now" && view.debtUnits === 0n && !liquidated && !debtGone;
   const shownMessage = message ? flowMessage(message.kind, message.text, gs, rule.active) : null;
   const flow = step.kind === "flow" ? step : null;
 
@@ -595,10 +598,12 @@ export function GuardPanel({
               <span className={healthFactorText(view.healthFactor) === NO_DEBT ? "t-hf-none" : "t-hf"} data-testid="health-factor">
                 {healthFactorText(view.healthFactor)}
               </span>
-              <span className={`t-status ${plate.tone}`} data-testid="guard-plate">
-                <i aria-hidden="true" />
-                {plate.word}
-              </span>
+              {quietNoDebt ? null : (
+                <span className={`t-status ${plate.tone}`} data-testid="guard-plate">
+                  <i aria-hidden="true" />
+                  {plate.word}
+                </span>
+              )}
             </div>
             <span className="t-sub">{`Your loan. Liquidation at 1.00.${view.debtUnits > 0n ? ` Debt ${amountText(view.debtUnits, 6, 2)} USDC.` : ""}`}</span>
             {updating !== null ? (
@@ -644,7 +649,7 @@ export function GuardPanel({
             )}
           </div>
         </div>
-        <Rail view={view} />
+        {quietNoDebt ? null : <Rail view={view} />}
         {connectBar}
       </section>
       {afterHealth}
@@ -667,7 +672,7 @@ export function GuardPanel({
           </p>
         ) : (
           <p className="t-alert" role="status" data-testid="repaid-guard-on">
-            Your loan is repaid. The guard is still on.
+            Your loan is repaid. You can leave the guard on: it has nothing to do until you borrow again.
           </p>
         )
       ) : null}

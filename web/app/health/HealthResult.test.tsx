@@ -58,4 +58,14 @@ describe("the health result for Aave's no-debt value", () => {
     expect(out).toContain("No debt");
     expect(out).not.toContain("115792089237316195423570985008687907853269984665640564039457");
   });
+  it("shows no status plate and no trigger rail", () => {
+    const out = renderToStaticMarkup(
+      <HealthResult loan={{ ...loan, healthFactor: "115792089237316195423570985008687907853269984665640564039457.58", healthFactorWad: 2n ** 256n - 1n }} dataLabel={null} guardDeployed />,
+    );
+    expect(out).not.toContain('data-testid="status"');
+    expect(out).not.toContain('class="t-rail"');
+    const debt = renderToStaticMarkup(<HealthResult loan={loan} dataLabel={null} guardDeployed />);
+    expect(debt).toContain('data-testid="status"');
+    expect(debt).toContain('class="t-rail"');
+  });
 });

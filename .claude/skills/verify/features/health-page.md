@@ -3,7 +3,7 @@
 ## Sub-features
 
 - Address entry at `/health`, and a link with the address at `/health/<address>`.
-- Health factor, status word, rail, collateral and debt.
+- Health factor, status word, rail, collateral and debt. With no debt the health factor reads `No debt`, with no status word and no rail.
 - Each stock's liquidation price with the percent drop, or "no single-stock liquidation price".
 - The margin line.
 - The weekend line: a panel under the health panel while the stock feeds are paused (all 8 stocks, estimates, labels, health factor at the estimate). It has its own file: [Weekend line](weekend-line.md).

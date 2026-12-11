@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ShareRow } from "./ShareRow";
 import { shortAddress } from "@/lib/shortAddress";
 import type { ReactNode } from "react";
-import { healthFactorText } from "@/lib/healthFactorText";
+import { healthFactorText, NO_DEBT_WAD_FROM } from "@/lib/healthFactorText";
 import {
   groupThousands,
   railPercent,
@@ -105,6 +105,8 @@ export function HealthResult({
   weekend?: ReactNode;
 }) {
   const status = statusOf(loan.healthFactorWad);
+  // No debt: "No debt" says it all, so no status plate and no trigger rail.
+  const noDebt = loan.healthFactorWad >= NO_DEBT_WAD_FROM;
   return (
     <>
       <section className="t-panel" aria-label="Health">
@@ -121,10 +123,12 @@ export function HealthResult({
             <span className="t-hf" data-testid="health-factor">
               {healthFactorText(loan.healthFactor)}
             </span>
-            <span className={`t-status ${status}`} data-testid="status">
-              <i aria-hidden="true" />
-              {STATUS_WORD[status]}
-            </span>
+            {noDebt ? null : (
+              <span className={`t-status ${status}`} data-testid="status">
+                <i aria-hidden="true" />
+                {STATUS_WORD[status]}
+              </span>
+            )}
           </div>
           <span className="t-sub">
             Loan{" "}
@@ -134,7 +138,7 @@ export function HealthResult({
             . Liquidation at 1.00.
           </span>
         </div>
-        <Rail wad={loan.healthFactorWad} healthFactor={loan.healthFactor} />
+        {noDebt ? null : <Rail wad={loan.healthFactorWad} healthFactor={loan.healthFactor} />}
         {guardDeployed ? (
           <Link className="t-cta" href={`/loan/${loan.address}`}>
             Your loan? Set up a guard

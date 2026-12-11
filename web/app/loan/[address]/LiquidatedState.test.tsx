@@ -128,7 +128,7 @@ describe("a protect line from an older read", () => {
 
 describe("the protect stuck page", () => {
   const stuck = view({
-    hasLoan: true, healthFactor: "1.25", healthFactorWad: 1_252_900_000_000_000_000n, status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)",
+    hasLoan: true, healthFactor: "1.25", healthFactorWad: 1_252_900_000_000_000_000n, status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)", debtUnits: 900_000_000n,
     rule: { active: true, trigger: "1.15", target: "1.25", stockReserveId: 5, stockSymbol: "NVDAc" },
   });
   it("shows the plate from the health factor and the stuck words only in the banner", async () => {
