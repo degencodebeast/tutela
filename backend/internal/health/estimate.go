@@ -40,6 +40,9 @@ type Estimate struct {
 	// HealthFactorAfter is where the loan lands: a little above the target, as the unsold part of the slice goes back.
 	HealthFactorAfter *big.Rat
 	Capped            bool
+	// WholeLoan is true when the protect repays the whole debt (the dust rule, or a repay to the target that is as large as the debt). The loan
+	// then has no health factor after, so HealthFactorAfter is nil.
+	WholeLoan bool
 }
 
 // EstimateProtect plays one protect at the stock price where the loan's health factor equals `trigger`, the other
@@ -111,20 +114,10 @@ func EstimateProtect(collateral []Collateral, debt Debt, symbol string, trigger,
 	for i := 0; i < 12; i++ {
 		repay = solve(tipFor(repay))
 	}
-	tip := tipFor(repay)
-	capped := false
-	limit := func(bound *big.Rat) {
-		if repay.Cmp(bound) > 0 {
-			repay.Set(bound)
-			capped = true
-		}
-	}
-	limit(debtUSD)
-	if p.SliceCapUSDC != nil {
-		limit(new(big.Rat).Mul(scaled(p.SliceCapUSDC, debt.Decimals), usd(debt.PriceE8)))
-	}
-	// The guard caps the repay by the stock it may withdraw (the smaller of the allowance and the stock supplied): the need
-	// (repay + fee + the largest tip) must fit that stock at the floor price, the reference price less the band ceiling.
+	toTarget := new(big.Rat).Set(repay)
+	// The guard's limits on the repay (TutelaGuard._plan): the live debt, the slice cap, the allowance limit and the balance limit. The allowance
+	// and balance limits are the repay whose need (repay + fee + the largest tip) fits the stock at the floor price, the reference price less the
+	// band ceiling; the allowance limit uses the smaller of the allowance and the stock supplied.
 	stockLimit := amount
 	if p.AllowanceUnits != nil {
 		if allowance := scaled(p.AllowanceUnits, guarded.Decimals); allowance.Cmp(stockLimit) < 0 {
@@ -133,33 +126,65 @@ func EstimateProtect(collateral []Collateral, debt Debt, symbol string, trigger,
 	}
 	floorPrice := new(big.Rat).Mul(price, bandKeep)
 	needPerRepay := new(big.Rat).Add(big.NewRat(1, 1), big.NewRat(p.FeeBps+p.TipMaxBps, 10_000))
-	if p.AllowanceUnits != nil && p.MinRepayUSDC != nil {
-		minRepay := scaled(p.MinRepayUSDC, debt.Decimals)
-		if debtUSD.Cmp(minRepay) < 0 {
-			minRepay = debtUSD
+	repayFor := func(stock *big.Rat) *big.Rat {
+		return new(big.Rat).Quo(new(big.Rat).Mul(stock, floorPrice), needPerRepay)
+	}
+	allowanceLimit, balanceLimit := repayFor(stockLimit), repayFor(amount)
+	var sliceCap *big.Rat
+	if p.SliceCapUSDC != nil {
+		sliceCap = new(big.Rat).Mul(scaled(p.SliceCapUSDC, debt.Decimals), usd(debt.PriceE8))
+	}
+	capped := false
+	limit := func(bound *big.Rat) {
+		if repay.Cmp(bound) > 0 {
+			repay.Set(bound)
+			capped = true
 		}
-		minSlice := new(big.Rat).Quo(new(big.Rat).Mul(minRepay, needPerRepay), floorPrice)
-		if stockLimit.Cmp(minSlice) < 0 {
-			return Estimate{Reason: "the guard cannot act at this guard limit: it is below the smallest sale", MinSlice: minSlice}
+	}
+	limit(debtUSD)
+	if sliceCap != nil {
+		limit(sliceCap)
+	}
+	limit(allowanceLimit)
+	limit(balanceLimit)
+
+	// The dust rule: rather than leave less than the minimum repay, repay the whole debt, but only when the whole debt fits all three limits.
+	minimumRepay := new(big.Rat)
+	if p.MinRepayUSDC != nil {
+		minimumRepay = scaled(p.MinRepayUSDC, debt.Decimals)
+		if debtUSD.Cmp(minimumRepay) < 0 {
+			minimumRepay = debtUSD
 		}
 	}
-	limit(new(big.Rat).Quo(new(big.Rat).Mul(stockLimit, floorPrice), needPerRepay))
-	if capped {
-		tip = tipFor(repay)
+	if new(big.Rat).Sub(debtUSD, repay).Cmp(minimumRepay) < 0 &&
+		(sliceCap == nil || debtUSD.Cmp(sliceCap) <= 0) && debtUSD.Cmp(allowanceLimit) <= 0 && debtUSD.Cmp(balanceLimit) <= 0 {
+		repay.Set(debtUSD)
 	}
-	if repay.Sign() <= 0 {
-		return Estimate{Reason: "the target is not above the trigger"}
+	// The guard refuses (RepayBelowMinimum) when a limit cuts the repay under the minimum and it is neither the repay to the target nor the whole debt.
+	if repay.Sign() <= 0 || (p.MinRepayUSDC != nil && repay.Cmp(minimumRepay) < 0 && repay.Cmp(toTarget) != 0 && repay.Cmp(debtUSD) != 0) {
+		if p.AllowanceUnits != nil && p.MinRepayUSDC != nil {
+			minSlice := new(big.Rat).Quo(new(big.Rat).Mul(minimumRepay, needPerRepay), floorPrice)
+			if stockLimit.Cmp(minSlice) < 0 {
+				return Estimate{Reason: "the guard cannot act at this guard limit: it is below the smallest sale", MinSlice: minSlice}
+			}
+		}
+		if repay.Sign() <= 0 {
+			return Estimate{Reason: "the target is not above the trigger"}
+		}
+		return Estimate{Reason: "the guard cannot act: its limits cut the repay under the smallest it may make"}
 	}
+	tip := tipFor(repay)
 
 	// The stock the sale takes: repay, fee and tip in USDC, at the price at the trigger less the pool fee.
 	needed := new(big.Rat).Add(new(big.Rat).Mul(repay, new(big.Rat).Add(big.NewRat(1, 1), big.NewRat(p.FeeBps, 10_000))), tip)
 	sold := needed.Quo(needed, new(big.Rat).Mul(price, poolKeep))
+	if repay.Cmp(debtUSD) == 0 {
+		// The whole debt is repaid: no debt is left, so there is no health factor after.
+		return Estimate{PriceAtTrigger: price, RepayUSD: repay, StockSold: sold, Capped: capped, WholeLoan: true}
+	}
 	// Collateral after: the weighted value at the trigger less the weighted value of the stock sold; debt after the repay.
 	collateralAfter := new(big.Rat).Sub(atTrigger, new(big.Rat).Mul(new(big.Rat).Mul(sold, price), cf))
 	debtAfter := new(big.Rat).Sub(debtUSD, repay)
-	if debtAfter.Sign() == 0 {
-		return Estimate{PriceAtTrigger: price, RepayUSD: repay, StockSold: sold, Capped: true, Reason: "the repay would clear the whole debt"}
-	}
 	after := collateralAfter.Quo(collateralAfter, debtAfter)
 	return Estimate{PriceAtTrigger: price, RepayUSD: repay, StockSold: sold, HealthFactorAfter: after, Capped: capped}
 }

@@ -32,6 +32,8 @@ type estimateResponse struct {
 	StockSold         string `json:"stockSold,omitempty"`
 	HealthFactorAfter string `json:"healthFactorAfter,omitempty"`
 	Capped            bool   `json:"capped"`
+	// WholeLoan is true when the protect repays the whole loan; there is no health factor after then.
+	WholeLoan bool `json:"wholeLoan,omitempty"`
 }
 
 func registerEstimateRoute(mux *http.ServeMux, cfg config.Config, reader EstimateReader) {
@@ -87,7 +89,10 @@ func toEstimateResponse(cfg config.Config, v loan.EstimateView) estimateResponse
 	resp.PriceAtTrigger = v.PriceAtTrigger.FloatString(2)
 	resp.RepayUsdc = v.RepayUSD.FloatString(2)
 	resp.StockSold = ceilString(v.StockSold, int(v.StockDecimals))
-	resp.HealthFactorAfter = floorString(v.HealthFactorAfter, 2)
+	resp.WholeLoan = v.WholeLoan
+	if v.HealthFactorAfter != nil {
+		resp.HealthFactorAfter = floorString(v.HealthFactorAfter, 2)
+	}
 	return resp
 }
 

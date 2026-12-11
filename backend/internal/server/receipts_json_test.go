@@ -137,3 +137,22 @@ func TestEstimateRoute_badReserveOrAllowance_is400WithNoChainRead(t *testing.T) 
 		t.Errorf("%d chain reads for bad requests, want 0", reads)
 	}
 }
+
+// A protect that repays the whole loan has no health factor after: the answer says so and has no figure for it.
+func TestEstimateRoute_wholeLoan_saysSoAndHasNoHealthFactorAfter(t *testing.T) {
+	est := loan.EstimateView{
+		Estimate:    health.Estimate{PriceAtTrigger: big.NewRat(150, 1), RepayUSD: big.NewRat(115, 100), StockSold: big.NewRat(29954, 10000), WholeLoan: true},
+		StockSymbol: "NVDAc", StockDecimals: 2,
+	}
+	_, body := get(t, server.New(deployedCfg(), receiptReader{estimate: est}), "/api/estimate/0x00000000000000000000000000000000000b0b02?reserve=5&trigger=1150000000000000000&target=1250000000000000000")
+	var out map[string]any
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["wholeLoan"] != true || out["stockSold"] != "3.00" || out["repayUsdc"] != "1.15" {
+		t.Errorf("answer %v", out)
+	}
+	if _, has := out["healthFactorAfter"]; has {
+		t.Errorf("a whole-loan answer has no healthFactorAfter: %v", out)
+	}
+}
