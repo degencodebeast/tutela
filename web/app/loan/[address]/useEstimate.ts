@@ -20,11 +20,22 @@ export const ESTIMATE_PAUSE_MS = 400;
 /**
  * The setup estimate for the trigger, target and allowance on screen. It asks only after the values rest for ESTIMATE_PAUSE_MS and never
  * while a slider is held (`holding`), so a drag sends one request at the end. A newer change cancels the older request, and an answer for
- * an older question never shows: until the answer for the values on screen arrives, the state is "reading", never an old figure.
+ * an older question never shows: until the answer for the values on screen arrives, the state is "reading", never an old figure. A
+ * change of the loan (`loan`) asks again at the same values.
  */
-export function useEstimate(address: string, reserveId: number, trigger: number, target: number, allowance: bigint | null, enabled: boolean, holding = false): EstimateState {
+export function useEstimate(
+  address: string,
+  reserveId: number,
+  trigger: number,
+  target: number,
+  allowance: bigint | null,
+  enabled: boolean,
+  holding = false,
+  loan = "",
+): EstimateState {
   const [read, setRead] = useState<{ key: string; state: EstimateState } | null>(null);
-  const key = estimateKey(reserveId, trigger, target, allowance);
+  // `loan` names the loan the answer is for (its debt and stock): when the loan changes, the same values are a new question.
+  const key = `${estimateKey(reserveId, trigger, target, allowance)}|${loan}`;
   // The question the last answer is for: a slider let go at the same values asks nothing again.
   const answered = useRef<string | null>(null);
   useEffect(() => {

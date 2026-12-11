@@ -392,7 +392,8 @@ export function GuardPanel({
   const draftStock = view.holdings.find((h) => h.reserveId === draft.reserveId);
   const draftAllowance = draftStock ? parseAllowance(draft.allowance, draftStock.decimals) : null;
   // The setup estimate follows the draft's own stock, trigger, target and allowance; it is read only while setup is on screen.
-  const estimate = useEstimate(view.address, draft.reserveId, draft.trigger, draft.target, draftAllowance, !view.rule.active && view.holdings.length > 0, holding);
+  const loanKey = `${view.debtUnits}:${view.holdings.map((h) => `${h.reserveId}=${h.supplied}`).join(",")}`;
+  const estimate = useEstimate(view.address, draft.reserveId, draft.trigger, draft.target, draftAllowance, !view.rule.active && view.holdings.length > 0, holding, loanKey);
   // The active rule's own estimate, read only while the guard is on and the status is plain "on".
   const activeEstimate = useActiveEstimate(
     view.address, rule.stockReserveId, Math.round(Number(rule.trigger) * 100), Math.round(Number(rule.target) * 100), view.rule.active && view.status.kind === "on",

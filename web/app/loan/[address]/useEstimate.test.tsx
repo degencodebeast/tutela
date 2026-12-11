@@ -5,9 +5,9 @@ vi.mock("react", async (importOriginal) => (await import("../../hookHarness")).r
 const { ESTIMATE_PAUSE_MS, useEstimate } = await import("./useEstimate");
 
 const A = "0x00000000000000000000000000000000000A0101";
-type Props = { trigger: number; holding: boolean };
+type Props = { trigger: number; holding: boolean; loan?: string };
 function Probe(props: Props) {
-  const state = useEstimate(A, 5, props.trigger, 125, 1_000_000_000n, true, props.holding);
+  const state = useEstimate(A, 5, props.trigger, 125, 1_000_000_000n, true, props.holding, props.loan);
   return <p>{state.kind}</p>;
 }
 const body = { stockSymbol: "NVDAc", priceAtTrigger: "1", repayUsdc: "1", stockSold: "1", healthFactorAfter: "1.25" };
@@ -74,6 +74,22 @@ describe("the setup estimate while the sliders move", () => {
     vi.advanceTimersByTime(2_000);
     await p.settle();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(p.tree()).toMatchObject({ props: { children: "ok" } });
+  });
+  it("asks again at the same values when the loan changed, so an answer for the old loan never stays", async () => {
+    const props: Props = { trigger: 120, holding: false, loan: "debt 100" };
+    const p = mount(Probe, props);
+    await p.settle();
+    vi.advanceTimersByTime(ESTIMATE_PAUSE_MS);
+    await p.settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    props.loan = "debt 40";
+    p.render();
+    await p.settle();
+    expect(p.tree()).toMatchObject({ props: { children: "reading" } });
+    vi.advanceTimersByTime(ESTIMATE_PAUSE_MS);
+    await p.settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(p.tree()).toMatchObject({ props: { children: "ok" } });
   });
   it("cancels the older request when the values change", async () => {
