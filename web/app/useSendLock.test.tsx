@@ -53,7 +53,7 @@ describe("a wallet prompt that is open when the page goes away", () => {
     const u = reloaded.lock().unknown;
     expect(u).not.toBeNull();
     expect(u?.sent.hash).toBeNull();
-    expect(u?.sent).toMatchObject({ reason: "this page was left while your wallet asked you to approve it" });
+    expect(u?.sent).toMatchObject({ reason: "You left this page while your wallet was waiting." });
   });
 
   it("gives way to the hash when the wallet answers, and is gone when the wallet refuses", async () => {
@@ -82,7 +82,7 @@ describe("a wallet prompt that is open when the page goes away", () => {
     await page.settle();
     page.lock().stop();
     await page.settle();
-    expect(page.lock().unknown?.sent).toEqual({ hash: null, reason: "it gave no answer", step: "main" });
+    expect(page.lock().unknown?.sent).toEqual({ hash: null, reason: "Your wallet didn't answer.", step: "main" });
   });
 
   it("a send the user stopped before the wallet was asked leaves no new mark", async () => {
@@ -92,7 +92,7 @@ describe("a wallet prompt that is open when the page goes away", () => {
     page.lock().stop();
     send.wallet.onAsking?.("main");
     await page.settle();
-    expect(page.lock().unknown?.sent).toEqual({ hash: null, reason: "it gave no answer", step: "main" });
+    expect(page.lock().unknown?.sent).toEqual({ hash: null, reason: "Your wallet didn't answer.", step: "main" });
   });
 
   it("a repay or supply mark can be unlocked at once, as today; it never touches the guard's own lock", async () => {

@@ -269,7 +269,7 @@ test("a rejected connect says so in the header, and the button works again", asy
   await ready(page);
   await setWallet(page, { rejectNext: true });
   await connectButton(page).click();
-  await expect(banner(page).getByRole("alert")).toHaveText("You rejected the connection in your wallet. Nothing changed.");
+  await expect(banner(page).getByRole("alert")).toHaveText("You cancelled the connection.");
   await connectInHeader(page, ALICE);
   await expect(banner(page).getByRole("alert")).toHaveCount(0);
 });

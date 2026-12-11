@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { FoundWallet } from "@/lib/walletStore";
+import { NOT_SET_UP_TEXT, type FoundWallet } from "@/lib/walletStore";
 import { useMenu } from "./useMenu";
 import { useSiteWallet } from "./useSiteWallet";
 
@@ -41,7 +41,7 @@ export function ConnectWallet({ className, buttonRef, picker = false }: { classN
   if (!snap.setup) {
     return (
       <span className="t-connect-off" data-testid="wallet-not-set-up">
-        Wallet connection is not set up
+        {NOT_SET_UP_TEXT}
       </span>
     );
   }

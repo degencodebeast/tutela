@@ -354,7 +354,7 @@ describe("a transaction that was sent but whose result is not known", () => {
     await p.settle();
     expect(hasNotice(p)).toBe(false);
     expect(disabled(p, "Turn guard off")).toBe(false);
-    expect(testId(p, "guard-message")).toBe("This page read again and found no result for that transaction. You can send again. If the first one still runs later, both run.");
+    expect(testId(p, "guard-message")).toBe("We couldn't find a result for that transaction, so you can send again. If the first one still goes through, both will count.");
   });
   it("turn-off: checked again, a read that shows the guard off is the result; a read that fails is not", async () => {
     sendRevoke.mockRejectedValue(unknown());

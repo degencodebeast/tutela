@@ -160,7 +160,7 @@ describe("MoneyPanel and the health factor after read", () => {
     await back.settle();
     expect(() => notice()).toThrow();
     expect(cta().disabled).toBe(false);
-    expect(find(back.tree(), (p) => p["data-testid"] === "money-message").props.children).toContain("found no result for that transaction. You can send again.");
+    expect(find(back.tree(), (p) => p["data-testid"] === "money-message").props.children).toContain("We couldn't find a result for that transaction, so you can send again.");
   });
 
   it("when the debt becomes 0 the page moves to Withdraw, clears the amount, and enables no send by itself", async () => {

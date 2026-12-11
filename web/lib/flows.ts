@@ -113,10 +113,10 @@ export class NotReadyError extends Error {
  */
 async function assertReady(w: Wallet): Promise<void> {
   const chain = Number(hexToBigInt((await w.provider.request({ method: "eth_chainId" })) as Hex));
-  if (chain !== w.view.chainId) throw new NotReadyError("Switch your wallet to Base. Nothing was sent.");
+  if (chain !== w.view.chainId) throw new NotReadyError(SWITCH_TO_BASE);
   const accounts = (await w.provider.request({ method: "eth_accounts" })) as string[];
   if ((accounts[0] ?? "").toLowerCase() !== w.account.toLowerCase()) {
-    throw new NotReadyError("Switch your wallet to the account that owns this loan. Nothing was sent.");
+    throw new NotReadyError("Switch to the wallet that owns this loan. Nothing was sent.");
   }
 }
 
@@ -142,11 +142,20 @@ export function sentence(reason: string): string {
   return `${reason.replace(/[.\s]+$/, "")}.`;
 }
 
+/** The reason as its own sentence after another one: a capital first letter and one full stop. */
+export function capitalSentence(reason: string): string {
+  const s = sentence(reason);
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Said when the wallet is on another chain. */
+export const SWITCH_TO_BASE = "Switch your wallet to Base and try again. Nothing was sent.";
+
 /** A short, readable reason for a failed wallet call. Never the full viem trace. */
 export function reasonOf(err: unknown): string {
   const e = err as { shortMessage?: unknown; message?: unknown } | null;
   const raw = [e?.shortMessage, e?.message].find((x): x is string => typeof x === "string");
-  if (raw === undefined) return "unknown error";
+  if (raw === undefined) return "Something went wrong.";
   // A guard error name in the message (a custom error of the contract) never reaches the screen.
   for (const text of [e?.shortMessage, e?.message]) {
     if (typeof text === "string" && plainInside(text) !== text) return plainInside(text);
@@ -163,7 +172,7 @@ export type SentTx = { step: "approval" | "main" } & ({ hash: Hex } | { hash: nu
 /** The wallet sent the transaction, or may have sent it, but its receipt could not be read. It may be on the chain, now or later: this is not a failure. */
 export class ResultUnknownError extends Error {
   constructor(readonly sent: SentTx) {
-    super("The result of the transaction is not known yet.");
+    super("We don't know yet if the transaction went through.");
     this.name = "ResultUnknownError";
   }
 }
@@ -214,11 +223,11 @@ export function describeFailure(err: unknown): Failure {
   // viem refused a send because the wallet is on another chain (sendTransaction: assertCurrentChain). The error
   // arrives wrapped (TransactionExecutionError), so walk its causes.
   if (err instanceof BaseError && err.walk((e) => e instanceof ChainMismatchError) !== null) {
-    return { kind: "failed", text: "Switch your wallet to Base. Nothing was sent." };
+    return { kind: "failed", text: SWITCH_TO_BASE };
   }
-  if (isRejection(err)) return { kind: "rejected", text: "You rejected the request in your wallet. Nothing changed." };
-  if (isMethodUnsupported(err)) return { kind: "failed", text: "The transaction failed. Your wallet does not support this action." };
-  return { kind: "failed", text: `The transaction failed: ${sentence(reasonOf(err))}` };
+  if (isRejection(err)) return { kind: "rejected", text: "You cancelled the request. Nothing changed." };
+  if (isMethodUnsupported(err)) return { kind: "failed", text: "Your wallet doesn't support this action." };
+  return { kind: "failed", text: `The transaction failed. ${capitalSentence(reasonOf(err))}` };
 }
 
 // ---- wallet check (story 49) -------------------------------------------------------------------------------
@@ -357,7 +366,7 @@ async function send(w: Wallet, to: Address, data: Hex, txStep: SentTx["step"] = 
   }
   w.onSent?.(null);
   // viem gives the receipt of the transaction that took this one's place (a cancel in the wallet): that is not this write.
-  if (replaced) throw new Error("Another transaction from your wallet took its place, so it did not run");
+  if (replaced) throw new Error("Another transaction from your wallet replaced this one.");
   if (receipt.status !== "success") throw new Error("The transaction failed on Base.");
   return hash;
 }

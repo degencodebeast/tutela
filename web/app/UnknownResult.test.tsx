@@ -19,7 +19,7 @@ const html = (mode: string, sent: SentTx = { hash, step: "main" }, twice: string
 describe("the notice for a transaction whose result is not known", () => {
   it("says so, keeps the link to the transaction, and never says that it failed", () => {
     const out = html("mainnet");
-    expect(out).toContain("The repay was sent. Its result is not known yet. This page keeps looking. Do not send it again before you know.");
+    expect(out).toContain("The repay was sent, but we don&#x27;t know the result yet. We&#x27;ll keep checking. Don&#x27;t send it again yet.");
     expect(out).toContain('role="status"');
     expect(out).not.toMatch(/fail/i);
   });
@@ -35,12 +35,12 @@ describe("the notice for a transaction whose result is not known", () => {
   });
   it("after a wallet error, with no transaction to look for, says where to look", () => {
     const out = html("mainnet", { hash: null, reason: "Request timed out.", step: "main" });
-    expect(out).toContain("Your wallet did not confirm it: Request timed out. The repay may have been sent. Look in your wallet before you send it again.");
+    expect(out).toContain("Your wallet didn&#x27;t confirm this. Request timed out. The repay may still have been sent, so check your wallet before you try again.");
     expect(out).not.toContain("href");
   });
   it("what only lowers risk can be unlocked at once, with a warning", () => {
     const out = html("mainnet");
-    expect(out).toContain("If it never runs, for example because you cancelled it, unlock this page. If you send again and the first one runs too, both run.");
+    expect(out).toContain("If you cancelled it, you can unlock this page. Be careful: if you send it again and the first one goes through too, both will count.");
     expect(out).toMatch(/<button[^>]*>Check again<\/button>/);
     expect(out).toMatch(/<button[^>]*>Unlock now<\/button>/);
   });
@@ -86,12 +86,12 @@ describe("a borrow that could not be checked", () => {
     const labels = () => buttons(p.tree()).map((b) => b.label);
     expect(labels()).toEqual(["Check again"]);
     await press("Check again");
-    expect(find(p.tree(), (x) => x["data-testid"] === "result-locked").props.children).toBe("This page could not check whether it ran, so it stays locked.");
+    expect(find(p.tree(), (x) => x["data-testid"] === "result-locked").props.children).toBe("We couldn't check if it went through, so this page stays locked.");
     expect(onUnlock).not.toHaveBeenCalled();
     await press("Send anyway");
     expect(onUnlock).not.toHaveBeenCalled();
-    expect(find(p.tree(), (x) => x["data-testid"] === "result-risk").props.children).toBe("If the first one runs too, you borrow twice. Look in your wallet first.");
-    await press("Unlock, I accept that risk");
+    expect(find(p.tree(), (x) => x["data-testid"] === "result-risk").props.children).toBe("If the first one goes through too, you'll borrow twice. Check your wallet first.");
+    await press("Unlock anyway");
     expect(onUnlock).toHaveBeenCalledWith(false);
     p.unmount();
     hooks.fake = false;

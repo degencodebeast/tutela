@@ -122,7 +122,7 @@ describe("a guard error name in a wallet message", () => {
     const err = Object.assign(new Error("long trace"), { shortMessage: "The contract function reverted with custom error 'RuleOff()'" });
     expect(reasonOf(err)).toBe("The guard is off for this loan, so protect cannot run.");
     const out = describeFailure(err);
-    expect(out.text).toBe("The transaction failed: The guard is off for this loan, so protect cannot run.");
+    expect(out.text).toBe("The transaction failed. The guard is off for this loan, so protect cannot run.");
   });
 });
 
@@ -274,7 +274,7 @@ describe("deposit and borrow (ticket 20)", () => {
   it("a borrow is refused on another network, and nothing is sent", async () => {
     const { wallet, sent, live } = fakeWallet();
     live.chain = "0x1";
-    await expect(sendBorrow(wallet, 1n)).rejects.toThrow("Switch your wallet to Base. Nothing was sent.");
+    await expect(sendBorrow(wallet, 1n)).rejects.toThrow("Switch your wallet to Base and try again. Nothing was sent.");
     expect(sent).toHaveLength(0);
   });
   it("the deposit stops before the collateral switch when the network changes after the supply", async () => {
@@ -284,7 +284,7 @@ describe("deposit and borrow (ticket 20)", () => {
       n += 1;
       if (n === 2) live.chain = "0x1";
     };
-    await expect(sendDeposit(wallet, nvdac, 1n, 0n)).rejects.toThrow("Switch your wallet to Base. Nothing was sent.");
+    await expect(sendDeposit(wallet, nvdac, 1n, 0n)).rejects.toThrow("Switch your wallet to Base and try again. Nothing was sent.");
     expect(sent).toHaveLength(2);
   });
   it("reads the wallet's balance of a token", async () => {
@@ -314,20 +314,20 @@ describe("errors", () => {
     await expect(signManagers(wallet)).rejects.toSatisfy(isRejection);
     expect(isRejection(new Error("execution reverted"))).toBe(false);
     expect(reasonOf(new Error("boom\nstack"))).toBe("boom");
-    expect(describeFailure(rejection)).toEqual({ kind: "rejected", text: "You rejected the request in your wallet. Nothing changed." });
-    expect(describeFailure(new Error("reverted\nat x"))).toEqual({ kind: "failed", text: "The transaction failed: reverted." });
+    expect(describeFailure(rejection)).toEqual({ kind: "rejected", text: "You cancelled the request. Nothing changed." });
+    expect(describeFailure(new Error("reverted\nat x"))).toEqual({ kind: "failed", text: "The transaction failed. Reverted." });
     // A wallet that does not know the request (EIP-1193 4200, JSON-RPC -32601 or -32004), even inside a wrapper: plain words. Any other error keeps its own reason.
-    const plain = { kind: "failed", text: "The transaction failed. Your wallet does not support this action." };
+    const plain = { kind: "failed", text: "Your wallet doesn't support this action." };
     for (const code of [4200, -32601, -32004]) {
       expect(describeFailure(Object.assign(new Error("The Provider does not support the requested method."), { code }))).toEqual(plain);
       expect(describeFailure(Object.assign(new Error("Request failed"), { cause: Object.assign(new Error("x"), { code }) }))).toEqual(plain);
     }
-    expect(describeFailure(Object.assign(new Error("Internal error"), { code: -32603 }))).toEqual({ kind: "failed", text: "The transaction failed: Internal error." });
+    expect(describeFailure(Object.assign(new Error("Internal error"), { code: -32603 }))).toEqual({ kind: "failed", text: "The transaction failed. Internal error." });
   });
 });
 
 describe("a write goes out only on the expected chain and for the owner, checked at that moment", () => {
-  const REFUSAL = "Switch your wallet to Base. Nothing was sent.";
+  const REFUSAL = "Switch your wallet to Base and try again. Nothing was sent.";
 
   it("refuses to send after the wallet switched network following the signature (turn off: sign, then send)", async () => {
     const { wallet, sent, live } = fakeWallet();
@@ -358,7 +358,7 @@ describe("a write goes out only on the expected chain and for the owner, checked
   it("refuses a withdraw when the wallet's account is no longer the loan's owner", async () => {
     const { wallet, sent, live } = fakeWallet();
     live.account = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
-    await expect(sendWithdraw(wallet, 5, 1n)).rejects.toThrow("Switch your wallet to the account that owns this loan. Nothing was sent.");
+    await expect(sendWithdraw(wallet, 5, 1n)).rejects.toThrow("Switch to the wallet that owns this loan. Nothing was sent.");
     expect(sent).toHaveLength(0);
   });
 
@@ -494,13 +494,13 @@ describe("a transaction that was sent but whose result is not known", () => {
       (e: unknown) => describeFailure(e),
     );
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(await err).toEqual({ kind: "failed", text: "The transaction failed: Another transaction from your wallet took its place, so it did not run." });
+    expect(await err).toEqual({ kind: "failed", text: "The transaction failed. Another transaction from your wallet replaced this one." });
   });
   it("a transaction that failed on the chain is a failure", async () => {
     const { wallet, live } = fakeWallet();
     live.status = "0x0";
     const err = await sendWithdraw(wallet, 5, 1n).catch((e: unknown) => e);
-    expect(describeFailure(err)).toEqual({ kind: "failed", text: "The transaction failed: The transaction failed on Base." });
+    expect(describeFailure(err)).toEqual({ kind: "failed", text: "The transaction failed. The transaction failed on Base." });
   });
 });
 

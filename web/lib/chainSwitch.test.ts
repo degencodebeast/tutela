@@ -33,15 +33,15 @@ describe("a wallet that switches between assertReady and viem's own chain read",
     try { await sendWithdraw(w, 5, 1n); } catch (e) { err = e; }
     
     expect(sent).toHaveLength(0);
-    expect(describeFailure(err).text).toBe("Switch your wallet to Base. Nothing was sent.");
+    expect(describeFailure(err).text).toBe("Switch your wallet to Base and try again. Nothing was sent.");
   });
 });
 
 describe("failure lines never end in two periods", () => {
   it("a reason that already ends with a period gets no second one", () => {
-    expect(describeFailure(new BaseError("The request failed.")).text).toBe("The transaction failed: The request failed.");
-    expect(describeFailure(new Error("boom.\nstack")).text).toBe("The transaction failed: boom.");
-    expect(describeFailure(new Error("boom")).text).toBe("The transaction failed: boom.");
+    expect(describeFailure(new BaseError("The request failed.")).text).toBe("The transaction failed. The request failed.");
+    expect(describeFailure(new Error("boom.\nstack")).text).toBe("The transaction failed. Boom.");
+    expect(describeFailure(new Error("boom")).text).toBe("The transaction failed. Boom.");
   });
 });
 
@@ -49,6 +49,6 @@ describe("describeFailure finds a viem ChainMismatchError inside its wrapping er
   it("reads it from a real viem error chain", () => {
     const inner = new ChainMismatchError({ chain: { id: 8453, name: "Base" } as never, currentChainId: 1 });
     const wrapped = new BaseError("The transaction failed.", { cause: new BaseError("outer", { cause: inner }) });
-    expect(describeFailure(wrapped).text).toBe("Switch your wallet to Base. Nothing was sent.");
+    expect(describeFailure(wrapped).text).toBe("Switch your wallet to Base and try again. Nothing was sent.");
   });
 });

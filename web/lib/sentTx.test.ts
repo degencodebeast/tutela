@@ -37,7 +37,7 @@ describe("the way out when a transaction never runs", () => {
   const MINUTE = 60_000;
   const check = (o: { result?: SentResult; read?: "known" | "read" | "failed" | "unchanged"; age?: number; hash?: boolean; harms?: boolean }) =>
     checkAgain({ look: async () => o.result ?? "unknown", readAgain: async () => o.read ?? "read", at: Date.now() - (o.age ?? MINUTE), hasHash: o.hash ?? true, harms: o.harms ?? false });
-  const NOT_CHECKED = { kind: "locked", why: "This page could not check whether it ran, so it stays locked." };
+  const NOT_CHECKED = { kind: "locked", why: "We couldn't check if it went through, so this page stays locked." };
   it("a result that is found ends it", async () => {
     expect(await check({ result: "success" })).toEqual({ kind: "known", result: "success" });
     expect(await check({ result: "failed", read: "failed" })).toEqual({ kind: "known", result: "failed" });
@@ -60,8 +60,8 @@ describe("the way out when a transaction never runs", () => {
     expect((await check({ result: "unknown", hash: false, read: "unchanged", age: MINUTE - 1 })).kind).toBe("locked");
   });
   it("a read that failed, or a send less than a minute ago, stays locked and says why", async () => {
-    expect(await check({ result: "notFound", read: "failed" })).toEqual({ kind: "locked", why: "This page could not read again, so it stays locked. Check again later." });
-    expect(await check({ result: "notFound", age: MINUTE - 1 })).toEqual({ kind: "locked", why: "There is no result yet. Check again one minute after you sent it." });
+    expect(await check({ result: "notFound", read: "failed" })).toEqual({ kind: "locked", why: "We still can't check it, so this page stays locked. Try again later." });
+    expect(await check({ result: "notFound", age: MINUTE - 1 })).toEqual({ kind: "locked", why: "No result yet. Wait a minute after you send it, then check again." });
   });
   it("a clock that was set back since does not lock it", async () => {
     expect(await check({ result: "notFound", age: -8 * 60 * MINUTE })).toEqual({ kind: "unlock" });

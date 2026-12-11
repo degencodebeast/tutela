@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { receiptResult, sentence, type SentTx } from "@/lib/flows";
+import { capitalSentence, receiptResult, type SentTx } from "@/lib/flows";
 import { basescanTxUrl } from "@/lib/receiptView";
 import { checkAgain, watchSent, type ReadAgain } from "@/lib/sentTx";
 import { providerOrNull } from "./WalletConnection";
@@ -74,8 +74,8 @@ export function UnknownResult({
     <div className="t-alert" role="status" data-testid="result-unknown" style={{ overflowWrap: "anywhere" }}>
       <p>
         {sent.hash === null
-          ? `Your wallet did not confirm it: ${sentence(sent.reason)} ${what} may have been sent. Look in your wallet before you send it again. `
-          : `${what} was sent. Its result is not known yet. This page keeps looking. Do not send it again before you know. `}
+          ? `Your wallet didn't confirm this. ${capitalSentence(sent.reason)} ${what} may still have been sent, so check your wallet before you try again. `
+          : `${what} was sent, but we don't know the result yet. We'll keep checking. Don't send it again yet. `}
         {link ? (
           <a href={link} target="_blank" rel="noopener noreferrer">
             See the transaction
@@ -86,11 +86,11 @@ export function UnknownResult({
       </p>
       <p>
         {twice === null
-          ? "If it never runs, for example because you cancelled it, unlock this page. If you send again and the first one runs too, both run."
-          : "If it never runs, for example because you cancelled it, check again to unlock this page."}
+          ? "If you cancelled it, you can unlock this page. Be careful: if you send it again and the first one goes through too, both will count."
+          : "If you cancelled it, check again to unlock this page."}
       </p>
       {why ? <p data-testid="result-locked">{why}</p> : null}
-      {risk ? <p data-testid="result-risk" role="alert">{`If the first one runs too, you ${twice}. Look in your wallet first.`}</p> : null}
+      {risk ? <p data-testid="result-risk" role="alert">{`If the first one goes through too, you'll ${twice}. Check your wallet first.`}</p> : null}
       <div className="t-actions">
         <button type="button" className="t-key" disabled={checking} onClick={onCheck}>
           {checking ? "Checking" : "Check again"}
@@ -101,7 +101,7 @@ export function UnknownResult({
           </button>
         ) : risk ? (
           <button type="button" className="t-key" onClick={() => onUnlock(false)}>
-            Unlock, I accept that risk
+            Unlock anyway
           </button>
         ) : why ? (
           <button type="button" className="t-key" onClick={() => setRisk(true)}>

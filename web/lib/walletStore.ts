@@ -53,9 +53,9 @@ const ICON_MAX = 100_000;
 const NAME_MAX = 40;
 export const WINDOW_FAILED_TEXT = "The wallet window did not open. Try again.";
 export const WINDOW_RELOAD_TEXT = "The wallet window did not load. Reload the page and try again.";
-export const NOT_SET_UP_TEXT = "Wallet connection is not set up.";
+export const NOT_SET_UP_TEXT = "Wallet connection isn't available on this site.";
 export const NO_WALLET_TEXT = "No wallet found in this browser. Install a wallet that works with Base, then reload.";
-export const REJECTED_TEXT = "You rejected the connection in your wallet. Nothing changed.";
+export const REJECTED_TEXT = "You cancelled the connection.";
 
 type Events = { on?: (e: string, f: (...a: unknown[]) => void) => void; removeListener?: (e: string, f: (...a: unknown[]) => void) => void };
 
@@ -295,7 +295,7 @@ export function createWalletStore(env: Env) {
       set({ connecting: true, error: null });
       try {
         const first = firstAccount(await w.provider.request({ method: "eth_requestAccounts" }));
-        if (!first) throw new Error("The wallet gave no account.");
+        if (!first) throw new Error("Your wallet didn't share an account. Try again.");
         const chainId = Number(BigInt((await w.provider.request({ method: "eth_chainId" })) as string));
         if (t !== turn) return;
         keep(JSON.stringify({ rdns: w.info.rdns }));

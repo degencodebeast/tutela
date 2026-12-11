@@ -32,10 +32,10 @@ export function watchSent(look: () => Promise<SentResult>, onKnown: (result: "su
 const UNLOCK_AFTER_MS = 60_000;
 
 /** Said when the user checked again, nothing was found and the page unlocked. */
-export const UNLOCKED_TEXT = "This page read again and found no result for that transaction. You can send again. If the first one still runs later, both run.";
+export const UNLOCKED_TEXT = "We couldn't find a result for that transaction, so you can send again. If the first one still goes through, both will count.";
 
 /** Said when the user unlocked the page without a result. */
-export const UNLOCKED_ANYWAY_TEXT = "This page is unlocked, but it does not know what happened to that transaction. If you send again and the first one runs too, both run.";
+export const UNLOCKED_ANYWAY_TEXT = "This page is unlocked, but the first transaction may still go through. If you send again and it does, both will count.";
 
 export type CheckedAgain =
   | { kind: "known"; result: "success" | "failed" }
@@ -58,11 +58,11 @@ export async function checkAgain(o: { look: () => Promise<SentResult>; readAgain
   if (result === "success" || result === "failed") return { kind: "known", result };
   const read = await o.readAgain();
   if (read === "known") return { kind: "done" };
-  if (read === "failed") return { kind: "locked", why: "This page could not read again, so it stays locked. Check again later." };
+  if (read === "failed") return { kind: "locked", why: "We still can't check it, so this page stays locked. Try again later." };
   const gone = !o.hasHash || result === "notFound";
   const unchanged = read === "unchanged" || (o.hasHash && !o.harms);
-  if (!gone || !unchanged) return { kind: "locked", why: "This page could not check whether it ran, so it stays locked." };
-  if (ageOf(o.at) < UNLOCK_AFTER_MS) return { kind: "locked", why: "There is no result yet. Check again one minute after you sent it." };
+  if (!gone || !unchanged) return { kind: "locked", why: "We couldn't check if it went through, so this page stays locked." };
+  if (ageOf(o.at) < UNLOCK_AFTER_MS) return { kind: "locked", why: "No result yet. Wait a minute after you send it, then check again." };
   return { kind: "unlock" };
 }
 
@@ -76,11 +76,11 @@ export function didNotMove(before: bigint, now: bigint, amount: bigint): boolean
  * still go out with no hash known to the page. The page that comes back shows it like a send that gave no answer.
  */
 export function askingNote(step: SentTx["step"]): SentTx {
-  return { hash: null, reason: "this page was left while your wallet asked you to approve it", step };
+  return { hash: null, reason: "You left this page while your wallet was waiting.", step };
 }
 
 /** The user stopped waiting for the wallet: there is no hash, and the transaction may still be sent. */
-export const NO_ANSWER: SentTx = { hash: null, reason: "it gave no answer", step: "main" };
+export const NO_ANSWER: SentTx = { hash: null, reason: "Your wallet didn't answer.", step: "main" };
 
 /** Names one send, so that a send which ends late never ends the lock of a newer one. */
 export function newSendId(): string {

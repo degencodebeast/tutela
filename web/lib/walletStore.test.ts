@@ -131,7 +131,7 @@ describe("one connection for the site", () => {
     await settle();
     await store.connect(store.getSnapshot().wallets[0]!);
     expect(store.getSnapshot().account).toBeNull();
-    expect(store.getSnapshot().error).toBe("You rejected the connection in your wallet. Nothing changed.");
+    expect(store.getSnapshot().error).toBe("You cancelled the connection.");
   });
 
   it("follows an account change and a network change of the chosen wallet", async () => {

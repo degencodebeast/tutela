@@ -407,7 +407,7 @@ test("turn guard off: one signature and one transaction", async ({ page }) => {
 });
 
 test("a network switch in the middle of a flow sends nothing more: setup Send and turn off (sign, then send)", async ({ page }) => {
-  const REFUSAL = "Switch your wallet to Base. Nothing was sent.";
+  const REFUSAL = "Switch your wallet to Base and try again. Nothing was sent.";
   await openLoan(page);
   await connectWallet(page);
   // An earlier test leaves a small AAPLc holding as the last guarded stock; a guard on it cannot act, so pick the large one.
@@ -461,7 +461,7 @@ test("a turn-off whose receipt cannot be read is not a failure, and a read of th
   await setWallet(page, { hideReceipts: true });
   await page.getByRole("button", { name: "Turn guard off" }).click();
   await page.getByRole("button", { name: "Turn guard off" }).last().click();
-  await expect(page.getByTestId("result-unknown")).toContainText("The turn-off was sent. Its result is not known yet.", { timeout: 50_000 });
+  await expect(page.getByTestId("result-unknown")).toContainText("The transaction to turn off the guard was sent, but we don't know the result yet.", { timeout: 50_000 });
   await expect(page.getByTestId("guard-word")).toHaveText("Guard state not known");
   await expect(page.getByRole("button", { name: "Keep guard on" })).toHaveCount(0);
   await expect(page.getByTestId("flow-text")).toHaveCount(0);
@@ -469,15 +469,15 @@ test("a turn-off whose receipt cannot be read is not a failure, and a read of th
   await expect(page.getByRole("button", { name: "Turn guard off" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Change settings" })).toBeDisabled();
   await page.getByRole("button", { name: "Check again" }).click();
-  await expect(page.getByTestId("result-locked")).toHaveText("This page could not read again, so it stays locked. Check again later.");
+  await expect(page.getByTestId("result-locked")).toHaveText("We still can't check it, so this page stays locked. Try again later.");
   // A disconnect in the header, and a connect again, never end the lock nor its notice, and never let a second send through.
   await page.getByTestId("wallet-chip").click();
   await page.getByRole("menuitem", { name: "Disconnect" }).click();
   await expect(page.getByRole("banner").getByRole("button", { name: "Connect wallet" })).toBeFocused();
-  await expect(page.getByTestId("result-unknown")).toContainText("The turn-off was sent. Its result is not known yet.");
+  await expect(page.getByTestId("result-unknown")).toContainText("The transaction to turn off the guard was sent, but we don't know the result yet.");
   await expect(page.getByRole("button", { name: "Turn guard off" })).toBeDisabled();
   await connectWallet(page);
-  await expect(page.getByTestId("result-unknown")).toContainText("The turn-off was sent. Its result is not known yet.");
+  await expect(page.getByTestId("result-unknown")).toContainText("The transaction to turn off the guard was sent, but we don't know the result yet.");
   await expect(page.getByRole("button", { name: "Turn guard off" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Change settings" })).toBeDisabled();
   expect((await wallet(page)).hashes).toHaveLength(2);
@@ -497,7 +497,7 @@ test("error states: wallet rejected, transaction failed, wrong network", async (
   await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.getByTestId("sign-step")).toHaveText(/^Step 1 of 3: /);
   await page.getByRole("button", { name: "Sign in your wallet" }).click();
-  await expect(page.getByTestId("flow-text")).toHaveText("You rejected the request in your wallet. Nothing changed.");
+  await expect(page.getByTestId("flow-text")).toHaveText("You cancelled the request. Nothing changed.");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 
   // The transaction fails: the page says so with the wallet's reason.
@@ -597,7 +597,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   const sentBefore = (await wallet(page)).hashes.length;
   await withdrawButton.click();
   await setWallet(page, { chain: "0x1" });
-  await expect(page.getByTestId("money-message")).toHaveText("Switch your wallet to Base. Nothing was sent.", { timeout: 15_000 });
+  await expect(page.getByTestId("money-message")).toHaveText("Switch your wallet to Base and try again. Nothing was sent.", { timeout: 15_000 });
   expect((await wallet(page)).hashes).toHaveLength(sentBefore);
 
   // Repay: the network changes between the approval and the repay. The approval went out, the repay did not.
@@ -609,7 +609,7 @@ test("withdraw is blocked under 1.4 and allowed above; repay lifts the health fa
   await expect(page.getByRole("button", { name: /^Repay [\d.]+ USDC$/ })).toBeEnabled({ timeout: 15_000 });
   await setWallet(page, { chainAfterSend: "0x1" });
   await page.getByRole("button", { name: /^Repay [\d.]+ USDC$/ }).click();
-  await expect(page.getByTestId("money-message")).toHaveText("Switch your wallet to Base. Nothing was sent.", { timeout: 15_000 });
+  await expect(page.getByTestId("money-message")).toHaveText("Switch your wallet to Base and try again. Nothing was sent.", { timeout: 15_000 });
   expect((await wallet(page)).hashes).toHaveLength(sentBefore + 1);
   await expect(page.getByTestId("money-message")).not.toContainText("Repay done");
   await keepHashes(page);
