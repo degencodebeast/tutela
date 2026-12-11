@@ -281,9 +281,9 @@ function Receipt() {
         </h2>
         <p className="tl-lead">It shows what Tutela sold, what it repaid, what it put back and where your loan ended up.</p>
       </div>
-      <article className="tl-receipt" aria-label="Protect receipt, sample data">
+      <article className="tl-receipt" aria-label="Rescue receipt, sample data">
         <div className="tl-recTop">
-          <strong>Protect receipt</strong>
+          <strong>Rescue receipt</strong>
           <span aria-hidden="true" className="tl-hole" />
           <span className="tl-tag">sample data</span>
         </div>

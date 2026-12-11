@@ -18,11 +18,15 @@ export function LiquidatedPanel({ liquidation, mode, earlier = false }: { liquid
         A liquidator repaid <strong data-testid="liquidated-debt">{`${premium === null ? "at least " : ""}${amountText(repaid, USDC_DECIMALS, 6)} USDC`}</strong> of this loan and took{" "}
         <strong data-testid="liquidated-stock">
           {`${amountText(liquidation.collateralSeized, liquidation.stockDecimals, 6)} ${liquidation.stockSymbol}`}
-        </strong>{" "}
-        of its stock, {`at block ${liquidation.blockNumber}`}. Transaction <code data-testid="liquidated-tx">{liquidation.txHash}</code>.
+        </strong>
+        .
       </p>
-      {premium === null ? <p>This page was not given the premium debt that the call also repaid, so the figure may be too low.</p> : null}
-      {earlier ? null : <p>This page cannot tell whether this is why the loan has no debt now.</p>}
+      <p>
+        {`Block ${liquidation.blockNumber}. Transaction `}
+        <code data-testid="liquidated-tx">{liquidation.txHash}</code>
+      </p>
+      {premium === null ? <p>The real amount may be higher, because we couldn't load part of it.</p> : null}
+      {earlier ? null : <p>We can't tell if this is why the loan has no debt.</p>}
       {link !== null ? (
         <a href={link} target="_blank" rel="noreferrer">
           View this transaction on Basescan

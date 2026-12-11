@@ -33,12 +33,12 @@ describe("LiquidatedPanel", () => {
     const out = await html(<LiquidatedPanel liquidation={{ ...liquidation, restoredPremiumRay: null }} mode="fork" />);
     expect(out).toContain("at least");
     expect(out).toContain("807.23 USDC");
-    expect(out).toContain("premium");
+    expect(out).toContain("The real amount may be higher, because we couldn&#x27;t load part of it.");
   });
   it("does not claim that this liquidation is why there is no debt now", async () => {
     const out = await html(<LiquidatedPanel liquidation={liquidation} mode="fork" />);
-    expect(out).toContain("cannot tell whether this is why the loan has no debt now");
-    expect(await html(<LiquidatedPanel liquidation={liquidation} mode="fork" earlier />)).not.toContain("cannot tell");
+    expect(out).toContain("We can&#x27;t tell if this is why the loan has no debt.");
+    expect(await html(<LiquidatedPanel liquidation={liquidation} mode="fork" earlier />)).not.toContain("can&#x27;t tell");
   });
   it("links Basescan on the real chain", async () => {
     const out = await html(<LiquidatedPanel liquidation={liquidation} mode="mainnet" />);
@@ -47,6 +47,6 @@ describe("LiquidatedPanel", () => {
   it("for a loan that has debt again calls it earlier history", async () => {
     const out = await html(<LiquidatedPanel liquidation={liquidation} mode="fork" earlier />);
     expect(out).toContain("Liquidated earlier");
-    expect(out).toContain("block 888");
+    expect(out).toContain("Block 888. Transaction ");
   });
 });

@@ -34,15 +34,15 @@ test("a protected loan shows every receipt field and says the fork transaction h
   await page.goto(`/loan/${protectedLoan}`);
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   const receipt = page.getByTestId("receipt").first();
-  await expect(receipt).toContainText("Receipt: protect run by");
+  await expect(receipt).toContainText("Rescue receipt, run by");
   await expect(receipt.getByTestId("receipt-field")).toHaveCount(15);
   for (const label of [
-    "Borrower", "Stock", "Repaid", "Stock withdrawn", "Stock sold", "Stock returned", "USDC received", "Aave price", "Average pool price",
+    "Borrower", "Stock", "Repaid", "Stock taken from the loan", "Stock sold", "Stock put back", "USDC from the sale", "Aave price", "Average pool price",
     "Minimum sale price", "Fee", "Tip", "Health factor before", "Health factor after", "Run by",
   ]) {
     await expect(receipt.getByTestId("receipt-field").filter({ has: page.getByText(label, { exact: true }) })).toHaveCount(1);
   }
   await expect(receipt.getByTestId("receipt-field").filter({ hasText: "Stock" }).first()).toContainText("NVDAc");
-  await expect(receipt.getByTestId("receipt-no-basescan")).toHaveText("This test transaction ran on a copy of Base, not real money. It has no Basescan page.");
+  await expect(receipt.getByTestId("receipt-no-basescan")).toHaveText("This was a test on a copy of Base. No real money moved, so Basescan doesn't have it.");
   await expect(receipt.getByTestId("receipt-basescan")).toHaveCount(0);
 });

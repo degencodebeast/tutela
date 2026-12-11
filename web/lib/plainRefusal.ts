@@ -1,4 +1,6 @@
-const FALLBACK = "Protect cannot run now.";
+/** Said for a refusal the page has no words for. */
+export const REFUSAL_FALLBACK = "Protect cannot run now.";
+const FALLBACK = REFUSAL_FALLBACK;
 /** An error that only the owner's calls, the sale's callback or a library check can give: it says nothing about protect. */
 const REFUSED = "The guard refused this call, so nothing changed.";
 const UNDER_ONE = "is too small: right after the stock is withdrawn your loan would be under 1.00, so Aave would refuse and protect cannot run.";
@@ -46,13 +48,14 @@ export const REFUSAL_WORDS: Record<string, string> = {
   SliceCapNotLowered: REFUSED,
 };
 
-function nameOf(reason: string): string | null {
+/** The error name of a refusal text ("Name(arg=value)"), or null. */
+export function refusalName(reason: string): string | null {
   return /^([A-Za-z][A-Za-z0-9_]*)\(/.exec(reason)?.[1] ?? null;
 }
 
 /** The plain sentence for a refusal text as the server sends it ("Name(arg=value)"). Anything unknown says the fallback. */
 export function plainRefusal(reason: string): string {
-  const name = nameOf(reason);
+  const name = refusalName(reason);
   if (name === "HealthStaysUnderOne") {
     const code = /\blimit=(\d+)\b/.exec(reason)?.[1];
     const limit = code === undefined ? undefined : REPAY_LIMITS[Number(code)];
@@ -63,7 +66,7 @@ export function plainRefusal(reason: string): string {
 
 /** A refusal that cannot be true beside the rule the page shows: it came from a read taken before the rule changed. */
 export function contradictsRule(reason: string, ruleActive: boolean): boolean {
-  const name = nameOf(reason);
+  const name = refusalName(reason);
   return (name === "RuleOff" && ruleActive) || (name === "RuleOn" && !ruleActive);
 }
 

@@ -32,10 +32,10 @@ describe("receiptRows", () => {
       Borrower: "0x0000000000000000000000000000000000B0b002",
       Stock: "NVDAc",
       Repaid: "439.64 USDC",
-      "Stock withdrawn": "3.10 NVDAc",
+      "Stock taken from the loan": "3.10 NVDAc",
       "Stock sold": "2.9954 NVDAc",
-      "Stock returned": "0.1046 NVDAc",
-      "USDC received": "448.87 USDC",
+      "Stock put back": "0.1046 NVDAc",
+      "USDC from the sale": "448.87 USDC",
       "Aave price": "150.25 USDC per NVDAc",
       "Average pool price": "149.75 USDC per NVDAc",
       "Minimum sale price": "146.50 USDC per NVDAc",
@@ -52,8 +52,8 @@ describe("receiptRows", () => {
   it("after a refused resupply (nothing resupplied), shows the unsold rest as sent to the borrower's wallet", () => {
     const fallback = receiptRows({ ...receipt, stockResupplied: 0n });
     expect(fallback).toHaveLength(16);
-    const at = fallback.findIndex((r) => r.label === "Stock returned");
-    expect(fallback[at]).toEqual({ label: "Stock returned", value: "0.00 NVDAc" });
+    const at = fallback.findIndex((r) => r.label === "Stock put back");
+    expect(fallback[at]).toEqual({ label: "Stock put back", value: "0.00 NVDAc" });
     expect(fallback[at + 1]).toEqual({ label: "Unsold stock sent to the borrower's wallet", value: "0.1046 NVDAc" });
   });
   it("after a donation (stock a stranger sent to the guard is resupplied too), shows no wallet row and nothing negative", () => {

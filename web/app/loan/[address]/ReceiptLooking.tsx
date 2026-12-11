@@ -10,8 +10,8 @@ export const LOOK_TIMES = 20;
 
 /** "None found" only when the server has read all past activity; else it is still reading. */
 export function receiptLookText(refreshes: number, history: HistoryState): string {
-  if (refreshes < LOOK_TIMES) return "Still looking for this receipt. It may show in a moment.";
-  return history === "complete" ? "No receipt found with this transaction for this loan." : "Still reading past activity. This receipt may show later. Check again in a minute.";
+  if (refreshes < LOOK_TIMES) return "We're still looking for this receipt.";
+  return history === "complete" ? "We couldn't find this receipt for this loan." : "We're still loading this loan's history. Check again in a minute.";
 }
 
 /** The receipt page only. It refreshes itself while it looks; the loan page never does (a refresh there would reset the guard form). */

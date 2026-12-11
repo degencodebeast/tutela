@@ -36,7 +36,7 @@ export function healthFactorAboveTrigger(shown: string | null): boolean {
   return Number(shown) > ARMED_TRIGGER;
 }
 
-/** The health factor after in a receipt line such as "protect run by 0x..., health factor after 1.25, block ...", or null. */
+/** The health factor after in a receipt line such as "Rescue receipt, run by 0x..., health factor after 1.25, block ...", or null. */
 export function parseReceiptHealthFactor(receiptText: string | null): string | null {
   return /health factor after (\d+\.\d+)/.exec(receiptText ?? "")?.[1] ?? null;
 }

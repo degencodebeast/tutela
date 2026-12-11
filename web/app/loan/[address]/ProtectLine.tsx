@@ -1,17 +1,27 @@
-import { plainRefusal } from "@/lib/plainRefusal";
+import { plainRefusal, REFUSAL_FALLBACK, refusalName } from "@/lib/plainRefusal";
+
+const CANNOT_NOW = "The guard can't step in right now.";
 import { isWaitRefusal, type LoanView, type ProtectCheck } from "@/lib/loanApi";
 
 function ProtectCheckLine({ check }: { check: ProtectCheck }) {
   switch (check.kind) {
     case "wouldSucceed":
-      return <p className="t-nl ok">Protect can run now.</p>;
+      return <p className="t-nl ok">Your loan is below its trigger. The guard can step in now.</p>;
     case "wouldRevert":
       if (isWaitRefusal(check.reason)) return <p className="t-nl" data-testid="protect-waits">The guard is taking a short break after its last rescue. The status above says when it can step in again.</p>;
-      return (
+    {
+      if (refusalName(check.reason) === "HealthAboveTrigger") return <p className="t-nl">Your loan is above its trigger, so the guard has nothing to do.</p>;
+      // The reason follows the opening sentence, unless it is only the fallback, which says the same thing.
+      const why = plainRefusal(check.reason);
+      return why === REFUSAL_FALLBACK ? (
+        <p className="t-nl">{CANNOT_NOW}</p>
+      ) : (
         <p className="t-nl">
-          Protect would not run now. <span data-testid="revert-reason">{plainRefusal(check.reason)}</span>
+          {`${CANNOT_NOW} `}
+          <span data-testid="revert-reason">{why}</span>
         </p>
       );
+    }
     default: {
       const _exhaustive: never = check;
       return _exhaustive;

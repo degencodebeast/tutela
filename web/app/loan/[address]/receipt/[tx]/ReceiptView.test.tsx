@@ -28,7 +28,7 @@ const receipt: Receipt = {
 describe("ReceiptView", () => {
   it("shows the receipt card with every row and the health factor before and after", async () => {
     const out = await html(<ReceiptView address={address} receipt={receipt} mode="mainnet" />);
-    expect(out).toContain('aria-label="Protect receipt"');
+    expect(out).toContain('aria-label="Rescue receipt"');
     expect(out.match(/data-testid="receipt-field"/g)).toHaveLength(15);
     expect(out).toContain("2.9954 NVDAc");
     expect(out).toContain("1.09");
@@ -45,26 +45,26 @@ describe("ReceiptView", () => {
     const out = await html(<ReceiptView address={address} receipt={receipt} mode="fork" />);
     expect(out).toContain("replay on a copy of Base");
     expect(out).not.toContain("basescan.org");
-    expect(out).toContain("no Basescan page");
+    expect(out).toContain("No real money moved, so Basescan doesn&#x27;t have it.");
   });
 });
 
 describe("ReceiptNotFound", () => {
   it("first says it is still looking, never that there is no receipt, and links back", async () => {
     const out = await html(<ReceiptNotFound address={address} history="complete" />);
-    expect(out).toContain("Still looking for this receipt.");
-    expect(out).not.toContain("No receipt found");
+    expect(out).toContain("We&#x27;re still looking for this receipt.");
+    expect(out).not.toContain("We couldn&#x27;t find this receipt");
     expect(out).toContain(`href="/loan/${address}"`);
     expect(out).toContain("Back to your loan");
   });
   it("keeps looking for 60 s (20 refreshes, 3 s apart); then says none found ONLY when the history is complete", () => {
     expect(LOOK_EVERY_MS * LOOK_TIMES).toBe(60_000);
-    expect(receiptLookText(0, "complete")).toContain("Still looking");
-    expect(receiptLookText(LOOK_TIMES - 1, "complete")).toContain("Still looking");
-    expect(receiptLookText(LOOK_TIMES, "complete")).toBe("No receipt found with this transaction for this loan.");
+    expect(receiptLookText(0, "complete")).toContain("We're still looking");
+    expect(receiptLookText(LOOK_TIMES - 1, "complete")).toContain("We're still looking");
+    expect(receiptLookText(LOOK_TIMES, "complete")).toBe("We couldn't find this receipt for this loan.");
     const reading = receiptLookText(LOOK_TIMES, "reading");
-    expect(reading).toContain("Still reading past activity");
-    expect(reading).not.toContain("No receipt found");
+    expect(reading).toBe("We're still loading this loan's history. Check again in a minute.");
+    expect(reading).not.toContain("We couldn't find");
   });
 });
 
@@ -94,7 +94,7 @@ describe("the receipt route", () => {
     apiState.result = { kind: "ok", view: { kind: "loan", address, mode: "fork", healthFactor: "1.23", receipts: [receipt], history: "complete", liquidation: null, protectCheck: { kind: "wouldSucceed" } } };
     const out = await html(await ReceiptPage(params(receipt.txHash)));
     expect(out).toMatch(/role="note"[^>]*>Replay on a copy of Base</);
-    expect(out).toContain('aria-label="Protect receipt"');
+    expect(out).toContain('aria-label="Rescue receipt"');
   });
   it("keeps the back link when the API is down", async () => {
     apiState.result = { kind: "error", message: "The server is not reachable." };
@@ -106,8 +106,8 @@ describe("the receipt route", () => {
     for (const history of ["reading", "complete"]) {
       apiState.result = { kind: "ok", view: { kind: "noLoan", address, mode: "fork", history, liquidation: null, protectCheck: { kind: "wouldSucceed" } } };
       const out = await html(await ReceiptPage(params("0x" + "cd".repeat(32))));
-      expect(out).toContain("Still looking for this receipt.");
-      expect(out).not.toContain("No receipt found");
+      expect(out).toContain("We&#x27;re still looking for this receipt.");
+      expect(out).not.toContain("We couldn&#x27;t find this receipt");
     }
   });
 });

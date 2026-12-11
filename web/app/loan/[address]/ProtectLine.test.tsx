@@ -23,12 +23,23 @@ describe("ProtectLine", () => {
   });
   it("says protect can run now, in plain words, when the check says it would succeed", async () => {
     const view: LoanView = { kind: "loan", address: "0x1", mode: "fork", history: "complete", healthFactor: "1.10", receipts: [], liquidation: null, protectCheck: { kind: "wouldSucceed" } as LoanView["protectCheck"] };
-    expect(await html(<ProtectLine view={view} />)).toContain("Protect can run now.");
+    expect(await html(<ProtectLine view={view} />)).toContain("Your loan is below its trigger. The guard can step in now.");
+  });
+  it("above the trigger says only that there is nothing to do", async () => {
+    const view: LoanView = { kind: "loan", address: "0x1", mode: "fork", history: "complete", healthFactor: "1.40", receipts: [], liquidation: null, protectCheck: { kind: "wouldRevert", reason: "HealthAboveTrigger(hf=1400000000000000000)" } as LoanView["protectCheck"] };
+    const out = await html(<ProtectLine view={view} />);
+    expect(out).toContain(">Your loan is above its trigger, so the guard has nothing to do.<");
+    expect(out).not.toContain("step in right now");
+  });
+  it("an unknown refusal says the guard cannot step in once, never twice", async () => {
+    const view: LoanView = { kind: "loan", address: "0x1", mode: "fork", history: "complete", healthFactor: "1.10", receipts: [], liquidation: null, protectCheck: { kind: "wouldRevert", reason: "Mystery()" } as LoanView["protectCheck"] };
+    const out = await html(<ProtectLine view={view} />);
+    expect(out.match(/can&#x27;t step in right now|cannot run now/g)).toHaveLength(1);
   });
   it("for a loan still shows what protect would do", async () => {
     const view: LoanView = { kind: "loan", address: "0x1", mode: "fork", history: "complete", healthFactor: "1.10", receipts: [], liquidation: null, protectCheck: revert };
     const out = await html(<ProtectLine view={view} />);
-    expect(out).toContain("Protect would not run now.");
+    expect(out).toContain("The guard can&#x27;t step in right now. ");
     expect(out).toContain("The guard is off for this loan, so protect cannot run.");
     expect(out).not.toContain("RuleOff");
     expect(out).not.toContain('data-testid="no-debt"');

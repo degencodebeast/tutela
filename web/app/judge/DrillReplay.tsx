@@ -215,9 +215,9 @@ export function DrillReplay({
           </div>
           {step.note ? <p className="tv-small">{step.note}</p> : null}
           {last ? (
-            <article aria-label="Protect receipt" className="t-rcard">
+            <article aria-label="Rescue receipt" className="t-rcard">
               <div className="t-rcard-head">
-                <strong>Protect receipt</strong>
+                <strong>Rescue receipt</strong>
                 <span className="t-rcard-tag">replay on a copy of Base</span>
               </div>
               <div className="t-rcard-body">

@@ -26,9 +26,9 @@ export function ReceiptView({ address, receipt, mode }: { address: string; recei
   return (
     <>
       <BackLink address={address} />
-      <article aria-label="Protect receipt" className="t-rcard">
+      <article aria-label="Rescue receipt" className="t-rcard">
         <div className="t-rcard-head">
-          <strong>Protect receipt</strong>
+          <strong>Rescue receipt</strong>
           {mode !== "mainnet" ? <span className="t-rcard-tag">replay on a copy of Base</span> : null}
         </div>
         <div className="t-rcard-body">
@@ -56,7 +56,7 @@ export function ReceiptView({ address, receipt, mode }: { address: string; recei
             </a>
           ) : (
             <small className="t-note" data-testid="receipt-no-basescan">
-              This test transaction ran on a copy of Base, not real money. It has no Basescan page.
+              This was a test on a copy of Base. No real money moved, so Basescan doesn't have it.
             </small>
           )}
         </div>

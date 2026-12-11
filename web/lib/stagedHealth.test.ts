@@ -15,10 +15,10 @@ describe("the staged loan health factor range", () => {
   });
 
   it("reads the health factor after of the receipt line, not the block number or the hash", () => {
-    const line = "Receipt: protect run by 0x70997970C51812dc3A010C7d01b50e0d17dc79C8, health factor after 1.25, block 62300123, transaction 0xabc";
+    const line = "Rescue receipt, run by 0x70997970C51812dc3A010C7d01b50e0d17dc79C8, health factor after 1.25, block 62300123, transaction 0xabc";
     expect(parseReceiptHealthFactor(line)).toBe("1.25");
     expect(parseReceiptHealthFactor("Receipt: no health factor here")).toBeNull();
-    expect(parseReceiptHealthFactor("Receipt: protect run by 0xabc at health factor 1.10, block 1")).toBeNull();
+    expect(parseReceiptHealthFactor("Rescue receipt, run by 0xabc at health factor 1.10, block 1")).toBeNull();
   });
 
   it("holds a receipt health factor after above the trigger and refuses one at or under it", () => {

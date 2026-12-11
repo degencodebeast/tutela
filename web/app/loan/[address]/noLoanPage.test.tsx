@@ -47,7 +47,7 @@ describe("the loan page for an address with no loan and no stock", () => {
     expect(out).toMatch(/<a [^>]*href="\/health"[^>]*>Check another address<\/a>/);
     expect(out).not.toContain("spoke");
     // With no loan there is nothing to protect: no protect line at all.
-    expect(out).not.toContain("Protect would not run now.");
+    expect(out).not.toContain("The guard can&#x27;t step in right now.");
     expect(out).not.toContain('data-testid="revert-reason"');
     state.withLiquidation = true;
   });
@@ -91,10 +91,10 @@ describe("the loan page for an address with no loan and no stock", () => {
     state.history = "reading";
     const reading = await render();
     expect(reading).toContain("We&#x27;re loading this loan&#x27;s history.");
-    expect(reading).not.toContain("No receipts found");
+    expect(reading).not.toContain("No rescues yet");
     state.history = "complete";
     const complete = await render();
-    expect(complete).toContain("No receipts found.");
+    expect(complete).toContain("No rescues yet.");
     expect(complete).not.toContain('data-testid="history-reading"');
     state.loan = false;
   });

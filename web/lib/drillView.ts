@@ -134,7 +134,7 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
     chart: { points },
     receipt: [
       { label: "Repaid", value: usdc(r.repay) },
-      { label: "USDC received", value: usdc(r.usdcReceived) },
+      { label: "USDC from the sale", value: usdc(r.usdcReceived) },
       { label: "Fee", value: usdc(r.fee) },
       { label: "Tip", value: usdc(r.tip) },
     ],

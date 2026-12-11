@@ -99,7 +99,7 @@ test("beat 3: the fall, the time jump, the protect and the receipt", async ({ pa
   await page.goto(`/loan/${l1}`);
   await expectForkTag(page);
   const receipt = page.getByTestId("receipt").first();
-  await expect(receipt).toContainText("Receipt: protect run by", { timeout: 60_000 });
+  await expect(receipt).toContainText("Rescue receipt, run by", { timeout: 60_000 });
   expect(/0x[0-9a-fA-F]{64}/.exec((await receipt.textContent()) ?? "")?.[0].toLowerCase()).toBe(hash!.toLowerCase());
   await page.screenshot({ path: path.join(LOGS, "demo-3-receipt.png"), fullPage: true });
   beat3HealthAfterFirstLeg = f.healthFactorAfter!;
@@ -283,7 +283,7 @@ test("beat 9 (extra): a frozen stock market: the debt is repaid and the rest goe
   await page.reload();
   await expectForkTag(page);
   const receipt = page.getByTestId("receipt").first();
-  await expect(receipt).toContainText("Receipt: protect run by", { timeout: 60_000 });
+  await expect(receipt).toContainText("Rescue receipt, run by", { timeout: 60_000 });
   await expect(receipt).toContainText("Unsold stock sent to the borrower's wallet");
   await stagingCaption(page, ["Replay on a copy of Base", FROZEN_CAPTION]);
   await expect(page.getByTestId("staging-caption")).toContainText(FROZEN_CAPTION);

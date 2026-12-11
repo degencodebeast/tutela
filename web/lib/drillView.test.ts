@@ -81,7 +81,7 @@ describe("drill replay view", () => {
   it("gives the receipt fields of the recorded protect", () => {
     const v = drillView({});
     expect(v.receipt).toContainEqual({ label: "Repaid", value: "220.59 USDC" });
-    expect(v.receipt).toContainEqual({ label: "USDC received", value: "221.03 USDC" });
+    expect(v.receipt).toContainEqual({ label: "USDC from the sale", value: "221.03 USDC" });
     expect(v.receipt).toContainEqual({ label: "Fee", value: "0.22 USDC" });
     expect(v.receipt).toContainEqual({ label: "Tip", value: "0.22 USDC" });
     expect(v.receiptHf).toEqual({ before: "1.1049", after: "1.2566" });
@@ -93,10 +93,10 @@ describe("drill replay view", () => {
     expect(rows["Run by"]).toBe(drill.protect.receipt.caller);
     expect(rows["Stock"]).toBe(drill.stock);
     expect(rows["Repaid"]).toBe("220.59651 USDC");
-    expect(rows["Stock withdrawn"]).toBe("1.778718 NVDAc");
+    expect(rows["Stock taken from the loan"]).toBe("1.778718 NVDAc");
     expect(rows["Stock sold"]).toBe("1.734824 NVDAc");
-    expect(rows["Stock returned"]).toBe("0.043894 NVDAc");
-    expect(rows["USDC received"]).toBe("221.037702 USDC");
+    expect(rows["Stock put back"]).toBe("0.043894 NVDAc");
+    expect(rows["USDC from the sale"]).toBe("221.037702 USDC");
     expect(rows["Aave price"]).toBe("127.4442 USDC per NVDAc");
     expect(rows["Average pool price"]).toBe("127.4543 USDC per NVDAc");
     expect(rows["Minimum sale price"]).toBe("124.2679 USDC per NVDAc");

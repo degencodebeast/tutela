@@ -37,7 +37,7 @@ test("a loan the keeper protected once on the real guard shows its receipt", asy
   await page.goto(`/loan/${protectedBorrower}`);
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   const receipt = page.getByTestId("receipt").first();
-  await expect(receipt).toContainText("Receipt: protect run by");
+  await expect(receipt).toContainText("Rescue receipt, run by");
   await expect(receipt).not.toContainText("Stub");
   await expectReceiptHealthFactorAboveTrigger(receipt);
   await expect(receipt).toContainText(/0x[0-9a-fA-F]{64}/);
@@ -48,5 +48,5 @@ test("an address with no loan has no protect line: there is nothing to protect",
   await page.goto(`/loan/${noLoan}`);
   await expect(page.getByText("This wallet has no stock loan on Aave yet.")).toBeVisible();
   await expect(page.getByTestId("revert-reason")).toHaveCount(0);
-  await expect(page.getByText("Protect would not run now.")).toHaveCount(0);
+  await expect(page.getByText("The guard can't step in right now.")).toHaveCount(0);
 });

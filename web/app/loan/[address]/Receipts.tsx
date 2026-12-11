@@ -11,8 +11,8 @@ function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: strin
       <div className="t-rec-row">
         <strong>{`Block ${receipt.blockNumber}`}</strong>
         <span>
-          {`Sold ${amountText(receipt.stockSold, receipt.stockDecimals, 6)} ${receipt.stockSymbol}, repaid ${amountText(receipt.repay, 6, 6)} USDC. ${
-            isNoDebt(receipt.healthFactor) ? "Your loan is fully repaid." : `Health factor ${healthFactorText(receipt.healthFactorBefore)} to ${receipt.healthFactor}.`
+          {`Sold ${amountText(receipt.stockSold, receipt.stockDecimals, 6)} ${receipt.stockSymbol} and repaid ${amountText(receipt.repay, 6, 6)} USDC. ${
+            isNoDebt(receipt.healthFactor) ? "Your loan is fully repaid." : `Your health factor went from ${healthFactorText(receipt.healthFactorBefore)} to ${receipt.healthFactor}.`
           }`}
         </span>
         <Link href={`/loan/${address}/receipt/${receipt.txHash}`} data-testid="receipt-open">
@@ -20,16 +20,16 @@ function ReceiptCard({ receipt, mode, address }: { receipt: Receipt; mode: strin
         </Link>
       </div>
       <details>
-        <summary>All fields</summary>
+        <summary>Details</summary>
         <p>
-          Receipt: protect run by {receipt.caller}, {`health factor after ${healthFactorText(receipt.healthFactor)}`}, block {receipt.blockNumber}, transaction <code>{receipt.txHash}</code>
+          Rescue receipt, run by {receipt.caller}, {`health factor after ${healthFactorText(receipt.healthFactor)}`}, block {receipt.blockNumber}, transaction <code>{receipt.txHash}</code>
         </p>
         {link !== null ? (
           <a href={link} target="_blank" rel="noreferrer" data-testid="receipt-basescan">
             View this transaction on Basescan
           </a>
         ) : (
-          <small data-testid="receipt-no-basescan">This test transaction ran on a copy of Base, not real money. It has no Basescan page.</small>
+          <small data-testid="receipt-no-basescan">This was a test on a copy of Base. No real money moved, so Basescan doesn't have it.</small>
         )}
         <dl className="t-receipt-fields">
           {receiptRows(receipt).map((row) => (
@@ -56,13 +56,13 @@ export function HistoryReading({ what, address }: { what: string; address: strin
 export function Receipts({ receipts, history, mode, address }: { receipts: Receipt[]; history: HistoryState; mode: string; address: string }) {
   const reading = history === "reading";
   return (
-    <section className="t-section" aria-label="Receipts">
-      <h2>Receipts</h2>
+    <section className="t-section" aria-label="Rescues">
+      <h2>Rescues</h2>
       {receipts.length === 0 ? (
         reading ? (
           <HistoryReading what="We're loading this loan's history. Rescues will show here." address={address} />
         ) : (
-          <p className="t-note">No receipts found.</p>
+          <p className="t-note">No rescues yet.</p>
         )
       ) : (
         <>
