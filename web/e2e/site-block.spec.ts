@@ -51,6 +51,28 @@ test.describe("a US visitor", () => {
     expect(termsHtml).not.toMatch(/draft/i);
   });
 
+  test("a link-preview bot gets the region page with the preview tags and status 200 on the shared links, and nothing else", async ({ request }) => {
+    const bot = { ...headers, "user-agent": "Twitterbot/1.0" };
+    for (const p of ["/", "/health"]) {
+      const res = await request.get(p, { headers: bot });
+      expect(res.status(), p).toBe(200);
+      const html = await res.text();
+      expect(html).toContain(blockedText);
+      expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+      expect(html).toContain('<meta property="og:image" content="https://usetutela.xyz/og.png">');
+      expect(html).not.toMatch(/<script|_next\//);
+    }
+    // No app page, no _next file, no API: refused as for a person.
+    for (const p of [loan, "/borrow", "/health/0x000000000000000000000000000000000000dEaD"]) expect((await request.get(p, { headers: bot })).status(), p).toBe(451);
+    for (const p of ["/api/gate?action=repay", "/_next/static/chunks/nope.js"]) expect((await request.get(p, { headers: bot })).status(), p).toBe(403);
+    // The preview image loads from a blocked region.
+    const image = await request.get("/og.png", { headers: bot });
+    expect(image.status()).toBe(200);
+    expect(image.headers()["content-type"]).toContain("image/png");
+    // A person on the same page still gets 451.
+    expect((await request.get("/", { headers })).status()).toBe(451);
+  });
+
   test("makes no request besides the page itself on the region and Terms pages", async ({ page }) => {
     await page.setExtraHTTPHeaders(headers);
     for (const p of ["/region", "/terms"]) {

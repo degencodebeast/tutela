@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideSite, EXEMPT_PATHS } from "./siteBlock";
+import { decideSite, EXEMPT_PATHS, isPreviewBot, PREVIEW_PAGES } from "./siteBlock";
 
 const HEADER = "x-vercel-ip-country";
 const onVercel = { VERCEL: "1" };
@@ -169,5 +169,36 @@ describe("the log line for a blocked UA request", () => {
     expect(logOf({ [HEADER]: "US", [regionHeader]: "43" })).toBeUndefined();
     expect(logOf({ [HEADER]: "DE" })).toBeUndefined();
     expect(logOf({ [HEADER]: "UA", [regionHeader]: "30" })).toBeUndefined();
+  });
+});
+
+describe("a link-preview bot from a blocked region", () => {
+  const us = { [HEADER]: "US" };
+  const bots = ["Twitterbot/1.0", "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)", "TelegramBot (like TwitterBot)", "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)", "facebookexternalhit/1.1", "LinkedInBot/1.0 (compatible; Mozilla/5.0)"];
+  const asBot = (pathname: string, ua: string) => decideSite({ pathname, headers: new Headers({ ...us, "user-agent": ua }), env: onVercel, headerName: HEADER }).kind;
+  it("knows the six preview bots by their user agent, and no browser", () => {
+    for (const ua of bots) expect(isPreviewBot(ua), ua).toBe(true);
+    for (const ua of ["Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Safari/605.1.15", "curl/8.4.0", "", null]) expect(isPreviewBot(ua as string | null), String(ua)).toBe(false);
+  });
+  it("gets the static region page with status 200 for the shared link pages", () => {
+    for (const ua of bots) for (const p of PREVIEW_PAGES) expect(asBot(p, ua), `${ua} ${p}`).toBe("preview");
+  });
+  it("gets no app page: any other page is refused as for a person", () => {
+    for (const p of [routes.page, "/loan", "/borrow", "/health/0x000000000000000000000000000000000000dEaD"]) expect(asBot(p, "Twitterbot/1.0"), p).toBe("page");
+  });
+  it("gets no _next file and no API: 403 as for a person", () => {
+    for (const p of [routes.api, routes.nextAsset, routes.nextData, routes.nextImage]) expect(asBot(p, "Twitterbot/1.0"), p).toBe("deny");
+  });
+  it("is still a person with a browser user agent: the region page with 451 (page), not the preview", () => {
+    expect(asBot("/", "Mozilla/5.0 (Macintosh) Safari/605.1.15")).toBe("page");
+  });
+  it("can load the preview image from a blocked region, and the image path is exact", () => {
+    expect(EXEMPT_PATHS).toContain("/og.png");
+    expect(decide("/og.png", us, onVercel)).toBe("allow");
+    expect(decide("/og.png/x", us, onVercel)).toBe("page");
+    expect(decide("/og.png.js", us, onVercel)).toBe("page");
+  });
+  it("a bot from an allowed country gets the app as anyone", () => {
+    expect(decideSite({ pathname: "/", headers: new Headers({ [HEADER]: "DE", "user-agent": "Twitterbot/1.0" }), env: onVercel, headerName: HEADER }).kind).toBe("allow");
   });
 });

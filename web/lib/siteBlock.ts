@@ -12,7 +12,20 @@ import {
  * Paths a blocked visitor can still load: exact matches only, no prefix. Both are plain HTML with inline
  * CSS, so they need no build assets, no wallet code and no network calls.
  */
-export const EXEMPT_PATHS: readonly string[] = ["/region", "/terms"];
+export const EXEMPT_PATHS: readonly string[] = ["/region", "/terms", "/og.png"];
+
+/**
+ * The pages a link-preview bot may ask for: the start page and the Check a loan page, the two addresses a post links to. A bot gets the same static region page
+ * there (with the preview tags), never an app page. Exact matches only.
+ */
+export const PREVIEW_PAGES: readonly string[] = ["/", "/health"];
+
+/** The preview bots of the networks a post goes to, by user agent. A person can send these words too: all they get is the static region page. */
+const PREVIEW_BOT = /(Twitterbot|Discordbot|TelegramBot|Slackbot|facebookexternalhit|LinkedInBot)/i;
+
+export function isPreviewBot(userAgent: string | null): boolean {
+  return userAgent !== null && PREVIEW_BOT.test(userAgent);
+}
 
 /**
  * "unconfirmed": we could not read a country. "region-unconfirmed": the country is UA and we could not read the
@@ -27,6 +40,7 @@ function reasonFor(country: string, region: string): BlockReason {
 }
 
 export type SiteDecision = { kind: "allow" } | { kind: "page"; reason: BlockReason; log?: string }
+  | { kind: "preview"; reason: BlockReason; log?: string }
   | { kind: "deny"; log?: string };
 
 /** Routes that are not pages get a 403; pages get the region page. */
@@ -57,5 +71,6 @@ export function decideSite(input: {
   if (decideGate("site", country, region).allowed) return { kind: "allow" };
   const log = country === "UA" ? uaLog(headers, env) : undefined;
   if (isNonPage(pathname)) return { kind: "deny", log };
+  if (PREVIEW_PAGES.includes(pathname) && isPreviewBot(headers.get("user-agent"))) return { kind: "preview", reason: reasonFor(country, region) };
   return { kind: "page", reason: reasonFor(country, region), log };
 }

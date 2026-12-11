@@ -56,10 +56,16 @@ export function staticFooterHtml(github: string = GITHUB_URL): string {
   return `<footer><p class="built">Built on Base</p>\n${links}\n<p class="us">${US_LINE}</p></footer>`;
 }
 
-function document(title: string, body: string): string {
+/** The link preview tags of the region page: what a post's card shows when a preview bot asks for the site from a closed region. */
+const PREVIEW_TAGS = `<meta property="og:type" content="website"><meta property="og:site_name" content="Tutela"><meta property="og:title" content="Tutela">
+<meta property="og:description" content="A circuit breaker for your stock loan."><meta property="og:image" content="https://usetutela.xyz/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Tutela"><meta name="twitter:description" content="A circuit breaker for your stock loan."><meta name="twitter:image" content="https://usetutela.xyz/og.png">`;
+
+function document(title: string, body: string, head = ""): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>${title}</title><style>${CSS}</style></head>
+<meta name="robots" content="noindex"><title>${title}</title>${head}<style>${CSS}</style></head>
 <body><header><a class="mark" href="/">Tutela</a></header><main>${body}</main>${staticFooterHtml()}</body></html>`;
 }
 
@@ -131,6 +137,7 @@ export function regionPageHtml(reason: BlockReason, guard: GuardNote): string {
     `<div class="text">${lead}
 <p>Read the <a href="/terms">Terms</a>.</p></div>
 ${guardOffSteps(guard)}`,
+    PREVIEW_TAGS,
   );
 }
 

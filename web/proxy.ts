@@ -18,6 +18,8 @@ export async function proxy(request: NextRequest): Promise<Response> {
   }
   if (decision.kind === "allow") return NextResponse.next();
   if (decision.log) console.warn(decision.log);
+  // A link-preview bot on a shared link gets the same static region page with the preview tags, status 200. Nothing else changes for it.
+  if (decision.kind === "preview") return htmlResponse(regionPageHtml(decision.reason, readGuardNote()), 200);
   if (decision.kind === "page") return htmlResponse(regionPageHtml(decision.reason, readGuardNote()), 451);
   return new Response("Tutela is not available in your region", { status: 403 });
 }

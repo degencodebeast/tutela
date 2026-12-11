@@ -194,3 +194,17 @@ describe("the layout of the region page and the Terms page", () => {
     for (const html of [region, termsHtml]) expect(html).not.toMatch(/<script|<link|<img|@import|url\(/i);
   });
 });
+
+describe("the region page link preview tags", () => {
+  const html = regionPageHtml("closed", { kind: "none" });
+  it("has og and twitter tags with an absolute image, and the card summary_large_image", () => {
+    expect(html).toContain('<meta property="og:image" content="https://usetutela.xyz/og.png">');
+    expect(html).toContain('<meta property="og:title" content="Tutela">');
+    expect(html).toContain('<meta property="og:description" content="A circuit breaker for your stock loan.">');
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(html).toContain('<meta name="twitter:image" content="https://usetutela.xyz/og.png">');
+  });
+  it("is still a page with no script and no build asset", () => {
+    expect(html).not.toMatch(/<script|_next\//);
+  });
+});
