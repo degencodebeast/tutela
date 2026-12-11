@@ -9,7 +9,10 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/nodeguard"
 )
 
 // fakeChain answers feed calls from a table keyed by feed address.
@@ -19,10 +22,83 @@ type fakeChain struct {
 	answer   map[common.Address]*big.Int
 	updated  map[common.Address]int64
 	fail     map[common.Address]bool
+	// multicallDown fails every Multicall3 call as a whole.
+	multicallDown bool
 }
 
-func (f fakeChain) CallContract(_ context.Context, msg ethereum.CallMsg, _ *big.Int) ([]byte, error) {
+// countingChain counts the node calls.
+type countingChain struct {
+	fakeChain
+	calls *int
+}
+
+func (c countingChain) CallContract(ctx context.Context, msg ethereum.CallMsg, b *big.Int) ([]byte, error) {
+	*c.calls++
+	return c.fakeChain.CallContract(ctx, msg, b)
+}
+
+// The three feeds, each with its description, decimals and round, are one node call.
+func TestFeedPrices_isOneNodeCall(t *testing.T) {
+	calls := 0
+	prices := FeedPrices(context.Background(), countingChain{goodChain(), &calls}, feedNow)
+	if calls != 1 || len(prices) != 3 {
+		t.Errorf("%d node calls and %d prices, want 1 and 3", calls, len(prices))
+	}
+}
+
+// A batch that fails as a whole gives no price: every stock then shows "no weekend estimate for this stock".
+func TestFeedPrices_aFailedBatchGivesNoPrice(t *testing.T) {
+	chain := goodChain()
+	chain.multicallDown = true
+	if prices := FeedPrices(context.Background(), chain, feedNow); len(prices) != 0 {
+		t.Errorf("prices = %v, want none", prices)
+	}
+}
+
+var testMulticallABI = func() abi.ABI {
+	a, err := abi.JSON(strings.NewReader(`[{"type":"function","name":"aggregate3","stateMutability":"payable",
+ "inputs":[{"name":"calls","type":"tuple[]","components":[{"name":"target","type":"address"},{"name":"allowFailure","type":"bool"},{"name":"callData","type":"bytes"}]}],
+ "outputs":[{"name":"returnData","type":"tuple[]","components":[{"name":"success","type":"bool"},{"name":"returnData","type":"bytes"}]}]}]`))
+	if err != nil {
+		panic(err)
+	}
+	return a
+}()
+
+type testCall3 struct {
+	Target       common.Address
+	AllowFailure bool
+	CallData     []byte
+}
+
+type testResult3 struct {
+	Success    bool
+	ReturnData []byte
+}
+
+// aggregate answers a Multicall3 aggregate3 call: each read as a call of its own, a failed one as success=false.
+func (f fakeChain) aggregate(ctx context.Context, data []byte) ([]byte, error) {
+	args, err := testMulticallABI.Methods["aggregate3"].Inputs.Unpack(data[4:])
+	if err != nil {
+		return nil, err
+	}
+	calls := *abi.ConvertType(args[0], new([]testCall3)).(*[]testCall3)
+	results := make([]testResult3, len(calls))
+	for i, c := range calls {
+		out, err := f.CallContract(ctx, ethereum.CallMsg{To: &c.Target, Data: c.CallData}, nil)
+		results[i] = testResult3{Success: err == nil, ReturnData: out}
+	}
+	return testMulticallABI.Methods["aggregate3"].Outputs.Pack(results)
+}
+
+func (f fakeChain) CallContract(ctx context.Context, msg ethereum.CallMsg, _ *big.Int) ([]byte, error) {
 	to := *msg.To
+	if strings.EqualFold(to.Hex(), nodeguard.Multicall3) {
+		if f.multicallDown {
+			return nil, errors.New("rpc down")
+		}
+		return f.aggregate(ctx, msg.Data)
+	}
 	if f.fail[to] {
 		return nil, errors.New("rpc down")
 	}

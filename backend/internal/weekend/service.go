@@ -112,9 +112,6 @@ func (s Service) Read(ctx context.Context, borrower common.Address) (View, error
 	if !in.HasLoan {
 		return view, nil
 	}
-	if state == StatePaused {
-		s.readGuardReach(ctx, in, now, &view)
-	}
 	view.HealthFactorNow = in.HealthFactor
 	if state == StateLive {
 		if s.StressMove != nil {
@@ -124,6 +121,13 @@ func (s Service) Read(ctx context.Context, borrower common.Address) (View, error
 		}
 		return view, nil
 	}
+	// Paused: the guard's feed ages and the estimate prices do not depend on each other, so they are read at the same
+	// time. readGuardReach sets only the guard fields; this goroutine sets the others.
+	guardDone := make(chan struct{})
+	go func() {
+		defer close(guardDone)
+		s.readGuardReach(ctx, in, now, &view)
+	}()
 	marks, err := s.Perp.Marks(ctx)
 	if err != nil {
 		log.Printf("weekend: perp prices failed: %v", err)
@@ -134,6 +138,7 @@ func (s Service) Read(ctx context.Context, borrower common.Address) (View, error
 		feeds = FeedPrices(ctx, s.Chain, now)
 	}
 	est := Build(in, marks, feeds)
+	<-guardDone // the guard fields are in view only after this
 	view.Stocks, view.HealthFactorAtEstimate = est.Stocks, est.HealthFactorAtEstimate
 	return view, nil
 }

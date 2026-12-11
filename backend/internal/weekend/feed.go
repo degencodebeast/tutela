@@ -9,6 +9,8 @@ import (
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+
+	"tutela/backend/internal/loan"
 )
 
 // Feed is a Chainlink 24/7 price feed on Base. The description must match before its answer is used.
@@ -65,23 +67,39 @@ type Caller interface {
 
 // FeedPrices reads each feed. A feed with the wrong description, a failed read, an answer that is not positive or an
 // answer older than MaxFeedAge at now is left out, so the stock shows "no weekend estimate for this stock" and never a
-// wrong or old price.
+// wrong or old price. All the reads of the three feeds are one node call (loan.ReadAll); a failed batch leaves every
+// feed out.
 func FeedPrices(ctx context.Context, c Caller, now time.Time) map[string]Quote {
 	out := map[string]Quote{}
+	methods := []string{"description", "decimals", "latestRoundData"}
+	syms := make([]string, 0, len(Feeds))
+	var reads []loan.Read
 	for sym, feed := range Feeds {
-		if q, ok := readFeed(ctx, c, feed, now); ok {
+		syms = append(syms, sym)
+		for _, m := range methods {
+			reads = append(reads, loan.Read{To: feed.Address, ABI: feedABI, Method: m})
+		}
+	}
+	answers, err := loan.ReadAll(ctx, c, reads)
+	if err != nil {
+		return out
+	}
+	for i, sym := range syms {
+		a := answers[i*len(methods):]
+		if q, ok := checkFeed(Feeds[sym], a[0], a[1], a[2], now); ok {
 			out[sym] = q
 		}
 	}
 	return out
 }
 
-func readFeed(ctx context.Context, c Caller, feed Feed, now time.Time) (Quote, bool) {
-	desc, err := callFeed(ctx, c, feed.Address, "description")
+// checkFeed turns one feed's three answers into a quote, checked as each read was checked one by one.
+func checkFeed(feed Feed, descAns, decAns, roundAns loan.Answer, now time.Time) (Quote, bool) {
+	desc, err := descAns.Out, descAns.Err
 	if err != nil || len(desc) != 1 || desc[0] != feed.Description {
 		return Quote{}, false
 	}
-	dec, err := callFeed(ctx, c, feed.Address, "decimals")
+	dec, err := decAns.Out, decAns.Err
 	if err != nil || len(dec) != 1 {
 		return Quote{}, false
 	}
@@ -89,7 +107,7 @@ func readFeed(ctx context.Context, c Caller, feed Feed, now time.Time) (Quote, b
 	if !ok {
 		return Quote{}, false
 	}
-	round, err := callFeed(ctx, c, feed.Address, "latestRoundData")
+	round, err := roundAns.Out, roundAns.Err
 	if err != nil || len(round) < 4 {
 		return Quote{}, false
 	}
@@ -107,16 +125,4 @@ func readFeed(ctx context.Context, c Caller, feed Feed, now time.Time) (Quote, b
 	}
 	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)
 	return Quote{Price: new(big.Rat).SetFrac(answer, scale), Age: age}, true
-}
-
-func callFeed(ctx context.Context, c Caller, to common.Address, method string) ([]any, error) {
-	data, err := feedABI.Pack(method)
-	if err != nil {
-		return nil, err
-	}
-	out, err := c.CallContract(ctx, ethereum.CallMsg{To: &to, Data: data}, nil)
-	if err != nil {
-		return nil, err
-	}
-	return feedABI.Unpack(method, out)
 }

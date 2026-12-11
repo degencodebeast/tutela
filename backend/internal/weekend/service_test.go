@@ -320,3 +320,44 @@ func TestService_guardFieldsAreSetOnlyWhilePaused(t *testing.T) {
 		}
 	}
 }
+
+// waitingGuardFeeds answers only once the perp prices were asked for: it proves the two reads run at the same time.
+type waitingGuardFeeds struct {
+	fakeGuardFeeds
+	perpAsked chan struct{}
+}
+
+func (f waitingGuardFeeds) StockFeedUpdates(ctx context.Context, symbols []string) (map[string]time.Time, error) {
+	select {
+	case <-f.perpAsked:
+		return f.fakeGuardFeeds.StockFeedUpdates(ctx, symbols)
+	case <-time.After(2 * time.Second):
+		return nil, errors.New("the perp prices were not asked for while the guard feeds were read")
+	}
+}
+
+type signallingPerp struct {
+	fakePerp
+	asked chan struct{}
+}
+
+func (p *signallingPerp) Marks(ctx context.Context) (map[string]Quote, error) {
+	close(p.asked)
+	return p.fakePerp.Marks(ctx)
+}
+
+// While paused, the guard's feed ages and the estimate prices are read at the same time, not one after the other.
+func TestService_guardFeedsAndEstimatePricesAreReadTogether(t *testing.T) {
+	now := at(t, saturday)
+	asked := make(chan struct{})
+	perp := &signallingPerp{fakePerp: fakePerp{marks: map[string]Quote{"NVDA": q("173.70", 0)}}, asked: asked}
+	feeds := waitingGuardFeeds{fakeGuardFeeds{updates: map[string]time.Time{"NVDAc": now.Add(-time.Hour)}}, asked}
+	s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: perp, Chain: goodChain(), Feeds: feeds, Now: clockAt(t, saturday)}
+	v, err := s.Read(context.Background(), common.Address{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.GuardCanAct == nil || !*v.GuardCanAct || len(v.Stocks) != 8 {
+		t.Errorf("guard fields or stocks missing: %+v", v)
+	}
+}
