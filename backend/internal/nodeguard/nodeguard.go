@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -568,6 +569,9 @@ func (g *guard) once(req *http.Request, body []byte, node int) (int, []byte, tim
 
 // isLimitError says whether a JSON-RPC error is the node's request limit: the code -32005, or a message about a rate or a limit. A revert (code 3) is the
 // contract's answer, whatever its text says.
+// word429 finds 429 as a word of its own ("status 429"), never inside a longer number or hex string such as a block range or a trie node.
+var word429 = regexp.MustCompile(`\b429\b`)
+
 func isLimitError(code int, message string) bool {
 	if code == -32005 {
 		return true
@@ -576,7 +580,7 @@ func isLimitError(code int, message string) bool {
 		return false
 	}
 	m := strings.ToLower(message)
-	return strings.Contains(m, "rate limit") || strings.Contains(m, "too many requests") || strings.Contains(m, "429") || strings.Contains(m, "request limit")
+	return strings.Contains(m, "rate limit") || strings.Contains(m, "too many requests") || word429.MatchString(m) || strings.Contains(m, "request limit")
 }
 
 // isLimitAnswer says whether the body of one JSON-RPC answer is the node's request limit.
