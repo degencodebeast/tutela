@@ -16,15 +16,16 @@ const goodTx = "0x" + "cd".repeat(32);
 const css = readFileSync(new URL("./loanProof.css", import.meta.url), "utf8");
 
 describe("LoanTestProof", () => {
-  it("shows the heading and six rows, each linked to Basescan and labelled builder test", async () => {
+  it("shows the heading and six rows, each linked to Basescan and labelled our test", async () => {
     const out = await html(<LoanTestProof view={loanTestProofView()} />);
     expect(out).toContain("Loan test proof");
     expect(out.match(/<dt>/g)?.length).toBe(6);
     expect(out).not.toContain("Basescan: not yet");
-    expect(out.match(/builder test/g)?.length).toBeGreaterThanOrEqual(6);
+    expect(out.match(/our test/g)?.length).toBeGreaterThanOrEqual(6);
     expect(out.match(/href="https:\/\/basescan\.org\/tx\/0x[0-9a-fA-F]{64}"/g)?.length).toBe(6);
     for (const step of ["Buy", "Deposit", "Borrow", "Guard on", "Set off the rescue", "Rescue"]) expect(out).toContain(step);
-    expect(out).toContain("These rows are the builder&#x27;s own test, not users.");
+    expect(out).toContain("We tested Tutela on Base with our own loan of about 1.27 USDC. We borrowed a little more on Aave to set off the rescue, so no price fell. This is our test, not a customer&#x27;s loan.");
+    expect(out).not.toContain("small");
     expect(out).not.toContain("traction");
     expect(out).not.toContain("supplies");
   });

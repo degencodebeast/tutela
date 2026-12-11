@@ -14,8 +14,6 @@ export type VerifyView = {
   limits: { label: string; text: string }[];
 };
 
-/** The longest pool wait after a jump on the replay (AMZNc, 109 s): the README measured numbers, now in docs/technical-checks.md, which a test compares. */
-const LONGEST_POOL_WAIT_SECONDS = 109;
 /** The longest single wait in that run (FORK_FACTS.md, TWAP window line: "longest single wait 105 s"). */
 const LONGEST_SINGLE_WAIT_SECONDS = 105;
 
@@ -44,7 +42,7 @@ export function verifyView(limits: GuardLimits): VerifyView {
   const source = mainnetLinks({ guard: mainnet.guard }).source;
   if (source === null) throw new Error("config/deployments/mainnet.json holds no well-formed guard address");
   const cmp = guardCompare();
-  const wait = PRICE_WINDOW_SECONDS === 60 ? "one minute" : `${PRICE_WINDOW_SECONDS / 60} minutes`;
+  const wait = PRICE_WINDOW_SECONDS === 60 ? "a minute" : `${PRICE_WINDOW_SECONDS / 60} minutes`;
   return {
     steps: [
       "Open the contract on Basescan. Its code is published there, so anyone can read it.",
@@ -63,13 +61,13 @@ export function verifyView(limits: GuardLimits): VerifyView {
       },
       {
         label: "Sudden drops",
-        text: `After a sudden drop, the guard waits for prices to settle. After a single jump this takes about ${wait}; in past price falls, pools blocked protect for up to ${LONGEST_POOL_WAIT_SECONDS} seconds in total (the longest single wait was ${LONGEST_SINGLE_WAIT_SECONDS}).`,
+        text: `After a sudden fall, the guard waits for prices to settle, about ${wait} after a single jump. In past falls, the longest wait was ${LONGEST_SINGLE_WAIT_SECONDS} seconds.`,
       },
       {
         label: "Cost of selling",
-        text: `A sale can lose up to ${percent(limits.bandCeilingBps)}% of the value of the stock sold if another trader jumps ahead of it.`,
+        text: `The guard can lose up to ${percent(limits.bandCeilingBps)}% of the stock's value in a sale if another trader gets in first.`,
       },
-      { label: "Region block", text: "It covers this website only. Anyone can still use the contracts directly." },
+      { label: "Region block", text: "It covers this website only. Anyone can still use the contracts on Base." },
     ],
   };
 }

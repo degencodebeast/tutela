@@ -24,18 +24,18 @@ describe("the Verify page", () => {
   it("opens with the heading and the one-line promise, then the sections in the design's order", async () => {
     const out = await page();
     expect(out).toContain('<h1 id="vH" class="tv-h1">Verify it yourself</h1>');
-    expect(out).toContain("You can check Tutela in about 2 minutes. Here is what to look at.");
+    expect(out).toContain("You can check Tutela in about 2 minutes. Start here.");
     const order = ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "What the owner can and can", "Known limits"].map((h) => out.indexOf(h));
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
-  it("shows the loan test proof after the replay and before the owner section, every row linked and labelled builder test", async () => {
+  it("shows the loan test proof after the replay and before the owner section, every row linked and labelled our test", async () => {
     const out = await page();
     const at = ["Replay the test run", "Loan test proof", "What the owner can and can"].map((h) => out.indexOf(h));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(out).not.toContain("Basescan: not yet");
-    expect(out).toContain("builder test");
+    expect(out).toContain("our test");
   });
   it("has no table and none of the build-log words", async () => {
     const out = await page();
@@ -67,7 +67,7 @@ describe("the Verify page", () => {
   });
   it("describes the recording as one fall of 15%, not the same fall as the comparison", async () => {
     const out = await page();
-    expect(out).toContain("The test run is a recording of one price fall of 15% on a copy of Base, with the guard on. Step through our recorded test.");
+    expect(out).toContain("We recorded what happened when a stock fell 15% with the guard on. It ran on a copy of Base.");
     expect(out).not.toContain("that same price fall");
   });
   it("opens the replay at the receipt step when asked, so the landing link works", async () => {

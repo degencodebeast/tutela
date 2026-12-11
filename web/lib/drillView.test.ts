@@ -123,9 +123,11 @@ describe("drill replay view", () => {
   it("says the refused check of the 'settled' step in plain words, never the raw error", () => {
     const v = drillView({});
     expect(drill.steps[3]?.note).toContain("FeeAtCeiling(reserveId=5, feePpm=44900)");
-    expect(v.steps[3]?.note).toBe("Protect check right after the fall. The trading fee for this stock is too high right now.");
+    expect(v.steps[3]?.note).toBe("The price just fell, and the trading fee is too high. The guard waits.");
     expect(JSON.stringify(v)).not.toMatch(/FeeAtCeiling|feePpm|reserveId/);
-    expect(v.steps[0]?.note).toBe("loan above its trigger, guard off");
+    expect(v.steps[0]?.note).toBe("The loan is healthy. The guard is off.");    // Another recorded refusal keeps the plain refusal words: the short note is said only for the fee case it was written for.
+    const other = { ...drill, steps: drill.steps.map((st, i) => (i === 3 ? { ...st, note: "protect check right after the fall: RuleOff()" } : st)) } as typeof drill;
+    expect(drillView({}, other).steps[3]?.note).toBe("Protect check right after the fall. The guard is off.");
     // The last step's recorded "protect mined 0x..." is a hash on the copy of Base, which Basescan cannot find: it is not shown.
     expect(drill.steps[4]).toHaveProperty("keeper");
     expect(v.steps[4]?.note).toBeNull();

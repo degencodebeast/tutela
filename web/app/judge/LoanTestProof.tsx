@@ -11,7 +11,10 @@ export function LoanTestProof({ view }: { view: LoanTestProofView }) {
       <h2 id="vP" className="tv-h2">
         Loan test proof
       </h2>
-      <p className="tv-p">A test loan by the builder on Base. Each step links its transaction once it is recorded; until then it says not yet. Every row is labelled "builder test". These rows are the builder's own test, not users.</p>
+      <p className="tv-p">
+        We tested Tutela on Base with our own loan of about 1.27 USDC. We borrowed a little more on Aave to set off the rescue, so no price fell. This
+        is our test, not a customer&apos;s loan.
+      </p>
       <dl className="tv-proof">
         {view.rows.map((r) => (
           <div key={r.id}>

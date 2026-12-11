@@ -51,7 +51,7 @@ export function JudgeContent({ view, drill, technicalHref, startAtReceipt = fals
         <h1 id="vH" className="tv-h1">
           Verify it yourself
         </h1>
-        <p className="tv-p">You can check Tutela in about 2 minutes. Here is what to look at.</p>
+        <p className="tv-p">You can check Tutela in about 2 minutes. Start here.</p>
       </section>
       <section className="tv-sec" aria-labelledby="v2">
         <h2 id="v2" className="tv-h2">

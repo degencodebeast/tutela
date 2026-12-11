@@ -8,7 +8,7 @@ import { loanTestProofView } from "../lib/loanTestProof";
 test("the Verify page is short and plain, links resolve, and the test run replays to its receipt", async ({ page }) => {
   await page.goto("/judge");
   await expect(page.getByRole("heading", { level: 1, name: "Verify it yourself" })).toBeVisible();
-  await expect(page.getByText("You can check Tutela in about 2 minutes. Here is what to look at.")).toBeVisible();
+  await expect(page.getByText("You can check Tutela in about 2 minutes. Start here.")).toBeVisible();
   for (const h of ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "What the owner can and can’t do", "Known limits"]) {
     await expect(page.getByRole("heading", { level: 2, name: h })).toBeVisible();
   }

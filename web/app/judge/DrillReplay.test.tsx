@@ -15,7 +15,7 @@ const text = (s: string) => s.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 describe("DrillReplay", () => {
   it("starts closed: the plate, the sentence and the button, with no step yet", async () => {
     const out = await html(<DrillReplay view={drillView({})} />);
-    expect(out).toContain("The test run is a recording of one price fall of 15% on a copy of Base, with the guard on. Step through our recorded test.");
+    expect(out).toContain("We recorded what happened when a stock fell 15% with the guard on. It ran on a copy of Base.");
     expect(out).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Replay the test run<\/button>/);
     expect(out).not.toContain("Step 1 of 5");
     expect(out).not.toContain("Next step");
@@ -71,11 +71,11 @@ describe("DrillReplay", () => {
     const out = await html(<DrillReplay view={drillView({})} initiallyOpen />);
     expect(out).not.toMatch(/Mainnet protect|None is recorded|none recorded yet|basescan\.org/);
   });
-  it("links the mainnet protect once it exists, labelled builder test", async () => {
+  it("links the mainnet protect once it exists, labelled our test, with the hash shortened", async () => {
     const tx = "0x" + "ef".repeat(32);
     const out = await html(<DrillReplay view={drillView({ protectTx: tx })} />);
     expect(out).toContain(`href="https://basescan.org/tx/${tx}"`);
-    expect(out).toContain("builder test");
+    expect(out).toContain(`Rescue on Base (our test): <a href="https://basescan.org/tx/${tx}">0xefef...efef</a>`);
     expect(out).not.toContain("not yet");
   });
   it("shows no 'protect mined' line or transaction hash at the last step", async () => {
@@ -106,7 +106,7 @@ describe("DrillReplay", () => {
   });
   it("keeps the recorded note of a step in small print", async () => {
     const out = await html(<DrillReplay view={drillView({})} initiallyOpen />);
-    expect(out).toContain("loan above its trigger, guard off");
+    expect(out).toContain("The loan is healthy. The guard is off.");
     expect(out).not.toMatch(/FeeAtCeiling|feePpm/);
   });
 });
@@ -148,7 +148,7 @@ describe("DrillReplay on another page", () => {
     const out = await html(<DrillReplay view={drillView({})} sectionClassName="tl-wrap tl-sec tv-sec" headingClassName="tl-h2" />);
     expect(out).toMatch(/<section[^>]*id="drill"[^>]*class="tl-wrap tl-sec tv-sec"|<section[^>]*class="tl-wrap tl-sec tv-sec"[^>]*id="drill"/);
     expect(out).toMatch(/<h2[^>]*class="tl-h2"[^>]*>Replay the test run<\/h2>/);
-    expect(out).toContain("The test run is a recording of one price fall of 15% on a copy of Base, with the guard on.");
+    expect(out).toContain("We recorded what happened when a stock fell 15% with the guard on. It ran on a copy of Base.");
   });
   it("announces each step once, in one hidden live line, never the focused group", async () => {
     const out = await html(<DrillReplay view={drillView({})} initiallyOpen />);

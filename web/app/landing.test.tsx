@@ -270,7 +270,7 @@ describe("the replay on the start page", () => {
   it("is one closed button with the Verify page's words, and shows no step until it is pressed", async () => {
     const sec = await section();
     expect(sec).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Replay the test run<\/button>/);
-    expect(text(sec)).toContain("The test run is a recording of one price fall of 15% on a copy of Base, with the guard on.");
+    expect(text(sec)).toContain("We recorded what happened when a stock fell 15% with the guard on. It ran on a copy of Base.");
     expect(sec).not.toContain("Step 1 of");
     expect(text(sec)).not.toMatch(/none recorded yet|Mainnet protect/);
   });

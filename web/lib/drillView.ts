@@ -46,6 +46,16 @@ const TITLES: Record<string, string> = {
   protected: "Tutela steps in",
 };
 
+/**
+ * Short notes for two recorded steps, each said only when the recorded note is the one it was written for: the staged loan
+ * with the guard off, and the protect check refused for the trading fee. Any other note goes through `plainNote`.
+ */
+function shortNote(name: string, note: string): string | null {
+  if (name === "staged" && note.includes("guard off")) return "The loan is healthy. The guard is off.";
+  if (name === "settled" && /: FeeAtCeiling\(/.test(note)) return "The price just fell, and the trading fee is too high. The guard waits.";
+  return null;
+}
+
 /** A recorded note that ends in a raw refusal ("check: Name(arg=value)") is shown through the plain refusal words. Any other note is shown as recorded. */
 function plainNote(note: string): string {
   const m = /^(.*?): ([A-Za-z]\w*\(.*\))$/.exec(note);
@@ -90,7 +100,7 @@ export function drillView(values: MainnetValues, drill: Recording = recorded): D
       blockText: s.block.toLocaleString("en-US"),
       healthFactor: healthFactorFromWad(hf, 4),
       oraclePrice: amountText(BigInt(s.oraclePrice), 8, 2),
-      note: note === undefined || note === null ? null : plainNote(note),
+      note: note === undefined || note === null ? null : (shortNote(s.name, note) ?? plainNote(note)),
       status,
       railPercent: railPercent(hf),
       guard: ruleAt >= 0 && i >= ruleAt ? "on" : "off",

@@ -11,11 +11,11 @@ async function html(node: ReactNode): Promise<string> {
 }
 
 describe("the mainnet receipt link beside the test run replay", () => {
-  it("says builder test", async () => {
+  it("says our test", async () => {
     const tx = "0x" + "cd".repeat(32);
     const page = await html(<DrillReplay view={drillView({ protectTx: tx })} />);
     const blocks = page.split(/<\/tr>|<\/p>/).filter((b) => b.includes("basescan.org/tx/"));
     expect(blocks.length).toBe(1);
-    expect(blocks[0]).toContain("builder test");
+    expect(blocks[0]).toContain("our test");
   });
 });

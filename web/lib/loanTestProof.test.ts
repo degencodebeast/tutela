@@ -10,10 +10,10 @@ const readme = readFileSync(path.join(repo, "README.md"), "utf8");
 const goodTx = "0x" + "ab".repeat(32);
 
 describe("loan test proof data", () => {
-  it("holds six rows in order, each labelled builder test", () => {
+  it("holds six rows in order, each labelled our test", () => {
     const view = loanTestProofView();
     expect(view.rows.map((r) => r.id)).toEqual(["buy", "deposit", "borrow", "guard-on", "set-off", "rescue"]);
-    expect(view.label).toBe("builder test");
+    expect(view.label).toBe("our test");
     expect(new Set(view.rows.map((r) => r.step)).size).toBe(6);
   });
   it("links every row to its recorded Base transaction", () => {
@@ -43,7 +43,7 @@ describe("README loan test proof table", () => {
   });
   it("writes the same cells the data file gives once a hash is filled", () => {
     const row: ProofRow = { id: "rescue", step: "Rescue", shows: "x", link: { hash: goodTx, href: `https://basescan.org/tx/${goodTx}` } };
-    expect(readmeRowCells(row)).toEqual(["Rescue", "x", `[${goodTx}](https://basescan.org/tx/${goodTx})`, "builder test"]);
+    expect(readmeRowCells(row)).toEqual(["Rescue", "x", `[${goodTx}](https://basescan.org/tx/${goodTx})`, "our test"]);
     expect(readmeRowCells({ ...row, link: null })[2]).toBe("not yet");
   });
 });

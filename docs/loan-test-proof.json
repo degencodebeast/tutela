@@ -1,5 +1,5 @@
 {
-  "label": "builder test",
+  "label": "our test",
   "rows": [
     { "id": "buy", "step": "Buy", "shows": "The builder buys a stock token with USDC on Base.", "tx": "0x6642d3eae72f786b8ab87a792a9b9cbd97f53e3d1e6f45dbd363e442e6f7c861" },
     { "id": "deposit", "step": "Deposit", "shows": "The builder deposits the stock token in Aave as collateral.", "tx": "0x68ab9513de2d1773020427f9dbf263b8b25f816f139fa3df6b4d3bd55081cc57" },

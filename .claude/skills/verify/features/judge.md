@@ -3,7 +3,7 @@
 ## Sub-features
 
 - `/judge`: the short Verify page. A heading, four steps with one Basescan link to the deployed guard's source (the guard in `config/deployments/mainnet.json`), the same price fall with and without the guard (0.93 liquidated, 1.06 still open, from one recorded run, each tagged "Replay on a copy of Base"), the test run, what the owner can and can't do, and four known limits.
-- "Replay the test run": a button that opens the recorded drill (`docs/drill/drill.json`) step by step, labelled with its fork block. Below it, "Protect on Base: none recorded yet." until a mainnet protect exists.
+- "Replay the test run": a button that opens the recorded drill (`docs/drill/drill.json`) step by step, labelled with its fork block. Below it, once a mainnet rescue exists, "Rescue on Base (our test): " and the short transaction hash; nothing before that.
 - "Technical checks on GitHub": shown only when `GITHUB_URL` in `web/lib/landing.ts` is set. While the repository is private the block is hidden, so no dead link ships.
 - The commands, hashes, test seams, measured numbers and mainnet transactions are in `docs/technical-checks.md`, not on the page.
 
