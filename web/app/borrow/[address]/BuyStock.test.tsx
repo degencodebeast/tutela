@@ -2,33 +2,33 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BuyStock } from "./BuyStock";
 
-const TOKEN = "0xF668e21993f0ACd7ab00BB1cFbAeD0df28A3C8EC";
-const stock = { symbol: "NVDAc", underlying: TOKEN };
-const TEMPLATE = "https://example.test/swap?token={token}";
+const NVDA = { symbol: "NVDAc", underlying: "0xb20000000000000000000078ee7ce2fE4908108C" };
+const TSLA = { symbol: "TSLAc", underlying: "0xb2000000000000000000001e800a7f5189430cD0" };
+const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 describe("BuyStock", () => {
-  it("shows 'Need NVDAc? Buy it on Aerodrome' as a new-tab link that follows the selected stock", () => {
-    const html = renderToStaticMarkup(<BuyStock stock={stock} urlTemplate={TEMPLATE} />);
+  it("shows 'Need NVDAc? Buy it on Aero' as a new-tab link, with the short token address and a Copy button beside it", () => {
+    const html = renderToStaticMarkup(<BuyStock stock={NVDA} />);
     expect(html).toContain("Need NVDAc?");
-    expect(html).toMatch(/<a [^>]*href="https:\/\/example\.test\/swap\?token=0xF668e21993f0ACd7ab00BB1cFbAeD0df28A3C8EC"[^>]*>Buy it on Aerodrome<\/a>/);
+    expect(html).toMatch(new RegExp(`<a [^>]*href="https://app\\.aero\\.xyz/swap\\?from=8453-${USDC}&amp;to=8453-${NVDA.underlying}"[^>]*>Buy it on Aero</a>`));
     expect(html).toMatch(/target="_blank"/);
     expect(html).toMatch(/rel="noopener noreferrer"/);
-    const other = renderToStaticMarkup(<BuyStock stock={{ symbol: "TSLAc", underlying: "0x7A33000372f3F028f074182CCb9d16cBEEfBF920" }} urlTemplate={TEMPLATE} />);
-    expect(other).toContain("Need TSLAc?");
-    expect(other).toContain("token=0x7A33000372f3F028f074182CCb9d16cBEEfBF920");
-  });
-  it("while the link format is not set, shows the short token address and a Copy button, and no link", () => {
-    const html = renderToStaticMarkup(<BuyStock stock={stock} urlTemplate={null} />);
-    expect(html).toContain("0xF668...C8EC");
+    expect(html).toContain("0xb200...108C");
     expect(html).toContain(">Copy<");
-    expect(html).not.toContain("<a ");
+  });
+  it("follows the selected stock", () => {
+    const html = renderToStaticMarkup(<BuyStock stock={TSLA} />);
+    expect(html).toContain("Need TSLAc?");
+    expect(html).toContain(`to=8453-${TSLA.underlying}`);
+    expect(html).toContain("0xb200...0cD0");
   });
   it("uses neutral words: no advice, no price, no promise", () => {
-    const html = renderToStaticMarkup(<BuyStock stock={stock} urlTemplate={TEMPLATE} />).replace(/<[^>]*>/g, " ");
-    expect(html).not.toMatch(/best|cheap|recommend|guarantee|safe|invest|profit/i);
+    const text = renderToStaticMarkup(<BuyStock stock={NVDA} />).replace(/<[^>]*>/g, " ");
+    expect(text).not.toMatch(/best|cheap|recommend|guarantee|safe|invest|profit/i);
+    expect(text).not.toContain("Aerodrome");
   });
-  it("shows nothing for a stock with no Aerodrome pool or no stock", () => {
-    expect(renderToStaticMarkup(<BuyStock stock={{ symbol: "XYZc", underlying: TOKEN }} urlTemplate={TEMPLATE} />)).toBe("");
-    expect(renderToStaticMarkup(<BuyStock stock={undefined} urlTemplate={TEMPLATE} />)).toBe("");
+  it("shows nothing for a stock with no pool or no stock", () => {
+    expect(renderToStaticMarkup(<BuyStock stock={{ symbol: "XYZc", underlying: NVDA.underlying }} />)).toBe("");
+    expect(renderToStaticMarkup(<BuyStock stock={undefined} />)).toBe("");
   });
 });

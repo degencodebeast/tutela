@@ -1,22 +1,25 @@
 import { shortAddress } from "./shortAddress";
 
 /**
- * Where to buy a stock token on Aerodrome. The link is built from the stock's token address only, never from a display name.
- * The format is not set yet: it must be a browser-verified https address with `{token}` where the token address goes.
- * While it is null the page shows the short token address with a Copy button instead of a link. Do not guess a format: a test fails until it is set.
+ * Where to buy a stock token on Aero (Aerodrome's app). Verified in a browser by the controller: the link is the base address with
+ * `from` and `to` values, each the chain id, a dash, then the token address (the format without the chain id does NOT preselect).
+ * The base, the chain and the format are kept here and nowhere else. USDC on Base: a test compares it with contracts/script/DeployMainnet.s.sol.
  */
-export const AERODROME_BUY_URL: string | null = null;
+export const AERO_SWAP = { base: "https://app.aero.xyz/swap", chainId: 8453, usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" } as const;
 
 /** The stocks with an Aerodrome pool: the pools named in contracts/script/DeployMainnet.s.sol (a test compares the two). Every stock the backend lists has one. */
 export const AERODROME_POOL_SYMBOLS: readonly string[] = ["AAPLc", "AMZNc", "GOOGLc", "METAc", "MSFTc", "NVDAc", "TSLAc", "SPCXc"];
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
-export type BuyOption = { kind: "link"; href: string } | { kind: "address"; short: string; full: string };
+export type BuyOption = { href: string; short: string; full: string };
 
-/** What the page offers for one stock: a link, or the token address to copy while the link format is not set. Nothing when the stock has no pool or its address is bad. */
-export function buyOnAerodrome(stock: { symbol: string; underlying: string } | undefined, template: string | null = AERODROME_BUY_URL): BuyOption | null {
+/**
+ * The link and the short token address for one stock. The token address is the stock's `underlying` from the market list (the Aave
+ * reserve list the server reads), never a typed copy and never a display name. Nothing when the stock has no pool or its address is bad.
+ */
+export function buyOnAero(stock: { symbol: string; underlying: string } | undefined): BuyOption | null {
   if (stock === undefined || !AERODROME_POOL_SYMBOLS.includes(stock.symbol) || !ADDRESS.test(stock.underlying)) return null;
-  if (template !== null && /^https:\/\/\S+\{token\}\S*$/.test(template)) return { kind: "link", href: template.replace("{token}", stock.underlying) };
-  return { kind: "address", short: shortAddress(stock.underlying), full: stock.underlying };
+  const { base, chainId, usdc } = AERO_SWAP;
+  return { href: `${base}?from=${chainId}-${usdc}&to=${chainId}-${stock.underlying}`, short: shortAddress(stock.underlying), full: stock.underlying };
 }

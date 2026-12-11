@@ -126,3 +126,28 @@ test("the footer on every page carries Terms, X and the closed-regions line, wit
   }
   expect((await request.get("/terms", { maxRedirects: 0 })).status()).toBe(200);
 });
+
+// The Deposit box offers each stock on Aero with the exact link built from the stock's token address (lib/buyStock.ts). The borrow page for a wallet
+// needs the fork's server, so this runs only when a staged borrow account is set (scripts/page-path.sh sets it).
+const STOCK_TOKENS: Record<string, string> = {
+  AAPLc: "0xb200000000000000000000C2e324d24d7eEcd1fb",
+  AMZNc: "0xb200000000000000000000d9192b6B456483C2E8",
+  GOOGLc: "0xb2000000000000000000002D0BA3164cc74f58B7",
+  METAc: "0xb2000000000000000000008bC8786B856E61707C",
+  MSFTc: "0xB200000000000000000000Ab99cFa739E253872B",
+  NVDAc: "0xb20000000000000000000078ee7ce2fE4908108C",
+  TSLAc: "0xb2000000000000000000001e800a7f5189430cD0",
+  SPCXc: "0xb2000000000000000000007b9fcbd005511aCBd5",
+};
+test("the Deposit box links each stock to Aero with its own token address", async ({ page }) => {
+  const account = process.env.STAGED_BORROW_ACCOUNT;
+  test.skip(!account, "needs the fork's staged borrow account");
+  await page.goto(`/borrow/${account}`);
+  for (const [symbol, token] of Object.entries(STOCK_TOKENS)) {
+    await page.getByRole("radio", { name: symbol, exact: true }).click();
+    const link = page.getByRole("link", { name: "Buy it on Aero" });
+    await expect(link).toHaveAttribute("href", `https://app.aero.xyz/swap?from=8453-0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913&to=8453-${token}`);
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  }
+});
