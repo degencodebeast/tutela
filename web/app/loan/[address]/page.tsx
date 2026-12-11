@@ -61,7 +61,6 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
           </div>
         </section>
         {result.view.history === "reading" && result.view.liquidation === null ? <HistoryReading what="A liquidation may show here when it is done." address={address} /> : null}
-        <ProtectLine view={result.view} />
       </>
     );
   }

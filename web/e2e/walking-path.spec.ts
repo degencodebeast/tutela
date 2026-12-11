@@ -43,8 +43,9 @@ test("a loan the keeper protected once on the real guard shows its receipt", asy
   await page.screenshot({ path: "../logs/walking-path.png", fullPage: true });
 });
 
-test("an address with no loan shows protect in plain words", async ({ page }) => {
+test("an address with no loan has no protect line: there is nothing to protect", async ({ page }) => {
   await page.goto(`/loan/${noLoan}`);
   await expect(page.getByText("This wallet has no stock loan on Aave yet.")).toBeVisible();
-  await expect(page.getByTestId("revert-reason")).toContainText("The guard is off for this loan, so protect cannot run.");
+  await expect(page.getByTestId("revert-reason")).toHaveCount(0);
+  await expect(page.getByText("Protect would not run now.")).toHaveCount(0);
 });

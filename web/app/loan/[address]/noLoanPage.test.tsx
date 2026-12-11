@@ -46,6 +46,9 @@ describe("the loan page for an address with no loan and no stock", () => {
     expect(out).toMatch(/<a [^>]*href="\/borrow"[^>]*>Borrow against your stock<\/a>/);
     expect(out).toMatch(/<a [^>]*href="\/health"[^>]*>Check another address<\/a>/);
     expect(out).not.toContain("spoke");
+    // With no loan there is nothing to protect: no protect line at all.
+    expect(out).not.toContain("Protect would not run now.");
+    expect(out).not.toContain('data-testid="revert-reason"');
     state.withLiquidation = true;
   });
   it("while the history is still being read, says so and never implies nothing was liquidated", async () => {
