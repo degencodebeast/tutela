@@ -3,7 +3,7 @@
 # Usage: scripts/load-check.sh <variant name> [limit requests per second per node, default 25]
 # It writes logs/loadcheck/loadcheck-<variant>.json and runs about two and a half minutes. It starts no server process and leaves nothing running.
 set -euo pipefail
-root="$(git rev-parse --show-toplevel)"
+root="$(cd "$(dirname "$0")/.." && pwd)"
 variant="${1:-run}"
 export TUTELA_LOADCHECK=1 TUTELA_LOADCHECK_VARIANT="$variant" TUTELA_LOADCHECK_LIMIT="${2:-25}" TUTELA_LOADCHECK_OUT="$root/logs/loadcheck"
 go -C "$root/backend" test ./cmd/server -run TestLoadCheck -count=1 -timeout 10m -v
