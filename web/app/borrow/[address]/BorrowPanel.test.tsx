@@ -50,6 +50,22 @@ describe("BorrowPanel and the health factor after read", () => {
     expect(out).toContain("Liquidation at 1.00. This site stops at 1.40.");
     expect(out).not.toContain("This page stops");
   });
+  it("warns above the button from the after-check answer: blocked under 1.40, little room up to 1.50, the guard's trigger when on", async () => {
+    const warningFor = async (after: string, allowed: boolean, v: GuardView = view) => {
+      fetchMock.mockImplementation(async () => new Response(JSON.stringify({ now: "2.00", after, allowed })));
+      const panel = mount(BorrowPanel, { view: v, suffix: "0x", stocks, costRows: [] });
+      (find(panel.tree(), (p) => p.id === "borrow-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
+      await panel.settle();
+      vi.advanceTimersByTime(300);
+      await panel.settle();
+      await panel.settle();
+      return find(panel.tree(), (p) => "warning" in p && "testIds" in p).props.warning;
+    };
+    expect(await warningFor("1.38", false)).toMatchObject({ blocked: true, title: "This amount is too risky" });
+    expect(await warningFor("1.45", true)).toMatchObject({ blocked: false, title: "This leaves little room" });
+    expect(((await warningFor("1.45", true, { ...view, rule: { active: true, trigger: "1.15" } } as unknown as GuardView)) as { lines: string[] }).lines).toContain("Tutela can step in below 1.15.");
+    expect(await warningFor("1.60", true)).toBeNull();
+  });
   it("starts no read while a borrow is being sent, and one fresh read when the send ends", async () => {
     const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
     const input = (id: string) => find(panel.tree(), (p) => p.id === id).props as { onChange: (e: unknown) => void };

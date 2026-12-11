@@ -247,7 +247,7 @@
       "n": 5,
       "name": "borrow",
       "mode": "fork",
-      "label": "This would take your health factor under 1.4. Borrow less or add stock.",
+      "label": "This amount is too risky",
       "startSeconds": 115,
       "recorded": [],
       "spoken": [

@@ -123,12 +123,20 @@ test("a borrow under 1.4 is blocked with the reason, one above passes, and the h
   await page.locator("#deposit-amount").fill("0.1");
   // Under the limit: a borrow sized for health factor 1.3.
   await page.locator("#borrow-amount").fill(fmt(await borrowFor(1.3)));
-  await expect(page.getByTestId("borrow-blocked")).toHaveText("This would take your health factor under 1.4. Borrow less or add stock.", { timeout: 20_000 });
+  const blocked = page.getByTestId("borrow-blocked");
+  await expect(blocked).toContainText("This amount is too risky", { timeout: 20_000 });
+  await expect(blocked).toContainText(/Your health factor would fall to 1\.[23]\d\. This site stops at 1\.40 to keep you further from liquidation\./);
+  await expect(blocked).toContainText("Borrow less or deposit more.");
   await expect(page.getByTestId("health-after-value")).toHaveText(/^1\.[23]\d$/);
   await expect(page.getByRole("button", { name: "Deposit and borrow" })).toBeDisabled();
-  // Above the limit: sized for 1.6.
+  // Just over the limit: allowed, with the little-room warning.
+  await page.locator("#borrow-amount").fill(fmt(await borrowFor(1.45)));
+  await expect(page.getByTestId("borrow-risk")).toContainText("This leaves little room", { timeout: 20_000 });
+  await expect(page.getByTestId("borrow-blocked")).toHaveCount(0);
+  // Above 1.50: sized for 1.6, no warning.
   await page.locator("#borrow-amount").fill(fmt(await borrowFor(1.6)));
   await expect(page.getByTestId("borrow-blocked")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId("borrow-risk")).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByTestId("health-after-value")).toHaveText(/^1\.[56]\d$/, { timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Deposit and borrow" })).toBeEnabled();
   // Without the eligibility box the button stays off.

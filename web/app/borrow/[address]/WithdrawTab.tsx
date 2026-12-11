@@ -11,6 +11,8 @@ import { UnknownResult } from "../../UnknownResult";
 import type { GuardView } from "@/lib/guardView";
 import { parseAllowance } from "@/lib/ruleInput";
 import { healthFactorText } from "@/lib/healthFactorText";
+import { riskWarning } from "@/lib/riskWarning";
+import { RiskCard } from "./RiskCard";
 
 const LIMIT = "This would take your health factor under 1.4. Withdraw less.";
 
@@ -84,6 +86,8 @@ export function WithdrawTab({
   const shown = read !== null && read.key === key ? read.result : null;
   const gate = gateAfter(read, key, LIMIT);
   const underLimit = shown !== null && shown !== "error" && !shown.allowed;
+  // The warning above the button, from the after-check answer only: no other read.
+  const riskNow = shown === null || shown === "error" ? null : riskWarning({ after: shown.after, action: "withdraw", stockSymbol: stock?.symbol ?? "the stock", stockIsOnlyCollateral: false, guardTrigger: view.rule?.active ? view.rule.trigger : null });
   const ready = walletReady && wallet !== null && units !== null && !busy && !blocked && lock.unknown === null && gate.ok;
   const unknown: (MoneySent & { id: string }) | null = lock.unknown;
 
@@ -164,12 +168,7 @@ export function WithdrawTab({
             </button>
           ) : null}
         </div>
-        {underLimit ? (
-          <p className="t-warn" role="status" data-testid="withdraw-blocked">
-            <i aria-hidden="true" />
-            {LIMIT}
-          </p>
-        ) : null}
+        <RiskCard warning={riskNow} testIds={{ blocked: "withdraw-blocked", room: "withdraw-risk" }} />
         <div>
           {!connected ? (
             <button type="button" className="t-cta-btn" onClick={onConnect}>

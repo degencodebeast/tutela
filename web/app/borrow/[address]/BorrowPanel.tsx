@@ -23,6 +23,8 @@ import { walletStockLine } from "@/lib/walletStockLine";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
 import { healthFactorText } from "@/lib/healthFactorText";
 import { markLoanOpened } from "@/lib/loanOpened";
+import { riskWarning } from "@/lib/riskWarning";
+import { RiskCard } from "./RiskCard";
 
 const USDC_DECIMALS = 6;
 const BORROW_LIMIT = "This would take your health factor under 1.4. Borrow less or add stock.";
@@ -122,6 +124,8 @@ export function BorrowPanel({
   const gate = gateAfter(read, key, BORROW_LIMIT);
   const shown = read !== null && read.key === key ? read.result : null;
   const underLimit = !borrowed && shown !== null && shown !== "error" && !shown.allowed;
+  // The warning above the button, from the after-check answer only: no other read.
+  const riskNow = borrowed || shown === null || shown === "error" ? null : riskWarning({ after: shown.after, action: "borrow", stockSymbol: stock?.symbol ?? "the stock", stockIsOnlyCollateral: false, guardTrigger: view.rule.active ? view.rule.trigger : null });
   const consentOk = !REQUIRE_CONSENT || consent;
 
   // The wallet object is new on each draw: the read keys on the account, the chain and the stock (plain values), so typing reads nothing.
@@ -330,18 +334,13 @@ export function BorrowPanel({
                 <span>USDC</span>
               </div>
             </div>
-            {underLimit ? (
-              <p className="t-warn" role="status" data-testid="borrow-blocked">
-                <i aria-hidden="true" />
-                {BORROW_LIMIT}
-              </p>
-            ) : null}
             {REQUIRE_CONSENT ? (
               <label className="consent t-field" style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
                 <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ width: 24, height: 24, flex: "none" }} />
                 <span>{CONSENT_TEXT}</span>
               </label>
             ) : null}
+            <RiskCard warning={riskNow} testIds={{ blocked: "borrow-blocked", room: "borrow-risk" }} />
             <div>
               {notConnected ? (
                 <button type="button" className="t-cta-btn" onClick={walletConn.onConnect}>

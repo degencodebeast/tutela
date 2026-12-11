@@ -69,3 +69,24 @@ describe("the Withdraw tab uses the loan's shared withdraw lock", () => {
     expect(button(panel, "Connect wallet")).toBeTruthy();
   });
 });
+
+describe("the Withdraw tab's risk warning", () => {
+  it("warns above the button from the after-check answer, saying Withdraw less when blocked", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ now: "1.80", after: "1.39", allowed: false }))));
+      const { panel } = setup();
+      (find(panel.tree(), (p) => p.id === "withdraw-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "0.1" } });
+      await panel.settle();
+      vi.advanceTimersByTime(300);
+      await panel.settle();
+      await panel.settle();
+      const w = find(panel.tree(), (p) => "warning" in p && "testIds" in p).props as { warning: { blocked: boolean; lines: string[] }; testIds: { blocked: string } };
+      expect(w.warning).toMatchObject({ blocked: true, title: "This amount is too risky" });
+      expect(w.warning.lines[1]).toBe("Withdraw less.");
+      expect(w.testIds.blocked).toBe("withdraw-blocked");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

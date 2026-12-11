@@ -269,6 +269,11 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-radios button[aria-checked="true"] { background: var(--tagBg); color: var(--tagInk); border-color: var(--edge2); box-shadow: 0 4px 0 var(--shadow); }
 .t-warn { margin: 0; display: flex; gap: 10px; align-items: center; padding: 12px 14px; background: var(--near); color: var(--nearInk); border: 2px solid #0A0B0D; border-radius: 10px; font-size: 15px; font-weight: 700; }
 .t-warn i { flex: none; width: 16px; height: 14px; background: #0A0B0D; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+/* The risk card above Borrow and Withdraw: a bold title, then plain sentences. */
+.t-riskcard { align-items: flex-start; font-weight: 400; }
+.t-riskcard i { margin-top: 3px; }
+.t-riskcard strong { display: block; font-weight: 800; }
+.t-riskcard p { margin: 4px 0 0; }
 .t-card { display: grid; gap: 18px; background: var(--plate); border: 2px solid var(--edge); border-radius: 18px; box-shadow: 0 6px 0 var(--shadow); padding: var(--ppad); }
 .t-card .statement { margin: 0; font-size: 19px; line-height: 1.4; font-weight: 700; text-wrap: pretty; }
 .t-card .costs { margin: 0; font-size: 15px; line-height: 1.5; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
