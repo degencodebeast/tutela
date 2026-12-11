@@ -3,11 +3,14 @@ package weekend
 import (
 	"context"
 	"errors"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 
 	"tutela/backend/internal/loan"
@@ -321,43 +324,73 @@ func TestService_guardFieldsAreSetOnlyWhilePaused(t *testing.T) {
 	}
 }
 
-// waitingGuardFeeds answers only once the perp prices were asked for: it proves the two reads run at the same time.
-type waitingGuardFeeds struct {
-	fakeGuardFeeds
-	perpAsked chan struct{}
+// oneAtATimeNode is a node that hangs on a read sent while another read is still in flight, as a local fork did with two
+// cold reads at once: the second read waits until its caller gives up. A read alone takes 100 ms.
+type oneAtATimeNode struct {
+	inFlight *atomic.Int32
 }
 
-func (f waitingGuardFeeds) StockFeedUpdates(ctx context.Context, symbols []string) (map[string]time.Time, error) {
-	select {
-	case <-f.perpAsked:
-		return f.fakeGuardFeeds.StockFeedUpdates(ctx, symbols)
-	case <-time.After(2 * time.Second):
-		return nil, errors.New("the perp prices were not asked for while the guard feeds were read")
+func (n oneAtATimeNode) enter(ctx context.Context) error {
+	if n.inFlight.Add(1) > 1 {
+		<-ctx.Done()
+		n.inFlight.Add(-1)
+		return ctx.Err()
 	}
+	time.Sleep(100 * time.Millisecond)
+	n.inFlight.Add(-1)
+	return nil
 }
 
-type signallingPerp struct {
-	fakePerp
-	asked chan struct{}
+type oneAtATimeFeeds struct {
+	oneAtATimeNode
+	fakeGuardFeeds
 }
 
-func (p *signallingPerp) Marks(ctx context.Context) (map[string]Quote, error) {
-	close(p.asked)
-	return p.fakePerp.Marks(ctx)
+func (f oneAtATimeFeeds) StockFeedUpdates(ctx context.Context, symbols []string) (map[string]time.Time, error) {
+	if err := f.enter(ctx); err != nil {
+		return nil, err
+	}
+	return f.fakeGuardFeeds.StockFeedUpdates(ctx, symbols)
 }
 
-// While paused, the guard's feed ages and the estimate prices are read at the same time, not one after the other.
-func TestService_guardFeedsAndEstimatePricesAreReadTogether(t *testing.T) {
+type oneAtATimeChain struct {
+	oneAtATimeNode
+	fakeChain
+}
+
+func (c oneAtATimeChain) CallContract(ctx context.Context, msg ethereum.CallMsg, b *big.Int) ([]byte, error) {
+	if err := c.enter(ctx); err != nil {
+		return nil, err
+	}
+	return c.fakeChain.CallContract(ctx, msg, b)
+}
+
+// A held stock on the paused clock, no perp price for it: the read needs the guard's feed ages and the 24/7 feed batch. They go
+// to the node one after the other, so a node that serves one read at a time answers both, well inside the caller's time.
+func TestService_heldStockWhilePaused_readsGuardFeedsAndFeedPricesOneAfterTheOther(t *testing.T) {
 	now := at(t, saturday)
-	asked := make(chan struct{})
-	perp := &signallingPerp{fakePerp: fakePerp{marks: map[string]Quote{"NVDA": q("173.70", 0)}}, asked: asked}
-	feeds := waitingGuardFeeds{fakeGuardFeeds{updates: map[string]time.Time{"NVDAc": now.Add(-time.Hour)}}, asked}
-	s := Service{Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))}, Perp: perp, Chain: goodChain(), Feeds: feeds, Now: clockAt(t, saturday)}
-	v, err := s.Read(context.Background(), common.Address{})
+	node := oneAtATimeNode{inFlight: new(atomic.Int32)}
+	s := Service{
+		Loans: fakeLoans{in: inputs(stock("NVDAc", 10, 180, 7000))},
+		Perp:  &fakePerp{err: errors.New("down")},
+		Chain: oneAtATimeChain{node, goodChain()},
+		Feeds: oneAtATimeFeeds{node, fakeGuardFeeds{updates: map[string]time.Time{"NVDAc": now.Add(-time.Hour)}}},
+		Now:   clockAt(t, saturday),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	began := time.Now()
+	v, err := s.Read(ctx, common.Address{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.GuardCanAct == nil || !*v.GuardCanAct || len(v.Stocks) != 8 {
-		t.Errorf("guard fields or stocks missing: %+v", v)
+	if took := time.Since(began); took > time.Second {
+		t.Errorf("read took %v: a call waited for the other one", took)
+	}
+	if v.GuardCanAct == nil || !*v.GuardCanAct {
+		t.Errorf("guard fields missing: %+v", v)
+	}
+	if nvda := byName(v.Stocks)["NVDAc"]; nvda.Source != SourceChainlink || nvda.Estimate == nil {
+		t.Errorf("NVDAc has no 24/7 feed estimate: %+v", nvda)
 	}
 }
