@@ -73,6 +73,7 @@ export function BorrowPanel({
   costRows,
   limitsText,
   feePercent,
+  mode,
 }: {
   view: GuardView;
   /** When the page server read `view` (milliseconds). */
@@ -82,6 +83,8 @@ export function BorrowPanel({
   costRows: CostRow[];
   limitsText: string;
   feePercent: string;
+  /** The shared config's mode: the Aero link shows on mainnet pages only. */
+  mode?: "fork" | "mainnet";
 }) {
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
@@ -322,7 +325,7 @@ export function BorrowPanel({
                   ? "Deposit done."
                   : `${walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: stockReadKey !== null && walletStockKey === stockReadKey ? walletStock : null })} Already deposited: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against your deposit.`}
               </span>
-              <BuyStock stock={stock} />
+              <BuyStock stock={stock} mode={mode} />
             </div>
             <div className="t-field">
               <label htmlFor="borrow-amount">Borrow</label>

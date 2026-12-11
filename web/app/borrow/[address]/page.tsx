@@ -46,6 +46,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
             costRows={costRows({ aprPercent: info.info.aprPercent, limits })}
             limitsText={limitsSummary(limits)}
             feePercent={percent(limits.feeBps)}
+            mode={config.mode}
           />
         )}
       </KeepLast>
