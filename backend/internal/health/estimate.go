@@ -148,22 +148,31 @@ func EstimateProtect(collateral []Collateral, debt Debt, symbol string, trigger,
 	limit(allowanceLimit)
 	limit(balanceLimit)
 
-	// The dust rule: rather than leave less than the minimum repay, repay the whole debt, but only when the whole debt fits all three limits.
-	minimumRepay := new(big.Rat)
+	// The dust rule: rather than leave less than the minimum repay, repay the whole debt, but only when the whole debt fits all three limits. The contract
+	// compares in USDC units (liveDebt - repay < min(MIN_REPAY, liveDebt)), so this does too: dollars differ from units whenever USDC is not $1.00.
+	unitsOf := func(usdValue *big.Rat) *big.Rat {
+		u := new(big.Rat).Quo(usdValue, usd(debt.PriceE8))
+		return u.Mul(u, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(debt.Decimals)), nil)))
+	}
+	debtUnits := new(big.Rat).SetInt(debt.Units)
+	minimumRepay := new(big.Rat) // in USDC units
 	if p.MinRepayUSDC != nil {
-		minimumRepay = scaled(p.MinRepayUSDC, debt.Decimals)
-		if debtUSD.Cmp(minimumRepay) < 0 {
-			minimumRepay = debtUSD
+		minimumRepay = new(big.Rat).SetInt(p.MinRepayUSDC)
+		if debtUnits.Cmp(minimumRepay) < 0 {
+			minimumRepay = debtUnits
 		}
 	}
-	if new(big.Rat).Sub(debtUSD, repay).Cmp(minimumRepay) < 0 &&
+	if new(big.Rat).Sub(debtUnits, unitsOf(repay)).Cmp(minimumRepay) < 0 &&
 		(sliceCap == nil || debtUSD.Cmp(sliceCap) <= 0) && debtUSD.Cmp(allowanceLimit) <= 0 && debtUSD.Cmp(balanceLimit) <= 0 {
 		repay.Set(debtUSD)
 	}
 	// The guard refuses (RepayBelowMinimum) when a limit cuts the repay under the minimum and it is neither the repay to the target nor the whole debt.
-	if repay.Sign() <= 0 || (p.MinRepayUSDC != nil && repay.Cmp(minimumRepay) < 0 && repay.Cmp(toTarget) != 0 && repay.Cmp(debtUSD) != 0) {
+	if repay.Sign() <= 0 || (p.MinRepayUSDC != nil && unitsOf(repay).Cmp(minimumRepay) < 0 && repay.Cmp(toTarget) != 0 && repay.Cmp(debtUSD) != 0) {
 		if p.AllowanceUnits != nil && p.MinRepayUSDC != nil {
-			minSlice := new(big.Rat).Quo(new(big.Rat).Mul(minimumRepay, needPerRepay), floorPrice)
+			// The smallest sale: the minimum repay in dollars, with the fee and the largest tip, at the floor price.
+			minUSD := new(big.Rat).Mul(minimumRepay, usd(debt.PriceE8))
+			minUSD.Quo(minUSD, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(debt.Decimals)), nil)))
+			minSlice := new(big.Rat).Quo(new(big.Rat).Mul(minUSD, needPerRepay), floorPrice)
 			if stockLimit.Cmp(minSlice) < 0 {
 				return Estimate{Reason: "the guard cannot act at this guard limit: it is below the smallest sale", MinSlice: minSlice}
 			}

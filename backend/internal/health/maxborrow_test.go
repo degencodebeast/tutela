@@ -80,3 +80,24 @@ func TestMaxBorrow_noCollateralOrAlreadyOverLimit_isZero(t *testing.T) {
 		t.Errorf("already over: %s", b)
 	}
 }
+
+// A debt token with 18 decimals: the units are scaled by 1e18, and the limit is exact there too.
+func TestMaxBorrow_aDebtTokenWith18Decimals_isExact(t *testing.T) {
+	c := []health.Collateral{stock("NVDAc", 10e8, 180, 7000)}
+	d := health.Debt{Units: big.NewInt(0), Decimals: 18, PriceE8: big.NewInt(1e8)}
+	limit := rat(t, "7/5")
+	b := health.MaxBorrow(c, d, limit)
+	want, _ := new(big.Int).SetString("900000000000000000000", 10) // 900 tokens
+	if b.Cmp(want) != 0 {
+		t.Fatalf("max borrow %s, want %s", b, want)
+	}
+	if hfAfterBorrow(c, d, b).Cmp(limit) < 0 || hfAfterBorrow(c, d, new(big.Int).Add(b, big.NewInt(1))).Cmp(limit) >= 0 {
+		t.Errorf("not the largest that passes")
+	}
+	// An uneven price: still the largest unit.
+	d.PriceE8 = big.NewInt(99_987_654)
+	b = health.MaxBorrow(c, d, limit)
+	if hfAfterBorrow(c, d, b).Cmp(limit) < 0 || hfAfterBorrow(c, d, new(big.Int).Add(b, big.NewInt(1))).Cmp(limit) >= 0 {
+		t.Errorf("uneven price: %s is not the largest that passes", b)
+	}
+}

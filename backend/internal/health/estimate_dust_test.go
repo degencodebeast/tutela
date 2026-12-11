@@ -93,3 +93,38 @@ func TestEstimateProtect_sliceCapUnderTheDebt_noWholeLoan(t *testing.T) {
 		t.Errorf("a cap under the debt must not give the whole loan: %+v", got)
 	}
 }
+
+// The dust rule compares in USDC UNITS, as the contract does (liveDebt - repay < min(MIN_REPAY, liveDebt), all in USDC units), not in dollars: with USDC at
+// $1.01 or $0.99 the two differ. The repay to the target is set (by the target health factor) to leave 4.99 or 5.01 USDC units.
+func priceTarget(t *testing.T, repayUnits, debtUnits, trigger, cf string, usdcPriceE8 int64) *big.Rat {
+	t.Helper()
+	// T = (t D - r cf k) / (D - r) with D and r in dollars, k = (1 + fee) / (1 - band): fee 10 bps, band 2.5%.
+	price := new(big.Rat).SetFrac(big.NewInt(usdcPriceE8), big.NewInt(1e8))
+	r := new(big.Rat).Mul(rat(t, repayUnits), price)
+	d := new(big.Rat).Mul(rat(t, debtUnits), price)
+	k := new(big.Rat).Quo(rat(t, "1001/1000"), rat(t, "39/40"))
+	num := new(big.Rat).Sub(new(big.Rat).Mul(rat(t, trigger), d), new(big.Rat).Mul(new(big.Rat).Mul(r, rat(t, cf)), k))
+	return num.Quo(num, new(big.Rat).Sub(d, r))
+}
+
+func TestEstimateProtect_dustRuleIsInUSDCUnits_notDollars(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		priceE8    int64
+		repayUnits string // USDC, leaves debt - repay
+		wantWhole  bool
+	}{
+		{"USDC at 1.01: 4.99 units would stay (5.04 dollars): whole loan", 101_000_000, "5.01", true},
+		{"USDC at 0.99: 5.01 units would stay (4.96 dollars): partial", 99_000_000, "4.99", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			collateral := []health.Collateral{stock("NVDAc", 50_000_000, 150, 7000)}
+			d := health.Debt{Units: big.NewInt(10_000_000), Decimals: 6, PriceE8: big.NewInt(c.priceE8)}
+			target := priceTarget(t, c.repayUnits, "10", "23/20", "7/10", c.priceE8)
+			got := health.EstimateProtect(collateral, d, "NVDAc", rat(t, "23/20"), target, dustParams())
+			if got.Reason != "" || got.WholeLoan != c.wantWhole {
+				t.Fatalf("reason %q whole loan %v, want %v", got.Reason, got.WholeLoan, c.wantWhole)
+			}
+		})
+	}
+}
