@@ -198,3 +198,16 @@ func MaxBorrow(collateral []Collateral, debt Debt, minHF *big.Rat) *big.Int {
 	}
 	return max
 }
+
+// OnlyStockCollateral is true when exactly one collateral of the loan has a non-zero value (an amount and a price) and it is a stock. USDC collateral with a
+// value, or a second stock with a value, make it false.
+func OnlyStockCollateral(collateral []Collateral) bool {
+	valued, isStock := 0, false
+	for _, c := range collateral {
+		if c.Amount != nil && c.Amount.Sign() > 0 && c.PriceE8 != nil && c.PriceE8.Sign() > 0 {
+			valued++
+			isStock = c.Stock
+		}
+	}
+	return valued == 1 && isStock
+}

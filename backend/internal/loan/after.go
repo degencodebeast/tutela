@@ -26,6 +26,8 @@ type AfterView struct {
 	HasLoan bool
 	Now     *big.Int
 	After   *big.Int
+	// StockIsOnlyCollateral is true when the loan has exactly one collateral with a value and it is a stock (the loan as it is now; for a borrow, with the deposit).
+	StockIsOnlyCollateral bool
 	// SafeMax is, for a borrow question only, the most USDC units that can be borrowed on top of the debt and keep the health factor at
 	// SafeMaxHF, from the same reads as After. Nil when the read does not give it.
 	SafeMax *big.Int
@@ -55,6 +57,7 @@ func (r *Reader) ReadAfter(ctx context.Context, borrower common.Address, action 
 	if err != nil {
 		return AfterView{}, fmt.Errorf("positions: %w", rpcerr.Safe(err))
 	}
+	only := health.OnlyStockCollateral(collateral) // the loan as it is now, before the withdraw
 	switch action {
 	case ActionWithdraw:
 		symbol, known := reserveSymbols[reserveID]
@@ -65,7 +68,7 @@ func (r *Reader) ReadAfter(ctx context.Context, borrower common.Address, action 
 	case ActionRepay:
 		debt = health.Repay(debt, amount)
 	}
-	view := AfterView{HasLoan: true, Now: data.HealthFactor}
+	view := AfterView{HasLoan: true, Now: data.HealthFactor, StockIsOnlyCollateral: only}
 	if hf := health.HealthFactor(collateral, debt); hf != nil {
 		view.After = floorWad(hf)
 	}
@@ -117,6 +120,7 @@ func (r *Reader) ReadBorrowAfter(ctx context.Context, borrower common.Address, a
 	if view.HasLoan {
 		view.Now = data.HealthFactor
 	}
+	view.StockIsOnlyCollateral = health.OnlyStockCollateral(collateral)
 	view.SafeMax = health.MaxBorrow(collateral, debt, SafeMaxHF)
 	debt = health.Borrow(debt, amount)
 	hf := health.HealthFactor(collateral, debt)

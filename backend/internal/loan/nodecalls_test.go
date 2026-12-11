@@ -186,3 +186,34 @@ func TestNodeCalls_theChecks_areNeverServedFromKeptAnswers(t *testing.T) {
 		}
 	}
 }
+
+// Whether the guarded stock is the loan's only collateral comes from the reads the guard read and the checks already make: it adds no node call (the counts in
+// TestNodeCalls_perRead are unchanged), and it follows the loan.
+func TestStockIsOnlyCollateral_fromReadsAlreadyMade(t *testing.T) {
+	who := common.HexToAddress("0xb0b")
+	ctx := context.Background()
+	for _, c := range []struct {
+		name  string
+		other int64
+		want  bool
+	}{{"one stock", 0, true}, {"a second stock with value", 500_000_000, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			guard := &guardNode{sliceCap: 5_000_000, healthE2: 130, otherStock: c.other, flagged: true}
+			var g GuardView
+			guard.count(t, func(r *Reader) error { v, err := r.ReadPageGuard(ctx, who); g = v; return err })
+			if g.StockIsOnlyCollateral != c.want {
+				t.Errorf("guard read: %v, want %v", g.StockIsOnlyCollateral, c.want)
+			}
+			for name, run := range map[string]func(*Reader) (AfterView, error){
+				"withdraw check": func(r *Reader) (AfterView, error) { return r.ReadAfter(ctx, who, ActionWithdraw, 5, big.NewInt(1)) },
+				"borrow check":   func(r *Reader) (AfterView, error) { return r.ReadBorrowAfter(ctx, who, big.NewInt(1), nil) },
+			} {
+				var a AfterView
+				(&guardNode{sliceCap: 5_000_000, healthE2: 130, otherStock: c.other, flagged: true}).count(t, func(r *Reader) error { v, err := run(r); a = v; return err })
+				if a.StockIsOnlyCollateral != c.want {
+					t.Errorf("%s: %v, want %v", name, a.StockIsOnlyCollateral, c.want)
+				}
+			}
+		})
+	}
+}

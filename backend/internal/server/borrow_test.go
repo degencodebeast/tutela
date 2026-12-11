@@ -232,3 +232,16 @@ func TestEveryRequestIsOneRead_withItsOwnNodeSession(t *testing.T) {
 		t.Error("the request's context has no node session")
 	}
 }
+
+// The server says whether the guarded stock is the loan's only collateral, in the guard answer and in the after-check answer, from data it already read.
+func TestAfterRoute_saysIfTheStockIsTheOnlyCollateral(t *testing.T) {
+	for _, only := range []bool{true, false} {
+		r := borrowReader{view: loan.AfterView{After: wad("1500000000000000001"), StockIsOnlyCollateral: only}}
+		_, out, body := borrowGet(t, r, "action=borrow&reserve=7&amount=1")
+		_ = out
+		want := `"stockIsOnlyCollateral":` + map[bool]string{true: "true", false: "false"}[only]
+		if !strings.Contains(body, want) {
+			t.Errorf("only=%v: %s", only, body)
+		}
+	}
+}

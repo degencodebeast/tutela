@@ -307,3 +307,15 @@ func TestGuardRoute_cannotActCarriesTheCauseOnlyWhenSet(t *testing.T) {
 		t.Errorf("no cannotAct expected: %s", bare)
 	}
 }
+
+func TestGuardRoute_saysIfTheStockIsTheOnlyCollateral(t *testing.T) {
+	for _, only := range []bool{true, false} {
+		view := activeGuard()
+		view.StockIsOnlyCollateral = only
+		_, _, body := guardGet(t, guardReader{guard: view}, "/api/guard/0x000000000000000000000000000000000000dEaD")
+		want := `"stockIsOnlyCollateral":` + map[bool]string{true: "true", false: "false"}[only]
+		if !strings.Contains(body, want) {
+			t.Errorf("only=%v: %s", only, body)
+		}
+	}
+}

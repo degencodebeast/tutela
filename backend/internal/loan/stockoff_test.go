@@ -25,6 +25,8 @@ type guardNode struct {
 	sliceCap   int64
 	ruleOff    bool
 	healthE2   int64  // the health factor in hundredths
+	otherStock int64  // supplied units of a second stock (reserve 1), and a second active collateral
+	flagged    bool   // the supplied stocks are flagged as collateral for the spoke (the loan then has collateral entries)
 	refusal    []byte // revert data of previewProtect
 	calls      map[string]int
 	totalCalls int
@@ -46,6 +48,9 @@ func (n *guardNode) answer(method string, args []byte) (words []*big.Int, refuse
 	switch method {
 	case "getUserAccountData":
 		out := w(0, 0, 0, 0, 0, 1, 1)
+		if n.otherStock > 0 {
+			out[5] = big.NewInt(2)
+		}
 		out[2] = new(big.Int).Mul(big.NewInt(n.healthE2), e16)
 		return out, false
 	case "ruleOf":
@@ -60,6 +65,9 @@ func (n *guardNode) answer(method string, args []byte) (words []*big.Int, refuse
 	case "getUserSuppliedAssets":
 		if id == 5 {
 			return w(1_000_000_000), false
+		}
+		if id == 1 {
+			return w(n.otherStock), false
 		}
 		return w(0), false
 	case "withdrawAllowance":
@@ -79,9 +87,14 @@ func (n *guardNode) answer(method string, args []byte) (words []*big.Int, refuse
 	case "getReserveCount":
 		return w(9), false
 	case "getUserReserveStatus":
+		if n.flagged && (id == 5 || (id == 1 && n.otherStock > 0)) {
+			return w(1, 0), false
+		}
 		return w(0, 0), false
 	case "getReserveConfig":
 		return w(0, 0, 0, 0, 0), false
+	case "getUserPosition":
+		return w(0, 0, 0, 1, 0), false
 	case "getDynamicReserveConfig":
 		return w(7000, 10500, 100), false
 	case "latestRoundData":

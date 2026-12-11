@@ -53,8 +53,10 @@ type guardResponse struct {
 	MinSlice        string        `json:"minSlice"`
 	DebtUnits       string        `json:"debtUnits"`
 	Holdings        []holdingJSON `json:"holdings"`
-	Status          statusJSON    `json:"status"`
-	StuckReason     string        `json:"stuckReason,omitempty"`
+	// StockIsOnlyCollateral: the loan's whole collateral is one stock (the web says what a fall in it means only then).
+	StockIsOnlyCollateral bool       `json:"stockIsOnlyCollateral"`
+	Status                statusJSON `json:"status"`
+	StuckReason           string     `json:"stuckReason,omitempty"`
 	// CannotAct is "allowance", "stock", "cap" or "waits" when a refusal says why protect cannot run, and "stockOff" or
 	// "stockCapped" with any status when the guarded stock is turned off or capped under the smallest repay; absent otherwise.
 	CannotAct string `json:"cannotAct,omitempty"`
@@ -125,6 +127,8 @@ type afterResponse struct {
 	Allowed bool `json:"allowed"`
 	// MaxBorrow is, for a borrow question, the most USDC units to borrow that keep the health factor at the Safe max level (loan.SafeMaxHF).
 	MaxBorrow *string `json:"maxBorrow,omitempty"`
+	// StockIsOnlyCollateral: the loan's whole collateral is one stock.
+	StockIsOnlyCollateral bool `json:"stockIsOnlyCollateral"`
 }
 
 func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardReader) {
@@ -274,7 +278,7 @@ func addressParam(w http.ResponseWriter, r *http.Request) (common.Address, bool)
 }
 
 func toAfterResponse(action string, v loan.AfterView) afterResponse {
-	resp := afterResponse{HasLoan: v.HasLoan, Allowed: true}
+	resp := afterResponse{HasLoan: v.HasLoan, Allowed: true, StockIsOnlyCollateral: v.StockIsOnlyCollateral}
 	if action == loan.ActionBorrow && v.SafeMax != nil {
 		max := v.SafeMax.String()
 		resp.MaxBorrow = &max
@@ -303,7 +307,7 @@ func toGuardResponse(cfg config.Config, borrower common.Address, v loan.GuardVie
 		Guard: cfg.Guard.Hex(), Spoke: cfg.Spoke.Hex(), Giver: v.Giver.Hex(), Taker: v.Taker.Hex(), UsdcToken: v.UsdcToken.Hex(), ChainID: cfg.ChainID,
 		Approvals:     approvalsJSON{Giver: v.GiverApproved, Taker: v.TakerApproved},
 		AllowanceLeft: v.AllowanceLeft.String(), Supplied: v.Supplied.String(), MinSlice: v.MinSlice.String(),
-		DebtUnits: orZero(v.DebtUnits).String(), Holdings: []holdingJSON{},
+		DebtUnits: orZero(v.DebtUnits).String(), Holdings: []holdingJSON{}, StockIsOnlyCollateral: v.StockIsOnlyCollateral,
 		Status: statusJSON{Kind: v.Status.Kind, Stock: v.Status.Stock}, StuckReason: v.StuckReason, CannotAct: v.CannotAct,
 	}
 	if v.Wait != nil {

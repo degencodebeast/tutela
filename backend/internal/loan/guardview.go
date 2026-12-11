@@ -104,7 +104,10 @@ type GuardView struct {
 	Supplied      *big.Int
 	MinSlice      *big.Int
 	Holdings      []StockHolding
-	Status        StatusResult
+	// StockIsOnlyCollateral is true when the loan has exactly one collateral (the spoke counts one active collateral) and it is a stock with a supplied amount: the
+	// loan's whole collateral is that one stock. It comes from the account data and the holdings the guard read already makes.
+	StockIsOnlyCollateral bool
+	Status                StatusResult
 	// StuckReason is the guard's own refusal while the health factor is under the trigger, or "".
 	StuckReason string
 	// CannotAct is what a loan-under-1 refusal needs ("allowance", "stock", "cap" or "waits"; "" for any other refusal).
@@ -199,6 +202,14 @@ func (r *Reader) readGuard(ctx context.Context, borrower common.Address) (GuardV
 	if v.DebtUnits, err = readUint(ctx, eth, positionsABI, cfg.Spoke, "getUserTotalDebt", big.NewInt(usdcReserve), borrower); err != nil {
 		return GuardView{}, err
 	}
+
+	supplied := 0
+	for _, h := range v.Holdings {
+		if h.Supplied.Sign() > 0 {
+			supplied++
+		}
+	}
+	v.StockIsOnlyCollateral = data.ActiveCollateralCount != nil && data.ActiveCollateralCount.Cmp(big.NewInt(1)) == 0 && supplied == 1
 
 	in := StatusInput{RuleActive: v.Rule.Active, GiverApproved: v.GiverApproved, TakerApproved: v.TakerApproved}
 	if v.Rule.Active {
