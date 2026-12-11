@@ -134,12 +134,12 @@ describe("raiseEffectText", () => {
   it("above the health factor now: sells part of the stock right away, names the fee and the new target, gives no amount", () => {
     const t = raiseEffectText({ stock: "NVDAc", trigger: 124, target: 131, healthFactorNow: "1.10", feePercent: "0.1" });
     expect(t).toBe(
-      "This trigger is above your health factor now, so the guard will sell part of your NVDAc right away, for a fee of 0.1% plus the sale price impact. The amount depends on the market at that moment. The sale aims at your new target 1.31.",
+      "This trigger is above your health factor now, so the guard will sell some of your NVDAc right away, aiming for 1.31. You pay a 0.1% fee, a possible tip, and any loss on the sale price.",
     );
   });
   it("at or under the health factor now: acts if the health factor falls below the new trigger", () => {
     expect(raiseEffectText({ stock: "NVDAc", trigger: 124, target: 131, healthFactorNow: "1.41", feePercent: "0.1" })).toBe(
-      "The guard will act if your health factor falls below 1.24 while prices are live.",
+      "The guard can step in if your health factor falls below 1.24 while prices are live.",
     );
   });
 });
@@ -147,7 +147,7 @@ describe("raiseEffectText", () => {
 describe("stressStillReachesText", () => {
   it("names the fall, the target and the current trigger", () => {
     expect(stressStillReachesText({ stressPercent: "20", currentTrigger: "1.34", target: 160 })).toBe(
-      "At target 1.60, a fall of 20% could still take your health factor under your current trigger 1.34.",
+      "Even with a target of 1.60, a 20% fall could take you below your current trigger of 1.34.",
     );
   });
 });
@@ -158,26 +158,40 @@ describe("warning words", () => {
     expect(etText("2026-07-11T00:00:00Z")).toBe("Friday 20:00 ET");
   });
   it("is the ticket text before the pause, with every value from the server", () => {
-    expect(warningText(warn(before), "1.20")).toBe(
-      "Aave's stock prices pause at Friday 20:00 ET and resume at Sunday 20:00 ET. Your health factor at Friday 15:00 ET is 1.41. If your stocks reopened 12.5% lower (the largest reopen fall of any of the 8 stocks, test window), it would be 1.19. Your trigger is 1.20. If the reopen price passes your liquidation line at once, a liquidator can act before the guard. A higher trigger makes the guard act while prices are still live. Past moves do not limit future ones.",
-    );
+    expect(warningText(warn(before), "1.20")).toEqual([
+      "Aave's stock prices pause at Friday 20:00 ET and return at Sunday 20:00 ET. Your health factor was 1.41 at Friday 15:00 ET, and your trigger is 1.20.",
+      "If your stocks return 12.5% lower, your health factor would be 1.19. That is the biggest reopening fall of any of the 8 stocks, test window.",
+      "If prices return much lower, a liquidator could act before the guard. A higher trigger lets the guard act before the pause. Prices can fall more than they have before.",
+    ]);
   });
   it("names the pause times the server gives, not a fixed weekend", () => {
     const holiday = warn({ ...before, pauseStart: "2026-12-25T01:00:00Z", pauseEnd: "2026-12-26T01:00:00Z" });
-    expect(warningText(holiday, "1.20")).toContain("pause at Thursday 20:00 ET and resume at Friday 20:00 ET");
+    expect(warningText(holiday, "1.20")[0]).toContain("pause at Thursday 20:00 ET and return at Friday 20:00 ET");
   });
   it("adds the liquidation line only when the stressed health factor is under 1.0", () => {
-    expect(warningText(warn(before), "1.20")).not.toContain("could be liquidated at the reopen");
+    expect(warningText(warn(before), "1.20").join(" ")).not.toContain("could be liquidated");
     const text = warningText(warn({ ...before, healthFactorStressed: "0.97" }), "1.20");
-    expect(text.endsWith("After that fall, this loan could be liquidated at the reopen.")).toBe(true);
+    expect(text[1]?.endsWith("At that price, your loan could be liquidated.")).toBe(true);
   });
   it("is the ticket text during the pause, with the perp estimate and no claim that prices are live", () => {
-    expect(warningText(warn(during), "1.20")).toBe(
-      "Aave's stock prices are paused until Sunday 20:00 ET. On weekend futures prices, your health factor would be about 1.17. This is an estimate, not Aave's number. Your trigger is 1.20. Aave's health factor does not change until the reopen, so the guard waits for it. If the reopen price passes your liquidation line at once, a liquidator can act before the guard. Past moves do not limit future ones.",
-    );
+    expect(warningText(warn(during), "1.20")).toEqual([
+      "Aave's stock prices are paused until Sunday 20:00 ET. Your trigger is 1.20. Based on weekend futures prices, your health factor could be about 1.17.",
+      "Your health factor on Aave won't change until then. If prices return much lower, a liquidator could act before the guard.",
+      "This is our estimate, not Aave's number. Prices can fall more than they have before.",
+    ]);
+  });
+  it("during the pause with no futures estimate, says so and drops the estimate note", () => {
+    expect(warningText({ ...warn(during), healthFactorAtEstimate: null }, "1.20")).toEqual([
+      "Aave's stock prices are paused until Sunday 20:00 ET. Your trigger is 1.20. We don't have a weekend estimate for your health factor.",
+      "Your health factor on Aave won't change until then. If prices return much lower, a liquidator could act before the guard.",
+      "Prices can fall more than they have before.",
+    ]);
+  });
+  it("before the pause with no stress figure, says nothing: it never claims the prices are paused", () => {
+    expect(warningText({ ...warn(before), stress: null }, "1.20")).toEqual([]);
   });
   it("never uses safe, guaranteed, insured or protected, and never says will about the weekend", () => {
-    for (const t of [warningText(warn(before), "1.20"), warningText(warn({ ...before, healthFactorStressed: "0.97" }), "1.20"), warningText(warn(during), "1.20"), NO_RAISE_TEXT]) {
+    for (const t of [...warningText(warn(before), "1.20"), ...warningText(warn({ ...before, healthFactorStressed: "0.97" }), "1.20"), ...warningText(warn(during), "1.20"), NO_RAISE_TEXT]) {
       expect(t).not.toMatch(/safe|guarantee|insur|protected|\bwill\b/i);
     }
   });
@@ -195,7 +209,7 @@ describe("no calendar logic in the page", () => {
 describe("restToWalletText", () => {
   it("names the stock and says the unsold rest goes to the wallet when the preview flags it", () => {
     expect(restToWalletText({ repay: 1n, slice: 2n, restToWallet: true }, "NVDAc")).toBe(
-      "Aave takes no new NVDAc deposits right now. Protect still repays, but the unsold NVDAc goes to the borrower's wallet, not back into the loan.",
+      "Aave isn't accepting NVDAc deposits right now. The guard can still repay the loan, but any unsold NVDAc goes to the borrower's wallet.",
     );
   });
   it("shows nothing for an unflagged preview or none", () => {
@@ -208,7 +222,7 @@ describe("afterSetRuleText", () => {
   const nvda = { symbol: "NVDAc", decimals: 8 };
   it("states the guard's own amounts with the stock and USDC, cut to a few decimals", () => {
     expect(afterSetRuleText({ repay: 265_088_717n, slice: 181_236_125n, restToWallet: false }, nvda)).toBe(
-      "Protect can run now: the guard would sell about 1.8123 NVDAc to repay about 265.08 USDC. The amount depends on the market at that moment.",
+      "The guard can step in now. It would sell about 1.8123 NVDAc to repay about 265.08 USDC. The real amounts may differ.",
     );
   });
   it("shows nothing when protect would not run", () => {

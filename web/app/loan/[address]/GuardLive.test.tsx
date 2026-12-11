@@ -637,11 +637,11 @@ describe("what protect would do now is never shown beside a guard that cannot ac
   const plan = { protectPreview: { repay: "100000000", slice: "60000000", restToWallet: true } };
   const broken = { status: { kind: "approvalsRemoved" }, approvals: { giver: false, taker: true } };
   it("the frozen stock line", async () => {
-    expect(testId(await open(body(plan)), "rest-to-wallet")).toContain("Protect still repays");
+    expect(testId(await open(body(plan)), "rest-to-wallet")).toContain("The guard can still repay the loan");
     const p = await open(body({ ...plan, ...broken }));
     expect(testId(p, "guard-word")).toBe("Guard cannot act");
     expect(testId(p, "rest-to-wallet")).toBeNull();
-    expect(text(p.tree())).not.toContain("Protect still repays");
+    expect(text(p.tree())).not.toContain("The guard can still repay the loan");
   });
   it.each([["the guard acts", {}, true], ["the guard cannot act", broken, false]] as const)("the line after a raised trigger, when %s", async (_, over, shown) => {
     const warning = {

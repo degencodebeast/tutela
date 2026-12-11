@@ -124,22 +124,36 @@ export function etText(iso: string): string {
   return `${day} ${time} ET`;
 }
 
+const MAY_FALL_MORE = "Prices can fall more than they have before.";
+
 /**
- * The warning's words (ticket text, word for word before the pause). Every number and time comes from the server. The
- * in-pause variant is a separate text: two sentences of the first one are untrue while the prices are paused.
+ * The warning's words, one string per paragraph. Every number and time comes from the server. The in-pause variant is its
+ * own text: the pause text is said only while the prices are paused, so before the pause with no stress figure there is none.
  */
-export function warningText(w: WeekendWarning, trigger: string): string {
+export function warningText(w: WeekendWarning, trigger: string): string[] {
   const s = w.stress;
-  if (w.paused || s === null) {
-    return `Aave's stock prices are paused until ${etText(w.pauseEnd)}. On weekend futures prices, your health factor would be about ${w.healthFactorAtEstimate ?? "unknown"}. This is an estimate, not Aave's number. Your trigger is ${trigger}. Aave's health factor does not change until the reopen, so the guard waits for it. If the reopen price passes your liquidation line at once, a liquidator can act before the guard. Past moves do not limit future ones.`;
+  if (w.paused) {
+    const x = w.healthFactorAtEstimate;
+    return [
+      `Aave's stock prices are paused until ${etText(w.pauseEnd)}. Your trigger is ${trigger}. ${
+        x === null ? "We don't have a weekend estimate for your health factor." : `Based on weekend futures prices, your health factor could be about ${x}.`
+      }`,
+      "Your health factor on Aave won't change until then. If prices return much lower, a liquidator could act before the guard.",
+      x === null ? MAY_FALL_MORE : `This is our estimate, not Aave's number. ${MAY_FALL_MORE}`,
+    ];
   }
-  const text = `Aave's stock prices pause at ${etText(w.pauseStart)} and resume at ${etText(w.pauseEnd)}. Your health factor at ${etText(w.asOf)} is ${w.healthFactorNow}. If your stocks reopened ${s.percent}% lower (the largest reopen fall of any of the 8 stocks, ${s.window}), it would be ${s.healthFactorStressed}. Your trigger is ${trigger}. If the reopen price passes your liquidation line at once, a liquidator can act before the guard. A higher trigger makes the guard act while prices are still live. Past moves do not limit future ones.`;
+  if (s === null) return [];
   const stressed = parseHundredths(s.healthFactorStressed);
-  return stressed !== null && stressed < 100 ? `${text} After that fall, this loan could be liquidated at the reopen.` : text;
+  const fall = `If your stocks return ${s.percent}% lower, your health factor would be ${s.healthFactorStressed}. That is the biggest reopening fall of any of the 8 stocks, ${s.window}.`;
+  return [
+    `Aave's stock prices pause at ${etText(w.pauseStart)} and return at ${etText(w.pauseEnd)}. Your health factor was ${w.healthFactorNow} at ${etText(w.asOf)}, and your trigger is ${trigger}.`,
+    stressed !== null && stressed < 100 ? `${fall} At that price, your loan could be liquidated.` : fall,
+    `If prices return much lower, a liquidator could act before the guard. A higher trigger lets the guard act before the pause. ${MAY_FALL_MORE}`,
+  ];
 }
 
 /** The line under the raise button when it cannot raise the trigger. */
-export const NO_RAISE_TEXT = "Your current trigger is already above the estimate used here, so this button would not raise it.";
+export const NO_RAISE_TEXT = "Your trigger is already higher than this would set it.";
 
 /**
  * What the new rule does, before the borrower signs. Above the health factor now, protect can run at once; the sale
@@ -147,14 +161,14 @@ export const NO_RAISE_TEXT = "Your current trigger is already above the estimate
  */
 export function raiseEffectText(o: { stock: string; trigger: number; target: number; healthFactorNow: string | null; feePercent: string }): string {
   if (triggerAboveHealth(o.trigger, o.healthFactorNow)) {
-    return `This trigger is above your health factor now, so the guard will sell part of your ${o.stock} right away, for a fee of ${o.feePercent}% plus the sale price impact. The amount depends on the market at that moment. The sale aims at your new target ${formatHundredths(o.target)}.`;
+    return `This trigger is above your health factor now, so the guard will sell some of your ${o.stock} right away, aiming for ${formatHundredths(o.target)}. You pay a ${o.feePercent}% fee, a possible tip, and any loss on the sale price.`;
   }
-  return `The guard will act if your health factor falls below ${formatHundredths(o.trigger)} while prices are live.`;
+  return `The guard can step in if your health factor falls below ${formatHundredths(o.trigger)} while prices are live.`;
 }
 
 /** Shown with the effect line when the target at the contract's limit still leaves the stress reaching the old trigger. */
 export function stressStillReachesText(o: { stressPercent: string; currentTrigger: string; target: number }): string {
-  return `At target ${formatHundredths(o.target)}, a fall of ${o.stressPercent}% could still take your health factor under your current trigger ${o.currentTrigger}.`;
+  return `Even with a target of ${formatHundredths(o.target)}, a ${o.stressPercent}% fall could take you below your current trigger of ${o.currentTrigger}.`;
 }
 
 /** Token units as a plain decimal with at most `places` decimals, cut (not rounded) and without trailing zeros. */
@@ -173,11 +187,11 @@ export function afterSetRuleText(
   stock: { symbol: string; decimals: number },
 ): string | null {
   if (preview === null) return null;
-  return `Protect can run now: the guard would sell about ${amountText(preview.slice, stock.decimals, 4)} ${stock.symbol} to repay about ${amountText(preview.repay, 6, 2)} USDC. The amount depends on the market at that moment.`;
+  return `The guard can step in now. It would sell about ${amountText(preview.slice, stock.decimals, 4)} ${stock.symbol} to repay about ${amountText(preview.repay, 6, 2)} USDC. The real amounts may differ.`;
 }
 
 /** The line for a guarded stock Aave takes no new supply of: the guard's preview says the unsold rest of a protect goes to the borrower's wallet. */
 export function restToWalletText(preview: ProtectPreview | null, symbol: string): string | null {
   if (preview === null || !preview.restToWallet) return null;
-  return `Aave takes no new ${symbol} deposits right now. Protect still repays, but the unsold ${symbol} goes to the borrower's wallet, not back into the loan.`;
+  return `Aave isn't accepting ${symbol} deposits right now. The guard can still repay the loan, but any unsold ${symbol} goes to the borrower's wallet.`;
 }

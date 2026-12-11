@@ -24,9 +24,10 @@ const bounds = { minTrigger: 112, maxTrigger: 135, minTargetGap: 5, maxTarget: 1
 describe("PauseWarning", () => {
   it("states the estimate and the trigger and offers the button", async () => {
     const out = await html(<PauseWarning warning={warning} rule={rule} bounds={bounds} walletReady formOpen={false} onRaise={() => {}} />);
-    expect(out).toContain("it would be 1.19");
-    expect(out).toContain("trigger is 1.12");
-    expect(out).toContain("a liquidator can act before the guard");
+    expect(out).toContain("your health factor would be 1.19.");
+    expect(out).toContain("your trigger is 1.12.");
+    expect(out).toContain("a liquidator could act before the guard");
+    expect(out.match(/<p>/g)?.length).toBe(3);
     expect(out).toContain("Raise my trigger");
     expect(out).not.toMatch(/disabled/);
     expect(out).not.toMatch(/safe|guarantee|insur/i);
@@ -40,13 +41,17 @@ describe("PauseWarning", () => {
   it("shows no button when the new trigger would not be above the current one", async () => {
     const out = await html(<PauseWarning warning={warning} rule={{ ...rule, trigger: "1.35" }} bounds={bounds} walletReady formOpen={false} onRaise={() => {}} />);
     expect(out).not.toContain("Raise my trigger");
-    expect(out).toContain("Your current trigger is already above the estimate used here");
+    expect(out).toContain("Your trigger is already higher than this would set it.");
   });
   it("during the pause shows the pause text and no button and no no-raise line", async () => {
     const paused: WeekendWarning = { ...warning, paused: true, healthFactorAtEstimate: "1.17", stress: null };
     const out = await html(<PauseWarning warning={paused} rule={rule} bounds={bounds} walletReady formOpen={false} onRaise={() => {}} />);
-    expect(out).toContain("weekend futures prices, your health factor would be about 1.17");
+    expect(out).toContain("Based on weekend futures prices, your health factor could be about 1.17.");
     expect(out).not.toContain("Raise my trigger");
     expect(out).not.toContain("raise-trigger");
+  });
+  it("before the pause with no stress figure, shows nothing at all", async () => {
+    const out = await html(<PauseWarning warning={{ ...warning, stress: null }} rule={rule} bounds={bounds} walletReady formOpen={false} onRaise={() => {}} />);
+    expect(out).toBe("");
   });
 });

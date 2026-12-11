@@ -12,9 +12,13 @@ export function PauseWarning(props: {
 }) {
   // The button exists only before the pause, while prices are live; during the pause the text stands alone.
   const prefill = props.warning.paused ? ({ kind: "none" } as const) : raiseTriggerPrefill(props.warning, props.rule, props.bounds);
+  const paragraphs = warningText(props.warning, props.rule.trigger);
+  if (paragraphs.length === 0) return null;
   return (
     <div className="t-banner" role="status" data-testid="weekend-warning">
-      <p>{warningText(props.warning, props.rule.trigger)}</p>
+      {paragraphs.map((p) => (
+        <p key={p}>{p}</p>
+      ))}
       {prefill.kind === "raise" ? (
         <button
           type="button"

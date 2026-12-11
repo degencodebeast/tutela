@@ -235,21 +235,22 @@ test("the warning with a trigger the button would not raise: the server's number
   const warning = page.getByTestId("weekend-warning");
   await expect(warning).toBeVisible({ timeout: 20_000 });
   const text = await warning.innerText();
-  expect(text).toContain("Your trigger is 1.30.");
-  expect(text).toContain("a liquidator can act before the guard");
+  expect(text).toMatch(/[Yy]our trigger is 1\.30\./);
+  expect(text).toContain("a liquidator could act before the guard");
   expect(text).not.toMatch(BANNED);
   if (beforePause) {
-    expect(text).toMatch(/^Aave's stock prices pause at \w+ \d\d:\d\d ET and resume at \w+ \d\d:\d\d ET\. Your health factor at \w+ \d\d:\d\d ET is \d\.\d\d\. If your stocks reopened \d+(\.\d+)?% lower \(the largest reopen fall of any of the 8 stocks, [^)]+\), it would be \d\.\d\d\./);
-    expect(text).toContain("A higher trigger makes the guard act while prices are still live.");
+    expect(text).toMatch(/^Aave's stock prices pause at \w+ \d\d:\d\d ET and return at \w+ \d\d:\d\d ET\. Your health factor was \d\.\d\d at \w+ \d\d:\d\d ET, and your trigger is 1\.30\.\s+If your stocks return \d+(\.\d+)?% lower, your health factor would be \d\.\d\d\. That is the biggest reopening fall of any of the 8 stocks, /);
+    expect(text).toContain("A higher trigger lets the guard act before the pause.");
     // The largest reopen fall leaves the loan (about 1.10) above 1.00: no liquidation line.
-    expect(text).not.toContain("could be liquidated at the reopen");
+    expect(text).not.toContain("your loan could be liquidated");
   } else {
-    expect(text).toMatch(/^Aave's stock prices are paused until \w+ \d\d:\d\d ET\. On weekend futures prices, your health factor would be about \d\.\d\d\. This is an estimate, not Aave's number\./);
-    expect(text).toContain("so the guard waits for it.");
+    expect(text).toMatch(/^Aave's stock prices are paused until \w+ \d\d:\d\d ET\. Your trigger is 1\.30\. Based on weekend futures prices, your health factor could be about \d\.\d\d\./);
+    expect(text).toContain("Your health factor on Aave won't change until then.");
+    expect(text).toContain("This is our estimate, not Aave's number.");
   }
   await expect(page.getByTestId("raise-trigger")).toHaveCount(0);
   if (beforePause) {
-    await expect(page.getByTestId("raise-trigger-none")).toHaveText("Your current trigger is already above the estimate used here, so this button would not raise it.");
+    await expect(page.getByTestId("raise-trigger-none")).toHaveText("Your trigger is already higher than this would set it.");
   } else {
     // During the pause there is no button and no line about it.
     await expect(page.getByTestId("raise-trigger-none")).toHaveCount(0);
@@ -272,9 +273,9 @@ test("Raise my trigger: disabled with no wallet, prefilled, states its effect, e
   await expect(warning).toBeVisible({ timeout: 20_000 });
   expect(await warning.innerText()).not.toMatch(BANNED);
   const warningText = await warning.innerText();
-  const live = Number((/Your health factor at [^.]+? is (\d\.\d{2})\./.exec(warningText) ?? [])[1]);
+  const live = Number((/Your health factor was (\d\.\d{2}) at /.exec(warningText) ?? [])[1]);
   expect(live).toBeGreaterThan(0);
-  const stressPercent = Number((/reopened (\d+(?:\.\d+)?)% lower/.exec(warningText) ?? [])[1]);
+  const stressPercent = Number((/return (\d+(?:\.\d+)?)% lower/.exec(warningText) ?? [])[1]);
   const gapFile = JSON.parse(readFileSync(path.join(process.cwd(), "..", "backend", "internal", "gap", "gap-history.json"), "utf8")) as { largestFall: { percent: string } };
   expect(stressPercent).toBe(-Number(gapFile.largestFall.percent));
   // The trigger is the live health factor plus 0.05 (at most 1.35); the target is the trigger plus 0.10 or the
@@ -294,9 +295,8 @@ test("Raise my trigger: disabled with no wallet, prefilled, states its effect, e
   expect(targetShown).toBeCloseTo(expectedTarget / 100, 5);
   // The new trigger is above the health factor now (about 1.10): the effect is stated before signing, with no amount.
   const effect = page.getByTestId("raise-effect");
-  await expect(effect).toContainText("This trigger is above your health factor now, so the guard will sell part of your NVDAc right away, for a fee of");
-  await expect(effect).toContainText("plus the sale price impact. The amount depends on the market at that moment.");
-  await expect(effect).toContainText(`The sale aims at your new target ${targetShown.toFixed(2)}.`);
+  await expect(effect).toContainText(`This trigger is above your health factor now, so the guard will sell some of your NVDAc right away, aiming for ${targetShown.toFixed(2)}. You pay a `);
+  await expect(effect).toContainText("% fee, a possible tip, and any loss on the sale price.");
   // At this target the stress does not reach the old trigger, so there is no extra line.
   await expect(page.getByTestId("raise-stress-note")).toHaveCount(0);
   await setRange(page, "#trigger", (expected - 1) / 100);
@@ -312,7 +312,7 @@ test("Raise my trigger: disabled with no wallet, prefilled, states its effect, e
   expect(await storedTrigger()).toBe(expected);
   // The page has read the guard again: the line states the amounts from the guard's own previewProtect, none from the page.
   await expect(page.getByTestId("after-setrule")).toHaveText(
-    /^Protect can run now: the guard would sell about \d+(\.\d+)? NVDAc to repay about \d+(\.\d+)? USDC\. The amount depends on the market at that moment\.$/,
+    /^The guard can step in now\. It would sell about \d+(\.\d+)? NVDAc to repay about \d+(\.\d+)? USDC\. The real amounts may differ\.$/,
     { timeout: 20_000 },
   );
   await page.screenshot({ path: "../logs/weekend-warning-confirmed.png", fullPage: true });
