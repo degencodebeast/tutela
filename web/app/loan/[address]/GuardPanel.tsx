@@ -143,6 +143,7 @@ export function GuardPanel({
   readAt,
   suffix,
   limitsText,
+  payLines,
   feePercent,
   warning = null,
   liquidated = false,
@@ -155,6 +156,8 @@ export function GuardPanel({
   readAt?: number;
   suffix: Hex;
   limitsText: string;
+  /** What the borrower pays when the guard acts, one line per cap, from the same limits as the Terms page. */
+  payLines: string[];
   /** The guard's fee cap in percent, from the same limits as the Terms page. */
   feePercent: string;
   warning?: WeekendWarning | null;
@@ -751,7 +754,7 @@ export function GuardPanel({
           healthFactor={view.healthFactor}
           canStart={start.canStart && !locked}
           startReason={start.reason}
-          limitsText={limitsText}
+          payLines={payLines}
           estimate={estimate}
           notice={notice ?? (view.holdings.length === 0 ? "This loan has no stock collateral for the guard to sell." : null)}
           onDraft={(next) => {

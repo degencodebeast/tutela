@@ -40,7 +40,7 @@ const page = (v: GuardView) => (
   <GuardPanel
     view={v}
     suffix="0x"
-    limitsText=""
+    limitsText="" payLines={[]}
     feePercent="0.1"
     liquidated
     afterHealth={<LiquidatedPanel liquidation={liquidation} mode={v.mode} />}
@@ -101,7 +101,7 @@ describe("the rule line and the actions of a guard that is on", () => {
     rule: { active: true, trigger: "1.15", target: "1.25", stockReserveId: 5, stockSymbol: "NVDAc" }, allowanceLeft: 1_000_000_000n,
   });
   it("names the limit as the guard limit, and offers Raise guard limit and Repay or withdraw", async () => {
-    const out = await html(<GuardPanel view={on} suffix="0x" limitsText="" feePercent="0.1" />);
+    const out = await html(<GuardPanel view={on} suffix="0x" limitsText="" payLines={[]} feePercent="0.1" />);
     expect(out).toContain("Guard limit left");
     expect(out).not.toContain("Allowance left");
     expect(out).toContain("Raise guard limit");
@@ -116,12 +116,12 @@ describe("a protect line from an older read", () => {
   });
   const line = <p data-testid="the-line">Protect would not run now.</p>;
   it("never says the guard is off beside a guard that is on", async () => {
-    const out = await html(<GuardPanel view={live} suffix="0x" limitsText="" feePercent="0.1" protect={{ line, runs: false, refusal: "RuleOff()" }} />);
+    const out = await html(<GuardPanel view={live} suffix="0x" limitsText="" payLines={[]} feePercent="0.1" protect={{ line, runs: false, refusal: "RuleOff()" }} />);
     expect(out).toContain("Guard on");
     expect(out).not.toContain("the-line");
   });
   it("keeps a refusal that fits the rule", async () => {
-    const out = await html(<GuardPanel view={live} suffix="0x" limitsText="" feePercent="0.1" protect={{ line, runs: false, refusal: "HealthAboveTrigger(a=1)" }} />);
+    const out = await html(<GuardPanel view={live} suffix="0x" limitsText="" payLines={[]} feePercent="0.1" protect={{ line, runs: false, refusal: "HealthAboveTrigger(a=1)" }} />);
     expect(out).toContain("the-line");
   });
 });
@@ -132,7 +132,7 @@ describe("the protect stuck page", () => {
     rule: { active: true, trigger: "1.15", target: "1.25", stockReserveId: 5, stockSymbol: "NVDAc" },
   });
   it("shows the plate from the health factor and the stuck words only in the banner", async () => {
-    const out = await html(<GuardPanel view={stuck} suffix="0x" limitsText="" feePercent="0.1" />);
+    const out = await html(<GuardPanel view={stuck} suffix="0x" limitsText="" payLines={[]} feePercent="0.1" />);
     expect(out).toMatch(/data-testid="guard-plate"[^>]*>(?:<[^>]*>)*Healthy/);
     expect(out).not.toContain("Protect stuck");
     expect(out).toMatch(/data-testid="guard-banner"[\s\S]*could not\. The repay would be too small to run\./);
@@ -148,13 +148,13 @@ describe("the allowance nearly used banner", () => {
   const ok = { kind: "ok", symbol: "NVDAc", priceAtTrigger: "172.50", repayUsdc: "461.95", stockSold: "2.61068190", healthFactorAfter: "1.25" };
   it("shows the amounts and a Raise guard limit button when the estimate is above the allowance", async () => {
     estimateNow.value = ok;
-    const out = await html(<GuardPanel view={on} suffix="0x" limitsText="" feePercent="0.1" />);
+    const out = await html(<GuardPanel view={on} suffix="0x" limitsText="" payLines={[]} feePercent="0.1" />);
     expect(out).toMatch(/data-testid="guard-banner"[\s\S]*Guard limit left: 1\.5 NVDAc\. One protect needs about 2\.6777 NVDAc\.[\s\S]*Raise guard limit/);
   });
   it("shows no banner when the allowance covers the estimate, or while the estimate is read", async () => {
     estimateNow.value = ok;
-    expect(await html(<GuardPanel view={{ ...on, allowanceLeft: 1_000_000_000n }} suffix="0x" limitsText="" feePercent="0.1" />)).not.toContain('data-testid="guard-banner"');
+    expect(await html(<GuardPanel view={{ ...on, allowanceLeft: 1_000_000_000n }} suffix="0x" limitsText="" payLines={[]} feePercent="0.1" />)).not.toContain('data-testid="guard-banner"');
     estimateNow.value = { kind: "reading" };
-    expect(await html(<GuardPanel view={on} suffix="0x" limitsText="" feePercent="0.1" />)).not.toContain('data-testid="guard-banner"');
+    expect(await html(<GuardPanel view={on} suffix="0x" limitsText="" payLines={[]} feePercent="0.1" />)).not.toContain('data-testid="guard-banner"');
   });
 });

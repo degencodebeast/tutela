@@ -7,29 +7,26 @@ import { test } from "./capture";
 const guardLoan = process.env.STAGED_GUARD_BORROWER ?? "";
 const protectedLoan = process.env.STAGED_PROTECTED ?? "";
 
-test("the setup form shows the full estimate sentence, labelled estimate, and the allowance changes it", async ({ page }) => {
+test("the setup card says about how much the guard may sell, and the guard limit changes it", async ({ page }) => {
   await page.goto(`/loan/${guardLoan}`);
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
   const estimate = page.getByTestId("setup-estimate");
   // Not "Updating the estimate.": the read has answered.
-  await expect(estimate).toHaveText(
-    /^Estimate: if your health factor drops to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and brings your health factor to about 1\.\d\d\. It uses current Aave and pool prices; live prices may differ\.$/,
-    { timeout: 30_000 },
-  );
-  await expect(page.getByText("estimate", { exact: true }).first()).toBeVisible();
-  // The limit line beside it still says the allowance is the most it sells.
-  await expect(page.getByTestId("rule-statement")).toContainText("sells at most 10 NVDAc");
+  await expect(estimate).toHaveText(/^About \d+(\.\d{1,8})? NVDAc, at today's prices\. The real amount may differ\.$/, { timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "How much it may sell" })).toBeVisible();
+  // The line above it still says the guard limit is the most it uses.
+  await expect(page.getByTestId("rule-statement")).toContainText("It can use up to 10 NVDAc.");
 
   // 0.01 NVDAc is below one minimum slice: the guard cannot act, so the estimate sells nothing.
   await page.locator("#allowance").fill("0.01");
   await expect(estimate).toHaveText(/^No estimate: the guard cannot act at this guard limit: it is below the smallest sale \(\d+\.\d{2,8} NVDAc\)\.$/, { timeout: 30_000 });
-  await expect(estimate).not.toContainText("sells up to");
-  await expect(page.getByTestId("rule-statement")).toContainText("sells at most 0.01 NVDAc");
+  await expect(estimate).not.toContainText("About");
+  await expect(page.getByTestId("rule-statement")).toContainText("It can use up to 0.01 NVDAc.");
 
   // A smaller allowance that still holds a slice gives an estimate that cannot sell more than it.
   await page.locator("#allowance").fill("1");
-  await expect(estimate).toHaveText(/^Estimate: if your health factor drops to 1\.15, the guard sells up to (0\.\d+|1\.00) NVDAc and brings your health factor to about 1\.\d\d\./, { timeout: 30_000 });
+  await expect(estimate).toHaveText(/^About (0\.\d+|1) NVDAc, at today's prices\./, { timeout: 30_000 });
   await page.screenshot({ path: "../logs/setup-estimate.png", fullPage: true });
 });
 

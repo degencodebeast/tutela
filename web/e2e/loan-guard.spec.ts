@@ -115,11 +115,13 @@ test("the loan has no rule: Guard off, the trigger warning, and setup needs the 
   expect(await page.locator("#trigger").getAttribute("max")).toBe(String(maxTrigger));
   expect(Number(await page.locator("#target").getAttribute("min"))).toBeCloseTo(minTrigger + gap, 5);
   expect(await page.locator("#target").getAttribute("max")).toBe(String(maxTarget));
-  // The sentence states the limit from the rule: trigger, the most stock sold (the allowance), target.
+  // The card says what the guard can do: the trigger, the stock, the guard limit, then the target.
   await expect(page.getByTestId("rule-statement")).toHaveText(
-    "If your health factor drops to 1.12, the guard repays part of your loan, sells at most 10 NVDAc, and brings your health factor to about 1.25.",
+    "If your health factor falls below 1.12, the guard can sell some of your NVDAc and repay your loan. It can use up to 10 NVDAc.",
   );
-  await expect(page.getByText("limit", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("setup-aim")).toHaveText("It tries to bring your health factor back to about 1.25.");
+  await expect(page.getByRole("heading", { name: "Your wallet will ask you three times" })).toBeVisible();
+  await expect(page.getByTestId("setup-steps").getByRole("listitem")).toHaveCount(3);
   // Not connected: the start button says why it cannot run, beside it, and the button under the plate is not there.
   const start = page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" });
   await expect(start).toBeDisabled();
@@ -141,9 +143,11 @@ test("the loan has no rule: Guard off, the trigger warning, and setup needs the 
   await expect(page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" })).toBeDisabled();
   // The three caps come from docs/guard-limits.json (distinct numbers: band, fee, tip).
   const limits = JSON.parse(readFileSync(path.join(process.cwd(), "..", "docs", "guard-limits.json"), "utf8")) as { bandCeilingBps: number; feeBps: number; tipMaxBps: number };
-  await expect(page.getByTestId("limits-text")).toHaveText(
-    `The guard may sell up to ${limits.bandCeilingBps / 100}% below the market price. Fees are at most ${limits.feeBps / 100}% of the amount repaid, plus a tip of at most ${limits.tipMaxBps / 100}% of the amount repaid to whoever runs protect.`,
-  );
+  await expect(page.getByTestId("limits-text").getByRole("listitem")).toHaveText([
+    `Tutela's fee: up to ${limits.feeBps / 100}% of the amount repaid`,
+    `Tip to whoever runs the rescue: up to ${limits.tipMaxBps / 100}% of the amount repaid`,
+    `The stock may sell for up to ${limits.bandCeilingBps / 100}% below the market price`,
+  ]);
 });
 
 test("setup takes two signatures and one transaction; an allowance under one slice never shows Guard on", async ({ page }) => {

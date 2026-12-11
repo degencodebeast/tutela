@@ -26,7 +26,7 @@ const view = (kind: string, active = true, extra: Record<string, unknown> = {}) 
     holdings: [], status: { kind }, stuckReason: null, wait: null, protectPreview: null, cannotAct: null, ...extra,
   }) as unknown as GuardView;
 
-const render = (kind: string, extra: Record<string, unknown> = {}) => html(<GuardPanel view={view(kind, true, extra)} suffix="0x" limitsText="" feePercent="0.1" />);
+const render = (kind: string, extra: Record<string, unknown> = {}) => html(<GuardPanel view={view(kind, true, extra)} suffix="0x" limitsText="" payLines={[]} feePercent="0.1" />);
 
 /** The pressed state of the On and Off buttons, read from the markup. */
 function pressed(out: string): { on: string; off: string } {

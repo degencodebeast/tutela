@@ -86,7 +86,7 @@ type Panel = ReturnType<typeof mount>;
 const panels: Panel[] = [];
 /** A page that the browser shows before it read the guard itself. */
 const arrive = (first = body(), more: object = {}): Panel => {
-  const p = mount(GuardPanel, { ...more, view: parseGuardView(first), readAt: T0, suffix: "0x", limitsText: "", feePercent: "0.1" });
+  const p = mount(GuardPanel, { ...more, view: parseGuardView(first), readAt: T0, suffix: "0x", limitsText: "", payLines: [], feePercent: "0.1" });
   panels.push(p);
   return p;
 };

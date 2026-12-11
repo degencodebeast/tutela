@@ -2,7 +2,8 @@
 
 import type { CSSProperties } from "react";
 import { ruleStatement } from "@/lib/ruleStatement";
-import { estimateSentence, type EstimateState } from "@/lib/estimateText";
+import type { EstimateState } from "@/lib/estimateText";
+import { CAN_DO_HEADING, guardAims, guardCanDo, MAY_SELL_HEADING, mayTakeSentence, PAY_HEADING, signSteps, signStepsHeading } from "@/lib/setupCopy";
 import { CONSENT_TEXT, REQUIRE_CONSENT } from "@/lib/consent";
 import { SETUP_START_LABEL } from "@/lib/setupStart";
 import {
@@ -42,7 +43,6 @@ function article(n: number): string {
 }
 
 /** While the estimate for the values on screen is on its way: never an old figure. */
-const UPDATING_ESTIMATE = "Updating the estimate.";
 
 export type SetupDraft = { reserveId: number; trigger: number; target: number; allowance: string; consent: boolean };
 
@@ -253,7 +253,7 @@ export function SetupForm({
   canStart,
   startReason,
   notice,
-  limitsText,
+  payLines,
   estimate,
   onDraft,
   onStart,
@@ -269,7 +269,8 @@ export function SetupForm({
   /** Why the page cannot start setup (no debt, no wallet, no stock); null when it can. */
   startReason: string | null;
   notice: string | null;
-  limitsText: string;
+  /** What the borrower pays when the guard acts, one line per cap. */
+  payLines: string[];
   /** The setup estimate at the draft's own trigger and target. */
   estimate: EstimateState;
   onDraft: (next: SetupDraft) => void;
@@ -284,6 +285,8 @@ export function SetupForm({
   const rule = checkRule(draft.trigger, draft.target, bounds);
   const allowance = stock ? parseAllowance(draft.allowance, stock.decimals) : null;
   const consentOk = !REQUIRE_CONSENT || draft.consent;
+  const stockName = stock?.symbol ?? "your stock";
+  const steps = signSteps({ limit: allowance === null ? "" : draft.allowance, symbol: stockName });
   const ready = canStart && stock !== undefined && rule.ok && allowance !== null && consentOk;
   // The first thing that keeps the button off, shown beside it. The rule's own message is shown at the rule fields.
   const reason = ready
@@ -385,24 +388,30 @@ export function SetupForm({
       </div>
       <div className="t-card t-setupcard">
         <div>
-          <span className="t-tag">limit</span>
-          <RuleStatement trigger={draft.trigger} target={draft.target} allowance={allowance === null ? "" : draft.allowance} symbol={stock?.symbol ?? "your stock"} />
+          <h3>{CAN_DO_HEADING}</h3>
+          <p data-testid="rule-statement">{guardCanDo({ trigger: draft.trigger, symbol: stockName, limit: allowance === null ? "" : draft.allowance })}</p>
+          <p data-testid="setup-aim">{guardAims({ target: draft.target, repaysWholeLoan })}</p>
         </div>
         <div>
-          <span className="t-tag">estimate</span>
-          <p className="statement" data-testid="setup-estimate">
-            {estimate.kind === "reading" ? UPDATING_ESTIMATE : estimateSentence(estimate, draft.trigger)}
-          </p>
+          <h3>{MAY_SELL_HEADING}</h3>
+          <p data-testid="setup-estimate">{mayTakeSentence(estimate)}</p>
         </div>
-        <p className="costs" data-testid="limits-text">
-          {limitsText}
-        </p>
-        <ol className="t-chips" aria-label="Steps">
-          <li>Sign 1 of 2</li>
-          <li>Sign 2 of 2</li>
-          <li>Send</li>
-        </ol>
-        <p className="t-note">Two signatures and one transaction, from your own wallet.</p>
+        <div>
+          <h3>{PAY_HEADING}</h3>
+          <ul data-testid="limits-text">
+            {payLines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h3>{signStepsHeading(steps.length)}</h3>
+          <ol className="t-steplist" data-testid="setup-steps">
+            {steps.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ol>
+        </div>
         {notice ? (
           <p className="t-note" role="status">
             {notice}

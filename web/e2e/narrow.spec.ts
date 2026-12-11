@@ -49,7 +49,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole("heading", { name: "Set up the guard" })).toBeVisible();
       // Measure the page with the estimate sentence loaded, not "Updating the estimate.".
-      await expect(page.getByTestId("setup-estimate")).toContainText("Estimate: if your health factor drops to", { timeout: 30_000 });
+      await expect(page.getByTestId("setup-estimate")).toContainText("at today's prices", { timeout: 30_000 });
       await expectNoSidewaysScroll(page);
       await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
       await expect(page.getByTestId("wallet-chip")).toContainText(guardLoan.slice(0, 6));

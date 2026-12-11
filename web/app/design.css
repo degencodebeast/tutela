@@ -292,9 +292,15 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 /* The start button of the setup form: below 720 px it sits in a bar at the bottom of the screen (the design's pinned bar). */
 .t-pin { display: grid; gap: 6px; }
 /* The setup card: the limit, the estimate and the legal text, unchanged but compact beside the fields. */
-.t-setupcard { gap: 12px; }
-.t-setupcard .statement { font-size: 16px; }
-.t-setupcard .costs { font-size: 14px; padding: 8px 0; }
+.t-setupcard { gap: 16px; }
+.t-setupcard h3 { margin: 0 0 4px; font-size: 17px; font-weight: 800; line-height: 1.3; }
+.t-setupcard p, .t-setupcard li { margin: 0; font-size: 15px; font-weight: 400; line-height: 1.45; }
+.t-setupcard p + p { margin-top: 4px; }
+.t-setupcard ul { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+/* The wallet steps: numbered, one per line. */
+.t-steplist { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 6px; }
+.t-steplist li { counter-increment: step; display: grid; grid-template-columns: 24px 1fr; gap: 8px; align-items: start; }
+.t-steplist li::before { content: counter(step); width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--ink); display: grid; place-items: center; font-size: 13px; font-weight: 800; }
 /* Under the Guard off plate: leads to the setup form. */
 .t-plate-setup { height: 44px; padding: 0 18px; font-size: 16px; }
 @media (max-width: 719.98px) {

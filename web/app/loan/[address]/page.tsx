@@ -16,6 +16,7 @@ import { ArrivalWait, LoanOpenedCard } from "./LoanOpened";
 import { HistoryReading, Receipts } from "./Receipts";
 import { builderCodeSuffix } from "@/lib/builderCode";
 import { limitsSummary, percent } from "@/lib/guardLimits";
+import { payLines } from "@/lib/setupCopy";
 import { guardLimits } from "@/lib/termsConfig";
 import { fetchGuard } from "@/lib/guardApi";
 import { fetchWeekendWarning } from "@/lib/weekendApi";
@@ -86,6 +87,7 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
             readAt={readAt}
             suffix={builderCodeSuffix(config.builderCode.value)}
             limitsText={limitsSummary(guardLimits())}
+            payLines={payLines(guardLimits())}
             feePercent={percent(guardLimits().feeBps)}
             warning={warning}
             liquidated={result.view.liquidation !== null && result.view.kind !== "loan"}

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { find } from "../../hookHarness";
 import type { EstimateState } from "@/lib/estimateText";
 import { RuleFields, SetupForm } from "./SetupForm";
+import { payLines } from "@/lib/setupCopy";
 
 async function html(node: ReactNode): Promise<string> {
   const stream = await renderToReadableStream(node);
@@ -11,6 +12,7 @@ async function html(node: ReactNode): Promise<string> {
   return new Response(stream).text();
 }
 
+const PAY = payLines({ bandCeilingBps: 250, feeBps: 10, tipMaxBps: 200 });
 const stocks = [{ reserveId: 5, symbol: "NVDAc", decimals: 8, supplied: 1_000_000_000n, underlying: "0xb20000000000000000000078ee7ce2fE4908108C" as const }];
 
 type Over = { consent?: boolean; allowance?: string; canStart?: boolean; startReason?: string | null };
@@ -24,7 +26,7 @@ function form(estimate: EstimateState, over: Over = {}): Promise<string> {
       canStart={over.canStart ?? true}
       startReason={over.startReason ?? null}
       notice={null}
-      limitsText="limits"
+      payLines={PAY}
       estimate={estimate}
       onDraft={() => {}}
       onStart={() => {}}
@@ -32,13 +34,29 @@ function form(estimate: EstimateState, over: Over = {}): Promise<string> {
   );
 }
 
-describe("SetupForm estimate", () => {
-  it("labels the estimate and keeps the limit sentence beside it", async () => {
+describe("SetupForm card", () => {
+  it("says what the guard can do, how much it may sell, what it costs and the wallet steps, under plain headings with no tags", async () => {
     const out = await form({ kind: "ok", symbol: "NVDAc", priceAtTrigger: "150.00", repayUsdc: "439.64", stockSold: "2.99540000", healthFactorAfter: "1.31" });
-    expect(out).toContain("sells at most 7.5 NVDAc");
-    expect(out).toContain('data-testid="setup-estimate"');
-    expect(out).toContain("Estimate: if your health factor drops to 1.18, the guard sells up to 2.9954 NVDAc and brings your health factor to about 1.31.");
-    expect(out).toContain(">estimate<");
+    expect(out).toContain("<h3>What the guard can do</h3>");
+    expect(out).toContain(
+      'data-testid="rule-statement">If your health factor falls below 1.18, the guard can sell some of your NVDAc and repay your loan. It can use up to 7.5 NVDAc.</p>',
+    );
+    expect(out).toContain("It tries to bring your health factor back to about 1.33.");
+    expect(out).toContain("<h3>How much it may sell</h3>");
+    expect(out).toContain('data-testid="setup-estimate">About 2.9954 NVDAc, at today&#x27;s prices. The real amount may differ.</p>');
+    expect(out).toContain("<h3>What you pay when it acts</h3>");
+    expect(out).toMatch(/data-testid="limits-text"><li>Tutela&#x27;s fee: up to 0\.1% of the amount repaid<\/li><li>Tip to whoever runs the rescue: up to 2% of the amount repaid<\/li><li>The stock may sell for up to 2\.5% below the market price<\/li><\/ul>/);
+    expect(out).toContain("<h3>Your wallet will ask you three times</h3>");
+    expect(out).toMatch(/<ol class="t-steplist" data-testid="setup-steps"><li>Let Aave&#x27;s helper contracts act on your loan \(no network fee\)<\/li><li>Let the guard use up to 7\.5 NVDAc \(no network fee\)<\/li><li>Turn on the guard \(small network fee\)<\/li><\/ol>/);
+    for (const gone of [">limit<", ">estimate<", "t-chips", "Two signatures and one transaction"]) expect(out, gone).not.toContain(gone);
+  });
+  it("says a small loan is repaid in full", async () => {
+    const out = await html(
+      <SetupForm stocks={stocks} bounds={{ minTrigger: 113, maxTrigger: 136, minTargetGap: 6, maxTarget: 161 }} draft={{ reserveId: 5, trigger: 118, target: 133, allowance: "7.5", consent: false }}
+        healthFactor="1.40" canStart startReason={null} notice={null} payLines={PAY} estimate={{ kind: "error" }} onDraft={() => {}} onStart={() => {}} repaysWholeLoan />,
+    );
+    expect(out).toContain('data-testid="setup-aim">This loan is small, so the guard repays all of it.</p>');
+    expect(out).toContain("We can&#x27;t estimate this right now. The limit above still applies.");
   });
   it("names the limit the guard limit, with plain help", async () => {
     const out = await form({ kind: "reading" });
@@ -177,7 +195,7 @@ describe("the form passes the loan facts to the fields", () => {
         canStart
         startReason={null}
         notice={null}
-        limitsText="limits"
+      payLines={PAY}
         estimate={{ kind: "reading" }}
         onDraft={() => {}}
         onStart={() => {}}

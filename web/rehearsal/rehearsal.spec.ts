@@ -173,7 +173,7 @@ test("2 health page to loan page; setup with the consent box and the estimate se
   await expect(page.getByTestId("guard-word")).toHaveText("Guard off", { timeout: 30_000 });
   await expect(page.getByTestId("trigger-warning")).toHaveCount(0);
   await expect(page.getByTestId("setup-estimate")).toHaveText(
-    /^Estimate: if your health factor drops to 1\.15, the guard sells up to \d+\.\d{2,8} NVDAc and brings your health factor to about 1\.\d\d\. It uses current Aave and pool prices; live prices may differ\.$/,
+    /^About \d+(\.\d{1,8})? NVDAc, at today's prices\. The real amount may differ\.$/,
     { timeout: 60_000 },
   );
   await connectWallet(page, l1);
