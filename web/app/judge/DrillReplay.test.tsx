@@ -158,8 +158,20 @@ describe("DrillReplay on another page", () => {
   });
 });
 
+describe("the price line follows the step time", () => {
+  it("sets the drawing time of the newest segment to the step's hold, 3 s or 4.5 s for 'Price settled'", async () => {
+    const out = await html(<DrillReplay view={drillView({})} startAtReceipt />);
+    expect(out).toMatch(/style="[^"]*--seg-ms:3000ms/);
+  });
+});
+
 describe("the replay styles", () => {
   const css = readFileSync(`${__dirname}/verify.css`, "utf8");
+  it("draws the newest price segment over the step time, only when motion is allowed", () => {
+    const at = css.indexOf("prefers-reduced-motion: no-preference");
+    expect(css.slice(0, at)).not.toMatch(/\.tv-seg[^}]*animation/);
+    expect(css.slice(at)).toMatch(/\.tv-seg[^}]*animation: tvDraw var\(--seg-ms\)/);
+  });
   it("moves the rail knob only when the reader has not asked for less motion", () => {
     const at = css.indexOf("prefers-reduced-motion: no-preference");
     expect(css.slice(0, at)).not.toMatch(/\.knob[^}]*transition/);

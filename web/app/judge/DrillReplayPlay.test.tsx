@@ -11,7 +11,9 @@ vi.mock("react", async (importOriginal) => {
 });
 const { DrillReplay } = await import("./DrillReplay");
 
-const STEP_MS = 1500;
+// Each step holds 3 s; the step "Price settled" (recorded name "settled") holds 4.5 s.
+const HOLD = 3000;
+const SETTLED_HOLD = 4500;
 const clickBtn = (m: ReturnType<typeof mount>, label: string) => (find(m.tree(), (p, t) => t === "button" && p.children === label).props.onClick as () => void)();
 const stepNow = (m: ReturnType<typeof mount>) => String(find(m.tree(), (p, t) => t === "strong" && typeof p.children === "string" && p.children.startsWith("Step ")).props.children);
 const hasBtn = (m: ReturnType<typeof mount>, label: string) => {
@@ -42,30 +44,57 @@ async function tick(m: ReturnType<typeof mount>, ms: number) {
 }
 
 describe("the replay plays on its own", () => {
-  it("starts when the button opens it, and moves one step about every 1.5 seconds", async () => {
+  it("starts when the button opens it, and moves one step about every 3 seconds", async () => {
     const m = mount(DrillReplay, { view: drillView({}) });
     clickBtn(m, "Replay the test run");
     await m.settle();
     expect(stepNow(m)).toBe("Step 1 of 5");
-    await tick(m, STEP_MS - 100);
+    await tick(m, HOLD - 100);
     expect(stepNow(m)).toBe("Step 1 of 5");
     await tick(m, 200);
     expect(stepNow(m)).toBe("Step 2 of 5");
-    await tick(m, STEP_MS);
+    await tick(m, HOLD);
     expect(stepNow(m)).toBe("Step 3 of 5");
     m.unmount();
+  });
+  it("has not moved at 2.9 seconds and has at 3 seconds", async () => {
+    const m = mount(DrillReplay, { view: drillView({}) });
+    clickBtn(m, "Replay the test run");
+    await m.settle();
+    await tick(m, 2900);
+    expect(stepNow(m)).toBe("Step 1 of 5");
+    await tick(m, 100);
+    expect(stepNow(m)).toBe("Step 2 of 5");
+    m.unmount();
+  });
+  it("holds the step 'Price settled' until 4.5 seconds, matched by the recorded step name, not by place", async () => {
+    const m = mount(DrillReplay, { view: drillView({}) });
+    clickBtn(m, "Replay the test run");
+    await m.settle();
+    for (let i = 0; i < 3; i++) await tick(m, HOLD);
+    expect(stepNow(m)).toBe("Step 4 of 5");
+    await tick(m, 4400);
+    expect(stepNow(m)).toBe("Step 4 of 5");
+    await tick(m, 100);
+    expect(stepNow(m)).toBe("Step 5 of 5");
+    m.unmount();
+  });
+  it("keeps the holds in one named map by recorded step, with a default", async () => {
+    const { STEP_HOLD_MS, DEFAULT_HOLD_MS } = await import("./DrillReplay");
+    expect(DEFAULT_HOLD_MS).toBe(3000);
+    expect(STEP_HOLD_MS).toEqual({ settled: 4500 });
   });
   it("stops at the last step and does not go past it", async () => {
     const m = mount(DrillReplay, { view: drillView({}) });
     clickBtn(m, "Replay the test run");
     await m.settle();
-    for (let i = 0; i < 6; i++) await tick(m, STEP_MS);
+    for (let i = 0; i < 6; i++) await tick(m, SETTLED_HOLD);
     expect(stepNow(m)).toBe("Step 5 of 5");
     m.unmount();
   });
   it("does not play by itself when it is open already (a link to the receipt, or a closed page that rendered open)", async () => {
     const m = mount(DrillReplay, { view: drillView({}), initiallyOpen: true });
-    await tick(m, STEP_MS * 3);
+    await tick(m, 15000);
     expect(stepNow(m)).toBe("Step 1 of 5");
     m.unmount();
   });
@@ -76,7 +105,7 @@ describe("the replay plays on its own", () => {
     clickBtn(m, "Next step");
     await m.settle();
     expect(stepNow(m)).toBe("Step 2 of 5");
-    await tick(m, STEP_MS * 3);
+    await tick(m, 15000);
     expect(stepNow(m)).toBe("Step 2 of 5");
     m.unmount();
   });
@@ -84,15 +113,15 @@ describe("the replay plays on its own", () => {
     const m = mount(DrillReplay, { view: drillView({}) });
     clickBtn(m, "Replay the test run");
     await m.settle();
-    await tick(m, STEP_MS);
+    await tick(m, HOLD);
     clickBtn(m, "Pause");
     await m.settle();
-    await tick(m, STEP_MS * 3);
+    await tick(m, 15000);
     expect(stepNow(m)).toBe("Step 2 of 5");
     expect(hasBtn(m, "Play")).toBe(true);
     clickBtn(m, "Play");
     await m.settle();
-    await tick(m, STEP_MS);
+    await tick(m, HOLD);
     expect(stepNow(m)).toBe("Step 3 of 5");
     m.unmount();
   });
@@ -102,7 +131,7 @@ describe("the replay plays on its own", () => {
     clickBtn(m, "Start again");
     await m.settle();
     expect(stepNow(m)).toBe("Step 1 of 5");
-    await tick(m, STEP_MS);
+    await tick(m, HOLD);
     expect(stepNow(m)).toBe("Step 2 of 5");
     m.unmount();
   });
@@ -122,7 +151,7 @@ describe("prefers-reduced-motion", () => {
     clickBtn(m, "Replay the test run");
     await m.settle();
     expect(stepNow(m)).toBe("Step 5 of 5");
-    await tick(m, STEP_MS * 3);
+    await tick(m, 15000);
     expect(stepNow(m)).toBe("Step 5 of 5");
     expect(vi.getTimerCount()).toBe(0);
     m.unmount();
@@ -133,7 +162,7 @@ describe("prefers-reduced-motion", () => {
     clickBtn(m, "Start again");
     await m.settle();
     expect(stepNow(m)).toBe("Step 1 of 5");
-    await tick(m, STEP_MS * 3);
+    await tick(m, 15000);
     expect(stepNow(m)).toBe("Step 1 of 5");
     clickBtn(m, "Next step");
     await m.settle();

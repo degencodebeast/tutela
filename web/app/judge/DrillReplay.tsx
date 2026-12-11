@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { DrillStep, DrillView } from "@/lib/drillView";
 import "./verify.css";
 
-const STEP_MS = 1500;
+/** How long the replay holds each step before the next, in ms, by the RECORDED step name. A step with no entry holds the default. */
+export const DEFAULT_HOLD_MS = 3000;
+export const STEP_HOLD_MS: Record<string, number> = { settled: 4500 };
+const holdOf = (name: string): number => STEP_HOLD_MS[name] ?? DEFAULT_HOLD_MS;
 
 const Screws = () => (
   <>
@@ -53,13 +56,17 @@ function DrillRail({ step, rule }: { step: DrillStep; rule: DrillView["rule"] })
 const plotX = (x: number) => 6 + x * 0.88;
 
 /** The stock price, drawn forward from the recorded price of each step up to the shown one. Nothing is drawn between two recorded prices but the line that joins them. */
-function PriceChart({ points, at }: { points: DrillView["chart"]["points"]; at: number }) {
+function PriceChart({ points, at, holdMs }: { points: DrillView["chart"]["points"]; at: number; holdMs: number }) {
   const shown = points.slice(0, at + 1);
+  const toText = (ps: typeof shown) => ps.map((p) => `${plotX(p.x)},${p.y}`).join(" ");
   return (
-    <div className="tv-chart" aria-hidden="true">
+    <div className="tv-chart" aria-hidden="true" style={{ "--seg-ms": `${holdMs}ms` } as CSSProperties}>
       <div className="tv-chartIn">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-        <polyline points={shown.map((p) => `${plotX(p.x)},${p.y}`).join(" ")} fill="none" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        <polyline points={toText(shown.slice(0, Math.max(at, 1)))} fill="none" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        {at >= 1 ? (
+          <polyline key={at} className="tv-seg" pathLength={1} points={toText(shown.slice(at - 1))} fill="none" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        ) : null}
       </svg>
       {shown.map((p, i) => (
         <span key={i} className={i === at ? "tv-pdot tv-pdot-now" : "tv-pdot"} style={{ left: `${plotX(p.x)}%`, top: `${p.y}%` }} />
@@ -85,7 +92,7 @@ function GuardSwitch({ on }: { on: boolean }) {
 
 /**
  * The test run: a recording of the same price fall on a copy of Base, stepped one screen at a time. The button opens the replay and it
- * plays on its own, one step about every 1.5 seconds. It reads the recording only; it sends nothing and calls no chain.
+ * plays on its own, one step about every 3 seconds (longer on "Price settled"). It reads the recording only; it sends nothing and calls no chain.
  */
 export function DrillReplay({
   view,
@@ -129,9 +136,9 @@ export function DrillReplay({
       // When the self-play ends on the last step, the keys that turn off must not take the focus with them.
       if (at + 1 === lastAt && typeof document !== "undefined" && stepsRef.current?.contains(document.activeElement)) refocus.current = true;
       setAt(at + 1);
-    }, STEP_MS);
+    }, holdOf(view.steps[at]?.name ?? ""));
     return () => clearTimeout(id);
-  }, [playing, at, lastAt]);
+  }, [playing, at, lastAt, view]);
   const step = view.steps[at];
   const last = at === lastAt;
   const [statusClass, statusIcon] = step ? STATUS_CLASS[step.status.key] : STATUS_CLASS.healthy;
@@ -199,7 +206,7 @@ export function DrillReplay({
                 <span className="tv-lbl">Stock price</span>
                 <span className="tv-price">{`${step.oraclePrice} USD`}</span>
               </div>
-              <PriceChart points={view.chart.points} at={at} />
+              <PriceChart points={view.chart.points} at={at} holdMs={holdOf(step.name)} />
             </div>
             <div className="tv-well tv-wGuard">
               <GuardSwitch on={step.guard === "on"} />
