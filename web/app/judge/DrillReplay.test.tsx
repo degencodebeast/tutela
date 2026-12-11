@@ -167,6 +167,10 @@ describe("the price line follows the step time", () => {
 
 describe("the replay styles", () => {
   const css = readFileSync(`${__dirname}/verify.css`, "utf8");
+  it("lets the health factor card fit its content: it spans no second row, and the guard well takes the full row below", () => {
+    expect(css).not.toMatch(/\.tv-wHf[^}]*grid-row: span 2/);
+    expect(css).toMatch(/\.tv-wGuard[^}]*grid-column: 1 \/ -1/);
+  });
   it("draws the newest price segment over the step time, only when motion is allowed", () => {
     const at = css.indexOf("prefers-reduced-motion: no-preference");
     expect(css.slice(0, at)).not.toMatch(/\.tv-seg[^}]*animation/);

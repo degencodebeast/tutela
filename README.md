@@ -55,7 +55,7 @@ A test loan by the builder on Base. Each step links its transaction once it is r
 | --- | --- | --- | --- |
 | Buy | The builder buys a stock token with USDC on Base. | not yet | builder test |
 | Deposit and borrow | The builder deposits the stock token in Aave as collateral and borrows USDC. | not yet | builder test |
-| Guard on | The builder turns on the guard, so the Guard may act. | not yet | builder test |
+| Guard on | The builder turns on the guard, so Tutela can repay part of the loan if it falls under the trigger. | not yet | builder test |
 | Rescue | A Protect runs on that Loan, and its receipt shows the repay and the Health factor after. | not yet | builder test |
 
 ### For agents

@@ -79,6 +79,26 @@ describe("the replay plays on its own", () => {
     expect(stepNow(m)).toBe("Step 5 of 5");
     m.unmount();
   });
+  it("matches 'Price settled' by the recorded name: in a reordered copy it holds at step 3, and the step that sits in its old place does not", async () => {
+    const drill = (await import("../../../docs/drill/drill.json")).default;
+    const [staged, ruleSet, fell, settled, protectedStep] = drill.steps;
+    const reordered = { ...drill, steps: [staged, ruleSet, settled, fell, protectedStep] } as typeof drill;
+    const m = mount(DrillReplay, { view: drillView({}, reordered) });
+    clickBtn(m, "Replay the test run");
+    await m.settle();
+    await tick(m, HOLD);
+    await tick(m, HOLD);
+    expect(stepNow(m)).toBe("Step 3 of 5");
+    await tick(m, 4400);
+    expect(stepNow(m)).toBe("Step 3 of 5");
+    await tick(m, 100);
+    expect(stepNow(m)).toBe("Step 4 of 5");
+    await tick(m, 2900);
+    expect(stepNow(m)).toBe("Step 4 of 5");
+    await tick(m, 100);
+    expect(stepNow(m)).toBe("Step 5 of 5");
+    m.unmount();
+  });
   it("keeps the holds in one named map by recorded step, with a default", async () => {
     const { STEP_HOLD_MS, DEFAULT_HOLD_MS } = await import("./DrillReplay");
     expect(DEFAULT_HOLD_MS).toBe(3000);
