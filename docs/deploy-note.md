@@ -29,6 +29,7 @@ Set these when you run it (never in the image, never in a file in the repository
 - `TUTELA_SERVER_RPC_URL`
 - `TUTELA_API_TOKEN`
 - `TUTELA_API_TOKEN_PREVIOUS` (only while the token rotates; the server accepts both)
+- `TUTELA_SERVER_RPC_MAX_RPS` (optional): the most requests a second the server sends to each node. The default is 15. It is never unlimited. A batch counts as one request.
 
 Optional settings for the log index (see "Past activity" below):
 

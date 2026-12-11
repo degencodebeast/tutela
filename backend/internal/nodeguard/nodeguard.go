@@ -48,6 +48,12 @@ type Options struct {
 	Batch *BatchOptions
 	// RecoverAfter is how long a node that failed (an error, a 5xx) rests before the reads try it first again. Default 60 s. A 429 rests for its backoff window.
 	RecoverAfter time.Duration
+	// MaxRPS is the outgoing pace of each node in requests a second, a token bucket of Burst requests (default 5) with a queue in which a fresh read goes first.
+	// A call waits for its slot up to PaceWait (default 3 s, inside its own deadline), then fails with ErrNoSlot. A batch is one request. A new read whose first
+	// node has no slot goes to the next node that has one before it waits. 0: no pacing (the server always sets a value).
+	MaxRPS   float64
+	Burst    int
+	PaceWait time.Duration
 	// RetryDelay is the pause before the one quick retry; MinRetryRoom is the time that must be left before the caller's deadline after it.
 	RetryDelay   time.Duration
 	MinRetryRoom time.Duration
@@ -91,6 +97,7 @@ type guard struct {
 	flights  map[string]*flight
 	cache    map[string]cached
 	state    []nodeState
+	buckets  []*bucket // the pacer of each node; nil when MaxRPS is 0
 	randSeed uint64
 
 	queues        map[int]*batchQueue
@@ -148,6 +155,17 @@ func New(next http.RoundTripper, o Options) http.RoundTripper {
 	}
 	if g.o.BackoffMax <= 0 {
 		g.o.BackoffMax = 60 * time.Second
+	}
+	if g.o.MaxRPS > 0 {
+		if g.o.Burst <= 0 {
+			g.o.Burst = DefaultBurst
+		}
+		if g.o.PaceWait <= 0 {
+			g.o.PaceWait = DefaultPaceWait
+		}
+		for range n {
+			g.buckets = append(g.buckets, newBucket(g.o.MaxRPS, g.o.Burst, g.o.Now()))
+		}
 	}
 	if g.o.Batch != nil {
 		if g.o.Batch.Window <= 0 {
@@ -361,11 +379,12 @@ func (g *guard) prune() {
 // send makes the call on the node of this read. With several nodes, a read that has no answer yet from its node moves, whole, to the next node after an
 // error or a 429 (nothing is mixed: it has nothing from the first). A read that has an answer stays on its node.
 func (g *guard) send(ctx context.Context, req *http.Request, body []byte) (int, []byte, error) {
-	node := g.pick(ctx)
+	node, paid := g.pick(ctx, true)
 	s, _ := ctx.Value(sessionKey).(*session)
 	tried := map[int]bool{}
 	for {
-		status, out, err, asked := g.sendOnAsked(ctx, req, body, node)
+		status, out, err, asked := g.sendOnAsked(ctx, req, body, node, paid)
+		paid = false
 		if err == nil && status < 500 && status != http.StatusTooManyRequests {
 			if s != nil {
 				s.mu.Lock()
@@ -420,16 +439,16 @@ func (g *guard) nextNode(tried map[int]bool) int {
 	return -1
 }
 
-// sendOn calls one node (see sendOnAsked).
-func (g *guard) sendOn(ctx context.Context, req *http.Request, body []byte, node int) (int, []byte, error) {
-	status, out, err, _ := g.sendOnAsked(ctx, req, body, node)
-	return status, out, err
-}
-
-// sendOnAsked calls one node. asked is false when the node was not called at all (it rests), so the answer is ours and says nothing about the node.
-func (g *guard) sendOnAsked(ctx context.Context, req *http.Request, body []byte, node int) (status int, out []byte, err error, asked bool) {
+// sendOnAsked calls one node. asked is false when the node was not called at all (it rests, or no request slot came in time), so the answer is ours and says
+// nothing about the node. paid says the call already holds its request slot (the choice of the node took it).
+func (g *guard) sendOnAsked(ctx context.Context, req *http.Request, body []byte, node int, paid bool) (status int, out []byte, err error, asked bool) {
 	if g.waiting(node) {
 		return http.StatusTooManyRequests, []byte("the node asked us to slow down; waiting before the next call"), nil, false
+	}
+	if !paid {
+		if err := g.pace(ctx, node); err != nil {
+			return 0, nil, err, false
+		}
 	}
 	status, out, err = g.sendOnce(ctx, req, body, node)
 	return status, out, err, true
@@ -454,6 +473,9 @@ func (g *guard) sendOnce(ctx context.Context, req *http.Request, body []byte, no
 	if sleepErr := g.o.Sleep(ctx, jittered(g.o.RetryDelay, g.o.Rand())); sleepErr != nil {
 		return status, out, err
 	}
+	if g.pace(ctx, node) != nil { // no request slot for the retry: the first failure stands
+		return status, out, err
+	}
 	status2, out2, retryAfter2, err2 := g.once(req, body, node)
 	if err2 == nil && status2 == http.StatusTooManyRequests {
 		g.rateLimited(node, retryAfter2)
@@ -463,26 +485,45 @@ func (g *guard) sendOnce(ctx context.Context, req *http.Request, body []byte, no
 	return status2, out2, err2
 }
 
-// pick is the node of this read: the one it already has, else the first that is not backing off (else the one that is free soonest).
-func (g *guard) pick(ctx context.Context) int {
+// pick is the node of this read: the one it already has, else the first that is not backing off and has a request slot at once (else the first that is not
+// backing off, else the one that is free soonest). With charge, the slot is taken and paid is true: the first call of the read does not pay again. A batched
+// read does not charge: its batch pays one slot.
+func (g *guard) pick(ctx context.Context, charge bool) (node int, paid bool) {
 	if len(g.state) == 1 {
-		return 0
+		return 0, false
 	}
 	s, _ := ctx.Value(sessionKey).(*session)
 	if s != nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.set {
-			return s.node
+			return s.node, false
 		}
 	}
 	g.mu.Lock()
-	chosen, soonest := -1, 0
+	chosen, firstFree, soonest := -1, -1, 0
 	now := g.o.Now()
 	for i, st := range g.state {
 		if !now.Before(st.until) {
-			chosen = i
-			break
+			if firstFree < 0 {
+				firstFree = i
+			}
+			if g.buckets == nil || chosen >= 0 {
+				if chosen < 0 {
+					chosen = i
+				}
+				continue
+			}
+			ok := false
+			if charge {
+				ok = g.buckets[i].tryTake(now)
+			} else {
+				ok = g.buckets[i].hasRoom(now)
+			}
+			if ok {
+				chosen, paid = i, charge
+			}
+			continue
 		}
 		if st.until.Before(g.state[soonest].until) {
 			soonest = i
@@ -490,15 +531,17 @@ func (g *guard) pick(ctx context.Context) int {
 	}
 	g.mu.Unlock()
 	if chosen < 0 {
+		chosen = firstFree // every node with room is paced out: wait on the first
+	}
+	if chosen < 0 {
 		chosen = soonest
 	}
 	if s != nil {
 		s.node, s.set = chosen, true
 	}
-	return chosen
+	return chosen, paid
 }
 
-// once makes one call to a node. retryAfter is the node's Retry-After of the answer (0: none, or not usable).
 func (g *guard) once(req *http.Request, body []byte, node int) (int, []byte, time.Duration, error) {
 	sent := withBody(req, body)
 	if node < len(g.o.Nodes) {

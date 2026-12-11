@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"math"
 	"net/url"
 	"os"
 	"strconv"
@@ -48,6 +49,25 @@ func ServerRPCURLs() ([]string, error) {
 		}
 	}
 	return items, nil
+}
+
+// DefaultServerRPCMaxRPS is the outgoing pace of the server to each node, in requests a second, when TUTELA_SERVER_RPC_MAX_RPS is not set. It is never unlimited.
+const DefaultServerRPCMaxRPS = 15
+
+// MaxServerRPCMaxRPS is the largest value TUTELA_SERVER_RPC_MAX_RPS may have: a bigger one is a mistake, not a pace.
+const MaxServerRPCMaxRPS = 1000
+
+// ServerRPCMaxRPS returns the pace from TUTELA_SERVER_RPC_MAX_RPS: absent gives 15 a second; a value must be a number above 0 and at most 1000.
+func ServerRPCMaxRPS() (float64, error) {
+	raw := strings.TrimSpace(os.Getenv("TUTELA_SERVER_RPC_MAX_RPS"))
+	if raw == "" {
+		return DefaultServerRPCMaxRPS, nil
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 || v > MaxServerRPCMaxRPS {
+		return 0, errors.New("TUTELA_SERVER_RPC_MAX_RPS must be a number above 0 and at most 1000")
+	}
+	return v, nil
 }
 
 // KeeperRPCURL returns the keeper's RPC address from TUTELA_KEEPER_RPC_URL. It never falls back to the server's.

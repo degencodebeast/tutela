@@ -50,12 +50,16 @@ func startCheckTimeout() time.Duration {
 // start. The node answers 429 when asked too often. The guard shares identical reads in flight, keeps market reads for 2 s (never a check's), backs off with
 // jitter after a 429, and uses the next node of the list when one fails (package nodeguard). tune lets a test change the guard's options (a clock).
 func newRPCClient(ctx context.Context, rpcURLs []string, cfg config.Config, tune ...func(*nodeguard.Options)) (*rpc.Client, error) {
+	maxRPS, err := config.ServerRPCMaxRPS()
+	if err != nil {
+		return nil, err
+	}
 	var nodes []*url.URL
 	for _, raw := range rpcURLs {
 		u, _ := url.Parse(raw) // checked by ServerRPCURLs
 		nodes = append(nodes, u)
 	}
-	opts := nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall, Nodes: nodes,
+	opts := nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall, Nodes: nodes, MaxRPS: maxRPS,
 		Batch: &nodeguard.BatchOptions{Batchable: loan.NewBatchable(cfg.GuardABI)}}
 	for _, t := range tune {
 		t(&opts)
@@ -88,6 +92,9 @@ func main() {
 	ctx := context.Background()
 	client, err := newRPCClient(ctx, rpcURLs, cfg)
 	if err != nil {
+		if _, paceErr := config.ServerRPCMaxRPS(); paceErr != nil {
+			log.Fatalf("start failed: %v", paceErr)
+		}
 		log.Fatal("start failed: rpc dial failed")
 	}
 	startCheck, err := chaincheck.Verify(ctx, client, cfg, chaincheck.Env{StartTimeout: startCheckTimeout()})

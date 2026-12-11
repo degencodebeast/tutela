@@ -125,7 +125,7 @@ func (g *guard) sendBatched(ctx context.Context, req *http.Request, body []byte,
 	if !ok || g.batchOff() {
 		return g.send(ctx, req, body)
 	}
-	node := g.pick(ctx)
+	node, _ := g.pick(ctx, false)
 	item := &batchItem{to: to, data: data, id: p.items[0].ID, req: req, body: body, ctx: ctx, done: make(chan batchResult, 1)}
 	q := g.queue(node)
 	q.mu.Lock()
@@ -298,7 +298,7 @@ func (g *guard) sendMulticall(ctx context.Context, items []*batchItem, node int)
 		return nil, batchBroken
 	}
 	req.Header = items[0].req.Header.Clone()
-	status, out, err, asked := g.sendOnAsked(bctx, req, payload, node)
+	status, out, err, asked := g.sendOnAsked(bctx, req, payload, node, false)
 	switch {
 	case !asked:
 		return nil, batchSkipped

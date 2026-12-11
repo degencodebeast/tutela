@@ -88,3 +88,21 @@ func TestServerRPCURLs_anEmptyListOrABadAddress_isAnErrorThatNeverPrintsAnAddres
 		t.Errorf("the error prints an address: %v", err)
 	}
 }
+
+func TestServerRPCMaxRPS_absentIsTheDefault15_neverUnlimited(t *testing.T) {
+	t.Setenv("TUTELA_SERVER_RPC_MAX_RPS", "")
+	got, err := config.ServerRPCMaxRPS()
+	if err != nil || got != 15 {
+		t.Fatalf("absent: %v, %v, want 15", got, err)
+	}
+	t.Setenv("TUTELA_SERVER_RPC_MAX_RPS", "8.5")
+	if got, err = config.ServerRPCMaxRPS(); err != nil || got != 8.5 {
+		t.Fatalf("8.5: %v, %v", got, err)
+	}
+	for _, bad := range []string{"0", "-3", "abc", "NaN", "Inf", "100000", "1e9"} {
+		t.Setenv("TUTELA_SERVER_RPC_MAX_RPS", bad)
+		if _, err := config.ServerRPCMaxRPS(); err == nil {
+			t.Errorf("%q must be refused: a rate of zero or no limit is never accepted", bad)
+		}
+	}
+}
