@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { estimateKey, estimatePath, parseEstimateBody, type EstimateState } from "@/lib/estimateText";
 
 /** One estimate read through the page server. "error" for any failure. */
@@ -25,12 +25,16 @@ export const ESTIMATE_PAUSE_MS = 400;
 export function useEstimate(address: string, reserveId: number, trigger: number, target: number, allowance: bigint | null, enabled: boolean, holding = false): EstimateState {
   const [read, setRead] = useState<{ key: string; state: EstimateState } | null>(null);
   const key = estimateKey(reserveId, trigger, target, allowance);
+  // The question the last answer is for: a slider let go at the same values asks nothing again.
+  const answered = useRef<string | null>(null);
   useEffect(() => {
-    if (!enabled || allowance === null || holding) return;
+    if (!enabled || allowance === null || holding || answered.current === key) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       const state = await readEstimate(address, reserveId, trigger, target, allowance, controller.signal);
-      if (!controller.signal.aborted) setRead({ key, state });
+      if (controller.signal.aborted) return;
+      answered.current = state.kind === "error" ? null : key;
+      setRead({ key, state });
     }, ESTIMATE_PAUSE_MS);
     return () => {
       clearTimeout(timer);

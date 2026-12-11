@@ -253,3 +253,27 @@ describe("risk notes on the form", () => {
     expect(box).not.toContain("small, so Tutela repays all");
   });
 });
+
+describe("a slider let go outside itself", () => {
+  it("still ends the hold: the window hears the pointer up or cancel", () => {
+    const heard: Record<string, Array<() => void>> = {};
+    vi.stubGlobal("window", {
+      addEventListener: (e: string, f: () => void) => (heard[e] ??= []).push(f),
+      removeEventListener: (e: string, f: () => void) => (heard[e] = (heard[e] ?? []).filter((g) => g !== f)),
+    });
+    try {
+      for (const end of ["pointerup", "pointercancel"]) {
+        const onHold = vi.fn();
+        const tree = RuleFields({ trigger: 118, target: 133, healthFactor: "1.40", bounds: { minTrigger: 113, maxTrigger: 136, minTargetGap: 6, maxTarget: 161 }, disabled: false, onChange: () => {}, onHold });
+        (find(tree, (p) => p.id === "trigger").props as { onPointerDown: () => void }).onPointerDown();
+        expect(onHold).toHaveBeenLastCalledWith(true);
+        for (const f of [...(heard[end] ?? [])]) f();
+        expect(onHold, end).toHaveBeenLastCalledWith(false);
+        // Heard once: the listeners are gone after the hold ends.
+        expect((heard.pointerup ?? []).length + (heard.pointercancel ?? []).length, end).toBe(0);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

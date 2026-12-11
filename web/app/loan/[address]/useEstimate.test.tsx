@@ -58,6 +58,24 @@ describe("the setup estimate while the sliders move", () => {
     await p.settle();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it("asks nothing again when a slider is let go at the value it already has an answer for", async () => {
+    const props: Props = { trigger: 112, holding: false };
+    const p = mount(Probe, props);
+    vi.advanceTimersByTime(ESTIMATE_PAUSE_MS);
+    await p.settle();
+    await p.settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    props.holding = true;
+    p.render();
+    await p.settle();
+    props.holding = false;
+    p.render();
+    await p.settle();
+    vi.advanceTimersByTime(2_000);
+    await p.settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(p.tree()).toMatchObject({ props: { children: "ok" } });
+  });
   it("cancels the older request when the values change", async () => {
     const props: Props = { trigger: 112, holding: false };
     const p = mount(Probe, props);

@@ -91,8 +91,20 @@ export function RuleFields({
 }) {
   const fall = fallStock === null ? null : fallToTrigger(trigger, healthFactor);
   const targetMin = trigger + bounds.minTargetGap;
+  // A pointer let go outside the slider never reaches it: the window hears the end of the hold, once.
+  const holdStart = () => {
+    onHold?.(true);
+    if (typeof window === "undefined") return;
+    const end = () => {
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      onHold?.(false);
+    };
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
   const hold = {
-    onPointerDown: () => onHold?.(true),
+    onPointerDown: holdStart,
     onPointerUp: () => onHold?.(false),
     onPointerCancel: () => onHold?.(false),
     onBlur: () => onHold?.(false),
