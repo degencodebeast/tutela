@@ -55,7 +55,7 @@ describe("the guard switch beside the banner and the plate", () => {
     const out = await render(kind);
     expect(pressed(out)).toEqual({ on: "true", off: "false" });
     expect(word(out)).toBe("Guard waiting");
-    expect(out).toContain("The guard is waiting");
+    expect(out).toMatch(/the guard (can&#x27;t step in yet|is waiting for a new one)/);
   });
   it.each(["on", "stuck"])("%s: On pressed with the word on", async (kind) => {
     const out = await render(kind);

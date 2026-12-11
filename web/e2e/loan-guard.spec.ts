@@ -69,7 +69,7 @@ async function runSetup(page: Page, allowance: string | null) {
   await page.getByRole("region", { name: "Turn the guard on" }).getByRole("button", { name: "Turn on the guard" }).click();
   // The line says what the state is: on, on and waiting, or the transaction went through but the guard cannot act yet.
   await expect(page.getByTestId("guard-message")).toHaveText(
-    /^(The guard is on\.|The guard is on and waiting\. The banner says why\.|The transaction went through, but the guard cannot act yet\. The banner says why\.)$/,
+    /^(The guard is on\.|The guard is on, but it's waiting\. The status message says why\.|The transaction went through, but the guard cannot act yet\. The banner says why\.)$/,
     { timeout: 20_000 },
   );
 }

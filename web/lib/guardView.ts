@@ -215,11 +215,11 @@ export type Banner = { text: string; actions: BannerAction[] };
 function waitText(wait: Wait | null): string {
   if (wait === null) return "The guard is waiting.";
   const at = utcText(wait.endsAt);
-  if (wait.kind === "cooldown") return `The guard repaid debt on your loan. It can act again at ${at}.`;
+  if (wait.kind === "cooldown") return `The guard just repaid some of your loan. It can step in again at ${at}.`;
   if (wait.budgetLeft < wait.minRepay) {
-    return `The guard is waiting for the next window. This window's repay budget is used: ${usdcText(wait.budgetLeft)} USDC left, under the ${usdcText(wait.minRepay)} USDC minimum repay. It can act again at ${at}.`;
+    return `The guard has repaid as much as it can for now. It can step in again at ${at}.`;
   }
-  return `The guard is waiting. It can repay up to ${usdcText(wait.budgetLeft)} USDC now, and the rest after this window ends at ${at}.`;
+  return `The guard can repay up to ${usdcText(wait.budgetLeft)} USDC now, and more after ${at}.`;
 }
 
 /** The one banner for a status (ticket 17 wording). "Top up" shows only when the allowance is the cause. */
@@ -260,10 +260,10 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
     case "waiting":
       return { text: waitText(v.wait), actions: [] };
     case "stockPaused":
-      return { text: `Aave paused ${v.status.stock ?? stock}. The guard is waiting.`, actions: [] };
+      return { text: `Aave has paused ${v.status.stock ?? stock}, so the guard can't step in yet.`, actions: [] };
     case "pricesTooOld":
       return {
-        text: `The guard is waiting: the price of ${v.status.stock ?? stock} is over 25 hours old, so it waits for a fresh price. On weekends this lasts until the Sunday 20:00 ET reopen.`,
+        text: `The latest ${v.status.stock ?? stock} price is over 25 hours old, so the guard is waiting for a new one. On weekends, prices usually return on Sunday at 20:00 ET.`,
         actions: [],
       };
     case "stuck":
@@ -288,7 +288,7 @@ export function bannerFor(v: GuardView, oneProtectUnits: bigint | null = null): 
           : { text: `${why} The loan has no other stock to guard.`, actions: [] };
       }
       if (v.cannotAct === "waits") {
-        return { text: "The guard is waiting: the loan is below 1 and this protect's repay is limited for now. It tries again.", actions: [] };
+        return { text: "Your health factor is below 1.00, and the guard can only repay a little right now. It will keep trying.", actions: [] };
       }
       return { text: `The guard tried to protect this loan and could not. ${plainRefusal(v.stuckReason ?? "")} It will try again.`, actions: [] };
     default: {
@@ -530,7 +530,7 @@ export function flowMessage(kind: FlowKind, text: string, gs: GuardState, ruleAc
       if (!ruleActive) return null;
       if (gs.word === "Guard may not act") return "The transaction went through, but the guard may not act. The banner says why.";
       if (gs.sw !== "on") return "The transaction went through, but the guard cannot act yet. The banner says why.";
-      return gs.word === "Guard waiting" ? "The guard is on and waiting. The banner says why." : text;
+      return gs.word === "Guard waiting" ? "The guard is on, but it's waiting. The status message says why." : text;
     case "turnOff":
     case "restart":
       if (!gs.known) return ruleActive ? `The turn-off went through. ${notReadYet}` : "The turn-off went through.";

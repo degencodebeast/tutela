@@ -48,20 +48,20 @@ describe("normal waits are a wait, never stuck or an error", () => {
   const when = new Date(1795651425 * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
   it("a cooldown wait says when the guard can act again", () => {
     const b = bannerFor(view({ status: { kind: "waiting" }, wait: { kind: "cooldown", endsAt: 1795651425 } }));
-    expect(b?.text).toBe(`The guard repaid debt on your loan. It can act again at ${when}.`);
+    expect(b?.text).toBe(`The guard just repaid some of your loan. It can step in again at ${when}.`);
     expect(b?.actions).toEqual([]);
     expect(b?.text).not.toMatch(/stuck|error|failed/i);
   });
   it("a window wait with budget left under the minimum repay waits for the next window", () => {
     const b = bannerFor(view({ status: { kind: "waiting" }, wait: { kind: "window", endsAt: 1795651425, budgetLeft: "4250000", minRepay: "5000000" } }));
     expect(b?.text).toBe(
-      `The guard is waiting for the next window. This window's repay budget is used: 4.25 USDC left, under the 5 USDC minimum repay. It can act again at ${when}.`,
+      `The guard has repaid as much as it can for now. It can step in again at ${when}.`,
     );
     expect(b?.text).not.toMatch(/stuck|error|failed/i);
   });
   it("a window wait with budget left at or above the minimum repay says what the guard can repay now", () => {
     const b = bannerFor(view({ status: { kind: "waiting" }, wait: { kind: "window", endsAt: 1795651425, budgetLeft: "7250000", minRepay: "5000000" } }));
-    expect(b?.text).toBe(`The guard is waiting. It can repay up to 7.25 USDC now, and the rest after this window ends at ${when}.`);
+    expect(b?.text).toBe(`The guard can repay up to 7.25 USDC now, and more after ${when}.`);
   });
   it("a waiting status without a wait is a bad server answer", () => {
     expect(() => view({ status: { kind: "waiting" } })).toThrow();
@@ -99,8 +99,8 @@ describe("bannerFor (one banner per status, the ticket's wording)", () => {
     }
   });
   it("market causes have a banner and no action", () => {
-    expect(bannerFor(view({ status: { kind: "stockPaused", stock: "NVDAc" } }))).toMatchObject({ text: "Aave paused NVDAc. The guard is waiting.", actions: [] });
-    expect(bannerFor(view({ status: { kind: "pricesTooOld", stock: "NVDAc" } }))?.text).toBe("The guard is waiting: the price of NVDAc is over 25 hours old, so it waits for a fresh price. On weekends this lasts until the Sunday 20:00 ET reopen.");
+    expect(bannerFor(view({ status: { kind: "stockPaused", stock: "NVDAc" } }))).toMatchObject({ text: "Aave has paused NVDAc, so the guard can't step in yet.", actions: [] });
+    expect(bannerFor(view({ status: { kind: "pricesTooOld", stock: "NVDAc" } }))?.text).toBe("The latest NVDAc price is over 25 hours old, so the guard is waiting for a new one. On weekends, prices usually return on Sunday at 20:00 ET.");
     expect(bannerFor(view({ status: { kind: "stuck" }, stuckReason: "RepayBelowMinimum(repay=1)" }))?.text).toContain("The repay would be too small to run.");
   });
 });
@@ -449,7 +449,7 @@ describe("flow messages never contradict the guard state", () => {
     expect(flowMessage("setup", "The guard is on.", cannot, true)).toBe("The transaction went through, but the guard cannot act yet. The banner says why.");
     expect(flowMessage("setup", "The guard is on.", guardState(view({})), true)).toBe("The guard is on.");
     expect(flowMessage("setup", "The guard is on.", guardState(view({})), false)).toBeNull();
-    expect(flowMessage("setup", "The guard is on.", guardState(view({ status: { kind: "stockPaused" } })), true)).toBe("The guard is on and waiting. The banner says why.");
+    expect(flowMessage("setup", "The guard is on.", guardState(view({ status: { kind: "stockPaused" } })), true)).toBe("The guard is on, but it's waiting. The status message says why.");
   });
   it.each(["turnOff", "restart"] as const)("%s: until a later read, it says that the turn-off went through", (kind) => {
     const before = guardState(view({}), null, "beforeChange");

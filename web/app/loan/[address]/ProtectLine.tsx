@@ -6,7 +6,7 @@ function ProtectCheckLine({ check }: { check: ProtectCheck }) {
     case "wouldSucceed":
       return <p className="t-nl ok">Protect can run now.</p>;
     case "wouldRevert":
-      if (isWaitRefusal(check.reason)) return <p className="t-nl" data-testid="protect-waits">Protect would wait: the guard is resting. Its status above says until when.</p>;
+      if (isWaitRefusal(check.reason)) return <p className="t-nl" data-testid="protect-waits">The guard is taking a short break after its last rescue. The status above says when it can step in again.</p>;
       return (
         <p className="t-nl">
           Protect would not run now. <span data-testid="revert-reason">{plainRefusal(check.reason)}</span>
