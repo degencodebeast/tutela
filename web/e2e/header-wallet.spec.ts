@@ -121,12 +121,9 @@ test("one connection for the site: a page reached from the nav has the same wall
   await ready(page);
   await connectInHeader(page, ALICE);
   await banner(page).getByRole("link", { name: "Borrow" }).click();
-  // The borrow entry uses the same connection: it names the wallet, and opens its screen only when the user asks.
-  await expect(page.getByTestId("entry-wallet")).toContainText(short(ALICE).source.slice(1, -1).replace(/\\/g, ""), { ignoreCase: true });
-  await expect(page).toHaveURL(/\/borrow$/);
-  await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
-  await page.getByRole("button", { name: "Borrow with this wallet" }).click();
+  // The borrow entry uses the same connection: it goes straight to that wallet's borrow page.
   await expect(page).toHaveURL(new RegExp(`/borrow/${ALICE}$`, "i"), { timeout: 30_000 });
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
   expect((await wallet(page)).asked.filter((m) => m === "eth_requestAccounts")).toHaveLength(1);
 });
 
@@ -180,7 +177,7 @@ test("four wallets announce, and two extensions fight over window.ethereum: the 
   await expect(page.getByTestId("wallet-chip")).toHaveText(short(DAVE));
 });
 
-test("an account the wallet already allowed is never connected without the user, and /borrow never jumps to it", async ({ page }) => {
+test("an account the wallet already allowed is never connected without the user: /borrow jumps only after the user connects", async ({ page }) => {
   await installWallet(page, ALICE, { chain: BASE, remember: true });
   await page.addInitScript(() => localStorage.setItem("__wallet:shared", "1"));
   await page.goto("/borrow");
@@ -189,15 +186,8 @@ test("an account the wallet already allowed is never connected without the user,
   await expect(page.getByTestId("wallet-chip")).toHaveCount(0);
   expect((await wallet(page)).asked).not.toContain("eth_accounts");
   await connectInHeader(page, ALICE);
-  // Connected: the entry names the wallet and offers Change wallet and Disconnect; it stays until the user goes on.
-  const entry = page.getByTestId("entry-wallet");
-  await expect(entry).toBeVisible();
-  await expect(page.getByRole("region", { name: "Borrow USDC against your stock" }).getByRole("button", { name: "Change wallet" })).toBeVisible();
-  await page.waitForTimeout(1_000);
-  await expect(page).toHaveURL(/\/borrow$/);
-  await page.getByRole("region", { name: "Borrow USDC against your stock" }).getByRole("button", { name: "Disconnect" }).click();
-  await expect(page.getByTestId("wallet-chip")).toHaveCount(0);
-  await expect(page.getByTestId("entry-wallet")).toHaveCount(0);
+  // Chosen here now: the page goes to that wallet's borrow page.
+  await expect(page).toHaveURL(new RegExp(`/borrow/${ALICE}$`, "i"), { timeout: 30_000 });
 });
 
 test("one connection: with the wallet the header shows, /loan goes straight to that wallet's loan, also when it connects there", async ({ page }) => {
@@ -248,13 +238,12 @@ test("wrong network at load: the header shows the chip and names the wrong netwo
 
 test("an account change in the wallet shows at once, and a locked wallet shows Connect wallet with no error", async ({ page }) => {
   await installWallet(page, ALICE, { chain: BASE, remember: true });
-  await page.goto("/borrow");
+  await page.goto("/health");
   await ready(page);
   await connectInHeader(page, ALICE);
   await setWallet(page, { account: BOB });
   await page.evaluate((b) => (window as unknown as { __wallet: { emit: (e: string, a: unknown) => void } }).__wallet.emit("accountsChanged", [b]), BOB);
   await expect(page.getByTestId("wallet-chip")).toHaveText(short(BOB));
-  await expect(page.getByTestId("entry-wallet")).toContainText(BOB.slice(-4), { ignoreCase: true });
   // Locked: the wallet shares no account.
   await setWallet(page, { accounts: false });
   await page.evaluate(() => (window as unknown as { __wallet: { emit: (e: string, a: unknown) => void } }).__wallet.emit("accountsChanged", []));
@@ -373,25 +362,26 @@ for (const path of ["/health", "/loan", "/borrow"]) {
       expect(t).not.toContain("Borrow USDC against your stock");
     }
     if (path !== "/health") expect(before.some((t) => t.includes("Checking your wallet"))).toBe(true);
-    if (path === "/loan") await expect(page).toHaveURL(new RegExp(`/loan/${ALICE}$`, "i"));
+    if (path !== "/health") await expect(page).toHaveURL(new RegExp(`${path}/${ALICE}$`, "i"));
   });
 }
 
-/** Every text of the page while it is still on /loan (before the jump to the loan page leaves it). */
-async function recordOnLoan(page: Page) {
-  await page.addInitScript(() => {
+/** Every text of the page while it is still on `path` (before the jump to the wallet's page leaves it). */
+async function recordOn(page: Page, path: string) {
+  await page.addInitScript((p) => {
     const seen: string[] = [];
-    (window as unknown as { __onLoan: string[] }).__onLoan = seen;
+    (window as unknown as { __onEntry: string[] }).__onEntry = seen;
     const look = () => {
-      if (location.pathname === "/loan" && document.body) seen.push(document.body.innerText);
+      if (location.pathname === p && document.body) seen.push(document.body.innerText);
     };
     new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
-  });
+  }, path);
 }
-/** Holds the page's own request for the wallet's loan page (the jump) for `ms`, then lets it through. */
-async function slowLoanPage(page: Page, ms: number) {
+const recordOnLoan = (page: Page) => recordOn(page, "/loan");
+/** Holds the page's own request for the wallet's page under `base` (the jump) for `ms`, then lets it through. */
+async function slowLoanPage(page: Page, ms: number, base = "/loan") {
   await page.route(
-    (url) => url.pathname.toLowerCase() === `/loan/${ALICE.toLowerCase()}`,
+    (url) => url.pathname.toLowerCase() === `${base}/${ALICE.toLowerCase()}`,
     async (route) => {
       await new Promise((r) => setTimeout(r, ms));
       await route.continue().catch(() => {});
@@ -407,7 +397,7 @@ test("/loan with a wallet connected here and a slow loan page: Opening your loan
   await page.goto("/loan");
   await expect(page.getByTestId("loan-opening")).toContainText("Opening your loan", { timeout: 15_000 });
   await expect(page).toHaveURL(new RegExp(`/loan/${ALICE}$`, "i"), { timeout: 30_000 });
-  const seen = await page.evaluate(() => (window as unknown as { __onLoan: string[] }).__onLoan);
+  const seen = await page.evaluate(() => (window as unknown as { __onEntry: string[] }).__onEntry);
   expect(seen.length).toBeGreaterThan(0);
   for (const t of seen) {
     expect(t).not.toContain("Connect your wallet to see your loan");
@@ -425,6 +415,32 @@ test("/loan with a jump that does not arrive: after 8 s a plain link to the wall
   await expect(opening.getByRole("link", { name: "Open your loan" })).toHaveCount(0);
   await expect(opening.getByRole("link", { name: "Open your loan" })).toHaveAttribute("href", new RegExp(`^/loan/${ALICE}$`, "i"), { timeout: 12_000 });
   await expect(page.getByText("Connect your wallet to see your loan")).toHaveCount(0);
+});
+
+test("/borrow with a wallet connected here and a slow borrow page: Opening the borrow page, never the intro plate", async ({ page }) => {
+  await chosenBefore(page);
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await recordOn(page, "/borrow");
+  await slowLoanPage(page, 2_000, "/borrow");
+  await page.goto("/borrow");
+  await expect(page.getByTestId("borrow-opening")).toContainText("Opening the borrow page", { timeout: 15_000 });
+  await expect(page).toHaveURL(new RegExp(`/borrow/${ALICE}$`, "i"), { timeout: 30_000 });
+  const seen = await page.evaluate(() => (window as unknown as { __onEntry: string[] }).__onEntry);
+  expect(seen.length).toBeGreaterThan(0);
+  for (const t of seen) {
+    expect(t).not.toContain("Borrow USDC against your stock");
+    expect(t).not.toContain("Check a loan without a wallet");
+  }
+});
+
+test("/borrow with a jump that does not arrive: after 8 s a plain link to the wallet's borrow page", async ({ page }) => {
+  await chosenBefore(page);
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await slowLoanPage(page, 20_000, "/borrow");
+  await page.goto("/borrow");
+  const opening = page.getByTestId("borrow-opening");
+  await expect(opening).toContainText("Opening the borrow page", { timeout: 15_000 });
+  await expect(opening.getByRole("link", { name: "Open the borrow page" })).toHaveAttribute("href", new RegExp(`^/borrow/${ALICE}$`, "i"), { timeout: 12_000 });
 });
 
 test("/loan/<wallet>: the heading shows the short address with a copy button, never the full 42 characters", async ({ page, context }) => {

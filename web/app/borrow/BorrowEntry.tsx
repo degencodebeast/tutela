@@ -1,25 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { STOCK_SYMBOLS } from "@/lib/staticPages";
-import { EntryWallet } from "../EntryWallet";
+import { ConnectWallet } from "../ConnectWallet";
 import { useSiteWallet } from "../useSiteWallet";
 import { WalletChecking } from "../WalletChecking";
+import { Opening, useWalletJump } from "../WalletJump";
 import { Plate } from "../Plate";
 
 /**
- * The borrow screen's front door: a plate with the costs, the wallet part and a link to the health page, and no form. A connected wallet
- * is named, and the page goes to /borrow/<its address> only when the user asks.
+ * The borrow screen's front door. With the site's connection (a wallet the user chose here, the one the header shows) it goes straight to
+ * /borrow/<that wallet>, with a replace. With none: a plate with the costs, Connect wallet and a link to the health page, and no form.
  */
 export function BorrowEntry({ feePercent, tipPercent }: { feePercent: string; tipPercent: string }) {
-  const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
   const { snap } = useSiteWallet();
+  const account = snap.ready ? snap.account : null;
+  const late = useWalletJump(account, (a) => `/borrow/${a}`);
   // While the wallet is checked: one neutral state, never the page for no wallet.
   if (!snap.ready) return <WalletChecking />;
+  // Connected here: the jump is on its way. Never the intro plate in between.
+  if (account !== null) return <Opening testId="borrow-opening" text="Opening the borrow page" href={`/borrow/${account}`} link="Open the borrow page" late={late} />;
 
   return (
     <Plate label="Borrow USDC against your stock" hydrated={hydrated}>
@@ -45,7 +48,7 @@ export function BorrowEntry({ feePercent, tipPercent }: { feePercent: string; ti
           </ul>
         </div>
         <div className="t-btns t-entry-btns">
-          <EntryWallet connectClass="t-primary" goLabel="Borrow with this wallet" go={(account) => router.push(`/borrow/${account}`)} />
+          <ConnectWallet className="t-primary" />
           <Link className="t-second" href="/health">
             Check a loan without a wallet
           </Link>

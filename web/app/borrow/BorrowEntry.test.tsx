@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 // The site's wallet as the page sees it once it is known: no wallet.
 const site = vi.hoisted(() => ({ snap: { ready: true, account: null as string | null, chainId: null, connecting: false, error: null, setup: true, wallets: [], picking: false } }));
 vi.mock("../useSiteWallet", () => ({ useSiteWallet: () => ({ snap: site.snap, store: null }) }));
@@ -40,5 +40,12 @@ describe("the borrow entry", () => {
     site.snap = { ...site.snap, ready: true };
     expect(checking).toContain("Checking your wallet");
     expect(checking).not.toMatch(/Connect wallet|Borrow USDC against your stock/);
+  });
+  it("with a wallet connected here, says it is opening the borrow page and shows no intro plate and no in-page wallet buttons", () => {
+    site.snap = { ...site.snap, ready: true, account: "0x00000000000000000000000000000000000A0101" };
+    const opening = renderToStaticMarkup(<BorrowEntry feePercent="0.7" tipPercent="3" />);
+    site.snap = { ...site.snap, account: null };
+    expect(opening).toContain("Opening the borrow page");
+    expect(opening).not.toMatch(/Connect wallet|Borrow USDC against your stock|Borrow with this wallet|Change wallet|Disconnect/);
   });
 });
