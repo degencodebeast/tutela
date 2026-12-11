@@ -7,6 +7,7 @@ import { JudgeContent } from "./JudgeContent";
 import { drillView } from "@/lib/drillView";
 import { REAL_CASE, realCaseFields, realCaseSentences } from "@/lib/realCase";
 import { guardLimits } from "@/lib/termsConfig";
+import { loanTestProofView } from "@/lib/loanTestProof";
 import { verifyView } from "@/lib/verifyView";
 
 async function html(node: ReactNode): Promise<string> {
@@ -28,12 +29,12 @@ describe("the Verify page", () => {
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
-  it("shows the loan test proof after the replay and before the owner section, every row not yet and labelled builder test", async () => {
+  it("shows the loan test proof after the replay and before the owner section, every row linked and labelled builder test", async () => {
     const out = await page();
     const at = ["Replay the test run", "Loan test proof", "What the owner can and can"].map((h) => out.indexOf(h));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(out.match(/Basescan: not yet/g)?.length).toBe(4);
+    expect(out).not.toContain("Basescan: not yet");
     expect(out).toContain("builder test");
   });
   it("has no table and none of the build-log words", async () => {
@@ -85,7 +86,8 @@ describe("the Verify page", () => {
     const out = await page();
     expect(out).not.toMatch(/Protect on Base: none recorded yet|Mainnet protect: not yet|None is recorded in this repository/);
     expect(out).not.toContain("no protect has run");
-    expect([...out.matchAll(/basescan\.org\/tx\/[0-9a-fx]+/g)].map((m) => `https://${m[0]}`), "only the real liquidation transaction").toEqual([REAL_CASE.txUrl]);
+    const proof = loanTestProofView().rows.map((r) => r.link?.href);
+    expect(new Set([...out.matchAll(/basescan\.org\/tx\/[0-9a-fA-Fx]+/g)].map((m) => `https://${m[0]}`)), "the real liquidation and the recorded test loan only").toEqual(new Set([REAL_CASE.txUrl, ...proof]));
   });
   it("shows the real liquidation after the with and without pair, from the one data module", async () => {
     const out = await page();
@@ -115,7 +117,8 @@ describe("the Verify page", () => {
     const out = await page(null);
     expect(out).not.toContain("Technical checks");
     const hrefs = [...out.matchAll(/href="([^"]*)"/g)].map((m) => m[1] ?? "").filter((h) => !h.startsWith("#") && !h.startsWith("/"));
-    expect(hrefs).toEqual([`https://basescan.org/address/${mainnet.guard}#code`, REAL_CASE.txUrl]);
+    const proof = loanTestProofView().rows.map((r) => r.link?.href);
+    expect(new Set(hrefs)).toEqual(new Set([`https://basescan.org/address/${mainnet.guard}#code`, REAL_CASE.txUrl, ...proof]));
   });
   it("links the technical checks once the repository address exists", async () => {
     const out = await page("https://example.test/o/r/blob/main/docs/technical-checks.md");

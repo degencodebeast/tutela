@@ -10,19 +10,20 @@ const readme = readFileSync(path.join(repo, "README.md"), "utf8");
 const goodTx = "0x" + "ab".repeat(32);
 
 describe("loan test proof data", () => {
-  it("holds four rows in order, each labelled builder test", () => {
+  it("holds six rows in order, each labelled builder test", () => {
     const view = loanTestProofView();
-    expect(view.rows.map((r) => r.id)).toEqual(["buy", "deposit-and-borrow", "guard-on", "rescue"]);
+    expect(view.rows.map((r) => r.id)).toEqual(["buy", "deposit", "borrow", "guard-on", "set-off", "rescue"]);
     expect(view.label).toBe("builder test");
-    expect(new Set(view.rows.map((r) => r.step)).size).toBe(4);
+    expect(new Set(view.rows.map((r) => r.step)).size).toBe(6);
   });
-  it("says not yet for every row now, with no link", () => {
-    for (const r of loanTestProofView().rows) expect(r.link).toBeNull();
-    expect(proofFile.rows.every((r) => r.tx === null)).toBe(true);
+  it("links every row to its recorded Base transaction", () => {
+    for (const r of loanTestProofView().rows) expect(r.link?.href).toBe(`https://basescan.org/tx/${r.link?.hash}`);
+    expect(proofFile.rows.every((r) => r.tx !== null)).toBe(true);
   });
   it("links a well-formed transaction hash to Basescan, and nothing else", () => {
-    const filled = loanTestProofView({ ...proofFile, rows: proofFile.rows.map((r, i) => (i === 2 ? { ...r, tx: goodTx } : r)) });
-    expect(filled.rows.map((r) => r.link)).toEqual([null, null, { hash: goodTx, href: `https://basescan.org/tx/${goodTx}` }, null]);
+    const empty = proofFile.rows.map((r) => ({ ...r, tx: null }));
+    const filled = loanTestProofView({ ...proofFile, rows: empty.map((r, i) => (i === 2 ? { ...r, tx: goodTx } : r)) });
+    expect(filled.rows.map((r) => r.link)).toEqual([null, null, { hash: goodTx, href: `https://basescan.org/tx/${goodTx}` }, null, null, null]);
   });
   it("refuses a malformed hash instead of showing a dead link", () => {
     const bad = (tx: string) => () => loanTestProofView({ ...proofFile, rows: proofFile.rows.map((r, i) => (i === 0 ? { ...r, tx } : r)) });
