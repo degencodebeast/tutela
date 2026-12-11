@@ -227,6 +227,8 @@ test("wrong network at load: the header shows the chip and names the wrong netwo
   await page.goto("/borrow");
   await ready(page);
   await connectInHeader(page, ALICE);
+  // The borrow page follows the connected wallet to /borrow/<address>; the menu is opened after that move, not during it.
+  await expect(page).toHaveURL(new RegExp(`/borrow/${ALICE}$`, "i"));
   await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
   await expect(banner(page).getByTestId("wrong-network-badge")).toHaveText("Wrong network");
   await page.getByTestId("wallet-chip").click();
