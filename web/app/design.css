@@ -285,8 +285,6 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-after .next { font-size: var(--rA); font-weight: 900; line-height: 1; color: var(--blueText); }
 .t-money { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pgap); align-items: start; }
 @media (min-width: 720px) { .t-money { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-.t-addr-short { display: none; }
-@media (max-width: 719.98px) { .t-addr-long { display: none; } .t-addr-short { display: inline; } }
 .t-wallet { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
 .t-cost { margin: 0; display: grid; background: var(--plate); border: 2px solid var(--edge); border-radius: 14px; padding: 4px 16px; font-size: 15px; }
 .t-cost div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; }

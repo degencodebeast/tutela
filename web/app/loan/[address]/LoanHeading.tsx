@@ -1,11 +1,17 @@
 import { shortAddress } from "@/lib/shortAddress";
+import { CopyAddressButton } from "../../CopyAddressButton";
 
-/** The loan page's h1: the full address, and below 720 px the short one in its place (design.css shows one of the two). */
+/** The loan page's h1: the short address (the full one in its title), with a Copy button for the full address, as the borrow page. */
 export function LoanHeading({ address }: { address: string }) {
   return (
-    <h1 style={{ overflowWrap: "anywhere", fontSize: 20, margin: "0 0 4px" }}>
-      Loan <span className="mono t-addr-long">{address}</span>
-      <span className="mono t-addr-short">{shortAddress(address)}</span>
-    </h1>
+    <div className="t-addr-head">
+      <h1 style={{ fontSize: 20, margin: 0 }}>
+        Loan{" "}
+        <span className="mono" title={address}>
+          {shortAddress(address)}
+        </span>
+      </h1>
+      <CopyAddressButton address={address} />
+    </div>
   );
 }

@@ -427,6 +427,15 @@ test("/loan with a jump that does not arrive: after 8 s a plain link to the wall
   await expect(page.getByText("Connect your wallet to see your loan")).toHaveCount(0);
 });
 
+test("/loan/<wallet>: the heading shows the short address with a copy button, never the full 42 characters", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(`/loan/${ALICE}`);
+  const h1 = page.getByRole("main").getByRole("heading", { level: 1 });
+  await expect(h1).toHaveText(new RegExp(`^Loan ${ALICE.slice(0, 6)}\\.\\.\\.${ALICE.slice(-4)}$`, "i"));
+  await page.getByRole("main").getByRole("button", { name: "Copy the address" }).click();
+  expect((await page.evaluate(() => navigator.clipboard.readText())).toLowerCase()).toBe(ALICE.toLowerCase());
+});
+
 test("the header keeps the button's width while the wallet is checked", async ({ page }) => {
   await chosenBefore(page);
   await installWallet(page, ALICE, { chain: BASE, remember: true, slowAccounts: 3_000 });
