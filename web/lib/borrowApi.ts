@@ -65,7 +65,10 @@ export async function fetchBorrowInfo(address: Address): Promise<BorrowInfoResul
   try {
     const res = await apiRequest("borrow", address);
     if (res.status === 503) return { kind: "error", message: "Could not load live loan data. Try again in a minute." };
-    if (!res.ok) return { kind: "error", message: `The server could not read the borrow rate (status ${res.status}).` };
+    if (!res.ok) {
+      console.error(`borrow read failed: status ${res.status}`);
+      return { kind: "error", message: "We couldn't load the borrow rate. Try again in a minute." };
+    }
     return { kind: "ok", info: parseBorrowInfo(await res.json()) };
   } catch {
     return { kind: "error", message: "The server is not reachable." };

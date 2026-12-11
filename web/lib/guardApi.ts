@@ -4,7 +4,8 @@ import type { Address } from "./loanApi";
 
 export type GuardResult = { kind: "ok"; view: GuardView } | { kind: "error"; message: string };
 
-const SETUP_ERROR = "The page could not call the server. This is a setup fault; the server log has the cause.";
+/** A setup fault: the cause is in the server log only. */
+const SETUP_ERROR = "Something went wrong on our side. Try again later.";
 
 /** A missing API token is a setup fault, not "server not reachable": log the cause and say so. */
 export function isSetupFault(err: unknown): boolean {
@@ -20,7 +21,10 @@ export async function fetchGuard(address: Address): Promise<GuardResult> {
   try {
     const res = await apiRequest("guard", address);
     if (res.status === 503) return { kind: "error", message: "Could not load live loan data. Try again in a minute." };
-    if (!res.ok) return { kind: "error", message: `The server could not read the guard (status ${res.status}).` };
+    if (!res.ok) {
+      console.error(`guard read failed: status ${res.status}`);
+      return { kind: "error", message: "We couldn't load the guard. Try again in a minute." };
+    }
     return { kind: "ok", view: parseGuardView(await res.json()) };
   } catch (err) {
     return { kind: "error", message: isSetupFault(err) ? SETUP_ERROR : "The server is not reachable." };
