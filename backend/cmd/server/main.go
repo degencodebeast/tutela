@@ -46,6 +46,23 @@ func startCheckTimeout() time.Duration {
 	return chaincheck.ClampStartTimeout(d)
 }
 
+// newRPCClient dials the first node of the list through the node guard. Every RPC call has a limit: a provider that never answers cannot hang a request or the
+// start. The node answers 429 when asked too often. The guard shares identical reads in flight, keeps market reads for 2 s (never a check's), backs off with
+// jitter after a 429, and uses the next node of the list when one fails (package nodeguard). tune lets a test change the guard's options (a clock).
+func newRPCClient(ctx context.Context, rpcURLs []string, cfg config.Config, tune ...func(*nodeguard.Options)) (*rpc.Client, error) {
+	var nodes []*url.URL
+	for _, raw := range rpcURLs {
+		u, _ := url.Parse(raw) // checked by ServerRPCURLs
+		nodes = append(nodes, u)
+	}
+	opts := nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall, Nodes: nodes}
+	for _, t := range tune {
+		t(&opts)
+	}
+	guarded := nodeguard.New(http.DefaultTransport, opts)
+	return rpc.DialOptions(ctx, rpcURLs[0], rpc.WithHTTPClient(&http.Client{Timeout: rpcCallTimeout, Transport: guarded}))
+}
+
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "call /livez on the listen address and exit 0 (live) or 1")
 	flag.Parse()
@@ -61,12 +78,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("start failed: %v", err)
 	}
-	rpcURL := rpcURLs[0]
-	var nodes []*url.URL
-	for _, raw := range rpcURLs {
-		u, _ := url.Parse(raw) // checked by ServerRPCURLs
-		nodes = append(nodes, u)
-	}
 	// Second layer after rpcerr.Safe: nothing this process writes can carry the RPC address.
 	log.SetOutput(redact.EnvWriter(os.Stderr))
 	cfg, err := config.Load(config.Root())
@@ -74,11 +85,7 @@ func main() {
 		log.Fatalf("start failed, config: %v", err)
 	}
 	ctx := context.Background()
-	// Every RPC call has a limit: a provider that never answers cannot hang a request or the start.
-	// The node answers 429 when asked too often. The guard shares identical reads in flight, keeps market reads for 2 s (never a check's), and backs off with
-	// jitter after a 429 (package nodeguard).
-	guarded := nodeguard.New(http.DefaultTransport, nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall, Nodes: nodes})
-	client, err := rpc.DialOptions(ctx, rpcURL, rpc.WithHTTPClient(&http.Client{Timeout: rpcCallTimeout, Transport: guarded}))
+	client, err := newRPCClient(ctx, rpcURLs, cfg)
 	if err != nil {
 		log.Fatal("start failed: rpc dial failed")
 	}
