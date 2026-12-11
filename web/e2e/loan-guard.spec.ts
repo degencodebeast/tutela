@@ -197,7 +197,7 @@ test("change rule is one transaction with no signature; Raise limit is not offer
   await page.getByRole("button", { name: "Change settings" }).click();
   await setRange(page, "#trigger", 1.2);
   await page.getByRole("region", { name: "Change settings" }).getByRole("button", { name: "Change settings" }).click();
-  await expect(page.getByTestId("guard-message")).toContainText("trigger 1.20, target 1.25", { timeout: 20_000 });
+  await expect(page.getByTestId("guard-message")).toContainText("Your trigger is now 1.20, and your target is 1.25.", { timeout: 20_000 });
   await expect(page.getByTestId("plate-trigger")).toHaveText("1.20", { timeout: 20_000 });
   expect((await wallet(page)).signed).toBe(0);
   await keepHashes(page);
