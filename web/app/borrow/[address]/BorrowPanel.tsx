@@ -18,6 +18,7 @@ import { UnknownResult } from "../../UnknownResult";
 import { type SendNote, useSendLock } from "../../useSendLock";
 import { useWithdrawLock } from "../../moneyLock";
 import { BuyStock } from "./BuyStock";
+import { maxFill } from "@/lib/maxFill";
 import { WithdrawTab } from "./WithdrawTab";
 import { walletStockLine } from "@/lib/walletStockLine";
 import { useWalletConnection, WalletBar } from "../../WalletConnection";
@@ -132,6 +133,8 @@ export function BorrowPanel({
   const latestWallet = useRef(wallet);
   latestWallet.current = wallet;
   const stockReadKey = wallet && stock ? `${wallet.account}:${view.chainId}:${stock.underlying}` : null;
+  // The wallet's whole balance of the selected stock, exact, once it is read for this wallet and stock; null while unknown, at zero or after a failed read.
+  const depositMax = maxFill(stockReadKey !== null && walletStockKey === stockReadKey ? walletStock : null, stockDecimals, stock?.symbol ?? "stock");
   const stockToken = stock?.underlying;
   const refreshWalletStock = useCallback(async () => {
     const w = latestWallet.current;
@@ -319,6 +322,18 @@ export function BorrowPanel({
                   onChange={(e) => setDepositText(e.target.value)}
                 />
                 <span>{stock?.symbol ?? ""}</span>
+                <button
+                  type="button"
+                  className="t-max"
+                  data-testid="deposit-max"
+                  aria-label={depositMax?.label ?? `Use all ${stock?.symbol ?? "stock"}`}
+                  disabled={depositMax === null || depositDone !== null || borrowed}
+                  onClick={() => {
+                    if (depositMax !== null) setDepositText(depositMax.text);
+                  }}
+                >
+                  Max
+                </button>
               </div>
               <span className="help" data-testid="deposit-help">
                 {depositDone

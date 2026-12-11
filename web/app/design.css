@@ -475,4 +475,7 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 @media (max-width: 719.98px) { .t-head-wallet { --wallet-w: 128px; } }
 .t-addr-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 4px; }
 .t-copy { min-height: 44px; padding: 0 12px; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.t-max { flex: none; min-height: 44px; min-width: 44px; padding: 0 12px; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); color: var(--ink); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.t-max:disabled { background: transparent; color: var(--ink2); border: 2px dashed var(--ink2); cursor: not-allowed; }
+.t-max:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .t-copy:focus-visible { outline: 3px solid #4684FF; outline-offset: 2px; }
