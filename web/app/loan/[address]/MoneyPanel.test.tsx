@@ -197,7 +197,8 @@ describe("MoneyPanel and the health factor after read", () => {
     expect(msg()).toContain("You repaid 10 USDC.");
   });
   it("a repay larger than the wallet's USDC says how much there is and sends nothing", async () => {
-    vi.mocked(flows.usdcBalance).mockResolvedValueOnce(500_000n);
+    // Every balance read sees 0.5 USDC: the Max button's read on load and the check at submit.
+    vi.mocked(flows.usdcBalance).mockResolvedValue(500_000n);
     const p = mount(MoneyPanel, { view, wallet: {} as never, walletReady: true, tab: "repay" as const, onTab: vi.fn(), onChanged: vi.fn(), readNow: async () => view });
     (find(p.tree(), (x) => x.id === "money-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
     await p.settle();
@@ -207,6 +208,7 @@ describe("MoneyPanel and the health factor after read", () => {
     await p.settle();
     expect(find(p.tree(), (x) => x["data-testid"] === "money-message").props).toMatchObject({ role: "alert", children: "You only have 0.5 USDC in your wallet." });
     expect(sendRepay).not.toHaveBeenCalled();
+    vi.mocked(flows.usdcBalance).mockImplementation(async () => 10n ** 12n);
   });
   it("names the new health factor and the page limit for a withdraw", async () => {
     const p = mount(MoneyPanel, { view, wallet: {} as never, walletReady: true, tab: "withdraw" as const, onTab: vi.fn(), onChanged: vi.fn(), readNow: async () => view });
