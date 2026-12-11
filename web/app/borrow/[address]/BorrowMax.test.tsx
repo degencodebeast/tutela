@@ -73,7 +73,7 @@ describe("the Max button of the Deposit box", () => {
     const panel = mountPanel();
     expect(maxButton(panel).disabled).toBe(true);
   });
-  it("is not on the USDC Borrow box", async () => {
+  it("is not on the USDC Borrow box: that box has Safe max, a different button, never a full-balance Max", async () => {
     const panel = mountPanel();
     await panel.settle();
     const buttons: string[] = [];
@@ -85,7 +85,7 @@ describe("the Max button of the Deposit box", () => {
       walk(el.props.children);
     };
     walk(panel.tree());
-    expect(buttons.filter((b) => b.endsWith("max"))).toEqual(["deposit-max"]);
+    expect(buttons.filter((b) => b.endsWith("max"))).toEqual(["deposit-max", "borrow-safe-max"]);
   });
 });
 

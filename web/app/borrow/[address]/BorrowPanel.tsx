@@ -129,6 +129,15 @@ export function BorrowPanel({
   // The warning above the button, from the after-check answer only: no other read.
   const riskNow = borrowed || shown === null || shown === "error" ? null : riskWarning({ after: shown.after, action: "borrow", stockSymbol: stock?.symbol ?? "the stock", stockIsOnlyCollateral: false, guardTrigger: view.rule.active ? view.rule.trigger : null });
   const consentOk = !REQUIRE_CONSENT || consent;
+  // Safe max: the most USDC that keeps the health factor at the site's limit with a small margin, from the same borrow read as the 1.40 check (the server
+  // gives it with the answer). It asks for the deposit in the box or the one already made, once per change (debounced), and only an answer for the question
+  // asked now is shown.
+  const hasExistingDeposit = view.holdings.some((h) => h.supplied > 0n);
+  const safeKey = borrowed || !(depositLeg !== null || (depositText === "" && hasExistingDeposit)) ? null : borrowKey(1n, depositLeg);
+  const safeRead = useBorrowAfter(view.address, safeKey, 1n, depositLeg, busy);
+  const safeShown = safeKey !== null && safeRead !== null && safeRead.key === safeKey ? safeRead.result : null;
+  const safeMax = safeShown !== null && safeShown !== "error" ? (safeShown.maxBorrow ?? null) : null;
+  const safeState: "none" | "loading" | "failed" | "ok" = safeKey === null ? "none" : safeShown === null ? "loading" : safeMax === null ? "failed" : "ok";
 
   // The wallet object is new on each draw: the read keys on the account, the chain and the stock (plain values), so typing reads nothing.
   const latestWallet = useRef(wallet);
@@ -369,7 +378,28 @@ export function BorrowPanel({
               <BuyStock stock={stock} mode={mode} />
             </div>
             <div className="t-field">
-              <label htmlFor="borrow-amount">2. USDC to borrow</label>
+              <div className="t-fieldHead">
+                <label htmlFor="borrow-amount">2. USDC to borrow</label>
+                <span className="t-headRight">
+                  {safeState === "loading" || safeState === "ok" ? (
+                    <span className="t-wallet" data-testid="borrow-can" title={safeState === "ok" && safeMax !== null ? `${formatUnits(safeMax, USDC_DECIMALS)} USDC` : undefined}>
+                      {safeState === "ok" && safeMax !== null ? `You can borrow: ${cutDecimals(safeMax, USDC_DECIMALS, 2)} USDC` : "You can borrow: …"}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="t-max"
+                    data-testid="borrow-safe-max"
+                    aria-label={safeState === "ok" && safeMax !== null ? `Borrow up to ${cutDecimals(safeMax, USDC_DECIMALS, 2)} USDC` : undefined}
+                    disabled={safeState !== "ok" || safeMax === null || safeMax === 0n || borrowed}
+                    onClick={() => {
+                      if (safeMax !== null && safeMax > 0n) setBorrowText(formatUnits(safeMax, USDC_DECIMALS));
+                    }}
+                  >
+                    {safeState === "none" ? "Enter a deposit first" : "Safe max"}
+                  </button>
+                </span>
+              </div>
               <div className="t-input">
                 <input id="borrow-amount" inputMode="decimal" placeholder="0.00" value={borrowText} disabled={borrowed} onChange={(e) => setBorrowText(e.target.value)} />
                 <span>USDC</span>

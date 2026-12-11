@@ -1,4 +1,5 @@
-export type After = { now: string; after: string | null; allowed: boolean };
+/** `maxBorrow` is, for a borrow question, the most USDC units to borrow that keep the health factor at the Safe max level (the server gives it with the same read). */
+export type After = { now: string; after: string | null; allowed: boolean; maxBorrow?: bigint };
 
 /** What the page asked the server for: one action, one reserve, one exact amount in token units. */
 export type AfterKey = string;
@@ -29,9 +30,11 @@ export function gateAfter(
 /** Reads the body of the page server's /api/after answer. "error" for a body of the wrong shape. */
 export function parseAfterBody(body: unknown): After | "error" {
   if (typeof body !== "object" || body === null) return "error";
-  const b = body as { now?: unknown; after?: unknown; allowed?: unknown };
+  const b = body as { now?: unknown; after?: unknown; allowed?: unknown; maxBorrow?: unknown };
   if (typeof b.now !== "string" || typeof b.allowed !== "boolean") return "error";
-  return { now: b.now, after: typeof b.after === "string" ? b.after : null, allowed: b.allowed };
+  const out: After = { now: b.now, after: typeof b.after === "string" ? b.after : null, allowed: b.allowed };
+  if (typeof b.maxBorrow === "string" && /^\d+$/.test(b.maxBorrow)) out.maxBorrow = BigInt(b.maxBorrow);
+  return out;
 }
 
 /** The last check before a withdraw is sent: a fresh read for the amount being sent. */

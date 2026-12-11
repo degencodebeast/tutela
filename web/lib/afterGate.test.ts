@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterKey, confirmBeforeSend, gateAfter, type AfterRead } from "./afterGate";
+import { afterKey, confirmBeforeSend, gateAfter, parseAfterBody, type AfterRead } from "./afterGate";
 
 const key = (units: bigint) => afterKey("withdraw", 5, units);
 const ok = (units: bigint, allowed = true): AfterRead => ({ key: key(units), result: { now: "1.50", after: "1.45", allowed } });
@@ -50,5 +50,16 @@ describe("the limit reason can be replaced for another screen", () => {
       ok: false,
       reason: "Other words. Nothing was sent.",
     });
+  });
+});
+
+describe("parseAfterBody and the safe borrow amount", () => {
+  it("reads maxBorrow as exact units", () => {
+    expect(parseAfterBody({ now: "", after: "1.50", allowed: true, maxBorrow: "2399999" })).toEqual({ now: "", after: "1.50", allowed: true, maxBorrow: 2399999n });
+  });
+  it("leaves the key out when the server gives none or a bad value, so an answer without it stays as before", () => {
+    expect(parseAfterBody({ now: "", after: "1.50", allowed: true })).toEqual({ now: "", after: "1.50", allowed: true });
+    expect(parseAfterBody({ now: "", after: "1.50", allowed: true, maxBorrow: "-1" })).toEqual({ now: "", after: "1.50", allowed: true });
+    expect(parseAfterBody({ now: "", after: "1.50", allowed: true, maxBorrow: 5 })).toEqual({ now: "", after: "1.50", allowed: true });
   });
 });
