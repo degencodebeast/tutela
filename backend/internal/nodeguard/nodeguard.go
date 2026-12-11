@@ -559,7 +559,6 @@ func (g *guard) pick(ctx context.Context, charge bool) (node int, paid bool) {
 			soonest = i
 		}
 	}
-	g.mu.Unlock()
 	if chosen < 0 && firstFree >= 0 {
 		// Every node that is not resting is paced out: join the queue that is shortest in time (the node of the first place when all are alike).
 		chosen = firstFree
@@ -574,6 +573,7 @@ func (g *guard) pick(ctx context.Context, charge bool) (node int, paid bool) {
 			}
 		}
 	}
+	g.mu.Unlock()
 	if chosen < 0 {
 		chosen = soonest
 	}
