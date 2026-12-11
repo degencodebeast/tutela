@@ -62,6 +62,20 @@ describe("KeepLast stays quiet while a read keeps failing", () => {
     expect(notice.props.role).toBe("alert");
     expect(textOf(notice)).toBe("We cannot check your loan right now. Try again in a minute.");
   });
+  it("counts from the first failed read, not from the last good page, which may be a long time ago", async () => {
+    const props = { failure: null as string | null, empty: "empty", children: "panel" as string | null };
+    const p = mount(KeepLast, props);
+    vi.advanceTimersByTime(10 * 60_000); // the page was good ten minutes ago
+    Object.assign(props, { failure: "The loan could not be read.", children: null });
+    p.render();
+    await p.settle();
+    expect((parts(p) as [unknown])[0]).toBeNull();
+    vi.advanceTimersByTime(31_000);
+    await p.settle();
+    const [notice] = parts(p) as [ReactElement<{ role: string; children: unknown }>, unknown, unknown];
+    expect(notice.props.role).toBe("status");
+    expect(textOf(notice)).toMatch(/^Updating\. Last checked \d+ seconds ago\.$/);
+  });
   it("shows the failure at once when there was never a good read to keep", () => {
     expect(parts(mount(KeepLast, { failure: "no", empty: "empty", children: null }))).toEqual([null, null, "empty"]);
   });

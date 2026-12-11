@@ -14,10 +14,14 @@ const WARN_MS = 120_000;
 export function KeepLast({ failure, empty, children }: { failure: string | null; empty: ReactNode; children: ReactNode }) {
   const last = useRef<ReactNode>(null);
   const lastGoodAt = useRef(Date.now());
+  const failedAt = useRef<number | null>(null);
   const [, tick] = useState(0);
   if (failure === null) {
     last.current = children;
     lastGoodAt.current = Date.now();
+    failedAt.current = null;
+  } else if (failedAt.current === null) {
+    failedAt.current = Date.now(); // the first failed read: the quiet times count from here, not from the last good page
   }
   const keeping = failure !== null && last.current !== null;
   useEffect(() => {
@@ -25,7 +29,8 @@ export function KeepLast({ failure, empty, children }: { failure: string | null;
     const id = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(id);
   }, [keeping]);
-  const age = Date.now() - lastGoodAt.current;
+  const age = Date.now() - (failedAt.current ?? Date.now());
+  const sinceGood = Date.now() - lastGoodAt.current;
   return (
     <>
       {keeping && age >= WARN_MS ? (
@@ -34,7 +39,7 @@ export function KeepLast({ failure, empty, children }: { failure: string | null;
         </section>
       ) : keeping && age >= QUIET_MS ? (
         <p className="t-note" role="status" data-testid="updating-line">
-          {`Updating. Last checked ${Math.floor(age / 1000)} seconds ago.`}
+          {`Updating. Last checked ${Math.floor(sinceGood / 1000)} seconds ago.`}
         </p>
       ) : null}
       {failure === null ? children : last.current}

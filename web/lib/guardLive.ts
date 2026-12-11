@@ -24,7 +24,7 @@ const SETTLED_MS = 60_000;
  * The last good read of the guard. "checking": it came with the page (the browser may have kept it), and this page has not read the guard
  * itself yet. "old": a later read failed or did not answer, or too much time passed. Only "now" may be shown as the guard's state.
  */
-export type GuardRead = { kind: "checking" | "now" | "old"; view: GuardView; startedAt: number; failing?: boolean };
+export type GuardRead = { kind: "checking" | "now" | "old"; view: GuardView; startedAt: number; failing?: boolean; failingSince?: number };
 
 /** A failing read says nothing to the reader for this long, then a quiet line says that the page is updating. */
 export const QUIET_MS = 30_000;
@@ -59,20 +59,21 @@ function after(read: GuardRead, change: GuardChange): boolean {
 /** Asked at every render, so it looks at the clock itself: "now" ends without any event. */
 export function guardTrust(read: GuardRead, change: GuardChange | null): GuardTrust {
   if (change !== null && read.view.rule.active !== change.wantsActive && !after(read, change)) return "beforeChange";
-  if (read.kind === "now" && tooOld(read.startedAt)) return "old";
+  if (read.kind === "now" && !read.failing && tooOld(read.startedAt)) return "old";
   if (read.failing && read.kind !== "old") {
-    // The reads fail but the last good one is not old yet: the page shows it as it was, says nothing, and lets nothing be signed on it.
-    if (tooOld(read.startedAt)) return "old";
+    // The reads fail but the first failed read is less than two minutes old: the page shows the last good state as it was, says nothing, and lets nothing be
+    // signed on it. The time counts from the first FAILED read: polls are a minute apart, so the last good read is already old at the first failure.
+    if (tooOld(read.failingSince ?? read.startedAt)) return "old";
     return read.kind === "checking" ? "checking" : "quiet";
   }
   return read.kind;
 }
 
-/** The whole seconds since the last good read, once the reads have failed for QUIET_MS and the state is not old yet; else null. */
+/** The whole seconds since the last good read, once the reads have failed for QUIET_MS (counted from the first failed read) and it is not old yet; else null. */
 export function updatingSeconds(read: GuardRead): number | null {
-  if (!read.failing || read.kind !== "now" || tooOld(read.startedAt)) return null;
-  const age = ageOf(read.startedAt);
-  return age >= QUIET_MS ? Math.floor(age / 1000) : null;
+  const since = read.failingSince ?? read.startedAt;
+  if (!read.failing || read.kind !== "now" || tooOld(since)) return null;
+  return ageOf(since) >= QUIET_MS ? Math.floor(ageOf(read.startedAt) / 1000) : null;
 }
 
 /** A read that came long enough after the transaction: from here the read alone decides, whatever it shows. */
@@ -150,7 +151,7 @@ export function startGuardLive(o: { read: GuardRead; visible: boolean; load: () 
     } catch {
       lastFailed = true;
       // The last good read stays as it was and is only marked failing: the page says nothing for a while (guardTrust, updatingSeconds).
-      if (!stopped) show({ ...read, failing: true });
+      if (!stopped) show({ ...read, failing: true, failingSince: read.failingSince ?? Date.now() });
       answer(null);
     }
     clearTimeout(timeout);

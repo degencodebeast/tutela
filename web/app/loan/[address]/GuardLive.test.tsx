@@ -195,13 +195,17 @@ describe("an open loan tab", () => {
     const p = await open();
     answer = "fail";
     await pass(p, 61_000);
-    // One or two failed reads: the last good state as it was, no banner, nothing may be turned on.
+    // The first failed read (polls are a minute apart): the last good state as it was, no banner, no line, nothing may be turned on.
     expect(testId(p, "guard-word")).toBe("Guard on");
     expect(testId(p, "guard-banner")).toBeNull();
-    expect(testId(p, "guard-updating")).toBe("Updating. Last checked 61 seconds ago.");
+    expect(testId(p, "guard-updating")).toBeNull();
     expect(disabled(p, "On")).toBe(true);
-    await pass(p, 70_000);
-    // Two minutes without a good read: one plain warning, the state is no longer shown as the guard's.
+    await pass(p, 35_000);
+    // 30 s after the first FAILED read: the quiet line, counting from the last good read.
+    expect(testId(p, "guard-word")).toBe("Guard on");
+    expect(testId(p, "guard-updating")).toMatch(/^Updating\. Last checked 9\d seconds ago\.$/);
+    await pass(p, 90_000);
+    // Two minutes after the first failed read: one plain warning, the state is no longer shown as the guard's.
     expect(testId(p, "guard-word")).toBe("Guard state not known");
     expect(pressed(p, "On")).toBe(false);
     expect(pressed(p, "Off")).toBe(false);

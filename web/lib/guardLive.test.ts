@@ -242,6 +242,35 @@ describe("what the page may claim after a transaction", () => {
     vi.setSystemTime(T0 + 2 * MINUTE + 1);
     expect(updatingSeconds(failing)).toBeNull(); // old: the warning takes over
   });
+  it("the first failed read is quiet even when the last good read was a minute ago; the line comes 30 s after the first FAILED read, the warning after 2 minutes", () => {
+    vi.setSystemTime(T0 + MINUTE); // polls are a minute apart: the first failure comes 60 s after the last good read
+    const failedAt = T0 + MINUTE;
+    const failing = { ...read(T0, true), failing: true, failingSince: failedAt };
+    expect(guardTrust(failing, null)).toBe("quiet");
+    expect(updatingSeconds(failing)).toBeNull();
+    vi.setSystemTime(failedAt + 29 * SECOND);
+    expect(updatingSeconds(failing)).toBeNull();
+    vi.setSystemTime(failedAt + 30 * SECOND);
+    expect(updatingSeconds(failing)).toBe(90); // "Last checked" counts from the last GOOD read
+    vi.setSystemTime(failedAt + 119 * SECOND);
+    expect(guardTrust(failing, null)).toBe("quiet");
+    vi.setSystemTime(failedAt + 2 * MINUTE + 1);
+    expect(guardTrust(failing, null)).toBe("old");
+    expect(updatingSeconds(failing)).toBeNull();
+  });
+  it("the live reader marks the time of the first failed read and keeps it while reads keep failing", async () => {
+    const t = setup();
+    await pass(SECOND);
+    t.answer.next = () => "fail";
+    await pass(61 * SECOND);
+    const first = t.last().failingSince;
+    expect(first).toBeGreaterThan(T0);
+    await pass(70 * SECOND);
+    expect(t.last().failingSince).toBe(first);
+    t.answer.next = () => view("back");
+    await pass(40 * SECOND);
+    expect(t.last().failingSince).toBeUndefined();
+  });
   it("what the page came with is only being checked", () => {
     expect(guardTrust(read(T0, true, "checking"), null)).toBe("checking");
     expect(guardTrust(read(T0 - 1, true, "checking"), off)).toBe("beforeChange");
