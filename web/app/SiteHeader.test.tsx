@@ -108,7 +108,7 @@ describe("narrow header", () => {
 describe("nav at 320 px", () => {
   it("trims the nav item side space below 390 and 360 px so all four items fit without scrolling, with the type at its design size", () => {
     const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
-    expect(css).toMatch(/@media \(max-width: 389\.98px\) \{ \.t-nav \{ margin-left: -10px; \} \.t-nav a \{ padding: 0 10px; \} \}/);
+    expect(css).toMatch(/@media \(max-width: 389\.98px\) \{ \.t-nav \{ margin-left: -9px; gap: 2px; \} \.t-nav a \{ padding: 0 9px; \} \}/);
     expect(css).toMatch(/@media \(max-width: 359\.98px\) \{ \.t-nav \{ margin-left: -4px; gap: 0; \} \.t-nav a \{ padding: 0 4px; \}/);
     expect(css).not.toMatch(/\.t-nav a \{[^}]*font-size: (1[0-4]|[0-9])px/);
   });
@@ -138,7 +138,7 @@ describe("phone rules come after the rules they change", () => {
 describe("nav text edge", () => {
   it("keeps the first item's text at the logo edge: the nav's left margin equals the items' side space at each width", () => {
     const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
-    expect(css).toMatch(/\(max-width: 389\.98px\) \{ \.t-nav \{ margin-left: -10px; \} \.t-nav a \{ padding: 0 10px; \}/);
+    expect(css).toMatch(/\(max-width: 389\.98px\) \{ \.t-nav \{ margin-left: -9px; gap: 2px; \} \.t-nav a \{ padding: 0 9px; \}/);
     expect(css).toMatch(/\(max-width: 359\.98px\) \{ \.t-nav \{ margin-left: -4px; gap: 0; \} \.t-nav a \{ padding: 0 4px; \}/);
   });
 });

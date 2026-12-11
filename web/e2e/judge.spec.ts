@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 import { test } from "./capture";
 import mainnet from "../../config/deployments/mainnet.json";
 import { REAL_CASE } from "../lib/realCase";
+import { loanTestProofView } from "../lib/loanTestProof";
 
 // The Verify page on the built app. It needs no wallet and no loan. The commands and hashes now live in docs/technical-checks.md.
 test("the Verify page is short and plain, links resolve, and the test run replays to its receipt", async ({ page }) => {
@@ -21,9 +22,11 @@ test("the Verify page is short and plain, links resolve, and the test run replay
   await expect(page.getByText("Still open", { exact: true })).toBeVisible();
   await expect(page.getByText("Replay on a copy of Base", { exact: true })).toHaveCount(2);
 
-  // Basescan links: the deployed guard's source and the real case's liquidation, and no other. No protect transaction link (the mainnet protect has not run). The GitHub block is hidden while the repository is private.
+  // Basescan links: the deployed guard's source, the real case's liquidation and each linked step of the loan test proof, and no other. The GitHub block is hidden while the repository is private.
   const hrefs = await page.locator("main a[href]").evaluateAll((els) => els.map((e) => e.getAttribute("href") ?? ""));
-  const allowed = [`https://basescan.org/address/${mainnet.guard}#code`, REAL_CASE.txUrl];
+  const proofLinks = loanTestProofView().rows.flatMap((row) => (row.link ? [row.link.href] : []));
+  expect(proofLinks.length).toBeGreaterThan(0);
+  const allowed = [`https://basescan.org/address/${mainnet.guard}#code`, REAL_CASE.txUrl, ...proofLinks];
   expect(hrefs.filter((h) => h.includes("basescan.org") && !allowed.includes(h))).toEqual([]);
   for (const h of allowed) expect(hrefs, h).toContain(h);
   await expect(page.getByText("Protect on Base: none recorded yet.")).toHaveCount(0);
