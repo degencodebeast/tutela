@@ -4,8 +4,8 @@
 //   - identical reads in flight at the same time share one node call (each caller gets its own request id back);
 //   - a market read (a price, a pool) is kept for a short time (CacheTTL, 2 s) and shared; a read about one borrower is never kept, so the
 //     1.40 check and every pre-send check read the node fresh;
-//   - after an HTTP 429 the node is not asked again until a backed-off, jittered window ends (the window doubles at each 429 up to BackoffMax
-//     and resets at the next good answer); the 429 itself is never retried at once;
+//   - after an HTTP 429 the node is not asked again until a backed-off, jittered window ends (10 s, doubling at each 429 up to BackoffMax, 60 s,
+//     and reset at the next good answer; a Retry-After of the node, seconds or a date, sets the window instead, capped at BackoffMax); the 429 itself is never retried at once;
 //   - any other failure (a network error, a 5xx) gets one quick retry, only when the caller's deadline leaves room.
 //
 // Two marks on the request's context change what may be kept. WithFresh (the 1.40 check, a pre-send read): nothing is read from or put in the
@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -143,10 +144,10 @@ func New(next http.RoundTripper, o Options) http.RoundTripper {
 		g.o.Rand = g.rand
 	}
 	if g.o.BackoffBase <= 0 {
-		g.o.BackoffBase = time.Second
+		g.o.BackoffBase = 10 * time.Second
 	}
 	if g.o.BackoffMax <= 0 {
-		g.o.BackoffMax = 30 * time.Second
+		g.o.BackoffMax = 60 * time.Second
 	}
 	if g.o.Batch != nil {
 		if g.o.Batch.Window <= 0 {
@@ -435,10 +436,10 @@ func (g *guard) sendOnAsked(ctx context.Context, req *http.Request, body []byte,
 }
 
 func (g *guard) sendOnce(ctx context.Context, req *http.Request, body []byte, node int) (int, []byte, error) {
-	status, out, err := g.once(req, body, node)
+	status, out, retryAfter, err := g.once(req, body, node)
 	switch {
 	case err == nil && status == http.StatusTooManyRequests:
-		g.rateLimited(node)
+		g.rateLimited(node, retryAfter)
 		return status, out, nil
 	case err == nil && status < 500:
 		if status == http.StatusOK {
@@ -453,9 +454,9 @@ func (g *guard) sendOnce(ctx context.Context, req *http.Request, body []byte, no
 	if sleepErr := g.o.Sleep(ctx, jittered(g.o.RetryDelay, g.o.Rand())); sleepErr != nil {
 		return status, out, err
 	}
-	status2, out2, err2 := g.once(req, body, node)
+	status2, out2, retryAfter2, err2 := g.once(req, body, node)
 	if err2 == nil && status2 == http.StatusTooManyRequests {
-		g.rateLimited(node)
+		g.rateLimited(node, retryAfter2)
 	} else if err2 == nil && status2 == http.StatusOK {
 		g.good(node)
 	}
@@ -497,7 +498,8 @@ func (g *guard) pick(ctx context.Context) int {
 	return chosen
 }
 
-func (g *guard) once(req *http.Request, body []byte, node int) (int, []byte, error) {
+// once makes one call to a node. retryAfter is the node's Retry-After of the answer (0: none, or not usable).
+func (g *guard) once(req *http.Request, body []byte, node int) (int, []byte, time.Duration, error) {
 	sent := withBody(req, body)
 	if node < len(g.o.Nodes) {
 		sent.URL = g.o.Nodes[node]
@@ -505,14 +507,34 @@ func (g *guard) once(req *http.Request, body []byte, node int) (int, []byte, err
 	}
 	resp, err := g.next.RoundTrip(sent)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, 0, err
 	}
 	defer resp.Body.Close()
 	out, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, 0, err
 	}
-	return resp.StatusCode, out, nil
+	return resp.StatusCode, out, parseRetryAfter(resp.Header.Get("Retry-After"), g.o.Now()), nil
+}
+
+// parseRetryAfter reads a Retry-After value, seconds or an HTTP date. A value that is not usable (empty, garbage, negative, a date in the past) gives 0.
+func parseRetryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	if secs, err := strconv.ParseInt(v, 10, 64); err == nil {
+		if secs <= 0 {
+			return 0
+		}
+		return time.Duration(min(secs, 1<<20)) * time.Second // the cap keeps the product in range
+	}
+	if at, err := http.ParseTime(v); err == nil {
+		if d := at.Sub(now); d > 0 {
+			return d
+		}
+	}
+	return 0
 }
 
 func (g *guard) waiting(node int) bool {
@@ -521,7 +543,9 @@ func (g *guard) waiting(node int) bool {
 	return g.o.Now().Before(g.state[node].until)
 }
 
-func (g *guard) rateLimited(node int) {
+// rateLimited rests a node after a 429: BackoffBase (10 s), doubling at each 429 up to BackoffMax (60 s), jittered. When the node sent a usable Retry-After, the
+// rest is that long (never shorter, never jittered), capped at BackoffMax.
+func (g *guard) rateLimited(node int, retryAfter time.Duration) {
 	g.mu.Lock()
 	g.state[node].hits++
 	window := g.o.BackoffBase << min(g.state[node].hits-1, 20)
@@ -530,6 +554,9 @@ func (g *guard) rateLimited(node int) {
 	}
 	g.mu.Unlock()
 	j := jittered(window, g.o.Rand())
+	if retryAfter > 0 {
+		j = min(retryAfter, g.o.BackoffMax)
+	}
 	g.mu.Lock()
 	g.state[node].until = g.o.Now().Add(j)
 	g.mu.Unlock()
