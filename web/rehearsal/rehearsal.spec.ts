@@ -143,6 +143,19 @@ test("2 health page to loan page; setup with the consent box and the estimate se
   const l1 = ACCOUNT_MAIN;
   chain("stage", "-borrower", l1, "-hf", "1.30");
   await snapStep("staged", l1, { note: "loan above its trigger, guard off" });
+  // Warm the fork for this loan: its first reads of a loan that holds stock fetch every storage slot from the upstream node, which a
+  // live node never does. Each health page route is called until it answers 200 (at most 3 tries); the times are logged. No page limit changes.
+  for (const route of [`api/health/${l1}`, `api/weekend/${l1}`, "api/gap"]) {
+    let status = 0;
+    for (let i = 0; i < 3 && status !== 200; i++) {
+      const t0 = Date.now();
+      status = await fetch(`${API_URL}/${route}`, { headers: { Authorization: `Bearer ${API_TOKEN}` }, signal: AbortSignal.timeout(60_000) })
+        .then((r) => r.status)
+        .catch(() => 0);
+      console.log(`warm-up: ${route.replace(l1, "<loan>")} ${status} in ${Date.now() - t0} ms`);
+    }
+    expect(status, `warm-up of ${route}`).toBe(200);
+  }
   // The first page: the health page, typed address, then the link to the loan page.
   const healthUrl = new RegExp(`/health/${l1}$`, "i");
   await page.goto("/health");
