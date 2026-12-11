@@ -82,6 +82,8 @@ func (n *guardNode) answer(method string, args []byte) (words []*big.Int, refuse
 		return w(0, 0), false
 	case "getReserveConfig":
 		return w(0, 0, 0, 0, 0), false
+	case "getDynamicReserveConfig":
+		return w(7000, 10500, 100), false
 	case "latestRoundData":
 		return w(1, 1, 1_800_000_000, 1_800_000_000, 1), false
 	case "previewProtect":
