@@ -49,8 +49,8 @@ describe("the borrow panel with a connected wallet", () => {
     for (let i = 0; i < 5; i++) await panel.settle();
     expect(draws.n).toBe(settled);
     expect(draws.n).toBeLessThan(20);
-    const help = find(panel.tree(), (p) => p["data-testid"] === "deposit-help") as { props: { children: string } };
-    expect(help.props.children).toContain("In your wallet: 10 NVDAc.");
+    const wallet = find(panel.tree(), (p) => p["data-testid"] === "deposit-wallet") as { props: { children: unknown } };
+    expect(String(wallet.props.children)).toContain("In wallet: 10 NVDAc");
   });
 
   it("reads the wallet's stock once, not once per key typed", async () => {

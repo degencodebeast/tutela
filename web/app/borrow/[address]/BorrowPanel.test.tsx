@@ -43,8 +43,8 @@ describe("BorrowPanel and the health factor after read", () => {
   it("says deposit, not supply, and names this site for the 1.40 stop", async () => {
     const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });
     await panel.settle();
-    const help = find(panel.tree(), (p) => (p as Record<string, unknown>)["data-testid"] === "deposit-help").props.children;
-    expect([help].flat().join("")).toBe("In your wallet: 0 NVDAc. Already deposited: 0. Leave empty to borrow against your deposit.");
+    // With a zero balance and no deposit there is no helper line, and never "Leave this empty" for a deposit of 0.
+    expect(() => find(panel.tree(), (p) => (p as Record<string, unknown>)["data-testid"] === "deposit-help")).toThrow();
     const textOf = (n: unknown): string => (Array.isArray(n) ? n.map(textOf).join("") : typeof n === "string" || typeof n === "number" ? String(n) : typeof n === "object" && n !== null && "props" in n ? textOf((n as { props: { children?: unknown } }).props.children) : "");
     const out = textOf(panel.tree());
     expect(out).toContain("Liquidation at 1.00. This site stops at 1.40.");

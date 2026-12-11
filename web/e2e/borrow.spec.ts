@@ -82,8 +82,8 @@ test("the borrow entry shows a connect prompt and no form; after a connect it op
   await page.goto("/borrow");
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("heading", { name: "Borrow USDC against your stock." })).toBeVisible();
-  await expect(page.getByLabel("Deposit")).toHaveCount(0);
-  await expect(page.getByLabel("Borrow", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("1. Stock to deposit")).toHaveCount(0);
+  await expect(page.getByLabel("2. USDC to borrow")).toHaveCount(0);
   await page.getByRole("region", { name: "Borrow USDC against your stock" }).getByRole("button", { name: "Connect wallet" }).click();
   await expect(page).toHaveURL(new RegExp(`/borrow/${account}$`, "i"), { timeout: 20_000 });
 });
@@ -113,7 +113,7 @@ test("the screen is labelled, shows the cost box from Aave and the shared limits
   await connectWallet(page);
   const box = page.getByLabel(CONSENT);
   await expect(box).not.toBeChecked();
-  await expect(page.getByTestId("deposit-help")).toContainText("In your wallet: 10 NVDAc.");
+  await expect(page.getByTestId("deposit-wallet")).toHaveText("In wallet: 10 NVDAc");
 });
 
 test("a borrow under 1.4 is blocked with the reason, one above passes, and the health factor after matches the chain", async ({ page }) => {
@@ -141,7 +141,7 @@ test("a borrow under 1.4 is blocked with the reason, one above passes, and the h
   await expect(page.getByRole("button", { name: "Deposit and borrow" })).toBeEnabled();
   // Without the eligibility box the button stays off.
   await page.getByLabel(CONSENT).uncheck();
-  await expect(page.getByRole("button", { name: "Deposit and borrow" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Tick the box above" })).toBeDisabled();
   await expect(page.getByText("Tick the box above to continue.")).toBeVisible();
 });
 

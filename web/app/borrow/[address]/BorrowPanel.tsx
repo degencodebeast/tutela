@@ -18,6 +18,7 @@ import { UnknownResult } from "../../UnknownResult";
 import { type SendNote, useSendLock } from "../../useSendLock";
 import { useWithdrawLock } from "../../moneyLock";
 import { BuyStock } from "./BuyStock";
+import { cutDecimals } from "@/lib/cutDecimals";
 import { maxFill } from "@/lib/maxFill";
 import { WithdrawTab } from "./WithdrawTab";
 import { walletStockLine } from "@/lib/walletStockLine";
@@ -149,6 +150,21 @@ export function BorrowPanel({
   useEffect(() => {
     void refreshWalletStock();
   }, [refreshWalletStock]);
+
+  // The wallet's balance of the selected stock, once read for this wallet and stock.
+  const knownStock = stockReadKey !== null && walletStockKey === stockReadKey ? walletStock : null;
+  // The line under the Deposit box. The balance is in the top right when known; this line says what is not known, and the existing deposit when there is one (never a deposit of 0).
+  const helperText = depositDone
+    ? "Deposit done."
+    : [
+        knownStock !== null && knownStock !== "error" ? "" : walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: knownStock === "error" ? "error" : null }),
+        supplied > 0n ? `Already deposited: ${formatUnits(supplied, stockDecimals)}. Leave this empty to borrow against it.` : "",
+      ]
+        .filter((t) => t !== "")
+        .join(" ");
+  // The disabled button names the next thing that is missing, in order: a deposit (unless the loan has one), a borrow amount, the tick.
+  const hasDeposit = depositDone !== null || view.holdings.some((h) => h.supplied > 0n) || (depositUnits !== null && depositUnits > 0n);
+  const nextMissing = borrowed ? null : !hasDeposit ? "Enter an amount to deposit" : borrowUnits === null ? "Enter an amount to borrow" : !consentOk ? "Tick the box above" : null;
 
   const ready = walletReady && wallet !== null && consentOk && gate.ok && !busy && unknown === null && !borrowed && !withdrawBusy && withdrawLock.unknown === null;
 
@@ -312,40 +328,50 @@ export function BorrowPanel({
               </div>
             </div>
             <div className="t-field">
-              <label htmlFor="deposit-amount">Deposit</label>
+              <div className="t-fieldHead">
+                <label htmlFor="deposit-amount">1. Stock to deposit</label>
+                <span className="t-headRight">
+                  {knownStock !== null && knownStock !== "error" ? (
+                    <span className="t-wallet" data-testid="deposit-wallet" title={`${formatUnits(knownStock, stockDecimals)} ${stock?.symbol ?? ""}`}>
+                      {`In wallet: ${cutDecimals(knownStock, stockDecimals, 4)} ${stock?.symbol ?? ""}`}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="t-max"
+                    data-testid="deposit-max"
+                    aria-label={depositMax?.label ?? `Use all ${stock?.symbol ?? "stock"}`}
+                    disabled={depositMax === null || depositDone !== null || borrowed}
+                    onClick={() => {
+                      if (depositMax !== null) setDepositText(depositMax.text);
+                    }}
+                  >
+                    Max
+                  </button>
+                </span>
+              </div>
               <div className="t-input">
                 <input
                   id="deposit-amount"
                   inputMode="decimal"
+                  placeholder="0.00"
                   value={depositDone ? depositDone.text : depositText}
                   disabled={depositDone !== null || borrowed}
                   onChange={(e) => setDepositText(e.target.value)}
                 />
                 <span>{stock?.symbol ?? ""}</span>
-                <button
-                  type="button"
-                  className="t-max"
-                  data-testid="deposit-max"
-                  aria-label={depositMax?.label ?? `Use all ${stock?.symbol ?? "stock"}`}
-                  disabled={depositMax === null || depositDone !== null || borrowed}
-                  onClick={() => {
-                    if (depositMax !== null) setDepositText(depositMax.text);
-                  }}
-                >
-                  Max
-                </button>
               </div>
-              <span className="help" data-testid="deposit-help">
-                {depositDone
-                  ? "Deposit done."
-                  : `${walletStockLine({ symbol: stock?.symbol ?? "stock", decimals: stockDecimals, connected: walletConn.conn !== null, canAct: wallet !== null, balance: stockReadKey !== null && walletStockKey === stockReadKey ? walletStock : null })} Already deposited: ${formatUnits(supplied, stockDecimals)}. Leave empty to borrow against your deposit.`}
-              </span>
+              {helperText !== "" ? (
+                <span className="help" data-testid="deposit-help">
+                  {helperText}
+                </span>
+              ) : null}
               <BuyStock stock={stock} mode={mode} />
             </div>
             <div className="t-field">
-              <label htmlFor="borrow-amount">Borrow</label>
+              <label htmlFor="borrow-amount">2. USDC to borrow</label>
               <div className="t-input">
-                <input id="borrow-amount" inputMode="decimal" value={borrowText} disabled={borrowed} onChange={(e) => setBorrowText(e.target.value)} />
+                <input id="borrow-amount" inputMode="decimal" placeholder="0.00" value={borrowText} disabled={borrowed} onChange={(e) => setBorrowText(e.target.value)} />
                 <span>USDC</span>
               </div>
             </div>
@@ -364,7 +390,7 @@ export function BorrowPanel({
               ) : (
                 <>
                   <button type="button" className="t-cta-btn" disabled={!ready} onClick={submit}>
-                    {busy ? "Working" : label}
+                    {busy ? "Working" : !ready && nextMissing !== null ? nextMissing : label}
                   </button>
                   {busy ? (
                     <button type="button" className="t-key" onClick={onStop}>
