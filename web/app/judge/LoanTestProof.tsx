@@ -22,7 +22,7 @@ export function LoanTestProof({ view }: { view: LoanTestProofView }) {
             <dd>
               <span>{r.shows}</span>
               <span className="tv-proof-tx">
-                {r.link === null ? <span>Basescan: not yet</span> : <a href={r.link.href}>See it on Basescan</a>}
+                {r.link === null ? <span>Basescan: not yet</span> : <a href={r.link.href} aria-label={`${r.step}: see it on Basescan`}>See it on Basescan</a>}
               </span>
             </dd>
           </div>

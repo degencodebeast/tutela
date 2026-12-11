@@ -87,9 +87,9 @@ test("start page: each link goes where its words say", async ({ page }) => {
   await expect(page).toHaveURL(/\/judge$/);
 });
 
-test("the Verify page: Open the contract on Basescan goes to the guard's code", async ({ page }) => {
+test("the Verify page: Read the contract on Basescan goes to the guard's code", async ({ page }) => {
   await page.goto("/judge");
-  await expect(page.getByRole("link", { name: "Open the contract on Basescan" })).toHaveAttribute("href", /^https:\/\/basescan\.org\/address\/0x[0-9a-fA-F]{40}#code$/);
+  await expect(page.getByRole("link", { name: "Read the contract on Basescan" })).toHaveAttribute("href", /^https:\/\/basescan\.org\/address\/0x[0-9a-fA-F]{40}#code$/);
 });
 
 test("the Terms page: Home goes to the start page; the region page links to Terms", async ({ page }) => {

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import mainnet from "../../../config/deployments/mainnet.json";
 import { JudgeContent } from "./JudgeContent";
 import { drillView } from "@/lib/drillView";
-import { REAL_CASE, realCaseFields, realCaseSentences } from "@/lib/realCase";
+import { REAL_CASE } from "@/lib/realCase";
 import { guardLimits } from "@/lib/termsConfig";
 import { loanTestProofView } from "@/lib/loanTestProof";
 import { verifyView } from "@/lib/verifyView";
@@ -21,21 +21,30 @@ const page = (technicalHref: string | null = null) =>
 const css = readFileSync(new URL("./verify.css", import.meta.url), "utf8");
 
 describe("the Verify page", () => {
-  it("opens with the heading and the one-line promise, then the sections in the design's order", async () => {
+  it("opens with the title and the one-line promise, then the sections in the new order: the real rescue first", async () => {
     const out = await page();
-    expect(out).toContain('<h1 id="vH" class="tv-h1">Verify it yourself</h1>');
-    expect(out).toContain("You can check Tutela in about 2 minutes. Start here.");
-    const order = ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "What we can and can’t change", "Known limits"].map((h) => out.indexOf(h));
+    expect(out).toContain('<h1 id="vH" class="tv-h1">Check it yourself</h1>');
+    expect(out).toContain("It takes about two minutes. Start with the real rescue.");
+    expect(out).not.toContain("Verify it yourself");
+    expect(out).not.toContain("Verify in 2 minutes");
+    const order = [
+      "Check it yourself",
+      'class="tv-step"',
+      "A real rescue on Base",
+      "The same loan, with and without Tutela",
+      "Watch a test run",
+      "What a real liquidation cost",
+      "What we can and can’t change",
+      "Known limits",
+    ].map((h) => out.indexOf(h));
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
-  it("shows the loan test proof after the replay and before the owner section, every row linked, with no label", async () => {
+  it("shows the real rescue with every row linked and named by its step, and no label", async () => {
     const out = await page();
-    const at = ["Replay the test run", "A real rescue on Base", "What we can and can’t change"].map((h) => out.indexOf(h));
-    expect(at.every((i) => i > 0)).toBe(true);
-    expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(out).not.toContain("Basescan: not yet");
     expect(out).not.toContain("our test");
+    for (const r of loanTestProofView().rows) expect(out).toContain(`aria-label="${r.step}: see it on Basescan"`);
   });
   it("has no table and none of the build-log words", async () => {
     const out = await page();
@@ -46,29 +55,31 @@ describe("the Verify page", () => {
     const out = await page();
     expect(out.match(/<li class="tv-step"/g)?.length).toBe(4);
     expect(out).toContain(`href="https://basescan.org/address/${mainnet.guard}#code"`);
-    expect(out).toContain("Open the contract on Basescan");
+    expect(out).toContain(">Read the contract on Basescan</a>");
   });
   it("shows both cases from the one run: 0.93 liquidated, 1.06 still open, each tagged as a replay on a copy of Base", async () => {
     const out = await page();
     const at = out.indexOf('aria-labelledby="v3"');
     const sec = out.slice(at, out.indexOf("</section>", at));
-    expect(sec).toContain("The same two price falls of 15%, on two copies of the same loan.");
-    expect(sec).not.toContain("same price fall");
-    expect(sec).toContain("Without the guard");
+    expect(sec).toContain(">The same loan, with and without Tutela</h2>");
+    expect(sec).toContain("We took two copies of one loan and dropped the stock price 15%, twice.");
+    expect(sec).toContain("<strong>Without Tutela</strong>");
     expect(sec).toContain("0.93");
     expect(sec).toContain("Liquidated");
-    expect(sec).toContain("With the guard");
+    expect(sec).toContain("<strong>With Tutela</strong>");
     expect(sec).toContain("1.06");
     expect(sec).toContain("Still open");
     expect(sec.match(/Replay on a copy of Base/g)?.length).toBe(2);
-    expect(sec).toContain("block 62,300,000");
-    expect(sec).toContain("Health factor is how far a loan is from liquidation. Below 1.00, it can be liquidated.");
+    expect(sec).toContain("Health factor shows how far a loan is from liquidation. Below 1.00, it can be liquidated.");
+    expect(sec).toContain("We ran this on a copy of Base on Dec 9, 2026. No real money.");
+    expect(sec.indexOf("Health factor shows")).toBeLessThan(sec.indexOf("We ran this"));
     expect(sec).not.toContain("<button");
   });
-  it("describes the recording as one fall of 15%, not the same fall as the comparison", async () => {
+  it("names the test run section and says what to do in it", async () => {
     const out = await page();
-    expect(out).toContain("We recorded what happened when a stock fell 15% with the guard on. It ran on a copy of Base.");
-    expect(out).not.toContain("that same price fall");
+    expect(out).toMatch(/<h2 id="v4" class="tv-h2">Watch a test run<\/h2>/);
+    expect(out).toContain("We dropped the stock price 15% on a copy of Base, with the guard on. Step through what happened.");
+    expect(out).not.toContain("We recorded what happened when a stock fell 15%");
   });
   it("opens the replay at the receipt step when asked, so the landing link works", async () => {
     const out = await html(<JudgeContent view={verifyView(guardLimits())} drill={drillView({})} technicalHref={null} startAtReceipt />);
@@ -89,18 +100,22 @@ describe("the Verify page", () => {
     const proof = loanTestProofView().rows.map((r) => r.link?.href);
     expect(new Set([...out.matchAll(/basescan\.org\/tx\/[0-9a-fA-Fx]+/g)].map((m) => `https://${m[0]}`)), "the real liquidation and the recorded test loan only").toEqual(new Set([REAL_CASE.txUrl, ...proof]));
   });
-  it("shows the real liquidation after the with and without pair, from the one data module", async () => {
+  it("shows the real liquidation after the test run, in sentences, with no field list and no address", async () => {
     const out = await page();
     const at = out.indexOf('aria-labelledby="v3b"');
-    expect(at).toBeGreaterThan(out.indexOf('aria-labelledby="v3"'));
-    expect(at).toBeLessThan(out.indexOf('id="drill"'));
+    expect(at).toBeGreaterThan(out.indexOf('id="drill"'));
+    expect(at).toBeLessThan(out.indexOf('aria-labelledby="v5"'));
     const sec = out.slice(at, out.indexOf("</section>", at));
     const t = sec.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").replace(/&#x27;/g, "'");
-    for (const s of realCaseSentences()) expect(t, s).toContain(s);
-    for (const [k, v] of realCaseFields()) {
-      expect(t, k).toContain(k);
-      expect(t, v).toContain(v);
-    }
+    expect(sec).toContain(">What a real liquidation cost</h2>");
+    expect(t).toContain(
+      "On Nov 20, 2026, an Apple stock loan on Aave was liquidated. A liquidator repaid 1,344.44 USDC of the debt, and the loan lost about $66.54 more than that in stock. It was already below 1.15 a day earlier.",
+    );
+    expect(t).toContain("This loan didn't use Tutela. We estimate that a rescue would have cost about $4.29, or $37.23 at worst. That's an estimate, not a promise.");
+    expect(t).toContain("The time, stock and debt come from the transaction. The rest is our own calculation.");
+    expect(t).not.toContain("for at least a day");
+    expect(sec).not.toContain("<dl");
+    expect(sec).toMatch(/<a [^>]*>See the liquidation on Basescan<\/a>/);
     expect([...sec.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual([REAL_CASE.txUrl]);
     expect(sec).not.toMatch(/0x[0-9a-fA-F]{40}\b/);
   });

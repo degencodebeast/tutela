@@ -45,10 +45,10 @@ export function verifyView(limits: GuardLimits): VerifyView {
   const wait = PRICE_WINDOW_SECONDS === 60 ? "a minute" : `${PRICE_WINDOW_SECONDS / 60} minutes`;
   return {
     steps: [
-      "Open the contract on Basescan. Its code is published there, so anyone can read it.",
-      "Look at the same price fall with and without the guard, below.",
-      "Step through our recorded test run.",
-      "Read what we can and can’t change, and the known limits.",
+      "See our real rescue on Basescan.",
+      "Compare the same loan with and without Tutela.",
+      "Step through a full test run.",
+      "Read what we can change, and the known limits.",
     ],
     contract: { address: mainnet.guard, href: source.href },
     compare: { forkLabel: cmp.forkLabel, block: cmp.block, date: cmp.date, without: cmp.withoutGuard, with: cmp.withGuard },
@@ -57,17 +57,17 @@ export function verifyView(limits: GuardLimits): VerifyView {
     limits: [
       {
         label: "Weekends",
-        text: `The guard stops once the oldest stock price is ${FEED_AGE_HOURS} hours old. It starts again when trading reopens: Sunday 20:00 ET, or later after a Monday holiday.`,
+        text: `Stock prices stop updating. Once they’re ${FEED_AGE_HOURS} hours old, the guard stops too. It starts again when trading reopens, on Sunday at 20:00 ET or after a Monday holiday.`,
       },
       {
-        label: "Sudden drops",
-        text: `After a sudden fall, the guard waits for prices to settle, about ${wait} after a single jump. In past falls, the longest wait was ${LONGEST_SINGLE_WAIT_SECONDS} seconds.`,
+        label: "Sudden falls",
+        text: `The guard waits for prices to settle, about ${wait} after a single jump. In past falls, the longest wait was ${LONGEST_SINGLE_WAIT_SECONDS} seconds. Your loan can be liquidated while it waits.`,
       },
       {
-        label: "Cost of selling",
-        text: `The guard can lose up to ${percent(limits.bandCeilingBps)}% of the stock's value in a sale if another trader gets in first.`,
+        label: "Selling costs",
+        text: `A sale can lose up to ${percent(limits.bandCeilingBps)}% of the stock's value if another trader gets in first.`,
       },
-      { label: "Region block", text: "It covers this website only. Anyone can still use the contracts on Base." },
+      { label: "Regions", text: "We block some regions on this site, but anyone can still use the contract on Base." },
     ],
   };
 }

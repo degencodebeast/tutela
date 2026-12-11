@@ -1,7 +1,7 @@
 import type { DrillView } from "@/lib/drillView";
 import type { Outcome } from "@/lib/guardCompare";
 import type { VerifyView } from "@/lib/verifyView";
-import { REPLAY_ESTIMATE, realCaseFields, realCaseLink, realCaseSentences } from "@/lib/realCase";
+import { realCaseLink, realCaseVerify, usDate } from "@/lib/realCase";
 import { DrillReplay } from "./DrillReplay";
 import { LoanTestProof } from "./LoanTestProof";
 import { loanTestProofView } from "@/lib/loanTestProof";
@@ -49,14 +49,9 @@ export function JudgeContent({ view, drill, technicalHref, startAtReceipt = fals
     <div className="tv-ver">
       <section className="tv-sec" aria-labelledby="vH">
         <h1 id="vH" className="tv-h1">
-          Verify it yourself
+          Check it yourself
         </h1>
-        <p className="tv-p">You can check Tutela in about 2 minutes. Start here.</p>
-      </section>
-      <section className="tv-sec" aria-labelledby="v2">
-        <h2 id="v2" className="tv-h2">
-          Verify in 2 minutes
-        </h2>
+        <p className="tv-p">It takes about two minutes. Start with the real rescue.</p>
         <ol className="tv-steps tv-plate">
           {view.steps.map((s) => (
             <li key={s} className="tv-step">
@@ -65,48 +60,45 @@ export function JudgeContent({ view, drill, technicalHref, startAtReceipt = fals
           ))}
         </ol>
         <a className="tv-link" href={view.contract.href}>
-          Open the contract on Basescan
+          Read the contract on Basescan
         </a>
       </section>
+      <LoanTestProof view={loanTestProofView()} />
       <section className="tv-sec" aria-labelledby="v3">
         <h2 id="v3" className="tv-h2">
-          With and without the guard
+          The same loan, with and without Tutela
         </h2>
-        <p className="tv-p">The same two price falls of 15%, on two copies of the same loan.</p>
+        <p className="tv-p">We took two copies of one loan and dropped the stock price 15%, twice.</p>
         <div className="tv-two">
-          <Case name="Without the guard" outcome={compare.without} tag={compare.forkLabel} blue={false} />
-          <Case name="With the guard" outcome={compare.with} tag={compare.forkLabel} blue />
+          <Case name="Without Tutela" outcome={compare.without} tag={compare.forkLabel} blue={false} />
+          <Case name="With Tutela" outcome={compare.with} tag={compare.forkLabel} blue />
         </div>
-        <p className="tv-small">{`Recorded at block ${compare.block.toLocaleString("en-US")} on ${compare.date}.`}</p>
         <p className="tv-hint">
           <b>1.00</b>
-          <span>Health factor is how far a loan is from liquidation. Below 1.00, it can be liquidated.</span>
+          <span>Health factor shows how far a loan is from liquidation. Below 1.00, it can be liquidated.</span>
         </p>
+        <p className="tv-small">{`We ran this on a copy of Base on ${usDate(compare.date)}. No real money.`}</p>
       </section>
+      <DrillReplay
+        view={drill}
+        startAtReceipt={startAtReceipt}
+        title="Watch a test run"
+        intro="We dropped the stock price 15% on a copy of Base, with the guard on. Step through what happened."
+      />
       <section className="tv-sec" aria-labelledby="v3b">
         <h2 id="v3b" className="tv-h2">
-          A real liquidation
+          What a real liquidation cost
         </h2>
-        <dl className="tv-rows">
-          {realCaseFields().map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-        </dl>
-        {realCaseSentences().map((s) => (
-          <p key={s} className="tv-p">
-            {s}
+        {realCaseVerify().paragraphs.map((p) => (
+          <p key={p} className="tv-p">
+            {p}
           </p>
         ))}
-        <p className="tv-small">The figures marked {REPLAY_ESTIMATE} come from a replay of past liquidations. The debt, the stock and the time are in the transaction.</p>
+        <p className="tv-small">{realCaseVerify().small}</p>
         <a className="tv-link" href={realCaseLink().href}>
           {realCaseLink().label}
         </a>
       </section>
-      <DrillReplay view={drill} startAtReceipt={startAtReceipt} />
-      <LoanTestProof view={loanTestProofView()} />
       <section className="tv-sec" aria-labelledby="v5">
         <h2 id="v5" className="tv-h2">
           What we can and can&rsquo;t change

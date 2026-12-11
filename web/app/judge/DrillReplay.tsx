@@ -100,13 +100,18 @@ export function DrillReplay({
   startAtReceipt = false,
   sectionClassName = "tv-sec",
   headingClassName = "tv-h2",
+  title = "Replay the test run",
+  intro = "We recorded what happened when a stock fell 15% with the guard on. It ran on a copy of Base.",
 }: {
   view: DrillView;
   initiallyOpen?: boolean;
   startAtReceipt?: boolean;
-  /** The Verify page and the start page each give the section and its heading their own page classes; the words and the steps are the same. */
+  /** The Verify page and the start page each give the section and its heading their own page classes; the steps are the same. */
   sectionClassName?: string;
   headingClassName?: string;
+  /** The Verify page names the section and says what to do in it; the start page keeps these defaults. */
+  title?: string;
+  intro?: string;
 }) {
   const lastAt = Math.max(view.steps.length - 1, 0);
   // The receipt is the last step, so a link (/judge?drill=receipt) opens the replay there.
@@ -145,11 +150,11 @@ export function DrillReplay({
   return (
     <section id="drill" aria-labelledby="v4" className={sectionClassName}>
       <h2 id="v4" className={headingClassName}>
-        Replay the test run
+        {title}
       </h2>
       <div className="tv-plate tv-drill">
         <Screws />
-        <p className="tv-p">We recorded what happened when a stock fell 15% with the guard on. It ran on a copy of Base.</p>
+        <p className="tv-p">{intro}</p>
         {open ? null : (
           <button
             type="button"

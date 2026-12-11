@@ -7,11 +7,12 @@ import { loanTestProofView } from "../lib/loanTestProof";
 // The Verify page on the built app. It needs no wallet and no loan. The commands and hashes now live in docs/technical-checks.md.
 test("the Verify page is short and plain, links resolve, and the test run replays to its receipt", async ({ page }) => {
   await page.goto("/judge");
-  await expect(page.getByRole("heading", { level: 1, name: "Verify it yourself" })).toBeVisible();
-  await expect(page.getByText("You can check Tutela in about 2 minutes. Start here.")).toBeVisible();
-  for (const h of ["Verify in 2 minutes", "With and without the guard", "Replay the test run", "A real rescue on Base", "What we can and can’t change", "Known limits"]) {
-    await expect(page.getByRole("heading", { level: 2, name: h })).toBeVisible();
-  }
+  await expect(page.getByRole("heading", { level: 1, name: "Check it yourself" })).toBeVisible();
+  await expect(page.getByText("It takes about two minutes. Start with the real rescue.")).toBeVisible();
+  const order = ["A real rescue on Base", "The same loan, with and without Tutela", "Watch a test run", "What a real liquidation cost", "What we can and can’t change", "Known limits"];
+  for (const h of order) await expect(page.getByRole("heading", { level: 2, name: h, exact: true })).toBeVisible();
+  // The real rescue comes first: the level 2 headings are in this order and no other.
+  expect(await page.locator("main h2").allTextContents()).toEqual(order);
   await expect(page.locator("main li.tv-step")).toHaveCount(4);
   await expect(page.locator("main table")).toHaveCount(0);
 
@@ -29,7 +30,10 @@ test("the Verify page is short and plain, links resolve, and the test run replay
   const allowed = [`https://basescan.org/address/${mainnet.guard}#code`, REAL_CASE.txUrl, ...proofLinks];
   expect(hrefs.filter((h) => h.includes("basescan.org") && !allowed.includes(h))).toEqual([]);
   for (const h of allowed) expect(hrefs, h).toContain(h);
-  await expect(page.getByRole("link", { name: "See it on Basescan" })).toHaveCount(proofLinks.length);
+  await expect(page.getByText("See it on Basescan", { exact: true })).toHaveCount(proofLinks.length);
+  for (const row of loanTestProofView().rows) {
+    if (row.link) await expect(page.getByRole("link", { name: `${row.step}: see it on Basescan`, exact: true })).toHaveAttribute("href", row.link.href);
+  }
   await expect(page.getByText("Protect on Base: none recorded yet.")).toHaveCount(0);
   await expect(page.getByText("Technical checks")).toHaveCount(0);
   for (const href of hrefs.filter((h) => h.startsWith("/"))) {
@@ -63,7 +67,7 @@ for (const width of [390, 1440]) {
 
       test("no word is split, nothing runs off the right edge", async ({ page }) => {
         await page.goto("/judge");
-        await expect(page.getByRole("heading", { name: "Verify it yourself" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Check it yourself" })).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
         const result = await page.evaluate(() => {
           const split: string[] = [];

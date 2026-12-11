@@ -32,6 +32,25 @@ export function realCaseSentences(): string[] {
   ];
 }
 
+/** A date of the form 2026-11-20 as the pages print it: Nov 20, 2026. */
+export function usDate(iso: string): string {
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/**
+ * The Verify page's words for the real case. The day-earlier line says what the replay measured: the health factor sampled one day
+ * (43,200 blocks) before the liquidation was already below the trigger. It was sampled at points, so it never claims a whole day below.
+ */
+export function realCaseVerify(): { paragraphs: string[]; small: string } {
+  return {
+    paragraphs: [
+      `On ${usDate(c.date)}, an Apple stock loan on Aave was liquidated. A liquidator repaid ${c.debtRepaid} USDC of the debt, and the loan lost about $${c.bonus} more than that in stock. It was already below ${c.trigger} a day earlier.`,
+      `This loan didn't use Tutela. We estimate that a rescue would have cost about $${c.guardCost}, or $${c.guardCostWorst} at worst. That's an estimate, not a promise.`,
+    ],
+    small: "The time, stock and debt come from the transaction. The rest is our own calculation.",
+  };
+}
+
 /** Label and value pairs for a short list on a page. */
 export function realCaseFields(): [string, string][] {
   return [

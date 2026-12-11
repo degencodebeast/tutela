@@ -18,10 +18,13 @@ describe("the Verify page data", () => {
   it("links the guard in the mainnet record to its verified source, and no other address", () => {
     expect(view.contract).toEqual({ address: mainnet.guard, href: `https://basescan.org/address/${mainnet.guard}#code` });
   });
-  it("has four steps in the design's order", () => {
-    expect(view.steps).toHaveLength(4);
-    expect(view.steps[0]).toBe("Open the contract on Basescan. Its code is published there, so anyone can read it.");
-    expect(view.steps[2]).toBe("Step through our recorded test run.");
+  it("has four steps, the real rescue first", () => {
+    expect(view.steps).toEqual([
+      "See our real rescue on Basescan.",
+      "Compare the same loan with and without Tutela.",
+      "Step through a full test run.",
+      "Read what we can change, and the known limits.",
+    ]);
   });
   it("takes both health factors, the block and the date from the one recorded run", () => {
     const cmp = guardCompare();
@@ -56,20 +59,20 @@ describe("the Verify page data", () => {
       "Change where your stock is sold, or who gets our fee.",
       "Change the contract’s code.",
     ]);
-    expect(view.steps).toContain("Read what we can and can’t change, and the known limits.");
   });
   it("gives four known limits, with the numbers from the code", () => {
-    expect(view.limits.map((l) => l.label)).toEqual(["Weekends", "Sudden drops", "Cost of selling", "Region block"]);
+    expect(view.limits.map((l) => l.label)).toEqual(["Weekends", "Sudden falls", "Selling costs", "Regions"]);
     const byLabel = Object.fromEntries(view.limits.map((l) => [l.label, l.text]));
-    expect(byLabel["Weekends"]).toContain("25 hours old");
-    expect(byLabel["Weekends"]).toContain("Sunday 20:00 ET, or later after a Monday holiday");
+    expect(byLabel["Weekends"]).toBe(
+      "Stock prices stop updating. Once they’re 25 hours old, the guard stops too. It starts again when trading reopens, on Sunday at 20:00 ET or after a Monday holiday.",
+    );
     // Exact: the 60 second price window gives about a minute after a single jump; the pool wait measured on the replay reaches 109 s (README measured numbers).
-    expect(byLabel["Sudden drops"]).toBe(
-      "After a sudden fall, the guard waits for prices to settle, about a minute after a single jump. In past falls, the longest wait was 105 seconds.",
+    expect(byLabel["Sudden falls"]).toBe(
+      "The guard waits for prices to settle, about a minute after a single jump. In past falls, the longest wait was 105 seconds. Your loan can be liquidated while it waits.",
     );
     expect(technicalDoc).toContain("109 s in total, longest single wait 105 s (AMZNc)");
-    expect(byLabel["Cost of selling"]).toBe("The guard can lose up to 2.5% of the stock's value in a sale if another trader gets in first.");
-    expect(byLabel["Region block"]).toBe("It covers this website only. Anyone can still use the contracts on Base.");
+    expect(byLabel["Selling costs"]).toBe("A sale can lose up to 2.5% of the stock's value if another trader gets in first.");
+    expect(byLabel["Regions"]).toBe("We block some regions on this site, but anyone can still use the contract on Base.");
   });
   it("changes the sale limit when the limits file changes", () => {
     const other = verifyView({ bandCeilingBps: 300, feeBps: 10, tipMaxBps: 200 });

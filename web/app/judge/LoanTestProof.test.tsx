@@ -21,7 +21,8 @@ describe("LoanTestProof", () => {
     expect(out).toMatch(/<h2[^>]*>A real rescue on Base<\/h2>/);
     expect(out).not.toContain("Loan test proof");
     expect(out).not.toContain("tv-tag");
-    expect(out.match(/<a href="https:\/\/basescan\.org\/tx\/0x[0-9a-fA-F]{64}">See it on Basescan<\/a>/g)?.length).toBe(6);
+    expect(out.match(/<a href="https:\/\/basescan\.org\/tx\/0x[0-9a-fA-F]{64}" aria-label="[^"]+: see it on Basescan">See it on Basescan<\/a>/g)?.length).toBe(6);
+    expect(out).toContain('aria-label="Set off the rescue: see it on Basescan"');
     expect(out.match(/<dt>/g)?.length).toBe(6);
     expect(out).not.toContain("Basescan: not yet");
     expect(out).not.toContain("our test");
