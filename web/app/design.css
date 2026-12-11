@@ -58,7 +58,8 @@
 .tutela code, .tutela kbd, .tutela pre, .tutela samp { font-family: "Overpass Mono", ui-monospace, monospace; }
 
 .t-header { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; width: 100%; max-width: 1328px; margin: 0 auto; padding: 14px var(--pad) 0; }
-.t-logo { font-weight: 900; font-size: 26px; letter-spacing: -0.01em; }
+.t-logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 900; font-size: 26px; letter-spacing: -0.01em; }
+.t-sym { display: block; flex: none; }
 .tutela a.t-logo { color: var(--ink); text-decoration: none; }
 .tutela a.t-logo:hover { color: var(--linkHover); }
 .t-base { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; padding: 6px 12px; border: 2px solid var(--edge); border-radius: 8px; background: var(--well); }
@@ -488,3 +489,5 @@ body > main { max-width: 720px; margin: 2rem auto; padding: 0 16px; }
 .t-max:disabled { background: transparent; color: var(--ink2); border: 2px dashed var(--ink2); cursor: not-allowed; }
 .t-max:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .t-copy:focus-visible { outline: 3px solid #4684FF; outline-offset: 2px; }
+/* Below 360 px the name needs the room: the symbol goes. */
+@media (max-width: 359.98px) { .tutela .t-sym { display: none !important; } }

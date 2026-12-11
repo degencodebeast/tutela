@@ -9,7 +9,7 @@ const navLinks = (html: string) =>
 
 describe("SiteHeader", () => {
   it("makes the name a link to the start page", () => {
-    expect(renderToStaticMarkup(<SiteHeader current={null} />)).toMatch(/<a [^>]*href="\/"[^>]*>Tutela<\/a>/);
+    expect(renderToStaticMarkup(<SiteHeader current={null} />)).toMatch(/<a [^>]*href="\/"[^>]*>(<img [^>]*alt=""[^>]*\/>){2}Tutela<\/a>/);
   });
 
   it("holds the site wallet itself, so every page that uses the header has the same wallet control", () => {
@@ -140,5 +140,20 @@ describe("nav text edge", () => {
     const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
     expect(css).toMatch(/\(max-width: 389\.98px\) \{ \.t-nav \{ margin-left: -9px; gap: 2px; \} \.t-nav a \{ padding: 0 9px; \}/);
     expect(css).toMatch(/\(max-width: 359\.98px\) \{ \.t-nav \{ margin-left: -4px; gap: 0; \} \.t-nav a \{ padding: 0 4px; \}/);
+  });
+});
+
+describe("the symbol in the header link", () => {
+  const html = renderToStaticMarkup(<SiteHeader current={null} />);
+  const link = html.slice(html.indexOf('<a class="t-logo"'), html.indexOf("</a>", html.indexOf('<a class="t-logo"')) + 4);
+  it("has a light and a dark symbol with empty alt, so the link is named exactly Tutela", () => {
+    expect(link).toContain('src="/assets/tutela-symbol-light.svg"');
+    expect(link).toContain('src="/assets/tutela-symbol-dark.svg"');
+    expect(link.match(/alt=""/g)).toHaveLength(2);
+    expect(link.replace(/<img[^>]*>/g, "").replace(/<[^>]+>/g, "")).toBe("Tutela");
+  });
+  it("hides the symbol below 360 px", () => {
+    const css = readFileSync(path.join(__dirname, "design.css"), "utf8");
+    expect(css).toMatch(/@media \(max-width: 359\.98px\) \{ \.tutela \.t-sym \{ display: none !important; \} \}/);
   });
 });

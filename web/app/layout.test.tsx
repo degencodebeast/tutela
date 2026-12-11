@@ -42,3 +42,24 @@ describe("root layout metadata", () => {
     expect(metadata.description).toBe("A guard for stock loans on Aave, on Base.");
   });
 });
+
+describe("link preview and icons", () => {
+  it("names the site address, the large summary card and one 1200 x 630 image", () => {
+    expect(String(metadata.metadataBase)).toBe("https://usetutela.xyz/");
+    expect(metadata.twitter).toMatchObject({ card: "summary_large_image" });
+    expect(metadata.openGraph).toMatchObject({ images: [expect.objectContaining({ url: "/og.png", width: 1200, height: 630 })] });
+  });
+  it("has the icon files, and they exist in public", () => {
+    for (const f of ["favicon.ico", "favicon.svg", "apple-touch-icon-180.png", "og.png"]) {
+      expect(() => readFileSync(path.join(__dirname, "..", "public", f))).not.toThrow();
+    }
+    const icons = JSON.stringify(metadata.icons);
+    expect(icons).toContain("/favicon.ico");
+    expect(icons).toContain("/favicon.svg");
+    expect(icons).toContain("/apple-touch-icon-180.png");
+  });
+  it("has a PNG of 1200 x 630", () => {
+    const png = readFileSync(path.join(__dirname, "..", "public", "og.png"));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+  });
+});

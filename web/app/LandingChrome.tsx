@@ -6,6 +6,8 @@ export function LandingHeader() {
   return (
     <header className="tl-wrap tl-head">
       <a className="tl-mark" href="/" aria-label="Tutela, home">
+        <img className="t-sym light-only" src="/assets/tutela-symbol-light.svg" alt="" width={30} height={30} />
+        <img className="t-sym dark-only" src="/assets/tutela-symbol-dark.svg" alt="" width={30} height={30} />
         Tutela
       </a>
       <nav className="tl-nav" aria-label="Main">
