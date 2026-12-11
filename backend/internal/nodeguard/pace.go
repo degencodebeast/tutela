@@ -22,17 +22,22 @@ const DefaultRPS = 8
 // DefaultBurst is the number of requests a node's bucket holds when Options.Burst is not set.
 const DefaultBurst = 4
 
-// bucket is the outgoing pacer of one node: a token bucket with a queue. A fresh read (the 1.40 and pre-send checks) goes before a read that is not.
-// Inside each of the two groups the order is first come, first served.
+// bucket is the outgoing pacer of one node: a token bucket with a queue of three groups. A fresh read (the 1.40 and pre-send checks) goes first, then a feed
+// client (the log index: receipts must not go stale under page load), then the page reads. Inside each group the order is first come, first served.
 type bucket struct {
 	mu     sync.Mutex
 	rate   float64 // tokens a second
 	burst  float64
 	tokens float64
 	last   time.Time
-	fresh  []*waiter
-	normal []*waiter
+	queues [3][]*waiter // by priority: prioFresh, prioFeed, prioPage
 }
+
+const (
+	prioFresh = iota
+	prioFeed
+	prioPage
+)
 
 // waiter has a field so that each one has an address of its own (zero-size values may share one).
 type waiter struct{ _ byte }
@@ -50,20 +55,27 @@ func (b *bucket) refill(now time.Time) {
 }
 
 func (b *bucket) head() *waiter {
-	if len(b.fresh) > 0 {
-		return b.fresh[0]
-	}
-	if len(b.normal) > 0 {
-		return b.normal[0]
+	for _, q := range b.queues {
+		if len(q) > 0 {
+			return q[0]
+		}
 	}
 	return nil
 }
 
+func (b *bucket) waiting() int {
+	n := 0
+	for _, q := range b.queues {
+		n += len(q)
+	}
+	return n
+}
+
 func (b *bucket) remove(w *waiter) {
-	for _, q := range []*[]*waiter{&b.fresh, &b.normal} {
-		for i, x := range *q {
+	for k := range b.queues {
+		for i, x := range b.queues[k] {
 			if x == w {
-				*q = append((*q)[:i], (*q)[i+1:]...)
+				b.queues[k] = append(b.queues[k][:i], b.queues[k][i+1:]...)
 				return
 			}
 		}
@@ -87,7 +99,7 @@ func (b *bucket) eta(now time.Time) float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.refill(now)
-	ahead := float64(len(b.fresh) + len(b.normal))
+	ahead := float64(b.waiting())
 	return max(0, ahead+1-b.tokens) / b.rate
 }
 
@@ -100,15 +112,11 @@ func (b *bucket) hasRoom(now time.Time) bool {
 }
 
 // take waits for a token: until the call is at the head of the queue and a token exists. It gives up with ErrNoSlot after maxWait, or with the context's error.
-func (b *bucket) take(ctx context.Context, fresh bool, maxWait time.Duration, now func() time.Time, sleep func(context.Context, time.Duration) error) error {
+func (b *bucket) take(ctx context.Context, prio int, maxWait time.Duration, now func() time.Time, sleep func(context.Context, time.Duration) error) error {
 	w := &waiter{}
 	deadline := now().Add(maxWait)
 	b.mu.Lock()
-	if fresh {
-		b.fresh = append(b.fresh, w)
-	} else {
-		b.normal = append(b.normal, w)
-	}
+	b.queues[prio] = append(b.queues[prio], w)
 	for {
 		t := now()
 		b.refill(t)
@@ -145,8 +153,11 @@ func (g *guard) pace(ctx context.Context, node int) error {
 	if g.buckets == nil {
 		return nil
 	}
-	fresh, _ := ctx.Value(freshKey).(bool)
-	return g.buckets[node].take(ctx, fresh, g.o.PaceWait, g.o.Now, g.o.Sleep)
+	prio := prioPage
+	if fresh, _ := ctx.Value(freshKey).(bool); fresh {
+		prio = prioFresh
+	}
+	return g.buckets[node].take(ctx, prio, g.o.PaceWait, g.o.Now, g.o.Sleep)
 }
 
 // Registry holds the one bucket of each node address, so that every client of the same address (the guard, the log index, any other reader of the server) is
@@ -198,8 +209,8 @@ func (r *Registry) bucketFor(u *url.URL, rps float64) *bucket {
 	return b
 }
 
-// Transport paces the requests of another client of the node at u through the bucket of that address, then sends them with next. rps is the rate of the
-// bucket when no other client of the address made it first.
+// Transport paces the requests of another client of the node at u (the log index) through the bucket of that address, then sends them with next. They go after
+// the fresh pre-send reads and before the page reads. rps is the rate of the bucket when no other client of the address made it first.
 func (r *Registry) Transport(next http.RoundTripper, u *url.URL, rps float64) http.RoundTripper {
 	return &pacedTransport{next: next, b: r.bucketFor(u, rps), r: r}
 }
@@ -211,7 +222,7 @@ type pacedTransport struct {
 }
 
 func (t *pacedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if err := t.b.take(req.Context(), false, t.r.wait, t.r.now, t.r.sleep); err != nil {
+	if err := t.b.take(req.Context(), prioFeed, t.r.wait, t.r.now, t.r.sleep); err != nil {
 		return nil, err
 	}
 	return t.next.RoundTrip(req)

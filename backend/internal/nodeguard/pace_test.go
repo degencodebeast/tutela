@@ -372,3 +372,45 @@ func TestPace_theRateIsByPositionInTheList(t *testing.T) {
 		t.Fatalf("node b (80 a second) got %d calls in %.2f s, node a %d", b, elapsed, a)
 	}
 }
+
+// The log index (a client of the registry) goes after the fresh pre-send reads and before the page reads in the shared bucket: under a full page load it is
+// served at its next token, not behind every queued page read.
+func TestPace_theLogIndexGoesAfterFreshReads_andBeforePageReads(t *testing.T) {
+	var mu sync.Mutex
+	var order []string
+	host := &hostNode{host: func(string) (int, string) { return 200, okBody }}
+	rec := &idNode{inner: host, record: func(id string) { mu.Lock(); order = append(order, id); mu.Unlock() }}
+	reg := nodeguard.NewRegistry(1, 10*time.Second)
+	a := nodesAB()[0]
+	guard := nodeguard.New(rec, nodeguard.Options{Nodes: []*url.URL{a}, NodeRPS: []float64{20}, Burst: 1, PaceWait: 10 * time.Second, Registry: reg})
+	feed := reg.Transport(rec, a, 20)
+	do(t, guard, call(1, userSel, "0x01")) // takes the only token
+	var wg sync.WaitGroup
+	page := func(id int, ctx context.Context) {
+		wg.Add(1)
+		go func() { defer wg.Done(); doCtx(t, guard, ctx, call(id, userSel, "0x"+itoa(9000+id))) }()
+		time.Sleep(5 * time.Millisecond)
+	}
+	for id := 10; id < 14; id++ { // a full page load is queued
+		page(id, context.Background())
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		req, _ := http.NewRequest(http.MethodPost, a.String(), strings.NewReader(call(50, userSel, "0x50")))
+		resp, err := feed.RoundTrip(req)
+		if err != nil {
+			t.Errorf("the log index: %v", err)
+			return
+		}
+		resp.Body.Close()
+	}()
+	time.Sleep(5 * time.Millisecond)
+	page(99, nodeguard.WithFresh(context.Background())) // a pre-send read comes last and still goes first
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(order, ",") != "1,99,50,10,11,12,13" {
+		t.Fatalf("order of arrival %v: want the first, the fresh read, the log index, then the page reads in order", order)
+	}
+}
