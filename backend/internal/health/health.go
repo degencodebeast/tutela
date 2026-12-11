@@ -173,3 +173,28 @@ func Supply(collateral []Collateral, add Collateral) []Collateral {
 	}
 	return out
 }
+
+// MaxBorrow is the most USDC units that can be borrowed on top of the debt and still leave the health factor at or above minHF: the
+// largest b where HealthFactor(collateral, Borrow(debt, b)) >= minHF. It is cut down, never up, and 0 when nothing can be borrowed
+// (no collateral, a zero price, or a debt already over the limit). It uses the same weighted sum as HealthFactor.
+func MaxBorrow(collateral []Collateral, debt Debt, minHF *big.Rat) *big.Int {
+	price := usd(debt.PriceE8)
+	if price.Sign() <= 0 || minHF.Sign() <= 0 {
+		return new(big.Int)
+	}
+	weighted := new(big.Rat)
+	for _, c := range collateral {
+		value := new(big.Rat).Mul(scaled(c.Amount, c.Decimals), usd(c.PriceE8))
+		weighted.Add(weighted, value.Mul(value, factor(c.FactorBps)))
+	}
+	// The debt value may be at most weighted / minHF, so the debt units may be at most that over the price, scaled by the decimals.
+	limitUnits := new(big.Rat).Quo(weighted, minHF)
+	limitUnits.Quo(limitUnits, price)
+	limitUnits.Mul(limitUnits, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(debt.Decimals)), nil)))
+	max := new(big.Int).Quo(limitUnits.Num(), limitUnits.Denom())
+	max.Sub(max, debt.Units)
+	if max.Sign() < 0 {
+		return new(big.Int)
+	}
+	return max
+}

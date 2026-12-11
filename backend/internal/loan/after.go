@@ -25,7 +25,14 @@ type AfterView struct {
 	HasLoan bool
 	Now     *big.Int
 	After   *big.Int
+	// SafeMax is, for a borrow question only, the most USDC units that can be borrowed on top of the debt and keep the health factor at
+	// SafeMaxHF, from the same reads as After. Nil when the read does not give it.
+	SafeMax *big.Int
 }
+
+// SafeMaxHF is the health factor the page's Safe max keeps: 1.41, one hundredth above the page limit of 1.40, so a tiny price move between
+// the preview and the send does not get the borrow refused. The limit itself (1.40, in the server's route) does not change.
+var SafeMaxHF = big.NewRat(141, 100)
 
 // ReadAfter computes the health factor after a withdraw of amount units of a stock (reserveID) or a repay of
 // amount USDC units, from the spoke's reads. The collateral factors are the user's own config keys; a
@@ -107,6 +114,7 @@ func (r *Reader) ReadBorrowAfter(ctx context.Context, borrower common.Address, a
 	if view.HasLoan {
 		view.Now = data.HealthFactor
 	}
+	view.SafeMax = health.MaxBorrow(collateral, debt, SafeMaxHF)
 	debt = health.Borrow(debt, amount)
 	hf := health.HealthFactor(collateral, debt)
 	if hf == nil {

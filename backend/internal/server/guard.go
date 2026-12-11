@@ -123,6 +123,8 @@ type afterResponse struct {
 	After   *string `json:"after"`
 	// Allowed is false when the health factor after is under the 1.4 page limit.
 	Allowed bool `json:"allowed"`
+	// MaxBorrow is, for a borrow question, the most USDC units to borrow that keep the health factor at the Safe max level (loan.SafeMaxHF).
+	MaxBorrow *string `json:"maxBorrow,omitempty"`
 }
 
 func registerGuardRoutes(mux *http.ServeMux, cfg config.Config, reader GuardReader) {
@@ -273,6 +275,10 @@ func addressParam(w http.ResponseWriter, r *http.Request) (common.Address, bool)
 
 func toAfterResponse(action string, v loan.AfterView) afterResponse {
 	resp := afterResponse{HasLoan: v.HasLoan, Allowed: true}
+	if action == loan.ActionBorrow && v.SafeMax != nil {
+		max := v.SafeMax.String()
+		resp.MaxBorrow = &max
+	}
 	if !v.HasLoan && v.After == nil {
 		return resp
 	}

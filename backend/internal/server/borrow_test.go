@@ -193,3 +193,20 @@ func TestBorrowRoute_rayToPercentRoundsDown(t *testing.T) {
 		}
 	}
 }
+
+// The safe borrow amount comes from the same borrow read as the 1.40 check, and only for a borrow question.
+func TestAfterRoute_borrow_givesTheSafeMaxFromTheSameRead(t *testing.T) {
+	r := borrowReader{view: loan.AfterView{After: wad("1500000000000000001"), SafeMax: big.NewInt(1_234_567)}}
+	code, _, body := borrowGet(t, r, "action=borrow&reserve=7&amount=1&depositReserve=5&depositAmount=10000000")
+	if code != http.StatusOK || !strings.Contains(body, `"maxBorrow":"1234567"`) {
+		t.Fatalf("code %d body %s", code, body)
+	}
+}
+
+func TestAfterRoute_borrow_noSafeMaxWhenTheReadHasNone(t *testing.T) {
+	r := borrowReader{view: loan.AfterView{After: wad("1500000000000000001")}}
+	_, _, body := borrowGet(t, r, "action=borrow&reserve=7&amount=1")
+	if strings.Contains(body, "maxBorrow") {
+		t.Errorf("body %s", body)
+	}
+}
