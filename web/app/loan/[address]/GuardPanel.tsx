@@ -479,7 +479,7 @@ export function GuardPanel({
     }
   }
 
-  // ---- change rule (one transaction, no signature) ------------------------------------------------------------
+  // ---- change settings (one transaction, no signature) ------------------------------------------------------------
   function openChangeRule() {
     if (locked) return;
     setFromRaise(false);
