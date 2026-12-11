@@ -29,8 +29,13 @@ type guardNode struct {
 	otherStock int64  // supplied units of a second stock (reserve 1), and a second active collateral
 	flagged    bool   // the supplied stocks are flagged as collateral for the spoke (the loan then has collateral entries)
 	refusal    []byte // revert data of previewProtect
-	calls      map[string]int
-	totalCalls int
+	noLoan     bool   // the address has no debt
+	// refuse, when set, makes the node refuse a read (by method and its first argument as a number, -1 when it has none), alone or inside a batch.
+	refuse func(method string, id int64) bool
+	// multicallDown makes the node answer every Multicall3 call with an error.
+	multicallDown bool
+	calls         map[string]int
+	totalCalls    int
 }
 
 func (n *guardNode) answer(method string, args []byte) (words []*big.Int, refused bool) {
@@ -46,9 +51,15 @@ func (n *guardNode) answer(method string, args []byte) (words []*big.Int, refuse
 	if len(args) >= 32 {
 		id = new(big.Int).SetBytes(args[:32]).Int64()
 	}
+	if n.refuse != nil && n.refuse(method, id) {
+		return nil, true
+	}
 	switch method {
 	case "getUserAccountData":
 		out := w(0, 0, 0, 0, 0, 1, 1)
+		if n.noLoan {
+			out[6] = big.NewInt(0)
+		}
 		if n.otherStock > 0 {
 			out[5] = big.NewInt(2)
 		}

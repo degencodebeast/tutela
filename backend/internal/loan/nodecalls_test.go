@@ -61,6 +61,11 @@ func (n *guardNode) countAll(t *testing.T, wrap func(http.RoundTripper) http.Rou
 			var call struct{ To, Data, Input string }
 			_ = json.Unmarshal(req.Params[0], &call)
 			data := common.FromHex(call.Input + call.Data)
+			if strings.EqualFold(call.To, nodeguard.Multicall3) && n.multicallDown {
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"error":{"code":-32000,"message":"node down"}}`))
+				return
+			}
 			if strings.EqualFold(call.To, nodeguard.Multicall3) {
 				// Multicall3.aggregate3: every call answered by the same script, one result each, a refusal as success=false with its data.
 				args, err := multicallABI.Methods["aggregate3"].Inputs.Unpack(data[4:])
@@ -155,8 +160,8 @@ func TestNodeCalls_perRead(t *testing.T) {
 	want := map[string]int{
 		"guard read (loan page, and each poll)": 54,
 		"keeper's guard read":                   53,
-		"estimate (one slider position)":        34,
-		"weekend read (node part)":              24,
+		"estimate (one slider position)":        12, // its loan inputs are the weekend read's batches
+		"weekend read (node part)":              2,  // Multicall3 batches; a third when the loan uses collateral
 		"health page (one address)":             15,
 		"after: withdraw check":                 15,
 		"after: borrow check, no deposit":       15,
@@ -217,16 +222,6 @@ func TestNodeCalls_theChecks_areNeverServedFromKeptAnswers(t *testing.T) {
 		}
 	}
 }
-
-var multicallABI = func() abi.ABI {
-	a, err := abi.JSON(strings.NewReader(`[{"type":"function","name":"aggregate3","stateMutability":"payable",
- "inputs":[{"name":"calls","type":"tuple[]","components":[{"name":"target","type":"address"},{"name":"allowFailure","type":"bool"},{"name":"callData","type":"bytes"}]}],
- "outputs":[{"name":"returnData","type":"tuple[]","components":[{"name":"success","type":"bool"},{"name":"returnData","type":"bytes"}]}]}]`))
-	if err != nil {
-		panic(err)
-	}
-	return a
-}()
 
 type stubSub struct {
 	Target       common.Address
