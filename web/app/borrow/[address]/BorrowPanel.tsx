@@ -122,22 +122,35 @@ export function BorrowPanel({
   const depositLeg: DepositLeg | null = depositUnits !== null && depositUnits > 0n && !depositDone ? { reserveId, units: depositUnits } : null;
   // Once the borrow is confirmed the question is closed: a new read would add the same borrow to the loan it created.
   const key = borrowed || borrowUnits === null || depositUnits === null ? null : borrowKey(borrowUnits, depositLeg);
-  const read = useBorrowAfter(view.address, key, borrowUnits, depositLeg, busy);
+  const hasExistingDeposit = view.holdings.some((h) => h.supplied > 0n);
+  const depositOnChain = depositDone !== null || (depositText === "" && hasExistingDeposit);
+  const depositNow: string | null = borrowed ? null : depositLeg !== null ? `${depositLeg.reserveId}:${depositLeg.units}` : depositOnChain ? "chain" : null;
+  const readKey = key ?? (depositNow !== null ? borrowKey(1n, depositLeg) : null);
+  const read = useBorrowAfter(view.address, readKey, borrowUnits ?? 1n, depositLeg, busy);
   const gate = gateAfter(read, key, BORROW_LIMIT);
   const shown = read !== null && read.key === key ? read.result : null;
   const underLimit = !borrowed && shown !== null && shown !== "error" && !shown.allowed;
   // The warning above the button, from the after-check answer only: no other read.
   const riskNow = borrowed || shown === null || shown === "error" ? null : riskWarning({ after: shown.after, action: "borrow", stockSymbol: stock?.symbol ?? "the stock", stockIsOnlyCollateral: false, guardTrigger: view.rule.active ? view.rule.trigger : null });
   const consentOk = !REQUIRE_CONSENT || consent;
-  // Safe max: the most USDC that keeps the health factor at the site's limit with a small margin, from the same borrow read as the 1.40 check (the server
-  // gives it with the answer). It asks for the deposit in the box or the one already made, once per change (debounced), and only an answer for the question
-  // asked now is shown.
-  const hasExistingDeposit = view.holdings.some((h) => h.supplied > 0n);
-  const safeKey = borrowed || !(depositLeg !== null || (depositText === "" && hasExistingDeposit)) ? null : borrowKey(1n, depositLeg);
-  const safeRead = useBorrowAfter(view.address, safeKey, 1n, depositLeg, busy);
-  const safeShown = safeKey !== null && safeRead !== null && safeRead.key === safeKey ? safeRead.result : null;
-  const safeMax = safeShown !== null && safeShown !== "error" ? (safeShown.maxBorrow ?? null) : null;
-  const safeState: "none" | "loading" | "failed" | "ok" = safeKey === null ? "none" : safeShown === null ? "loading" : safeMax === null ? "failed" : "ok";
+  // Safe max: the most USDC that keeps the health factor at the site's limit with a small margin. The server gives it with the borrow read (the same read as the 1.40
+// check): there is ONE read per change, for the borrow typed or, with none typed, for one unit, so a deposit change costs one request. A deposit that went through
+// is on the chain, so it counts without a deposit leg. Only an answer for the deposit now is shown (never an old one), and the figure does not depend on the borrow typed.
+  const [safeMemo, setSafeMemo] = useState<{ deposit: string; max: bigint } | "failed" | null>(null);
+  const [safeMemoFor, setSafeMemoFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (depositNow === null || read === null || read.key !== readKey) return;
+    if (read.result === "error" || read.result.maxBorrow === undefined) {
+      setSafeMemo("failed");
+    } else {
+      setSafeMemo({ deposit: depositNow, max: read.result.maxBorrow });
+    }
+    setSafeMemoFor(depositNow);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read]);
+  const safeShownFor = depositNow !== null && safeMemoFor === depositNow ? safeMemo : null;
+  const safeMax = safeShownFor !== null && safeShownFor !== "failed" ? safeShownFor.max : null;
+  const safeState: "none" | "loading" | "failed" | "ok" = depositNow === null ? "none" : safeShownFor === null ? "loading" : safeShownFor === "failed" ? "failed" : "ok";
 
   // The wallet object is new on each draw: the read keys on the account, the chain and the stock (plain values), so typing reads nothing.
   const latestWallet = useRef(wallet);

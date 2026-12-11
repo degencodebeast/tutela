@@ -6,5 +6,5 @@ import { formatHundredths } from "./ruleInput";
  */
 export function ruleStatement(a: { trigger: number; target: number; allowance: string; symbol: string }): string {
   const most = a.allowance === "" ? `your guard limit of ${a.symbol}` : `${a.allowance} ${a.symbol}`;
-  return `If your health factor drops to ${formatHundredths(a.trigger)}, the guard repays some or all of your loan, sells at most ${most}, and brings your health factor to about ${formatHundredths(a.target)}.`;
+  return `If your health factor drops to ${formatHundredths(a.trigger)}, the guard repays some or all of your loan, sells at most ${most}, and brings your health factor to about ${formatHundredths(a.target)}, or repays the whole loan if it is small.`;
 }

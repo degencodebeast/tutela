@@ -10,7 +10,7 @@ vi.mock("../../loan/[address]/GuardPanel", () => ({ GuardPanel: () => null }));
 vi.mock("@/lib/flows", () => ({
   SENT_FAILED_TEXT: "The transaction failed on Base. Nothing changed.",
   describeFailure: (e: unknown) => ({ kind: "failed", text: String(e) }),
-  sendBorrow: vi.fn(),
+  sendBorrow: vi.fn(async () => { throw new Error("User rejected the borrow"); }),
   sendDeposit: vi.fn(),
   suppliedAssets: vi.fn(async () => 0n),
   tokenBalance: vi.fn(async () => 10n ** 9n),
@@ -136,5 +136,61 @@ describe("Safe max on the USDC Borrow box", () => {
     await settle(p);
     expect(figure(p)).toBe("You can borrow: 1 USDC");
     expect(fetchMock.mock.calls.some(([u]) => !String(u).includes("depositAmount"))).toBe(true);
+  });
+});
+
+describe("one request per deposit change", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fetchMock.mockReset().mockImplementation(async () => new Response(JSON.stringify({ now: "", after: "1.50", allowed: true, maxBorrow: "2399999" })));
+    vi.stubGlobal("fetch", fetchMock);
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it("a deposit change with a borrow typed sends one request, and the figure still shows", async () => {
+    const p = mountPanel(viewWith(0n));
+    type(p, "borrow-amount", "1");
+    await p.settle(); vi.advanceTimersByTime(400); await p.settle();
+    fetchMock.mockClear();
+    type(p, "deposit-amount", "0.01");
+    await p.settle(); vi.advanceTimersByTime(400); await p.settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(textOf(p.tree())).toContain("You can borrow: 2.39 USDC");
+  });
+  it("typing the borrow after the deposit does not hide the figure or ask again for it", async () => {
+    const p = mountPanel(viewWith(0n));
+    type(p, "deposit-amount", "0.01");
+    await p.settle(); vi.advanceTimersByTime(400); await p.settle();
+    type(p, "borrow-amount", "1");
+    await p.settle();
+    expect(textOf(p.tree())).toContain("You can borrow: 2.39 USDC");
+  });
+});
+
+describe("rev-101b: Safe max after the deposit went through and the borrow did not", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (String(url).includes("/guard")) return new Response(JSON.stringify({ debtUnits: "0" }));
+      return new Response(JSON.stringify({ now: "", after: "1.50", allowed: true, maxBorrow: "2399999" }));
+    }));
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it("does not say Enter a deposit first", async () => {
+    const p = mountPanel(viewWith(0n));
+    type(p, "deposit-amount", "0.01");
+    type(p, "borrow-amount", "1");
+    (find(p.tree(), (props, t) => t === "input" && props.type === "checkbox").props as { onChange: (e: unknown) => void }).onChange({ target: { checked: true } });
+    for (let i = 0; i < 3; i++) { await p.settle(); vi.advanceTimersByTime(400); await p.settle(); }
+    const btn = find(p.tree(), (props, t) => t === "button" && String(props.className ?? "") === "t-cta-btn").props as { onClick: () => Promise<void>; disabled?: boolean; children: unknown };
+    expect(btn.disabled).toBeFalsy();
+    await btn.onClick();
+    for (let i = 0; i < 3; i++) { await p.settle(); vi.advanceTimersByTime(400); await p.settle(); }
+    expect(textOf(p.tree())).toContain("Your deposit went through");
+    expect(safeBtn(p).children).not.toBe("Enter a deposit first");
   });
 });
