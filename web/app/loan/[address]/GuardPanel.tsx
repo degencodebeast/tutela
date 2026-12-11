@@ -58,7 +58,8 @@ import { NO_DEBT, healthFactorText } from "@/lib/healthFactorText";
 import { toSetup } from "./toSetup";
 import { RuleFields, RuleStatement, SetupForm, type SetupDraft } from "./SetupForm";
 import { useActiveEstimate, useEstimate } from "./useEstimate";
-import { estimateSentence, protectNeedUnits, type EstimateState } from "@/lib/estimateText";
+import { protectNeedUnits } from "@/lib/estimateText";
+import { SETUP_SIGN_STEPS, signScreen, type SignStep } from "@/lib/signCopy";
 
 type Flow = "setup" | "turnOff" | "topUp" | "changeRule";
 type Phase = "check" | "checkFail" | "sig1" | "sig2" | "send" | "confirm" | "form" | "working" | "rejected" | "failed";
@@ -142,7 +143,6 @@ export function GuardPanel({
   view: firstView,
   readAt,
   suffix,
-  limitsText,
   payLines,
   feePercent,
   warning = null,
@@ -155,7 +155,6 @@ export function GuardPanel({
   /** When the page server read it (milliseconds). Missing: just now. */
   readAt?: number;
   suffix: Hex;
-  limitsText: string;
   /** What the borrower pays when the guard acts, one line per cap, from the same limits as the Terms page. */
   payLines: string[];
   /** The guard's fee cap in percent, from the same limits as the Terms page. */
@@ -554,16 +553,13 @@ export function GuardPanel({
   const shownMessage = message ? flowMessage(message.kind, message.text, gs, rule.active) : null;
   const flow = step.kind === "flow" ? step : null;
 
-  const stepIndex: Record<string, number> = { sig1: 0, sig2: 1, send: 2, working: 2 };
-  const chip = (i: number, label: string) => {
-    const at = flow?.flow === "setup" ? stepIndex[flow.phase] : undefined;
-    const cls = at === undefined || i > at ? "" : i < at ? "done" : "now";
-    return (
-      <li key={label} className={cls}>
-        {at !== undefined && i < at ? `${label}, done` : label}
-      </li>
-    );
-  };
+  // A new signing step moves the focus to its heading, so a screen reader starts there.
+  const signPhase = flow?.flow === "setup" ? signStepOf(flow.phase) : null;
+  useEffect(() => {
+    if (signPhase === null) return;
+    const t = setTimeout(() => document.getElementById(SIGN_STEP_ID)?.focus(), 0);
+    return () => clearTimeout(t);
+  }, [signPhase]);
 
   const afterRaise = afterSetRuleText(view.protectPreview, { symbol: rule.stockSymbol, decimals: stockDecimals });
   const restToWallet = restToWalletText(view.protectPreview, rule.stockSymbol);
@@ -717,15 +713,12 @@ export function GuardPanel({
           view={view}
           draft={draft}
           draftAllowance={draftAllowance}
-          estimate={estimate}
-          chips={[chip(0, "Sign 1 of 2"), chip(1, "Sign 2 of 2"), chip(2, "Send")]}
           topUpText={topUpText}
           topUpUnits={topUpUnits}
           onTopUpText={setTopUpText}
           ruleDraft={ruleDraft}
           onRuleDraft={setRuleDraft}
           walletReady={walletReady}
-          limitsText={limitsText}
           restart={afterOff.current === "restart"}
           canAct={gs.canAct && !locked && flow.phase !== "failed"}
           actions={{ startSetup, signFirst, signSecond, sendSetupTx, turnOff, topUp, changeRule }}
@@ -822,14 +815,17 @@ type Actions = {
 };
 
 /** The step panel of one flow: a plain summary of what is signed or sent, and the button for it. */
+const SIGN_STEP_ID = "sign-step";
+/** The signing step a setup phase shows; the wait for the transaction stays on the last step. */
+function signStepOf(phase: Phase): SignStep | null {
+  return phase === "sig1" ? "managers" : phase === "sig2" ? "permit" : phase === "send" || phase === "working" ? "send" : null;
+}
+
 function FlowPanel(props: {
   flow: { flow: Flow; phase: Phase; detail?: string };
   view: GuardView;
   draft: SetupDraft;
   draftAllowance: bigint | null;
-  /** The setup estimate at the draft's trigger and target. */
-  estimate: EstimateState;
-  chips: React.ReactNode[];
   topUpText: string;
   topUpUnits: bigint | null;
   onTopUpText: (v: string) => void;
@@ -838,7 +834,6 @@ function FlowPanel(props: {
   walletReady: boolean;
   restart: boolean;
   canAct: boolean;
-  limitsText: string;
   actions: Actions;
   /** What the new rule does, shown in the change-rule form when the warning's button opened it. */
   effect: string | null;
@@ -861,6 +856,9 @@ function FlowPanel(props: {
   let text: string;
   let note: string | null = null;
   let button: { label: string; on: () => void; disabled?: boolean } | null = null;
+  // The setup signing screens: a numbered heading, their own words, and the steps this path really has.
+  const signing = flow.flow === "setup" ? signStepOf(flow.phase) : null;
+  const sign = signing === null ? null : signScreen(signing, { steps: SETUP_SIGN_STEPS, limit: props.draft.allowance, symbol });
 
   switch (flow.phase) {
     case "check":
@@ -871,19 +869,14 @@ function FlowPanel(props: {
       button = { label: "Try again", on: actions.startSetup, disabled: !props.walletReady };
       break;
     case "sig1":
-      text = "Lets two Aave contracts manage this loan for you. They cannot borrow.";
-      note = `Your wallet shows Aave's contract. ${props.limitsText}`;
-      button = { label: "Sign 1 of 2", on: actions.signFirst, disabled: !props.walletReady };
-      break;
     case "sig2":
-      text = `Lets the Tutela guard withdraw up to ${props.draft.allowance} ${symbol} from your loan, only to repay it.`;
-      note = "Your wallet shows Aave's contract.";
-      button = { label: "Sign 2 of 2", on: actions.signSecond, disabled: !props.walletReady };
+    case "send": {
+      const on = { sig1: actions.signFirst, sig2: actions.signSecond, send: actions.sendSetupTx }[flow.phase];
+      text = sign?.lines[0] ?? "";
+      note = sign?.lines[1] ?? null;
+      button = { label: sign?.button ?? "", on, disabled: !props.walletReady };
       break;
-    case "send":
-      text = "Send 1 transaction to turn the guard on.";
-      button = { label: "Send", on: actions.sendSetupTx, disabled: !props.walletReady };
-      break;
+    }
     case "confirm":
       text = panelWords.text;
       note = panelWords.note;
@@ -1004,18 +997,17 @@ function FlowPanel(props: {
 
   return (
     <section className="t-card t-steps" aria-label={flow.flow === "turnOff" ? panelWords.title : "Turn the guard on"}>
-      {flow.flow === "setup" ? <ol className="t-chips" aria-label="Steps">{props.chips}</ol> : null}
+      {sign ? (
+        <h3 id={SIGN_STEP_ID} className="t-signstep" tabIndex={-1} data-testid="sign-step">
+          {sign.heading}
+        </h3>
+      ) : null}
       <p role="status" data-testid="flow-text">
         {text}
       </p>
       {note ? (
         <p className="note" data-testid="flow-note">
           {note}
-        </p>
-      ) : null}
-      {flow.flow === "setup" && (flow.phase === "sig1" || flow.phase === "sig2" || flow.phase === "send") ? (
-        <p className="note" data-testid="flow-estimate">
-          <span className="t-tag">estimate</span> {estimateSentence(props.estimate, draft.trigger)}
         </p>
       ) : null}
       <div className="t-actions">
@@ -1030,7 +1022,7 @@ function FlowPanel(props: {
           </button>
         ) : (
           <button type="button" className="t-key" onClick={props.onBack}>
-            {flow.flow === "setup" ? "Back to setup" : flow.flow === "turnOff" ? panelWords.cancel : "Cancel"}
+            {flow.flow === "setup" ? "Back" : flow.flow === "turnOff" ? panelWords.cancel : "Cancel"}
           </button>
         )}
       </div>

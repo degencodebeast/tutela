@@ -192,9 +192,12 @@ test("a borrow goes on to the loan page; its card leads to the guard setup, whic
   await expect(page.locator("#guard-setup")).toBeFocused();
   await page.getByLabel(CONSENT).check();
   await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
-  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
-  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
-  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 1 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 2 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 3 of 3: /);
+  await page.getByRole("region", { name: "Turn the guard on" }).getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is on.", { timeout: 30_000 });
   await expect(page.getByTestId("plate-trigger")).toHaveText("1.15", { timeout: 20_000 });
   await page.screenshot({ path: "../logs/borrow-guard.png", fullPage: true });

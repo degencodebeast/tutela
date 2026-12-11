@@ -24,7 +24,7 @@ const view = (over: Partial<GuardView>) =>
     holdings: [], status: { kind: "on" }, stuckReason: null, wait: null, protectPreview: null, ...over,
   }) as unknown as GuardView;
 
-const panel = (v: GuardView) => <GuardPanel view={v} suffix="0x" limitsText="" payLines={[]} feePercent="0.1" />;
+const panel = (v: GuardView) => <GuardPanel view={v} suffix="0x" payLines={[]} feePercent="0.1" />;
 
 describe("the debt in the health panel", () => {
   it("states the debt in USDC with a thousands comma and two decimals", async () => {

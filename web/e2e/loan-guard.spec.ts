@@ -57,13 +57,16 @@ async function runSetup(page: Page, allowance: string | null) {
   if (allowance !== null) await page.locator("#allowance").fill(allowance);
   await page.getByLabel(CONSENT).check();
   await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
-  await expect(page.getByTestId("flow-text")).toContainText("Lets two Aave contracts manage this loan for you. They cannot borrow.");
-  await expect(page.getByTestId("flow-note")).toContainText("below the market price");
-  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
-  await expect(page.getByTestId("flow-text")).toContainText("Lets the Tutela guard withdraw up to");
-  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
-  await expect(page.getByTestId("flow-text")).toHaveText("Send 1 transaction to turn the guard on.");
-  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("flow-text")).toContainText("Two Aave contracts need your permission");
+  await expect(page.getByTestId("flow-note")).toContainText("there is no network fee");
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 1 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
+  await expect(page.getByTestId("flow-text")).toContainText("This lets the guard use up to");
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 2 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
+  await expect(page.getByTestId("flow-text")).toHaveText("This step turns the guard on. You pay a small network fee. Your wallet will show the Tutela guard contract.");
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 3 of 3: /);
+  await page.getByRole("region", { name: "Turn the guard on" }).getByRole("button", { name: "Turn on the guard" }).click();
   // The line says what the state is: on, on and waiting, or the transaction went through but the guard cannot act yet.
   await expect(page.getByTestId("guard-message")).toHaveText(
     /^(The guard is on\.|The guard is on and waiting\. The banner says why\.|The transaction went through, but the guard cannot act yet\. The banner says why\.)$/,
@@ -411,20 +414,26 @@ test("a network switch in the middle of a flow sends nothing more: setup Send an
   await page.getByRole("radio", { name: "NVDAc" }).click();
   await page.getByLabel(CONSENT).check();
   await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
-  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
-  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
-  await expect(page.getByTestId("flow-text")).toHaveText("Send 1 transaction to turn the guard on.");
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 1 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 2 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
+  await expect(page.getByTestId("flow-text")).toHaveText("This step turns the guard on. You pay a small network fee. Your wallet will show the Tutela guard contract.");
   // The wallet moves to another network without telling the page; the Send button still looks live.
   await setWallet(page, { chain: "0x1" });
-  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 3 of 3: /);
+  await page.getByRole("region", { name: "Turn the guard on" }).getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.getByTestId("flow-text")).toHaveText(REFUSAL);
   expect((await wallet(page)).hashes).toHaveLength(0);
   await setWallet(page, { chain: null });
   await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
   await page.getByRole("button", { name: "Try again" }).click();
-  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
-  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
-  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 1 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 2 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 3 of 3: /);
+  await page.getByRole("region", { name: "Turn the guard on" }).getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.getByTestId("guard-message")).toHaveText("The guard is on.", { timeout: 20_000 });
   expect((await wallet(page)).hashes).toHaveLength(1);
 
@@ -486,32 +495,36 @@ test("error states: wallet rejected, transaction failed, wrong network", async (
   // Rejected in the wallet: nothing changed, and Try again is offered.
   await setWallet(page, { rejectNext: true });
   await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
-  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 1 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
   await expect(page.getByTestId("flow-text")).toHaveText("You rejected the request in your wallet. Nothing changed.");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 
   // The transaction fails: the page says so with the wallet's reason.
-  await page.getByRole("button", { name: "Back to setup" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
-  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
-  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 1 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 2 of 3: /);
+  await page.getByRole("button", { name: "Sign in your wallet" }).click();
   await setWallet(page, { failNext: true });
-  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("sign-step")).toHaveText(/^Step 3 of 3: /);
+  await page.getByRole("region", { name: "Turn the guard on" }).getByRole("button", { name: "Turn on the guard" }).click();
   await expect(page.getByTestId("flow-text")).toContainText("The transaction failed:");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
-  await page.getByRole("button", { name: "Back to setup" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
 
   // Wrong network in the middle of setup: every step button is off and the line says what to do; back on Base, the flow goes on.
   await page.getByRole("region", { name: "Set up the guard" }).getByRole("button", { name: "Turn on the guard" }).click();
-  await expect(page.getByRole("button", { name: "Sign 1 of 2" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Sign in your wallet" })).toBeEnabled();
   await setWallet(page, { chain: "0x1" });
   await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
   await expect(page.getByTestId("wrong-network")).toHaveText("Switch your wallet to Base.");
-  await expect(page.getByRole("button", { name: "Sign 1 of 2" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Sign in your wallet" })).toBeDisabled();
   await setWallet(page, { chain: null });
   await page.evaluate(() => (window as unknown as { __wallet: WalletState }).__wallet.emit("chainChanged"));
-  await expect(page.getByRole("button", { name: "Sign 1 of 2" })).toBeEnabled();
-  await page.getByRole("button", { name: "Back to setup" }).click();
+  await expect(page.getByRole("button", { name: "Sign in your wallet" })).toBeEnabled();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
 
   // Wrong network: writes stay off and the page says what to do.
   await setWallet(page, { chain: "0x1" });

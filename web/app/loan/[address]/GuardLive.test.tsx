@@ -86,7 +86,7 @@ type Panel = ReturnType<typeof mount>;
 const panels: Panel[] = [];
 /** A page that the browser shows before it read the guard itself. */
 const arrive = (first = body(), more: object = {}): Panel => {
-  const p = mount(GuardPanel, { ...more, view: parseGuardView(first), readAt: T0, suffix: "0x", limitsText: "", payLines: [], feePercent: "0.1" });
+  const p = mount(GuardPanel, { ...more, view: parseGuardView(first), readAt: T0, suffix: "0x", payLines: [], feePercent: "0.1" });
   panels.push(p);
   return p;
 };
@@ -697,5 +697,54 @@ describe("Turn on the guard under the Guard off plate", () => {
   });
   it("does not show while the guard is on", async () => {
     expect(plateButton(await open(body()))).toBeNull();
+  });
+});
+
+describe("the setup signing screens", () => {
+  it("each step has a numbered heading that takes the focus, its own text and buttons, and no chips, fee paragraph or estimate", async () => {
+    const off = body({ ...OFF, rule: { ...OFF.rule, trigger: "1.15", target: "1.25" } });
+    answer = off;
+    const focused: string[] = [];
+    vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => {}, removeEventListener: () => {}, getElementById: (id: string) => ({ focus: () => focused.push(id) }) });
+    const p = await open(off);
+    await (find(p.tree(), (x) => x.onStart !== undefined).props as unknown as { onStart: () => Promise<void> }).onStart();
+    await pass(p, 0);
+    // The panel draws the flow panel as an element; draw it here to read what it shows.
+    const shown = () => {
+      const el = find(p.tree(), (x) => x.actions !== undefined) as unknown as { type: (q: unknown) => ReactNode; props: unknown };
+      return el.type(el.props);
+    };
+    const id = (want: string) => {
+      try {
+        return text(find(shown(), (x) => x["data-testid"] === want).props.children);
+      } catch {
+        return null;
+      }
+    };
+    const heading = () => id("sign-step");
+    const all = () => text(shown());
+    const has = (label: string) => find(shown(), (x) => typeof x.onClick === "function" && x.children === label);
+    expect(heading()).toBe("Step 1 of 3: Let Aave's helper contracts act on your loan");
+    expect(find(shown(), (x) => x["data-testid"] === "sign-step").props.tabIndex).toBe(-1);
+    expect(focused).toContain("sign-step");
+    expect(id("flow-text")).toBe("Two Aave contracts need your permission to repay your loan and withdraw your stock. They cannot borrow without a separate permission from you.");
+    expect(id("flow-note")).toBe("Nothing moves when you sign, and there is no network fee. Your wallet will show Aave's contract.");
+    expect(() => has("Sign in your wallet")).not.toThrow();
+    expect(() => has("Back")).not.toThrow();
+    for (const gone of ["Sign 1 of 2", "estimate", "below the market price", "Back to setup"]) expect(all(), gone).not.toContain(gone);
+    expect(() => find(shown(), (x) => x.className === "t-chips")).toThrow();
+
+    focused.length = 0;
+    await flowPanel(p).actions.signFirst!();
+    await pass(p, 0);
+    expect(heading()).toBe("Step 2 of 3: Set the guard limit");
+    expect(focused).toContain("sign-step");
+    expect(id("flow-text")).toMatch(/^This lets the guard use up to [\d.]+ NVDAc to protect your loan\. Nothing moves when you sign, and there is no network fee\. Your wallet will show Aave's contract\.$/);
+
+    await flowPanel(p).actions.signSecond!();
+    await pass(p, 0);
+    expect(heading()).toBe("Step 3 of 3: Turn on the guard");
+    expect(id("flow-text")).toBe("This step turns the guard on. You pay a small network fee. Your wallet will show the Tutela guard contract.");
+    expect(() => has("Turn on the guard")).not.toThrow();
   });
 });
