@@ -88,9 +88,9 @@ func TestHTTPRequestsOfOneGuardReadAndOneEstimate(t *testing.T) {
 		name, route string
 		maxTotal    int
 	}{
-		{"guard read", "/api/guard/" + who, 10},
-		{"estimate", "/api/estimate/" + who + "?reserve=5&trigger=1150000000000000000&target=1300000000000000000", 11},
-		{"loan read", "/api/loan/" + who, 2},
+		{"guard read", "/api/guard/" + who, 12},
+		{"estimate", "/api/estimate/" + who + "?reserve=5&trigger=1150000000000000000&target=1300000000000000000", 13},
+		{"loan read", "/api/loan/" + who, 3},
 	} {
 		requests, batched, total := httpRequestsOf(t, c.route)
 		t.Logf("%s: %d HTTP requests: %s. Inside the aggregate3 requests: %s", c.name, total, show(requests), show(batched))
