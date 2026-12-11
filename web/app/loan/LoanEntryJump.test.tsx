@@ -68,3 +68,19 @@ describe("/loan when the jump is slow", () => {
     expect(words(p)).not.toMatch(/Connect wallet|Connect your wallet/);
   });
 });
+
+describe("/loan after a disconnect", () => {
+  it("jumps again when the same wallet connects again", async () => {
+    site.snap = { ...site.snap, account: ACCOUNT };
+    const p = mount(LoanEntry, {});
+    await p.settle();
+    site.snap = { ...site.snap, account: null };
+    p.render();
+    await p.settle();
+    site.snap = { ...site.snap, account: ACCOUNT };
+    p.render();
+    await p.settle();
+    expect(router.replace).toHaveBeenCalledTimes(2);
+    expect(router.replace).toHaveBeenLastCalledWith(`/loan/${ACCOUNT}`);
+  });
+});

@@ -56,3 +56,19 @@ describe("/borrow with the site's connection", () => {
     expect(words()).toMatch(new RegExp(`<a href="/borrow/${ACCOUNT}">Open the borrow page</a>`));
   });
 });
+
+describe("/borrow after a disconnect", () => {
+  it("jumps again when the same wallet connects again", async () => {
+    site.snap = { ...site.snap, account: ACCOUNT };
+    const p = mount(BorrowEntry, props);
+    await p.settle();
+    site.snap = { ...site.snap, account: null };
+    p.render();
+    await p.settle();
+    site.snap = { ...site.snap, account: ACCOUNT };
+    p.render();
+    await p.settle();
+    expect(router.replace).toHaveBeenCalledTimes(2);
+    expect(router.replace).toHaveBeenLastCalledWith(`/borrow/${ACCOUNT}`);
+  });
+});

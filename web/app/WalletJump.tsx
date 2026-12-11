@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 export const JUMP_LIMIT_MS = 8_000;
 
 /**
- * Goes to `path(account)` once per account, with a replace so Back does not return to the front door. Returns true once the jump took
+ * Goes to `path(account)` once per connection of an account, with a replace so Back does not return to the front door. Returns true once the jump took
  * longer than the limit: the page then shows a plain link, so a slow or failed jump never traps the user.
  */
 export function useWalletJump(account: string | null, path: (account: string) => string): boolean {
@@ -21,7 +21,12 @@ export function useWalletJump(account: string | null, path: (account: string) =>
     return () => clearTimeout(limit);
   }, [account]);
   useEffect(() => {
-    if (account === null || went.current === account) return;
+    // A disconnect forgets the jump: the same wallet connected again jumps again.
+    if (account === null) {
+      went.current = null;
+      return;
+    }
+    if (went.current === account) return;
     went.current = account;
     router.replace(path(account));
     // `path` is a plain function of the caller.
