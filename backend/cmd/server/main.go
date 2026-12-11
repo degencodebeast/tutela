@@ -92,20 +92,30 @@ func main() {
 	ctx := context.Background()
 	// One bucket for each node address: the guard and the log index (when it uses the same address) are paced together.
 	pacers := nodeguard.NewRegistry(nodeguard.DefaultBurst, nodeguard.DefaultPaceWait)
-	client, err := newRPCClient(ctx, rpcURLs, cfg, pacers)
+	// Each node must pass its OWN chain checks before it serves a read: until then it is held out of the node choice (also a node that was down at the start and
+	// comes back later). The start is refused only when no node passes.
+	gate := nodeguard.NewGate(len(rpcURLs))
+	client, err := newRPCClient(ctx, rpcURLs, cfg, pacers, func(o *nodeguard.Options) { o.Gate = gate })
 	if err != nil {
 		if _, paceErr := config.ServerRPCRates(len(rpcURLs)); paceErr != nil {
 			log.Fatalf("start failed: %v", paceErr)
 		}
 		log.Fatal("start failed: rpc dial failed")
 	}
-	startCheck, err := chaincheck.Verify(ctx, client, cfg, chaincheck.Env{StartTimeout: startCheckTimeout()})
+	startOpts := startOptions{check: chaincheck.Env{StartTimeout: startCheckTimeout()}, logf: log.Printf}
+	if len(rpcURLs) > 1 {
+		startOpts.nodeTimeout = startNodeTimeout
+	}
+	startCheck, err := startNodes(ctx, rpcURLs, cfg, gate, pacers, startOpts)
 	if err != nil {
 		log.Fatalf("start failed, rpc node: %v", err)
 	}
 	log.Print(startCheck)
+	if len(rpcURLs) > 1 {
+		go recheckNodes(ctx, rpcURLs, cfg, gate, pacers, startOpts, recheckEvery)
+	}
 	if cfg.GuardDeployed() {
-		guardCtx, cancelGuard := context.WithTimeout(ctx, chaincheck.DefaultStartTimeout)
+		guardCtx, cancelGuard := context.WithTimeout(nodeguard.WithSession(ctx), chaincheck.DefaultStartTimeout)
 		defer cancelGuard()
 		if err := loan.RequireGuard(guardCtx, ethclient.NewClient(client), cfg); err != nil {
 			log.Fatalf("start failed: %v", err)

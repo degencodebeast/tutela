@@ -47,6 +47,8 @@ type Options struct {
 	Nodes []*url.URL
 	// Batch turns on Multicall3 batching of plain read calls (see BatchOptions). nil: no batching.
 	Batch *BatchOptions
+	// Gate holds out the nodes that have not passed their own chain checks (see Gate). nil: every node may serve.
+	Gate *Gate
 	// RecoverAfter is how long a node that failed (an error, a 5xx) rests before the reads try it first again. Default 60 s. A 429 rests for its backoff window.
 	RecoverAfter time.Duration
 	// MaxRPS is the outgoing pace of each node in requests a second, a token bucket of Burst requests (default 5) with a queue in which a fresh read goes first.
@@ -459,7 +461,7 @@ func (g *guard) nextNode(tried map[int]bool) int {
 	defer g.mu.Unlock()
 	now := g.o.Now()
 	for i, st := range g.state {
-		if !tried[i] && !now.Before(st.until) {
+		if !tried[i] && g.o.Gate.IsOpen(i) && !now.Before(st.until) {
 			return i
 		}
 	}
@@ -469,6 +471,9 @@ func (g *guard) nextNode(tried map[int]bool) int {
 // sendOnAsked calls one node. asked is false when the node was not called at all (it rests, or no request slot came in time), so the answer is ours and says
 // nothing about the node. paid says the call already holds its request slot (the choice of the node took it).
 func (g *guard) sendOnAsked(ctx context.Context, req *http.Request, body []byte, node int, paid bool) (status int, out []byte, err error, asked bool) {
+	if !g.o.Gate.IsOpen(node) {
+		return 0, nil, ErrNodeNotChecked, false
+	}
 	if g.waiting(node) {
 		return http.StatusTooManyRequests, []byte("the node asked us to slow down; waiting before the next call"), nil, false
 	}
@@ -531,9 +536,12 @@ func (g *guard) pick(ctx context.Context, charge bool) (node int, paid bool) {
 		}
 	}
 	g.mu.Lock()
-	chosen, firstFree, soonest := -1, -1, 0
+	chosen, firstFree, soonest := -1, -1, -1
 	now := g.o.Now()
 	for i, st := range g.state {
+		if !g.o.Gate.IsOpen(i) {
+			continue // it has not passed its chain check
+		}
 		if !now.Before(st.until) {
 			if firstFree < 0 {
 				firstFree = i
@@ -555,7 +563,7 @@ func (g *guard) pick(ctx context.Context, charge bool) (node int, paid bool) {
 			}
 			continue
 		}
-		if st.until.Before(g.state[soonest].until) {
+		if soonest < 0 || st.until.Before(g.state[soonest].until) {
 			soonest = i
 		}
 	}
@@ -565,7 +573,7 @@ func (g *guard) pick(ctx context.Context, charge bool) (node int, paid bool) {
 		if g.buckets != nil {
 			best := g.buckets[firstFree].eta(now)
 			for i, st := range g.state {
-				if i != firstFree && !now.Before(st.until) {
+				if i != firstFree && g.o.Gate.IsOpen(i) && !now.Before(st.until) {
 					if e := g.buckets[i].eta(now); e < best {
 						chosen, best = i, e
 					}
@@ -575,7 +583,7 @@ func (g *guard) pick(ctx context.Context, charge bool) (node int, paid bool) {
 	}
 	g.mu.Unlock()
 	if chosen < 0 {
-		chosen = soonest
+		chosen = max(soonest, 0) // the open node that is free soonest; none open: the first, which fails with ErrNodeNotChecked
 	}
 	if s != nil {
 		s.node, s.set = chosen, true
