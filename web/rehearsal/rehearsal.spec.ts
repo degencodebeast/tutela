@@ -146,7 +146,7 @@ test("2 health page to loan page; setup with the consent box and the estimate se
     const field = page.getByRole("textbox", { name: "Wallet address" });
     await field.fill(l1);
     await expect(field).toHaveValue(l1, { timeout: 2000 });
-    await page.getByRole("button", { name: "Check loan" }).click();
+    await page.getByRole("button", { name: "Check a loan" }).click();
     await expect(page).toHaveURL(healthUrl, { timeout: 5000 });
   }).toPass({ timeout: 30_000 });
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();

@@ -13,6 +13,8 @@ import { readSharedConfig } from "@/lib/sharedConfig";
 
 export const dynamic = "force-dynamic";
 
+export const metadata = { title: "Check a loan" };
+
 function Message({ text, retryHref }: { text: string; retryHref?: string }) {
   return (
     <section className="t-panel t-msg" role="status">

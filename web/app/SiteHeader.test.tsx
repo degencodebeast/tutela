@@ -16,12 +16,12 @@ describe("SiteHeader", () => {
     expect(renderToStaticMarkup(<SiteHeader current={null} />)).toContain('data-testid="header-wallet"');
   });
 
-  it("lists Your loan, Borrow, Verify and Loan health, in that order", () => {
-    expect(navLinks(renderToStaticMarkup(<SiteHeader current={null} />)).map((l) => l.label)).toEqual(["Your loan", "Borrow", "Verify", "Loan health"]);
+  it("lists Your loan, Borrow, Verify and Check a loan, in that order", () => {
+    expect(navLinks(renderToStaticMarkup(<SiteHeader current={null} />)).map((l) => l.label)).toEqual(["Your loan", "Borrow", "Verify", "Check a loan"]);
   });
 
   it.each([
-    ["health", "Loan health"],
+    ["health", "Check a loan"],
     ["loan", "Your loan"],
     ["borrow", "Borrow"],
     ["judge", "Verify"],

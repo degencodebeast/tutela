@@ -8,7 +8,7 @@ export function AddressForm({ defaultValue = "", bare = false }: { defaultValue?
       <div className="row">
         <input id="addrP" name="address" defaultValue={defaultValue} required spellCheck={false} autoComplete="off" />
         <button className="t-primary" type="submit">
-          Check loan
+          Check a loan
         </button>
       </div>
       {bare ? null : <p>Paste any Base wallet address. We never list or rank loans.</p>}

@@ -12,8 +12,8 @@ describe("the address form", () => {
     expect(html).toContain(">Wallet address</label>");
     expect(html).toContain("Paste any Base wallet address. We never list or rank loans.");
   });
-  it("makes Check loan the main button", () => {
-    expect(html).toMatch(/<button class="t-primary"[^>]*>Check loan<\/button>/);
+  it("makes Check a loan the main button", () => {
+    expect(html).toMatch(/<button class="t-primary"[^>]*>Check a loan<\/button>/);
   });
   it("shows each line of text once, and none of them in the form without text", () => {
     expect([...html.matchAll(/We never list or rank loans\./g)]).toHaveLength(1);

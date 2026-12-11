@@ -24,7 +24,7 @@ describe("not-found page", () => {
     expect([...main.matchAll(/<h1/g)]).toHaveLength(1);
     expect(main).toContain("This page does not exist.");
     expect(main).toContain("The link may be old or mistyped.");
-    expect(main).toMatch(/<a [^>]*href="\/health"[^>]*>Go to Loan health<\/a>/);
+    expect(main).toMatch(/<a [^>]*href="\/health"[^>]*>Go to Check a loan<\/a>/);
     expect(main).toMatch(/<a [^>]*href="\/loan"[^>]*>Your loan<\/a>/);
     expect([...main.matchAll(/<a /g)]).toHaveLength(2);
     expect(main).toContain("t-panel");

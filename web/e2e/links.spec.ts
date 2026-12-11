@@ -102,14 +102,14 @@ test("the Terms page: Home goes to the start page; the region page links to Term
   await expect(page.getByRole("main").getByRole("link", { name: "Terms", exact: true })).toHaveAttribute("href", "/terms");
 });
 
-test("the page nav: Your loan, Borrow, Verify, Loan health, and Loan health opens /health", async ({ page }) => {
+test("the page nav: Your loan, Borrow, Verify, Check a loan, and Check a loan opens /health", async ({ page }) => {
   await page.goto("/health");
   const nav = page.getByRole("navigation", { name: "Pages" });
-  await expect(nav.getByRole("link")).toHaveText(["Your loan", "Borrow", "Verify", "Loan health"]);
-  await expect(nav.getByRole("link", { name: "Loan health" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link")).toHaveText(["Your loan", "Borrow", "Verify", "Check a loan"]);
+  await expect(nav.getByRole("link", { name: "Check a loan" })).toHaveAttribute("aria-current", "page");
   await nav.getByRole("link", { name: "Borrow" }).click();
   await expect(page).toHaveURL(/\/borrow$/);
-  await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Loan health" }).click();
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Check a loan" }).click();
   await expect(page).toHaveURL(/\/health$/);
 });
 

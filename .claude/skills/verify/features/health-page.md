@@ -1,4 +1,4 @@
-# Loan health page (/health)
+# Check a loan page (/health)
 
 ## Sub-features
 
@@ -14,11 +14,11 @@
 
 ## How to get to it (user POV)
 
-Open `/health`, type a loan address in `Wallet address`, press `Check loan`. No wallet is needed.
+Open `/health`, type a loan address in `Wallet address`, press `Check a loan`. No wallet is needed.
 
 ## Driving it with Playwright
 
-`web/e2e/health.spec.ts` (read project). The weekend panel is on this page too, but its spec, setup and handles are in [weekend-line.md](weekend-line.md). Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Wallet address`, button `Check loan`, link `Protect this loan`, `data-testid` `health-factor`, `status`, `stock-row`, `liquidation-price`, `margin-line`, `collateral` and `debt`. Proof: health factor `1.10`, status `Under trigger`, one NVDAc row, margin line about `9.5%` (in the staged range), screenshot at `logs/verify/health-page.png`. The same file checks the 390 px fold rule (light and dark) and the focus ring.
+`web/e2e/health.spec.ts` (read project). The weekend panel is on this page too, but its spec, setup and handles are in [weekend-line.md](weekend-line.md). Run by `./.claude/skills/verify/scripts/verify.sh`. Handles: label `Wallet address`, button `Check a loan`, link `Protect this loan`, `data-testid` `health-factor`, `status`, `stock-row`, `liquidation-price`, `margin-line`, `collateral` and `debt`. Proof: health factor `1.10`, status `Under trigger`, one NVDAc row, margin line about `9.5%` (in the staged range), screenshot at `logs/verify/health-page.png`. The same file checks the 390 px fold rule (light and dark) and the focus ring.
 
 ## Gotchas
 

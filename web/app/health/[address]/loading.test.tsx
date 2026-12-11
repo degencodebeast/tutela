@@ -16,7 +16,7 @@ describe("health loading file", () => {
     await stream.allReady;
     const html = await new Response(stream).text();
     expect(html).toContain('class="t-find"');
-    expect(html).toContain("Check loan");
+    expect(html).toContain("Check a loan");
     expect(html.indexOf('class="t-find"')).toBeLessThan(html.indexOf("t-skel"));
   });
   it("repeats no sentence of the page: the form shows without its lines of text, so the sentence is on the page once", async () => {
