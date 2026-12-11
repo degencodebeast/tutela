@@ -103,3 +103,40 @@ describe("the focus ring of the amount boxes", () => {
     expect(css).toMatch(/\.tutela \.t-input:has\(input:focus\)\s*\{[^}]*outline: 3px solid var\(--focus\)[^}]*outline-offset: 2px/);
   });
 });
+
+describe("the wallet balance after a deposit and a borrow", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ now: "1.50", after: "1.50", allowed: true }))));
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    balance.value = 1_921_362n;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  it("once the deposit is done (the borrow still pending), the page never shows the old balance: it shows the new one or none", async () => {
+    const flows = await import("@/lib/flows");
+    vi.mocked(flows.sendDeposit).mockImplementationOnce(async () => {
+      balance.value = 921_362n; // the deposit took 0.01 NVDAc
+      return null as never;
+    });
+    vi.mocked(flows.sendBorrow).mockReturnValueOnce(new Promise(() => {})); // the borrow is still being sent: the deposit is done
+    const p = mountPanel(viewWith(0n));
+    await p.settle();
+    type(p, "deposit-amount", "0.01");
+    type(p, "borrow-amount", "1");
+    await p.settle();
+    (find(p.tree(), (props) => props.type === "checkbox").props as { onChange: (e: unknown) => void }).onChange({ target: { checked: true } });
+    await p.settle();
+    vi.advanceTimersByTime(400);
+    await p.settle();
+    void (find(p.tree(), (props) => props.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
+    for (let i = 0; i < 6; i++) await p.settle();
+    const shown = textOf(p.tree());
+    expect(shown).not.toContain("In wallet: 0.0192");
+    expect(shown === "" || shown.includes("In wallet: 0.0092") || !shown.includes("In wallet")).toBe(true);
+    expect(vi.mocked(flows.sendBorrow)).toHaveBeenCalledTimes(1);
+  });
+});

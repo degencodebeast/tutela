@@ -19,6 +19,13 @@ describe("maxFill", () => {
       expect(parseAllowance(m!.text, 8)).toBe(units);
     }
   });
+  it("is exact for an 18-decimal token, and the box reads it back to the same units", () => {
+    const units = 1_234_567_890_123_456_789n;
+    const m = maxFill(units, 18, "WETHc");
+    expect(m).toEqual({ text: "1.234567890123456789", label: "Use all 1.234567890123456789 WETHc" });
+    expect(parseAllowance(m!.text, 18)).toBe(units);
+    expect(maxFill(10n ** 18n, 18, "WETHc")?.text).toBe("1");
+  });
   it("gives nothing for a zero, unknown or failed balance", () => {
     expect(maxFill(0n, 8, "NVDAc")).toBeNull();
     expect(maxFill(null, 8, "NVDAc")).toBeNull();

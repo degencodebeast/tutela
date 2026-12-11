@@ -109,7 +109,9 @@ export function MoneyPanel({
   const latestWallet = useRef(wallet);
   latestWallet.current = wallet;
   const balanceToken = tab === "repay" ? "usdc" : tab === "supply" ? (stock?.underlying ?? null) : null;
-  const balanceKey = wallet && balanceToken !== null ? `${wallet.account}:${view.chainId}:${balanceToken}` : null;
+  // `sends` counts the sends that ended: the balance is read again after each, and until that read answers there is no balance to use (Max is off), never the old one.
+  const [sends, setSends] = useState(0);
+  const balanceKey = wallet && balanceToken !== null ? `${wallet.account}:${view.chainId}:${balanceToken}:${sends}` : null;
   const [walletBalance, setWalletBalance] = useState<{ key: string; value: bigint | "error" } | null>(null);
   useEffect(() => {
     const w = latestWallet.current;
@@ -144,6 +146,12 @@ export function MoneyPanel({
   }, [view.debtUnits, tab, idle]);
   const ready = walletReady && wallet !== null && units !== null && !busy && lock.unknown === null && gate.ok;
 
+  /** A send changed the wallet or the loan: read the wallet balance again, and tell the page. */
+  function changed() {
+    setSends((n) => n + 1);
+    onChanged();
+  }
+
   async function submit() {
     if (!wallet || units === null) return;
     const doneText = `${TITLES[tab]} done: ${amount} ${symbol}.`;
@@ -174,12 +182,12 @@ export function MoneyPanel({
       }
       setMessage({ tone: "ok", text: doneText });
       setAmount("");
-      onChanged();
+      changed();
     } catch (err) {
       const f = describeFailure(err);
       if (f.kind === "unknown") {
         send.keep(f.sent);
-        onChanged();
+        changed();
       } else {
         send.release();
         if (!send.stopped()) setMessage({ tone: "error", text: f.text });
@@ -194,7 +202,7 @@ export function MoneyPanel({
     if (result === "failed") return setMessage({ tone: "error", text: SENT_FAILED_TEXT });
     if (u.sent.step === "approval") return setMessage({ tone: "ok", text: `The permission went through. Press ${u.title} to go on.` });
     setMessage({ tone: "ok", text: u.done });
-    onChanged();
+    changed();
   }
 
   /** The user does not wait for the wallet any longer. */

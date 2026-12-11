@@ -149,6 +149,8 @@ export function BorrowPanel({
   const refreshWalletStock = useCallback(async () => {
     const w = latestWallet.current;
     if (!w || !stockToken || stockReadKey === null) return;
+    // Until the new answer arrives there is no balance to show or use (Max is off), never the old one.
+    setWalletStockKey(null);
     try {
       setWalletStock(await tokenBalance(w, stockToken));
     } catch {
@@ -247,6 +249,8 @@ export function BorrowPanel({
         await sendDeposit(send.wallet, stock, depositLeg.units, attempt.before);
         supplyDone = true;
         setDepositDone({ reserveId, text: depositText });
+        // The deposit changed the wallet's stock: read it again.
+        void refreshWalletStock();
       }
       debtBefore = await loadGuard(view.address).then((v) => v.debtUnits.toString(), () => null);
       // The deposit is on the chain now, so the question for the borrow has no deposit leg: read it again, then send.
