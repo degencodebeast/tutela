@@ -60,7 +60,7 @@ export async function expectReceiptHealthFactorAboveTrigger(receipt: Locator): P
 /** Waits for the margin line, and the drop in the liquidation price, to be in the staged range. The text around the numbers is checked exactly. */
 export async function expectStagedMargin(liquidationPrice: Locator, marginLine: Locator): Promise<void> {
   const drop = async () => /^\$[\d,]+\.\d{2} \(−(\d+\.\d)%\)$/.exec((await liquidationPrice.textContent()) ?? "")?.[1] ?? null;
-  const margin = async () => /^Your loan can be liquidated if all your stock falls (\d+\.\d)% together\.$/.exec((await marginLine.textContent()) ?? "")?.[1] ?? null;
+  const margin = async () => /^If all the stock in this loan falls (\d+\.\d)% together, it can be liquidated\.$/.exec((await marginLine.textContent()) ?? "")?.[1] ?? null;
   await expect.poll(async () => marginInStagedRange(await drop()), { message: `liquidation drop not in ${STAGED_MARGIN_MIN} to ${STAGED_MARGIN_MAX} percent` }).toBe(true);
   await expect.poll(async () => marginInStagedRange(await margin()), { message: `margin line not in ${STAGED_MARGIN_MIN} to ${STAGED_MARGIN_MAX} percent` }).toBe(true);
 }

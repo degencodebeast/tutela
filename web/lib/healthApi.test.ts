@@ -22,6 +22,10 @@ describe("fetchHealth", () => {
   it("keeps the generic message for other failures", async () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 502 }));
     const result = await fetchHealth(address);
-    expect(result.kind === "error" && result.message).toContain("could not be read");
+    expect(result).toEqual({ kind: "error", message: "We couldn't load this loan. Check the address and try again." });
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("down");
+    });
+    expect(await fetchHealth(address)).toEqual({ kind: "error", message: "We can't reach our server. Try again in a minute." });
   });
 });

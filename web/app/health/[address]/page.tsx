@@ -6,6 +6,7 @@ import { LimitsBlock } from "../../LimitsBlock";
 import { GapPanel } from "../GapPanel";
 import { NoLoanCard } from "../NoLoanCard";
 import { fetchGaps } from "@/lib/gapApi";
+import { NOT_AN_ADDRESS_TEXT } from "@/lib/health";
 import { fetchHealth } from "@/lib/healthApi";
 import { isAddress } from "@/lib/loanApi";
 import { fetchWeekend } from "@/lib/weekendApi";
@@ -34,7 +35,7 @@ async function Gaps({ held }: { held: string[] }) {
 }
 
 async function Body({ address }: { address: string }) {
-  if (!isAddress(address)) return <Message text="That is not a Base wallet address. It starts with 0x and has 40 more characters." />;
+  if (!isAddress(address)) return <Message text={NOT_AN_ADDRESS_TEXT} />;
   const result = await fetchHealth(address);
   if (result.kind === "error") return <Message text={result.message} retryHref={`/health/${address}`} />;
   const config = await readSharedConfig();

@@ -51,7 +51,7 @@ test("a link with the address loads that loan, and no page lists loans", async (
   }
   // A word where an address belongs is a plain message, never a list.
   await page.goto("/health/list");
-  await expect(page.getByText("That is not a Base wallet address.")).toBeVisible();
+  await expect(page.getByText("That isn't a Base wallet address.")).toBeVisible();
   await expect(page.getByTestId("stock-row")).toHaveCount(0);
 });
 
@@ -70,7 +70,7 @@ test("an address with no loan says so", async ({ page }) => {
 
 test("text that is not an address gets a plain message", async ({ page }) => {
   await page.goto("/health/not-an-address");
-  await expect(page.getByText("That is not a Base wallet address.")).toBeVisible();
+  await expect(page.getByText("That isn't a Base wallet address.")).toBeVisible();
 });
 
 test("the response page never carries the RPC address or the API token", async ({ page }) => {

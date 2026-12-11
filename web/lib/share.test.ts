@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { canShare, shareLink } from "./share";
+import { canShare, shareLink, SHARE_WARNING, shareNote } from "./share";
 
 describe("shareLink", () => {
   it("uses the browser's own share when it has one, and says nothing else", async () => {
@@ -37,5 +37,13 @@ describe("shareLink", () => {
     expect(canShare({})).toBe(false);
     expect(canShare({ share: async () => undefined })).toBe(true);
     expect(canShare({ clipboard: { writeText: async () => undefined } })).toBe(true);
+  });
+});
+
+describe("the share words", () => {
+  it("warn before sharing and say plainly when the copy failed", () => {
+    expect(SHARE_WARNING).toBe("Only share a loan that's yours.");
+    expect(shareNote("copied")).toBe("Link copied.");
+    expect(shareNote("failed")).toBe("We couldn't copy the link. Copy it from the address bar.");
   });
 });

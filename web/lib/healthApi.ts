@@ -9,9 +9,9 @@ export async function fetchHealth(address: Address): Promise<HealthResult> {
   try {
     const res = await apiRequest("health", address);
     if (res.status === 503) return { kind: "error", message: "Could not load live loan data. Try again in a minute." };
-    if (!res.ok) return { kind: "error", message: "The loan could not be read. Check the address or try again." };
+    if (!res.ok) return { kind: "error", message: "We couldn't load this loan. Check the address and try again." };
     return { kind: "ok", view: parseHealthView(await res.json()) };
   } catch {
-    return { kind: "error", message: "The server is not reachable." };
+    return { kind: "error", message: "We can't reach our server. Try again in a minute." };
   }
 }

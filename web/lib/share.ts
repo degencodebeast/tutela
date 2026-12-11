@@ -32,3 +32,13 @@ export async function shareLink(nav: ShareNav, url: string): Promise<ShareResult
     return "failed";
   }
 }
+
+/** The line beside the Share button. */
+export const SHARE_WARNING = "Only share a loan that's yours.";
+
+/** The note after a share: null when the share sheet handled it or the person closed it. */
+export function shareNote(result: ShareResult): string | null {
+  if (result === "copied") return "Link copied.";
+  if (result === "failed") return "We couldn't copy the link. Copy it from the address bar.";
+  return null;
+}

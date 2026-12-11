@@ -151,7 +151,7 @@ export function HealthResult({
           ))}
           {loan.stocks.length > 0 ? (
             <p className="t-margin" id="margin-line" data-testid="margin-line">
-              Your loan can be liquidated if all your stock falls <strong>{loan.marginPercent}%</strong> together.
+              If all the stock in this loan falls <strong>{`${loan.marginPercent}%`}</strong> together, it can be liquidated.
             </p>
           ) : null}
         </div>

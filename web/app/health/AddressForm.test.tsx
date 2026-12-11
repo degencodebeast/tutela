@@ -5,12 +5,12 @@ import { AddressForm } from "./AddressForm";
 describe("the address form", () => {
   const html = renderToStaticMarkup(<AddressForm />);
   it("says in one line what the page does, before the form", () => {
-    expect(html).toContain("See how close any loan on Aave V4&#x27;s stock market on Base is to liquidation. No wallet needed.");
-    expect(html.indexOf("See how close")).toBeLessThan(html.indexOf("<form"));
+    expect(html).toContain("Paste a wallet address to see how close its stock loan is to liquidation. You don&#x27;t need to connect a wallet.");
+    expect(html.indexOf("Paste a wallet address")).toBeLessThan(html.indexOf("<form"));
   });
   it("asks for a wallet address, in the same words as the start page", () => {
     expect(html).toContain(">Wallet address</label>");
-    expect(html).toContain("Paste any Base wallet address. We never list or rank loans.");
+    expect(html).toContain("Works with any Base wallet. We never list or rank loans.");
   });
   it("makes Check a loan the main button", () => {
     expect(html).toMatch(/<button class="t-primary"[^>]*>Check a loan<\/button>/);

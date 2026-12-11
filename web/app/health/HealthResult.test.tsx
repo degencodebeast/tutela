@@ -25,11 +25,11 @@ describe("the health result", () => {
     const withStock = renderToStaticMarkup(
       <HealthResult loan={{ ...loan, stocks: [{ symbol: "NVDAc", amount: "5", priceUsd: "200.00", valueUsd: "1000.00", liquidation: { kind: "none" } }] }} dataLabel={null} guardDeployed />,
     );
-    expect(withStock).toContain("Your loan can be liquidated if all your stock falls <strong>12.5%</strong> together.");
+    expect(withStock).toContain("If all the stock in this loan falls <strong>12.5%</strong> together, it can be liquidated.");
     expect(withStock).not.toContain("survives");
   });
   it("keeps the line about sharing only your own loan and shows no Share button before the browser is known to share", () => {
-    expect(html).not.toContain("Share only your own loan.");
+    expect(html).not.toContain("Only share a loan");
     expect(html).not.toMatch(/<button[^>]*>Share</);
   });
 });

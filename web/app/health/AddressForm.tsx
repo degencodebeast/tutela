@@ -2,7 +2,7 @@
 export function AddressForm({ defaultValue = "", bare = false }: { defaultValue?: string; bare?: boolean }) {
   return (
     <>
-    {bare ? null : <p className="t-lead t-find-lead">See how close any loan on Aave V4&apos;s stock market on Base is to liquidation. No wallet needed.</p>}
+    {bare ? null : <p className="t-lead t-find-lead">Paste a wallet address to see how close its stock loan is to liquidation. You don&apos;t need to connect a wallet.</p>}
     <form className="t-find" action="/health" method="get">
       <label htmlFor="addrP">Wallet address</label>
       <div className="row">
@@ -11,7 +11,7 @@ export function AddressForm({ defaultValue = "", bare = false }: { defaultValue?
           Check a loan
         </button>
       </div>
-      {bare ? null : <p>Paste any Base wallet address. We never list or rank loans.</p>}
+      {bare ? null : <p>Works with any Base wallet. We never list or rank loans.</p>}
     </form>
     </>
   );

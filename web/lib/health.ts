@@ -97,3 +97,6 @@ export function parseHealthView(raw: unknown): HealthView {
     stocks: raw.stocks.map(parseStock),
   };
 }
+
+/** Said when the typed value is not an address. */
+export const NOT_AN_ADDRESS_TEXT = "That isn't a Base wallet address. It should start with 0x, followed by 40 characters.";

@@ -9,7 +9,7 @@ import { percent } from "./guardLimits";
  */
 
 export const HOW_IT_WORKS =
-  "When your health factor drops below your trigger, anyone can run protect. The guard repays part of your loan, sells just enough of your chosen stock above a minimum price, and returns the unsold stock to your loan. Every protect saves a receipt.";
+  "If your health factor falls below your trigger, the guard can step in. It sells some of your stock, repays part or all of your loan, and puts the unsold stock back. Anyone can start a rescue, and they earn the tip.";
 
 /** The 60 second price window of the contract (TWAP_WINDOW). */
 export const PRICE_WINDOW_SECONDS = 60;
@@ -20,10 +20,10 @@ export const FEED_AGE_HOURS = 25;
 export function knownLimits(limits: GuardLimits): string[] {
   const minutes = PRICE_WINDOW_SECONDS / 60;
   return [
-    `On weekends the guard stops once the oldest price is ${FEED_AGE_HOURS} hours old. It starts again when the market reopens (Sunday 20:00 ET, or later after a Monday holiday).`,
-    `After a sudden drop, protect waits for the average pool price to catch up, about ${minutes === 1 ? "one minute" : `${minutes} minutes`} after a single move.`,
-    `A sale can lose up to ${percent(limits.bandCeilingBps)}% of the value of the stock sold if another trader jumps ahead of it.`,
-    "The region block covers this site, not Base. Anyone can still use the contracts directly.",
+    `The guard stops when stock prices are more than ${FEED_AGE_HOURS} hours old, as on most weekends. It starts again when trading reopens, on Sunday at 20:00 ET or after a Monday holiday.`,
+    `After a sudden price fall, the guard waits about ${minutes === 1 ? "a minute" : `${minutes} minutes`} for prices to settle.`,
+    `The guard can lose up to ${percent(limits.bandCeilingBps)}% of the stock's value in a sale if another trader gets in first.`,
+    "We block some regions on this site. Anyone can still use the contracts on Base.",
   ];
 }
 

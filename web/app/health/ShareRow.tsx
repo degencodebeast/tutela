@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { canShare, shareLink, type ShareNav } from "@/lib/share";
+import { canShare, SHARE_WARNING, shareLink, shareNote, type ShareNav } from "@/lib/share";
 
 /**
  * The Share button and its line. The button shows only where the browser can share or copy a link, so it never looks live
@@ -14,7 +14,7 @@ export function ShareRow() {
 
   async function onShare() {
     const result = await shareLink(navigator as unknown as ShareNav, window.location.href);
-    setNote(result === "copied" ? "Link copied." : result === "failed" ? "The link could not be copied. Copy it from the address bar." : null);
+    setNote(shareNote(result));
   }
 
   return (
@@ -24,7 +24,7 @@ export function ShareRow() {
           <button type="button" className="t-key" onClick={onShare}>
             Share
           </button>
-          <span className="t-note">Share only your own loan.</span>
+          <span className="t-note">{SHARE_WARNING}</span>
         </>
       ) : null}
       {note ? (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupThousands, parseHealthView, railPercent, statusOf } from "./health";
+import { groupThousands, NOT_AN_ADDRESS_TEXT, parseHealthView, railPercent, statusOf } from "./health";
 
 const WAD = 10n ** 18n;
 
@@ -62,5 +62,11 @@ describe("parseHealthView", () => {
     expect(() => parseHealthView({ ...loanBody, healthFactorWad: "1.2" })).toThrow();
     expect(() => parseHealthView({ ...loanBody, stocks: [{ symbol: "X" }] })).toThrow();
     expect(() => parseHealthView(null)).toThrow();
+  });
+});
+
+describe("the words for a typed value that is not an address", () => {
+  it("say what an address looks like", () => {
+    expect(NOT_AN_ADDRESS_TEXT).toBe("That isn't a Base wallet address. It should start with 0x, followed by 40 characters.");
   });
 });
