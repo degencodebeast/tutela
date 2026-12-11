@@ -361,6 +361,9 @@ func (g *guard) sendMulticall(ctx context.Context, items []*batchItem, node int,
 			g.rateLimited(node, 0) // the node's own limit in a JSON-RPC answer: the 429 window, like an HTTP 429
 			return nil, batchNodeFail
 		}
+		if block != "latest" {
+			return nil, batchNodeFail // at a block number, an error is most often a node behind that block ("header not found"): try the next node
+		}
 		return nil, batchBroken
 	}
 	raw, err := hex.DecodeString(strings.TrimPrefix(resp.Result, "0x"))

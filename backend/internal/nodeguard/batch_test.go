@@ -40,16 +40,17 @@ type subResult struct {
 
 // batchNode is a node that knows the Multicall3 contract. answer gives the result of one plain call: its return data, or ok=false for a revert.
 type batchNode struct {
-	mu        sync.Mutex
-	upstream  []string        // each request's "to" and, for a batch, the number of calls
-	multicall bool            // the contract exists
-	status    int             // when not 0, every batch answers with this HTTP status
-	hangHost  map[string]bool // per node host: its batches are accepted and never answered (until the caller gives up)
-	hostLimit map[string]bool // per node host: its batches answer HTTP 200 with the JSON-RPC limit error -32005
-	hostBatch map[string]int  // per node host: the HTTP status its batches answer with (0 or absent: works)
-	batchHost []string        // the host of each multicall request
-	batchAt   []string        // the block tag of each multicall request
-	answer    func(to common.Address, data []byte) (ret []byte, ok bool)
+	mu         sync.Mutex
+	upstream   []string        // each request's "to" and, for a batch, the number of calls
+	multicall  bool            // the contract exists
+	status     int             // when not 0, every batch answers with this HTTP status
+	hangHost   map[string]bool // per node host: its batches are accepted and never answered (until the caller gives up)
+	hostLimit  map[string]bool // per node host: its batches answer HTTP 200 with the JSON-RPC limit error -32005
+	hostBatch  map[string]int  // per node host: the HTTP status its batches answer with (0 or absent: works)
+	hostBehind map[string]bool // per node host: a block behind; its batches at a block number answer -32000 "header not found"
+	batchHost  []string        // the host of each multicall request
+	batchAt    []string        // the block tag of each multicall request
+	answer     func(to common.Address, data []byte) (ret []byte, ok bool)
 }
 
 func (n *batchNode) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -92,6 +93,9 @@ func (n *batchNode) RoundTrip(req *http.Request) (*http.Response, error) {
 		n.batchAt = append(n.batchAt, tag)
 		if n.hostLimit[req.URL.Hostname()] {
 			return reply(200, `{"jsonrpc":"2.0","id":`+string(r.ID)+`,"error":{"code":-32005,"message":"daily request limit reached"}}`)
+		}
+		if n.hostBehind[req.URL.Hostname()] && tag != "latest" {
+			return reply(200, `{"jsonrpc":"2.0","id":`+string(r.ID)+`,"error":{"code":-32000,"message":"header not found"}}`)
 		}
 		if st := n.hostBatch[req.URL.Hostname()]; st != 0 {
 			return reply(st, "limited")
@@ -599,5 +603,30 @@ func TestBatch_readsAtOneBlockNumber_goAsOneMulticallAtThatBlock(t *testing.T) {
 	}
 	if len(node.upstream) != 3 || at["0x64"] != "multicall:3" || at["0x65"] != "multicall:2" || at["latest"] != "multicall:2" {
 		t.Errorf("upstream %v at %v: want one multicall per block tag", node.upstream, node.batchAt)
+	}
+}
+
+// A node one block behind (a load-balanced provider) answers a batch at the new block number with a JSON-RPC error such as -32000 "header not found".
+// That is the node's fault, not the batch's: the reads move to the next node, still batched, and batching stays on for the next read.
+func TestBatch_aNodeBehindThePinnedBlock_movesTheBatchToTheNextNode_andBatchingStaysOn(t *testing.T) {
+	node := echoNode()
+	node.hostBehind = map[string]bool{"node-a.invalid": true}
+	rt := batching2(node, &clock{t: time.Unix(1_800_000_000, 0)})
+	got := sessions(t, rt, []string{readCallAt(1, "0xaaaaaaaa", t1, "00", "0x64"), readCallAt(2, "0xaaaaaaaa", t2, "01", "0x64")})
+	for i, g := range got {
+		if !strings.Contains(g, `"result":"0x`) {
+			t.Errorf("read %d must be answered by the next node: %s", i+1, g)
+		}
+	}
+	if h := node.hosts(); len(h) != 2 || h[0] != "node-a.invalid" || h[1] != "node-b.invalid" {
+		t.Fatalf("the batch goes to A, A is behind, the same batch goes to B: %v", h)
+	}
+	node.mu.Lock()
+	node.hostBehind = nil
+	node.mu.Unlock()
+	before := len(node.log())
+	sessions(t, rt, []string{readCallAt(3, "0xaaaaaaaa", t1, "02", "0x65"), readCallAt(4, "0xaaaaaaaa", t2, "03", "0x65")})
+	if l := node.log()[before:]; len(l) != 1 || l[0] != "multicall:2" {
+		t.Errorf("batching must stay on after a node behind the block: %v", l)
 	}
 }
