@@ -17,10 +17,10 @@ describe("PageFrame", () => {
     expect(html.indexOf("<header")).toBeLessThan(html.indexOf("<main>body</main>"));
     expect(html.indexOf("<main>body</main>")).toBeLessThan(html.indexOf("<footer"));
   });
-  it("has a footer that says the page is built on Base and names Tutela", () => {
+  it("has a footer that says the page is built on Base, with no second Tutela", () => {
     const footer = html.slice(html.indexOf("<footer"));
     expect(footer).toContain("Built on Base");
-    expect(footer).toContain("Tutela");
+    expect(footer).not.toContain("Tutela");
     expect(footer).toContain("base-square-blue.png");
     expect(footer).toContain("base-square-white.png");
   });
@@ -34,6 +34,15 @@ describe("PageFrame", () => {
   it("shows a GitHub link in the footer when an https address is given", () => {
     const footer = renderToStaticMarkup(<SiteFooter github="https://github.com/example/repo" />);
     expect(footer).toMatch(/<a [^>]*href="https:\/\/github\.com\/example\/repo"[^>]*>GitHub<\/a>/);
+  });
+  it("is one row: the Base mark, then the links, then the closed-regions line, in one box", () => {
+    const footer = html.slice(html.indexOf("<footer"));
+    expect(footer.match(/class="t-footer-in/g)).toHaveLength(1);
+    const order = [footer.indexOf("Built on Base"), footer.indexOf(">Terms<"), footer.indexOf(">X<"), footer.indexOf(US_LINE)];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(order[0]).toBeGreaterThan(-1);
+    expect(footer).not.toContain("t-footer-more");
+    expect(footer).not.toContain("Docs");
   });
   it("keeps the footer text in a column that lines up with the page", () => {
     expect(html).toContain('<div class="t-footer-in">');

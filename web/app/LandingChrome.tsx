@@ -42,11 +42,13 @@ export function LandingFooter({ github }: { github: string }) {
           <img className="dark-only" src="/assets/base-square-white.png" alt="" width={16} height={16} />
           Built on Base
         </span>
-        {footerLinks(github).map((l) => (
-          <a key={l.label} href={l.href}>
-            {l.label}
-          </a>
-        ))}
+        <span className="tl-links">
+          {footerLinks(github).map((l) => (
+            <a key={l.label} href={l.href}>
+              {l.label}
+            </a>
+          ))}
+        </span>
         <span className="tl-us">{US_LINE}</span>
       </div>
     </footer>

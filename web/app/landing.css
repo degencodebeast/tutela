@@ -191,12 +191,14 @@
 
 /* footer */
 .tl-foot { margin-top: var(--gap); border-top: 2px solid var(--edge); }
-.tl-footIn { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding-top: 28px; padding-bottom: 40px; font-size: 15px; }
+.tl-footIn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 28px; padding-top: 4px; padding-bottom: 4px; font-size: 15px; }
+.tl-links { display: flex; align-items: center; gap: 0 28px; }
 .tutela .tl-footIn a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: none; }
 .tutela .tl-footIn a:hover { text-decoration: underline; }
-.tl-built { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.tl-built { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; }
 .tl-built img { display: block; }
-.tl-us { margin-left: auto; color: var(--ink2); font-weight: 600; }
+.tl-us { flex: 1 1 100%; padding-bottom: 12px; color: var(--ink2); font-weight: 600; }
+@media (min-width: 960px) { .tl-footIn { display: grid; grid-template-columns: 1fr auto 1fr; } .tl-us { padding-bottom: 0; text-align: right; } }
 
 /* The header becomes the Menu below 900 px: the full row does not fit before that. */
 @media (max-width: 899.98px) {
