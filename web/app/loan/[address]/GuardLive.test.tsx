@@ -772,3 +772,19 @@ describe("the setup signing screens", () => {
     expect(() => has("Turn on the guard")).not.toThrow();
   });
 });
+
+describe("the trigger told as a fall in the stock", () => {
+  const formOnly = (p: Panel) => (find(p.tree(), (x) => "stockIsOnlyCollateral" in x && "payLines" in x).props as { stockIsOnlyCollateral: boolean }).stockIsOnlyCollateral;
+  it("the setup form tells the trigger as a fall in the stock when the server says it is the loan's only collateral and there is debt", async () => {
+    const only = body({ ...OFF, stockIsOnlyCollateral: true });
+    answer = only;
+    expect(formOnly(await open(only))).toBe(true);
+  });
+  it("not when the server does not say so, and not on a loan with no debt", async () => {
+    answer = body(OFF);
+    expect(formOnly(await open(body(OFF)))).toBe(false);
+    const noDebt = body({ ...OFF, stockIsOnlyCollateral: true, debtUnits: "0" });
+    answer = noDebt;
+    expect(formOnly(await open(noDebt))).toBe(false);
+  });
+});

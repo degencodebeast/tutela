@@ -765,6 +765,7 @@ export function GuardPanel({
           bounds={view.bounds}
           draft={draft}
           healthFactor={view.healthFactor}
+          stockIsOnlyCollateral={view.stockIsOnlyCollateral && view.debtUnits > 0n}
           canStart={start.canStart && !locked}
           startReason={start.reason}
           payLines={payLines}

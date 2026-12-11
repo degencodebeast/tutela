@@ -51,8 +51,8 @@ describe("BorrowPanel and the health factor after read", () => {
     expect(out).not.toContain("This page stops");
   });
   it("warns above the button from the after-check answer: blocked under 1.40, little room up to 1.50, the guard's trigger when on", async () => {
-    const warningFor = async (after: string, allowed: boolean, v: GuardView = view) => {
-      fetchMock.mockImplementation(async () => new Response(JSON.stringify({ now: "2.00", after, allowed })));
+    const warningFor = async (after: string, allowed: boolean, v: GuardView = view, only = false) => {
+      fetchMock.mockImplementation(async () => new Response(JSON.stringify({ now: "2.00", after, allowed, ...(only ? { stockIsOnlyCollateral: true } : {}) })));
       const panel = mount(BorrowPanel, { view: v, suffix: "0x", stocks, costRows: [] });
       (find(panel.tree(), (p) => p.id === "borrow-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
       await panel.settle();
@@ -65,6 +65,10 @@ describe("BorrowPanel and the health factor after read", () => {
     expect(await warningFor("1.45", true)).toMatchObject({ blocked: false, title: "This leaves little room" });
     expect(((await warningFor("1.45", true, { ...view, rule: { active: true, trigger: "1.15" } } as unknown as GuardView)) as { lines: string[] }).lines).toContain("Tutela can step in below 1.15.");
     expect(await warningFor("1.60", true)).toBeNull();
+    // The server says the stock is the loan's only collateral: the card names the fall in that stock.
+    const only = ((await warningFor("1.45", true, view, true)) as { lines: string[] }).lines.join(" ");
+    expect(only).toMatch(/If \S+ falls about 31%, your loan can be liquidated\./);
+    expect(((await warningFor("1.45", true)) as { lines: string[] }).lines.join(" ")).not.toContain("falls about");
   });
   it("starts no read while a borrow is being sent, and one fresh read when the send ends", async () => {
     const panel = mount(BorrowPanel, { view, suffix: "0x", stocks, costRows: [] });

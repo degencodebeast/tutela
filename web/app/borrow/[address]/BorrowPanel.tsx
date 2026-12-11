@@ -131,7 +131,7 @@ export function BorrowPanel({
   const shown = read !== null && read.key === key ? read.result : null;
   const underLimit = !borrowed && shown !== null && shown !== "error" && !shown.allowed;
   // The warning above the button, from the after-check answer only: no other read.
-  const riskNow = borrowed || shown === null || shown === "error" ? null : riskWarning({ after: shown.after, action: "borrow", stockSymbol: stock?.symbol ?? "the stock", stockIsOnlyCollateral: false, guardTrigger: view.rule.active ? view.rule.trigger : null });
+  const riskNow = borrowed || shown === null || shown === "error" ? null : riskWarning({ after: shown.after, action: "borrow", stockSymbol: stock?.symbol ?? "the stock", stockIsOnlyCollateral: shown.stockIsOnlyCollateral === true && stock !== undefined, guardTrigger: view.rule.active ? view.rule.trigger : null });
   const consentOk = !REQUIRE_CONSENT || consent;
   // Safe max: the most USDC that keeps the health factor at the site's limit with a small margin. The server gives it with the borrow read (the same read as the 1.40
 // check): there is ONE read per change, for the borrow typed or, with none typed, for one unit, so a deposit change costs one request. A deposit that went through

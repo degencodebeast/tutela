@@ -87,7 +87,7 @@ export function WithdrawTab({
   const gate = gateAfter(read, key, LIMIT);
   const underLimit = shown !== null && shown !== "error" && !shown.allowed;
   // The warning above the button, from the after-check answer only: no other read.
-  const riskNow = shown === null || shown === "error" ? null : riskWarning({ after: shown.after, action: "withdraw", stockSymbol: stock?.symbol ?? "the stock", stockIsOnlyCollateral: false, guardTrigger: view.rule?.active ? view.rule.trigger : null });
+  const riskNow = shown === null || shown === "error" ? null : riskWarning({ after: shown.after, action: "withdraw", stockSymbol: stock?.symbol ?? "the stock", stockIsOnlyCollateral: shown.stockIsOnlyCollateral === true && stock !== undefined, guardTrigger: view.rule?.active ? view.rule.trigger : null });
   const ready = walletReady && wallet !== null && units !== null && !busy && !blocked && lock.unknown === null && gate.ok;
   const unknown: (MoneySent & { id: string }) | null = lock.unknown;
 
