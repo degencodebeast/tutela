@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { KeepLast } from "../../KeepLast";
+import { FollowWallet } from "../../FollowWallet";
 import { ForkLabel } from "../../ForkLabel";
 import { PageFrame } from "../../PageFrame";
 import { ReadingChain } from "../../ReadingChain";
@@ -101,6 +102,7 @@ export default async function LoanPage({ params }: { params: Promise<{ address: 
   return (
     <PageFrame current="loan" loanAddress={address} className="t-loan">
       <main className="t-main">
+        <FollowWallet address={address} page="loan" />
         <LoanHeading address={address} />
         <Suspense fallback={<ReadingChain />}>
           <Body address={address} />

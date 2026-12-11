@@ -443,6 +443,46 @@ test("/borrow with a jump that does not arrive: after 8 s a plain link to the wa
   await expect(opening.getByRole("link", { name: "Open the borrow page" })).toHaveAttribute("href", new RegExp(`^/borrow/${ALICE}$`, "i"), { timeout: 12_000 });
 });
 
+const switchTo = async (page: Page, account: string) => {
+  await setWallet(page, { account });
+  await page.evaluate((b) => (window as unknown as { __wallet: { emit: (e: string, a: unknown) => void } }).__wallet.emit("accountsChanged", [b]), account);
+};
+
+test("/borrow/<A>: a header wallet change moves to /borrow/<B>, and Disconnect goes back to /borrow", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await page.goto("/borrow");
+  await ready(page);
+  await connectInHeader(page, ALICE);
+  await expect(page).toHaveURL(new RegExp(`/borrow/${ALICE}$`, "i"), { timeout: 30_000 });
+  await switchTo(page, BOB);
+  await expect(page).toHaveURL(new RegExp(`/borrow/${BOB}$`, "i"), { timeout: 30_000 });
+  await page.getByTestId("wallet-chip").click();
+  await page.getByRole("menuitem", { name: "Disconnect" }).click();
+  await expect(page).toHaveURL(/\/borrow$/, { timeout: 30_000 });
+});
+
+test("/loan/<A>: a header wallet change moves only when A was the connected wallet", async ({ page }) => {
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await page.goto("/loan");
+  await ready(page);
+  await connectInHeader(page, ALICE);
+  await expect(page).toHaveURL(new RegExp(`/loan/${ALICE}$`, "i"), { timeout: 30_000 });
+  await switchTo(page, BOB);
+  await expect(page).toHaveURL(new RegExp(`/loan/${BOB}$`, "i"), { timeout: 30_000 });
+  // Another wallet's loan, opened by its link: a wallet change leaves it, and so does Disconnect.
+  const other = "0x000000000000000000000000000000000000dEaD";
+  await page.goto(`/loan/${other}`);
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(BOB), { timeout: 15_000 });
+  await switchTo(page, ALICE);
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(new RegExp(`/loan/${other}$`, "i"));
+  await page.getByTestId("wallet-chip").click();
+  await page.getByRole("menuitem", { name: "Disconnect" }).click();
+  await expect(connectButton(page)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/loan/${other}$`, "i"));
+});
+
 test("/loan/<wallet>: the heading shows the short address with a copy button, never the full 42 characters", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(`/loan/${ALICE}`);

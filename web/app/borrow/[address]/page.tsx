@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { CopyAddressButton } from "../../CopyAddressButton";
+import { FollowWallet } from "../../FollowWallet";
 import { KeepLast } from "../../KeepLast";
 import { ForkLabel } from "../../ForkLabel";
 import { PageFrame } from "../../PageFrame";
@@ -59,6 +60,7 @@ export default async function BorrowPage({ params }: { params: Promise<{ address
   return (
     <PageFrame current="borrow" loanAddress={address}>
       <main className="t-main">
+        <FollowWallet address={address} page="borrow" />
         <div className="t-addr-head">
           <h1 style={{ fontSize: 20, margin: 0 }}>
             Borrow{" "}

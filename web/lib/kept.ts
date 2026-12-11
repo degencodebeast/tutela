@@ -31,3 +31,24 @@ export function listenKept(key: string, heard: () => void): () => void {
   listeners.set(key, all.add(heard));
   return () => void all.delete(heard);
 }
+
+/** The kept notes of sends whose result is not known yet: while one exists for a loan, its page shows the warning. */
+const SEND_SLOTS = ["guard-sent", "money-sent", "withdraw-sent", "borrow-sent"];
+
+/** True when a send for this address (on any chain) waits for its result. */
+export function sendWaitsFor(address: string): boolean {
+  const wanted = (key: string) => {
+    const [head, slot, , addr] = key.split(":");
+    return head === "tutela" && SEND_SLOTS.includes(slot ?? "") && addr === address.toLowerCase();
+  };
+  for (const [key] of memory) if (wanted(key)) return true;
+  try {
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i);
+      if (key !== null && wanted(key) && sessionStorage.getItem(key) !== null) return true;
+    }
+  } catch {
+    // no storage: the memory above is all there is
+  }
+  return false;
+}
