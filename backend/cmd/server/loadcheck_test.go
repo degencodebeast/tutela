@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,6 +56,15 @@ func TestLoadCheck(t *testing.T) {
 		b, _ := strconv.Atoi(hi)
 		latMin, latMax = time.Duration(a)*time.Millisecond, time.Duration(max(a, b))*time.Millisecond
 	}
+	pageCount, _ := strconv.Atoi(os.Getenv("TUTELA_LOADCHECK_PAGES"))
+	if pageCount <= 0 {
+		pageCount = 20
+	}
+	dragCount := max(1, pageCount/4)
+	skipB := os.Getenv("TUTELA_LOADCHECK_PHASEB") == "0"
+	slotErrors := &lineCounter{needle: "request slot"}
+	log.SetOutput(slotErrors)
+	defer log.SetOutput(os.Stderr)
 	cfg, err := config.Load(forktest.RepoRoot())
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +89,14 @@ func TestLoadCheck(t *testing.T) {
 	defer client.Close()
 	api := httptest.NewServer(server.New(cfg, loan.NewReader(client, cfg)))
 	defer api.Close()
-	who := "0x00000000000000000000000000000000000b0b02"
+	// Each visitor is a different borrower (TUTELA_LOADCHECK_ONE_ADDRESS=1 gives them all one address, which lets the guard share their reads: kinder than real).
+	whoIs := func(k int) string {
+		if os.Getenv("TUTELA_LOADCHECK_ONE_ADDRESS") == "1" {
+			k = 0
+		}
+		return fmt.Sprintf("0x%040x", 0xb0b000+k)
+	}
+	who := whoIs(0)
 
 	type result struct {
 		route  string
@@ -105,15 +122,16 @@ func TestLoadCheck(t *testing.T) {
 	var pages []result   // one entry per page load: its slowest read; status is 200 only when both reads were 200
 	var drags [][]result // the three estimates of each drag, in order
 	var allA []result
-	drags = make([][]result, 5)
-	for i := 0; i < 20; i++ {
+	drags = make([][]result, dragCount)
+	for i := 0; i < pageCount; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			time.Sleep(time.Duration(i) * 500 * time.Millisecond)
+			time.Sleep(time.Duration(i) * 10 * time.Second / time.Duration(pageCount))
 			var inner sync.WaitGroup
 			rs := make([]result, 2)
-			for k, route := range []string{"/api/loan/" + who, "/api/guard/" + who} {
+			visitor := whoIs(i + 1)
+			for k, route := range []string{"/api/loan/" + visitor, "/api/guard/" + visitor} {
 				inner.Add(1)
 				go func() { defer inner.Done(); rs[k] = get(route) }()
 			}
@@ -129,14 +147,14 @@ func TestLoadCheck(t *testing.T) {
 			mu.Unlock()
 		}()
 	}
-	for d := 0; d < 5; d++ { // a slider drag: three estimates after the debounce, 400 ms apart, each for another trigger
+	for d := 0; d < dragCount; d++ { // a slider drag: three estimates after the debounce, 400 ms apart, each for another trigger
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			time.Sleep(time.Duration(1+2*d) * time.Second)
+			time.Sleep(time.Second + time.Duration(d)*8*time.Second/time.Duration(dragCount))
 			for k := 0; k < 3; k++ {
 				trigger := strconv.FormatInt(1_150_000_000_000_000_000+int64(10*k+d)*1_000_000_000_000_000, 10)
-				r := get("/api/estimate/" + who + "?reserve=5&trigger=" + trigger + "&target=1300000000000000000")
+				r := get("/api/estimate/" + whoIs(1000+d) + "?reserve=5&trigger=" + trigger + "&target=1300000000000000000")
 				mu.Lock()
 				drags[d], allA = append(drags[d], r), append(allA, r)
 				mu.Unlock()
@@ -152,6 +170,7 @@ func TestLoadCheck(t *testing.T) {
 		aStats, aOver = append(aStats, n.Stats()), append(aOver, n.OverLimit())
 	}
 
+	phaseASlotErrors := slotErrors.count()
 	// ---- Phase B
 	for _, n := range stubs {
 		n.Reset()
@@ -173,7 +192,7 @@ func TestLoadCheck(t *testing.T) {
 	bStart := time.Now()
 	failingSince := time.Duration(-1)
 	recovered := time.Duration(-1)
-	for at := time.Duration(0); at <= 2*time.Minute; {
+	for at := time.Duration(0); !skipB && at <= 2*time.Minute; {
 		time.Sleep(time.Until(bStart.Add(at)))
 		r := get("/api/guard/" + who)
 		now := time.Since(bStart)
@@ -220,6 +239,7 @@ func TestLoadCheck(t *testing.T) {
 		}
 		return c
 	}
+	pageErrors := count(pages, func(r result) bool { return r.status != 200 })
 	pagesOK := count(pages, func(r result) bool { return r.status == 200 && r.took <= 8*time.Second })
 	var slowest time.Duration
 	for _, p := range pages {
@@ -254,6 +274,9 @@ func TestLoadCheck(t *testing.T) {
 	for _, n := range bOver {
 		steadyOver += n
 	}
+	if skipB {
+		recovered = 0
+	}
 	afterBurst := time.Duration(-1)
 	if recovered >= 0 {
 		afterBurst = recovered - burstLen
@@ -261,9 +284,10 @@ func TestLoadCheck(t *testing.T) {
 	report := map[string]any{
 		"variant": variant, "stubLimitPerSecond": limit, "nodes": nodeCount, "latencyMs": os.Getenv("TUTELA_LOADCHECK_LATENCY"),
 		"phaseA.nodes": nodeReport(aStats, aOver, phaseA.Seconds()), "phaseA.api": statusCounts,
-		"phaseA.pagesOk(of 20, within 8 s, no error)": pagesOK, "phaseA.slowestPage": slowest.Round(time.Millisecond).String(),
-		"phaseA.dragsEndingWithAnEstimate(of 5)": dragsOK,
-		"phaseB.nodes":                           nodeReport(bStats, bOver, time.Since(bStart).Seconds()), "phaseB.steps": steps,
+		"pages": pageCount, "drags": dragCount, "phaseA.slotErrorsInTheServerLog": phaseASlotErrors, "phaseA.pagesWithAnError": pageErrors,
+		"phaseA.pagesOk(within 8 s, no error)": pagesOK, "phaseA.slowestPage": slowest.Round(time.Millisecond).String(),
+		"phaseA.dragsEndingWithAnEstimate": dragsOK,
+		"phaseB.nodes":                     nodeReport(bStats, bOver, time.Since(bStart).Seconds()), "phaseB.steps": steps,
 		"phaseB.recoveredAfterTheBurstEnded": afterBurst.Round(100 * time.Millisecond).String(),
 		"pass.pages20of20":                   pagesOK == 20, "pass.everyDragEnds": dragsOK == 5,
 		"pass.no429AfterTheBurst": steadyOver == 0, "pass.recoveryWithin20s": afterBurst >= 0 && afterBurst <= 20*time.Second,
@@ -274,4 +298,24 @@ func TestLoadCheck(t *testing.T) {
 		_ = os.MkdirAll(dir, 0o755)
 		_ = os.WriteFile(filepath.Join(dir, "loadcheck-"+variant+".json"), body, 0o644)
 	}
+}
+
+// lineCounter counts the log lines that hold a text.
+type lineCounter struct {
+	mu     sync.Mutex
+	needle string
+	n      int
+}
+
+func (c *lineCounter) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n += strings.Count(string(p), c.needle)
+	return len(p), nil
+}
+
+func (c *lineCounter) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
 }
