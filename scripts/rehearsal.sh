@@ -125,6 +125,9 @@ if ! grep -q "perpstub on" logs/rehearsal-perpstub.log; then red "perp stub did 
 export TUTELA_PERP_API_URL="http://127.0.0.1:${STUB_PORT}"
 # The weekend line needs a clock the feeds are paused on, and the pinned block's feeds are old at any real date; a latest-block run uses the real clock.
 if [ -z "$UNPINNED" ]; then export TUTELA_NOW="${TUTELA_VERIFY_NOW:-2026-11-26T17:00:00Z}"; fi
+# A local Anvil fork has no provider rate limit: the server's outgoing pace (default 8 a second per node, for paid nodes) only slows
+# the fork's pages here. This sets the pace for this fork run, not any test time limit.
+export TUTELA_SERVER_RPC_MAX_RPS=1000
 backend/bin/server > logs/rehearsal-server.log 2>&1 &
 SERVER_PID=$!
 for _ in $(seq 1 30); do
