@@ -472,9 +472,10 @@ test("/loan/<A>: a header wallet change moves only when A was the connected wall
   // Another wallet's loan, opened by its link: a wallet change leaves it, and so does Disconnect.
   const other = "0x000000000000000000000000000000000000dEaD";
   await page.goto(`/loan/${other}`);
-  await expect(page.getByTestId("wallet-chip")).toHaveText(short(BOB), { timeout: 15_000 });
-  await switchTo(page, ALICE);
-  await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE));
+  // A full page load starts the stub wallet again with its first account.
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(ALICE), { timeout: 15_000 });
+  await switchTo(page, BOB);
+  await expect(page.getByTestId("wallet-chip")).toHaveText(short(BOB));
   await page.waitForTimeout(1_000);
   await expect(page).toHaveURL(new RegExp(`/loan/${other}$`, "i"));
   await page.getByTestId("wallet-chip").click();
