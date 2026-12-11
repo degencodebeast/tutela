@@ -82,7 +82,7 @@ func TestBatchedReads_equalUnbatchedReads_atOneBlock_onFork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(pg, bg) {
+	if !closeEnough(reflect.ValueOf(pg), reflect.ValueOf(bg)) {
 		t.Errorf("guard read differs:\nplain   %+v\nbatched %+v", pg, bg)
 	}
 	one, two := big.NewInt(1_150_000_000_000_000_000), big.NewInt(1_250_000_000_000_000_000)
@@ -94,7 +94,7 @@ func TestBatchedReads_equalUnbatchedReads_atOneBlock_onFork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(pe, be) {
+	if !closeEnough(reflect.ValueOf(pe), reflect.ValueOf(be)) {
 		t.Errorf("estimate differs:\nplain   %+v\nbatched %+v", pe, be)
 	}
 	pa, err := plain.ReadBorrowAfter(ctx, borrower, big.NewInt(1), nil)
@@ -105,7 +105,7 @@ func TestBatchedReads_equalUnbatchedReads_atOneBlock_onFork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(pa, ba) {
+	if !closeEnough(reflect.ValueOf(pa), reflect.ValueOf(ba)) {
 		t.Errorf("borrow check differs:\nplain   %+v\nbatched %+v", pa, ba)
 	}
 	if counter.calls.Load() == 0 {
@@ -116,4 +116,94 @@ func TestBatchedReads_equalUnbatchedReads_atOneBlock_onFork(t *testing.T) {
 		t.Fatalf("%d of %d requests to Multicall3 did not answer with data: the batch fell back to single calls", counter.calls.Load()-counter.ok.Load(), counter.calls.Load())
 	}
 	t.Logf("batched reads made %d requests, %d of them to Multicall3, all answered with data", counter.total.Load(), counter.calls.Load())
+}
+
+// closeEnough is reflect.DeepEqual, except that two big numbers may differ by one part in a million. The plain and the batched reads are
+// two reads at "latest", and the fork's clock moves between them, so interest adds a little to the debt (a few units in a billion). A
+// batching fault (a wrong decode, swapped calls, a lost revert) gives a different value, a different kind or a far larger difference.
+func closeEnough(a, b reflect.Value) bool {
+	if a.Type() != b.Type() {
+		return false
+	}
+	switch v := a.Interface().(type) {
+	case *big.Int:
+		w := b.Interface().(*big.Int)
+		if v == nil || w == nil {
+			return v == w
+		}
+		return ratClose(new(big.Rat).SetInt(v), new(big.Rat).SetInt(w))
+	case *big.Rat:
+		w := b.Interface().(*big.Rat)
+		if v == nil || w == nil {
+			return v == w
+		}
+		return ratClose(v, w)
+	}
+	switch a.Kind() {
+	case reflect.Struct:
+		for i := 0; i < a.NumField(); i++ {
+			if !a.Type().Field(i).IsExported() {
+				return a.CanInterface() && reflect.DeepEqual(a.Interface(), b.Interface())
+			}
+		}
+		for i := 0; i < a.NumField(); i++ {
+			if !closeEnough(a.Field(i), b.Field(i)) {
+				return false
+			}
+		}
+		return true
+	case reflect.Slice, reflect.Array:
+		if a.Kind() == reflect.Slice && (a.IsNil() != b.IsNil()) || a.Len() != b.Len() {
+			return false
+		}
+		for i := 0; i < a.Len(); i++ {
+			if !closeEnough(a.Index(i), b.Index(i)) {
+				return false
+			}
+		}
+		return true
+	case reflect.Pointer:
+		if a.IsNil() || b.IsNil() {
+			return a.IsNil() == b.IsNil()
+		}
+		return closeEnough(a.Elem(), b.Elem())
+	}
+	return reflect.DeepEqual(a.Interface(), b.Interface())
+}
+
+func ratClose(a, b *big.Rat) bool {
+	if a.Cmp(b) == 0 {
+		return true
+	}
+	if a.Sign() != b.Sign() {
+		return false
+	}
+	diff := new(big.Rat).Abs(new(big.Rat).Sub(a, b))
+	return diff.Cmp(new(big.Rat).Mul(new(big.Rat).Abs(a), big.NewRat(1, 1_000_000))) <= 0
+}
+
+func TestCloseEnough_allowsInterestBetweenTwoReadsAndNothingElse(t *testing.T) {
+	type view struct {
+		Debt  *big.Int
+		Price *big.Rat
+		Name  string
+		Rows  []*big.Int
+	}
+	base := view{Debt: big.NewInt(949_810_829), Price: big.NewRat(1092145296018064137, 7_000_000_000_000_000), Name: "NVDAc", Rows: []*big.Int{big.NewInt(5)}}
+	interest := base
+	interest.Debt = big.NewInt(949_810_838)
+	interest.Price = big.NewRat(27303632429197993, 175_000_000_000_000)
+	if !closeEnough(reflect.ValueOf(base), reflect.ValueOf(interest)) {
+		t.Fatal("interest of a few units in a billion between two reads must pass")
+	}
+	for name, bad := range map[string]view{
+		"debt off by 1%": {Debt: big.NewInt(959_000_000), Price: base.Price, Name: "NVDAc", Rows: base.Rows},
+		"other text":     {Debt: base.Debt, Price: base.Price, Name: "AAPLc", Rows: base.Rows},
+		"lost value":     {Debt: nil, Price: base.Price, Name: "NVDAc", Rows: base.Rows},
+		"other row":      {Debt: base.Debt, Price: base.Price, Name: "NVDAc", Rows: []*big.Int{big.NewInt(6)}},
+	} {
+		if closeEnough(reflect.ValueOf(base), reflect.ValueOf(bad)) {
+			t.Errorf("%s must fail", name)
+		}
+	}
 }
