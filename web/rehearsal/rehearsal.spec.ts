@@ -352,7 +352,7 @@ test("8 a trigger above the health factor shows the warning, and protect follows
   await page.screenshot({ path: path.join(LOGS, "rehearsal-warning-protect.png"), fullPage: true });
 });
 
-test("9 the borrow screen leads into guard setup", async ({ page }) => {
+test("9 the borrow screen goes on to the loan page, whose card leads into guard setup", async ({ page }) => {
   const account = ACCOUNT_BORROW;
   execFileSync(path.join(BIN, "stage"), ["-borrower", account, "-wallet-stock", "1000000000"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: process.env });
   await installWallet(page, account);
@@ -367,15 +367,18 @@ test("9 the borrow screen leads into guard setup", async ({ page }) => {
   await expect(page.getByTestId("health-after-value")).toHaveText(/^\d+\.\d\d$/, { timeout: 30_000 });
   await expect(page.getByTestId("borrow-blocked")).toHaveCount(0);
   await page.getByRole("button", { name: "Deposit and borrow" }).click();
-  await expect(page.getByTestId("borrow-message")).toContainText("Borrowed", { timeout: 60_000 });
-  const offer = page.getByTestId("guard-setup-offer");
-  await expect(offer).toBeVisible({ timeout: 30_000 });
-  await offer.getByLabel(CONSENT).check();
-  await offer.getByRole("button", { name: "Turn guard on" }).click();
-  await offer.getByRole("button", { name: "Sign 1 of 2" }).click();
-  await offer.getByRole("button", { name: "Sign 2 of 2" }).click();
-  await offer.getByRole("button", { name: "Send" }).click();
-  await expect(offer.getByTestId("guard-message")).toHaveText("The guard is on.", { timeout: 40_000 });
+  // The borrow's last transaction confirmed: the loan page with its one-time card; the card leads to the guard setup.
+  await expect(page).toHaveURL(new RegExp(`/loan/${account}$`, "i"), { timeout: 60_000 });
+  const card = page.getByTestId("loan-opened");
+  await expect(card.getByRole("heading", { name: "Your loan is open" })).toBeVisible({ timeout: 30_000 });
+  await card.getByRole("button", { name: "Turn on the guard" }).click();
+  await expect(page.locator("#guard-setup")).toBeFocused();
+  await page.getByLabel(CONSENT).check();
+  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
+  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is on.", { timeout: 40_000 });
   const hashes = (await wallet(page)).hashes;
   expect(hashes.length).toBeGreaterThanOrEqual(5);
   for (const h of hashes) await endsWithBuilderCode(h);

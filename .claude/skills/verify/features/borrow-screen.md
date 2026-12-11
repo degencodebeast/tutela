@@ -10,15 +10,15 @@
 - Cost box: Aave's variable borrow rate (read from the Aave hub), the Tutela fee and the tip (from `docs/guard-limits.json`).
 - The eligibility box (same text as the guard setup). Deposit, borrow and setup stay off until it is ticked.
 - A retry sends only the missing step: the page reads what is already supplied and what is already switched on, and skips those (`BorrowPanel.tsx` submit, `sendDeposit` in `flows.ts`). It never supplies twice.
-- After a confirmed borrow receipt, the loan page's guard setup shows on the same screen.
+- After the borrow's last transaction has a successful receipt, the page goes on to `/loan/<address>` (a push: Back returns). There the card `Your loan is open` (`loan-opened`, once, from this tab's session mark, never from the URL, only with debt) has `Turn on the guard` (scrolls to and focuses `#guard-setup`) and `Skip for now`. A read behind the borrow shows `Opening your loan` until the debt shows, with a plain link after 8 s. `Turn on the guard for this loan` on the borrow page shows only with debt.
 
 ## How to get to it (user POV)
 
-Open `/borrow`, press `Connect wallet` (in the header or in the prompt), tick the box, type a deposit and a borrow, press `Deposit and borrow`, then `Turn guard on`.
+Open `/borrow`, press `Connect wallet` (in the header or in the prompt), tick the box, type a deposit and a borrow, press `Deposit and borrow`. On the loan page that opens, press `Turn on the guard` in the card, then `Turn guard on`.
 
 ## Driving it with Playwright
 
-`web/e2e/borrow.spec.ts`, run by `./.claude/skills/verify/scripts/verify.sh`. The staged new borrower is on Anvil dev account 4 (`STAGED_BORROW_ACCOUNT`, 10 stand-in NVDAc in its wallet, no loan). Handles: `deposit-amount`, `borrow-amount`, `borrow-blocked`, `borrow-message`, `health-after-value`, `cost-box`, `guard-setup-offer`. Proof: every write ends with the Builder Code suffix, read back from the chain; Aave's own health factor after the real writes equals the number shown before. Screenshots: `logs/verify/borrow.png`, `logs/verify/borrow-guard.png`.
+`web/e2e/borrow.spec.ts`, run by `./.claude/skills/verify/scripts/verify.sh`. The staged new borrower is on Anvil dev account 4 (`STAGED_BORROW_ACCOUNT`, 10 stand-in NVDAc in its wallet, no loan). Handles: `deposit-amount`, `borrow-amount`, `borrow-blocked`, `borrow-message`, `health-after-value`, `cost-box`, `loan-opened`, `#guard-setup`. Proof: every write ends with the Builder Code suffix, read back from the chain; Aave's own health factor after the real writes equals the number shown before. Screenshots: `logs/verify/borrow.png`, `logs/verify/borrow-guard.png`.
 
 The US block: `TUTELA_DEV_COUNTRY=US npx playwright test e2e/site-block.spec.ts` (own build and start) shows the region page on `/borrow` and `/borrow/<address>` and a 403 on the after route. Ticket 30 owns it; this screen has no US screen of its own.
 

@@ -1,4 +1,3 @@
-import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "./hookHarness";
 import { writeKept } from "@/lib/kept";
@@ -16,7 +15,7 @@ const C = "0x00000000000000000000000000000000000000cc";
 
 async function start(page: "borrow" | "loan", account: string | null) {
   site.snap = { ...site.snap, ready: true, account };
-  const p = mount(FollowWallet as unknown as (props: { address: string; page: "borrow" | "loan" }) => ReactElement, { address: A, page });
+  const p = mount(FollowWallet, { address: A, page });
   await p.settle();
   return {
     to: async (next: string | null) => {

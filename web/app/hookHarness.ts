@@ -1,7 +1,7 @@
 // A small stand-in for React's hooks, for panel tests that need a panel's effects and state to run (no DOM library is
 // installed, and renderToStaticMarkup runs no effects). A test mocks "react" with `reactWithRuntime`, then `mount` calls
 // a panel as a function and keeps its state between renders. Only what the panels use exists: useState, useEffect,
-// useRef, useCallback. Children components are not expanded: a test finds the panel's own elements in the returned tree.
+// useRef, useCallback, and useSyncExternalStore (read on each render; no subscription). Children components are not expanded: a test finds the panel's own elements in the returned tree.
 import type { ReactElement, ReactNode } from "react";
 
 type EffectSlot = { deps: unknown[] | undefined; cleanup: (() => void) | void };
@@ -30,6 +30,10 @@ export function reactWithRuntime<T extends object>(actual: T): T {
         queueMicrotask(f.run);
       };
       return [f.hooks[i] as S, set];
+    },
+    useSyncExternalStore<S>(_subscribe: unknown, getSnapshot: () => S) {
+      fiber();
+      return getSnapshot();
     },
     useRef<R>(initial: R) {
       const f = fiber();
@@ -71,7 +75,7 @@ export type Mounted = {
 };
 
 /** Calls `panel(props)` and keeps its hook state. Effects run after each render, as in React. */
-export function mount<P>(panel: (props: P) => ReactElement, props: P): Mounted {
+export function mount<P>(panel: (props: P) => ReactElement | null, props: P): Mounted {
   let output: ReactNode = null;
   const f: Fiber = {
     hooks: [],

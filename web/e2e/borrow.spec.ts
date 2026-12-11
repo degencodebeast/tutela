@@ -150,6 +150,8 @@ test("deposit and borrow: four writes that end with the Builder Code, then Aave'
   await page.getByRole("button", { name: "Deposit and borrow" }).click();
   // The last transaction confirmed: the page goes on to the loan page (a push: Back returns to the borrow page).
   await expect(page).toHaveURL(new RegExp(`/loan/${account}$`, "i"), { timeout: 40_000 });
+  await expect(page.getByTestId("loan-opened").getByRole("heading", { name: "Your loan is open" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("This wallet has no stock loan on Aave yet.")).toHaveCount(0);
   const { hashes } = await wallet(page);
   // approve, supply, collateral switch, borrow.
   expect(hashes).toHaveLength(4);
@@ -165,7 +167,7 @@ test("deposit and borrow: four writes that end with the Builder Code, then Aave'
   await page.screenshot({ path: "../logs/borrow.png", fullPage: true });
 });
 
-test("a borrow goes on to the loan page, where the guard is set up; Back returns to the borrow page", async ({ page }) => {
+test("a borrow goes on to the loan page; its card leads to the guard setup, which completes; Back returns to the borrow page", async ({ page }) => {
   await openBorrow(page);
   await connectWallet(page);
   await page.locator("#deposit-amount").fill("");
@@ -176,8 +178,29 @@ test("a borrow goes on to the loan page, where the guard is set up; Back returns
   await expect(page.getByRole("button", { name: "Borrow", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Borrow", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/loan/${account}$`, "i"), { timeout: 40_000 });
-  await expect(page.getByTestId("guard-setup-offer")).toHaveCount(0);
+  const card = page.getByTestId("loan-opened");
+  await expect(card).toContainText("Turn on the guard so Tutela can step in before liquidation.", { timeout: 30_000 });
+  await card.getByRole("button", { name: "Turn on the guard" }).click();
+  await expect(page.locator("#guard-setup")).toBeFocused();
+  await page.getByLabel(CONSENT).check();
+  await page.getByRole("button", { name: "Turn guard on" }).click();
+  await page.getByRole("button", { name: "Sign 1 of 2" }).click();
+  await page.getByRole("button", { name: "Sign 2 of 2" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("guard-message")).toHaveText("The guard is on.", { timeout: 30_000 });
+  await expect(page.getByTestId("plate-trigger")).toHaveText("1.15", { timeout: 20_000 });
+  await page.screenshot({ path: "../logs/borrow-guard.png", fullPage: true });
+  // The card was for that arrival only: a new load of the same address has none.
+  await page.reload();
+  await expect(page.getByTestId("health-factor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("loan-opened")).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/borrow/${account}$`, "i"));
+});
+
+test("a link to the loan page never shows the loan-open card: it needs this tab's own mark", async ({ page }) => {
+  await page.goto(`/loan/${account}?opened=1`);
+  await expect(page.getByTestId("health-factor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("loan-opened")).toHaveCount(0);
 });
 

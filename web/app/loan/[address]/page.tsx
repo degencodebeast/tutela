@@ -12,6 +12,7 @@ import { GuardPanel } from "./GuardPanel";
 import { GuardUnreadable } from "./GuardUnreadable";
 import { LoanHeading } from "./LoanHeading";
 import { LiquidatedPanel } from "./LiquidatedPanel";
+import { ArrivalWait, LoanOpenedCard } from "./LoanOpened";
 import { HistoryReading, Receipts } from "./Receipts";
 import { builderCodeSuffix } from "@/lib/builderCode";
 import { limitsSummary, percent } from "@/lib/guardLimits";
@@ -46,8 +47,9 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
     );
   }
   if (result.view.kind === "noLoan") {
+    // Right after a borrow in this tab the read may be behind it: ArrivalWait says "Opening your loan" until the debt shows.
     return (
-      <>
+      <ArrivalWait address={address}>
         <ForkLabel />
         {result.view.liquidation !== null ? <LiquidatedPanel liquidation={result.view.liquidation} mode={result.view.mode} /> : null}
         <section className="t-panel t-msg" role="status">
@@ -62,14 +64,15 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
           </div>
         </section>
         {result.view.history === "reading" && result.view.liquidation === null ? <HistoryReading what="A liquidation may show here when it is done." address={address} /> : null}
-      </>
+      </ArrivalWait>
     );
   }
   const placement = liquidatedPlacement(result.view);
   const liquidatedPanel =
     result.view.liquidation !== null ? <LiquidatedPanel liquidation={result.view.liquidation} mode={result.view.mode} earlier={result.view.kind === "loan"} /> : null;
-  return (
+  const page = (
     <>
+      {result.view.kind === "loan" ? <LoanOpenedCard address={address} /> : null}
       {placement === "first" ? liquidatedPanel : null}
       <KeepLast
         key="guard"
@@ -93,6 +96,8 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
       <Receipts receipts={result.view.receipts} history={result.view.history} mode={result.view.mode} address={address} />
     </>
   );
+  // No debt right after a borrow in this tab: the read may be behind it (see ArrivalWait). The card shows only with debt.
+  return result.view.kind === "noDebt" ? <ArrivalWait address={address}>{page}</ArrivalWait> : page;
 }
 
 export default async function LoanPage({ params }: { params: Promise<{ address: string }> }) {

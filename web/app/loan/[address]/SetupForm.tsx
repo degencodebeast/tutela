@@ -151,7 +151,10 @@ export function SetupForm({
   return (
     <section className="t-form" aria-label="Set up the guard">
       <div className="t-fields">
-        <h2>Set up the guard</h2>
+        {/* The loan-open card's "Turn on the guard" scrolls here and focuses it. */}
+        <h2 id="guard-setup" tabIndex={-1}>
+          Set up the guard
+        </h2>
         <div className="t-field">
           <span className="lbl" id="stock-label">
             Guarded stock

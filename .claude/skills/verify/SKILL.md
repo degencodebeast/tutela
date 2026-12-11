@@ -63,7 +63,7 @@ Parallel writes: `loan-guard.spec` and `borrow.spec` both write to one fork, and
 - `logs/verify/health-page.png`: full-page screenshot of the health page for the staged loan.
 - `logs/verify/weekend-page.png`: the weekend panel on the same page, with stub prices and the fixed clock (see Isolation).
 - `logs/verify/loan-guard.png`: the loan page after the guard is on.
-- `logs/verify/borrow.png` and `logs/verify/borrow-guard.png`: the borrow screen after the borrow, and with the guard setup shown on the same screen.
+- `logs/verify/borrow.png` and `logs/verify/borrow-guard.png`: the borrow screen before the borrow, and the loan page the borrow goes on to, with the guard on.
 - `logs/verify/region-page.png` and `logs/verify/terms-page.png`: the region page and the Terms page, seen as a US visitor. `logs/verify/region.log` holds the Playwright result of the region step.
 - `logs/verify/page-path.log`: staged loan address, server and Playwright result lines.
 - `logs/verify/deploy.log`, `logs/verify/scan.log`.
