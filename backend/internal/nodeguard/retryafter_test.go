@@ -1,6 +1,7 @@
 package nodeguard_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -130,5 +131,48 @@ func TestRest_honoursRetryAfter_secondsAndDate_cappedAt60s(t *testing.T) {
 				t.Fatalf("not asked after the %s rest", c.window)
 			}
 		})
+	}
+}
+
+// With two nodes, a 429 rests the node for its 429 window (10 s, doubling), not for the minute of an error: both nodes limited for a short burst must be asked
+// again soon after it. A 5xx keeps the 60 s.
+func TestRest_a429WithTwoNodes_restsForItsOwnWindow_notTheMinute(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	var limited = map[string]bool{"node-a.invalid": true, "node-b.invalid": true}
+	var mu sync.Mutex
+	rt, _ := twoNodes(t, func(h string, n int) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if limited[h] {
+			return 429, "slow down"
+		}
+		return 200, okBody
+	}, clk)
+	if status, _ := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0x01")); status == 200 {
+		t.Fatal("both nodes are limited: the read must fail")
+	}
+	mu.Lock()
+	limited["node-a.invalid"], limited["node-b.invalid"] = false, false
+	mu.Unlock()
+	clk.add(9 * time.Second) // twoNodes has a base of 1 s and a top of 8 s: after 9 s both windows are over
+	if status, body := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(2, userSel, "0x02")); status != 200 {
+		t.Fatalf("9 s after a 429 on both nodes the read still fails: %d %s", status, body)
+	}
+}
+
+func TestRest_a503WithTwoNodes_stillRestsForTheMinute(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt, hosts := twoNodes(t, func(h string, n int) (int, string) {
+		if h == "node-a.invalid" && n <= 2 {
+			return 503, "down"
+		}
+		return 200, okBody
+	}, clk)
+	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0x01"))
+	clk.add(30 * time.Second)
+	*hosts = (*hosts)[:0]
+	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(2, userSel, "0x02"))
+	if len(*hosts) == 0 || (*hosts)[0] != "node-b.invalid" {
+		t.Fatalf("30 s after a 503 the first node must still rest: %v", *hosts)
 	}
 }

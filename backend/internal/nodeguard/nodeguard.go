@@ -419,11 +419,14 @@ func (g *guard) send(ctx context.Context, req *http.Request, body []byte) (int, 
 	}
 }
 
-// rest keeps a node that failed out of the first choice for RecoverAfter.
+// rest keeps a node that failed (an error, a 5xx) out of the first choice for RecoverAfter. A node that is already resting keeps its time: after a 429 that is
+// the 429 window (10 s, doubling, or the node's Retry-After), which must not grow to the minute of an error.
 func (g *guard) rest(node int) {
 	g.mu.Lock()
-	g.state[node].until = g.o.Now().Add(g.o.RecoverAfter)
-	g.mu.Unlock()
+	defer g.mu.Unlock()
+	if now := g.o.Now(); !now.Before(g.state[node].until) {
+		g.state[node].until = now.Add(g.o.RecoverAfter)
+	}
 }
 
 // nextNode is the first node in order that was not tried and is not resting; -1 when there is none.

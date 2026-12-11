@@ -421,7 +421,17 @@ func TestNodes_aFirstCallThatFails_movesTheWholeReadToTheNextNode(t *testing.T) 
 			if (*hosts)[before] != "node-b.invalid" {
 				t.Errorf("the next read starts on B while A rests: %v", *hosts)
 			}
-			// A minute of rest, for a 429 as for an error (the backoff window of a 429 alone is at most 8 s here): at 59 s the first entry still rests.
+			if c.status == 429 {
+				// A 429 rests the node for its own window (1 s here, then doubling), not for the minute of an error.
+				clk.add(2 * time.Second)
+				before = len(*hosts)
+				doCtx(t, rt, nodeguard.WithSession(context.Background()), call(10, userSel, "0xfa"))
+				if (*hosts)[before] != "node-a.invalid" {
+					t.Errorf("after the 429 window the first entry is tried first: %v", *hosts)
+				}
+				return
+			}
+			// A minute of rest for an error: at 59 s the first entry still rests.
 			clk.add(59 * time.Second)
 			before = len(*hosts)
 			doCtx(t, rt, nodeguard.WithSession(context.Background()), call(11, userSel, "0xfb"))
@@ -556,9 +566,9 @@ func TestRev_allNodesRest_steadyReadsNeverLockThemOut(t *testing.T) {
 	}
 }
 
-// A steady read every 10 s through a burst of 429s on every node: nothing is asked while the nodes rest, a skipped read never extends a rest, and the first
-// read after the rest goes to the first node again.
-func TestRest_aSkippedReadNeverExtendsIt_aBurstOf429s_recoversAfterTheRest(t *testing.T) {
+// Reads through a burst of 429s on every node: nothing is asked while the nodes rest for their 429 window, a skipped read never extends a rest, and the first
+// read after the window goes to the first node again.
+func TestRest_aSkippedReadNeverExtendsIt_aBurstOf429s_recoversAfterTheWindow(t *testing.T) {
 	clk := &clock{t: time.Unix(1_800_000_000, 0)}
 	var limited atomic.Bool
 	limited.Store(true)
@@ -568,20 +578,20 @@ func TestRest_aSkippedReadNeverExtendsIt_aBurstOf429s_recoversAfterTheRest(t *te
 		}
 		return 200, okBody
 	}, clk)
-	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0x01")) // both nodes say 429: both rest 60 s
+	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0x01")) // both nodes say 429: both rest for their window (1 s here)
 	limited.Store(false)
 	asked := len(*hosts)
-	for i := 1; i <= 5; i++ { // 50 s of reads every 10 s: all inside the rest, none reaches a node
-		clk.add(10 * time.Second)
+	for i := 1; i <= 5; i++ { // reads inside the window: none reaches a node, and none extends the rest
+		clk.add(100 * time.Millisecond)
 		doCtx(t, rt, nodeguard.WithSession(context.Background()), call(10+i, userSel, "0x1"+itoa(i)))
 	}
 	if len(*hosts) != asked {
-		t.Fatalf("inside the rest no node is asked: %v", *hosts)
+		t.Fatalf("inside the window no node is asked: %v", *hosts)
 	}
-	clk.add(11 * time.Second) // 61 s after the 429s
+	clk.add(time.Second) // past the window of 1 s since the 429s
 	status, _ := doCtx(t, rt, nodeguard.WithSession(context.Background()), call(20, userSel, "0x20"))
 	if status != 200 || (*hosts)[asked] != "node-a.invalid" {
-		t.Fatalf("after the rest the first node is probed first: status %d, hosts %v", status, *hosts)
+		t.Fatalf("after the window the first node is probed first: status %d, hosts %v", status, *hosts)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"math/big"
+	"math/rand"
 	"net/http"
 	"strings"
 	"sync"
@@ -46,8 +47,10 @@ type subResult struct {
 type Node struct {
 	Name  string
 	Limit int // HTTP requests a second before a 429 (0: no limit)
-	names map[string]string
-	head  []byte
+	// LatencyMin and LatencyMax make each answer take a time between them (a real node is never instant).
+	LatencyMin, LatencyMax time.Duration
+	names                  map[string]string
+	head                   []byte
 
 	// Force429 makes every request answer 429 while it is true (a burst).
 	Force429 atomic.Bool
@@ -56,6 +59,7 @@ type Node struct {
 	requests  int            // HTTP requests received
 	subCalls  int            // JSON-RPC calls, a batched call counting each of its calls
 	throttled int            // answers of 429
+	marked    int            // answers of 429 since Mark (not counting a forced burst)
 	byMethod  map[string]int // by method; an eth_call by the name of the function it calls
 	perSecond map[int64]int  // HTTP requests by wall-clock second
 	window    int64
@@ -89,11 +93,18 @@ func (n *Node) Stats() Stats {
 	return s
 }
 
+// OverLimit is the number of 429 answered because the node was asked above its limit (not the forced burst), since the last Reset.
+func (n *Node) OverLimit() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.marked
+}
+
 // Reset clears the counters.
 func (n *Node) Reset() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.requests, n.subCalls, n.throttled, n.inWindow = 0, 0, 0, 0
+	n.requests, n.subCalls, n.throttled, n.marked, n.inWindow = 0, 0, 0, 0, 0
 	n.byMethod, n.perSecond = map[string]int{}, map[int64]int{}
 }
 
@@ -110,11 +121,17 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	limited := n.Force429.Load() || (n.Limit > 0 && n.inWindow > n.Limit)
 	if limited {
 		n.throttled++
+		if !n.Force429.Load() {
+			n.marked++
+		}
 		n.mu.Unlock()
 		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
 		return
 	}
 	n.mu.Unlock()
+	if n.LatencyMax > 0 {
+		time.Sleep(n.LatencyMin + time.Duration(rand.Int63n(int64(n.LatencyMax-n.LatencyMin)+1)))
+	}
 	var req struct {
 		ID     json.RawMessage   `json:"id"`
 		Method string            `json:"method"`
