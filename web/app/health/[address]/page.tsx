@@ -1,14 +1,15 @@
+import { Suspense } from "react";
 import { PageFrame } from "../../PageFrame";
 import { AddressForm } from "../AddressForm";
 import { HealthResult } from "../HealthResult";
-import { WeekendPanel } from "../WeekendPanel";
+import { WeekendLoading, WeekendPanel } from "../WeekendPanel";
 import { LimitsBlock } from "../../LimitsBlock";
 import { GapPanel } from "../GapPanel";
 import { NoLoanCard } from "../NoLoanCard";
 import { fetchGaps } from "@/lib/gapApi";
 import { NOT_AN_ADDRESS_TEXT } from "@/lib/health";
 import { fetchHealth } from "@/lib/healthApi";
-import { isAddress } from "@/lib/loanApi";
+import { isAddress, type Address } from "@/lib/loanApi";
 import { fetchWeekend } from "@/lib/weekendApi";
 import { readSharedConfig } from "@/lib/sharedConfig";
 
@@ -29,6 +30,11 @@ function Message({ text, retryHref }: { text: string; retryHref?: string }) {
   );
 }
 
+/** The weekend panel, read on its own: the page sends the health result first and this panel when its read ends. */
+async function Weekend({ address }: { address: Address }) {
+  return <WeekendPanel result={await fetchWeekend(address)} />;
+}
+
 async function Gaps({ held }: { held: string[] }) {
   const result = await fetchGaps();
   return <GapPanel data={result.kind === "ok" ? result.data : null} held={held} />;
@@ -47,14 +53,17 @@ async function Body({ address }: { address: string }) {
       </>
     );
   }
-  const weekend = await fetchWeekend(address);
   return (
     <>
       <HealthResult
         loan={result.view}
         dataLabel={config.mode === "fork" ? config.forkLabel : null}
         guardDeployed={config.guardDeployed}
-        weekend={<WeekendPanel result={weekend} />}
+        weekend={
+          <Suspense fallback={<WeekendLoading />}>
+            <Weekend address={address} />
+          </Suspense>
+        }
       />
       <Gaps held={result.view.stocks.map((s) => s.symbol)} />
     </>

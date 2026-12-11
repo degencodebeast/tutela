@@ -28,6 +28,21 @@ function WeekendRow({ stock }: { stock: WeekendStock }) {
 }
 
 /**
+ * Shown in the weekend panel's place while its read runs, so the health result does not wait for it. It has the
+ * one-line panel's box and one line of the same height: a live, no-calendar or failed answer replaces it without a jump.
+ */
+export function WeekendLoading() {
+  return (
+    <section className="t-weekend" aria-label="Weekend" role="status" aria-busy="true" data-testid="weekend-loading">
+      <p className="t-wk-line">
+        <span className="t-sr-only">Loading weekend prices</span>
+        <span className="t-skel-bar" aria-hidden="true" style={{ display: "inline-block", verticalAlign: "middle", width: "min(320px, 70%)", height: "1em", borderRadius: 4 }} />
+      </p>
+    </section>
+  );
+}
+
+/**
  * The weekend line for one loan, from the feed pause calendar on the server. While the feeds are live it says so
  * and shows no estimate. A failed read shows one plain line: the health page stays whole without it.
  */
