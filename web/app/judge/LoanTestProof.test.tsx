@@ -40,7 +40,7 @@ describe("LoanTestProof", () => {
   });
   it("says the guard row and the rescue row in plain words", async () => {
     const out = await html(<LoanTestProof view={loanTestProofView()} />);
-    expect(out).toContain("The builder turns on the guard, so Tutela can repay part of the loan if it falls under the trigger.");
+    expect(out).toContain("The builder turns on the guard, so Tutela can repay some or all of the loan if it falls under the trigger.");
     expect(out).not.toContain("sets the Rule and the Guard limit");
     expect(out).not.toMatch(/<(td|th|strong)[^>]*>Protect</);
   });

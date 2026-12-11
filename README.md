@@ -55,7 +55,7 @@ A test loan by the builder on Base. Each step links its transaction once it is r
 | --- | --- | --- | --- |
 | Buy | The builder buys a stock token with USDC on Base. | not yet | builder test |
 | Deposit and borrow | The builder deposits the stock token in Aave as collateral and borrows USDC. | not yet | builder test |
-| Guard on | The builder turns on the guard, so Tutela can repay part of the loan if it falls under the trigger. | not yet | builder test |
+| Guard on | The builder turns on the guard, so Tutela can repay some or all of the loan if it falls under the trigger. | not yet | builder test |
 | Rescue | A Protect runs on that Loan, and its receipt shows the repay and the Health factor after. | not yet | builder test |
 
 ### For agents
@@ -147,7 +147,7 @@ Each limit is stated on the page too.
 
 - Protect below health factor 1 is a race with liquidators. It works only if the repay, then the withdraw, leaves the health factor at or above 1: a loan at 0.97 is rescued when sized to 1.02 and refused when sized to 0.995 ([FORK_FACTS.md](FORK_FACTS.md), Aave section, line 16; stand-in token).
 - By my count, the guard could have acted in 31 of 47 past liquidations. In 16 it could not: 7 had no pool or too thin a pool, 6 fell below the floor in one move, and 3 came from the borrower's own action seconds earlier. If its capped slice cannot bring the loan back above health factor 1.0, the guard says "cannot act". It never sells below your floor to try. See [Replay of past liquidations](#replay-of-past-liquidations).
-- When the guard says "cannot act" for a loan under 1.0, the banner names the limit that binds and what you can do: the guard limit, so raise it; the guarded stock deposited, so deposit more; or the slice cap, which you cannot change (only the guard's owner can, with `lowerSliceCap`), so repay part of the loan. When the caller's amount or the volume budget left in the window binds, the banner says that the guard waits and tries again.
+- When the guard says "cannot act" for a loan under 1.0, the banner names the limit that binds and what you can do: the guard limit, so raise it; the guarded stock deposited, so deposit more; or the slice cap, which you cannot change (only the guard's owner can, with `lowerSliceCap`), so repay some or all of the loan. When the caller's amount or the volume budget left in the window binds, the banner says that the guard waits and tries again.
 - A loan with less than one minimum slice of the guarded stock (5 USDC of repay) is treated as guard off: protect refuses `RepayBelowMinimum`.
 - Thin pool: the guard may fail to sell, and it alerts.
 - The band ceiling is the largest loss a sandwich can take on one slice, because an attacker can raise a dynamic pool fee and so widen the band to the ceiling. That is 2.5% of the slice sold, on an open market. A large loan sold in N slices can lose up to the band ceiling on each slice.
