@@ -377,6 +377,56 @@ for (const path of ["/health", "/loan", "/borrow"]) {
   });
 }
 
+/** Every text of the page while it is still on /loan (before the jump to the loan page leaves it). */
+async function recordOnLoan(page: Page) {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __onLoan: string[] }).__onLoan = seen;
+    const look = () => {
+      if (location.pathname === "/loan" && document.body) seen.push(document.body.innerText);
+    };
+    new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+}
+/** Holds the page's own request for the wallet's loan page (the jump) for `ms`, then lets it through. */
+async function slowLoanPage(page: Page, ms: number) {
+  await page.route(
+    (url) => url.pathname.toLowerCase() === `/loan/${ALICE.toLowerCase()}`,
+    async (route) => {
+      await new Promise((r) => setTimeout(r, ms));
+      await route.continue().catch(() => {});
+    },
+  );
+}
+
+test("/loan with a wallet connected here and a slow loan page: Opening your loan, never the connect step", async ({ page }) => {
+  await chosenBefore(page);
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await recordOnLoan(page);
+  await slowLoanPage(page, 2_000);
+  await page.goto("/loan");
+  await expect(page.getByTestId("loan-opening")).toContainText("Opening your loan", { timeout: 15_000 });
+  await expect(page).toHaveURL(new RegExp(`/loan/${ALICE}$`, "i"), { timeout: 30_000 });
+  const seen = await page.evaluate(() => (window as unknown as { __onLoan: string[] }).__onLoan);
+  expect(seen.length).toBeGreaterThan(0);
+  for (const t of seen) {
+    expect(t).not.toContain("Connect your wallet to see your loan");
+    expect(t).not.toContain("Check a loan without a wallet");
+  }
+});
+
+test("/loan with a jump that does not arrive: after 8 s a plain link to the wallet's loan", async ({ page }) => {
+  await chosenBefore(page);
+  await installWallet(page, ALICE, { chain: BASE, remember: true });
+  await slowLoanPage(page, 20_000);
+  await page.goto("/loan");
+  const opening = page.getByTestId("loan-opening");
+  await expect(opening).toContainText("Opening your loan", { timeout: 15_000 });
+  await expect(opening.getByRole("link", { name: "Open your loan" })).toHaveCount(0);
+  await expect(opening.getByRole("link", { name: "Open your loan" })).toHaveAttribute("href", new RegExp(`^/loan/${ALICE}$`, "i"), { timeout: 12_000 });
+  await expect(page.getByText("Connect your wallet to see your loan")).toHaveCount(0);
+});
+
 test("the header keeps the button's width while the wallet is checked", async ({ page }) => {
   await chosenBefore(page);
   await installWallet(page, ALICE, { chain: BASE, remember: true, slowAccounts: 3_000 });

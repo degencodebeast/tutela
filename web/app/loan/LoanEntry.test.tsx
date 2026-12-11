@@ -26,4 +26,11 @@ describe("the Your loan page with no wallet", () => {
     expect(checking).toContain("Checking your wallet");
     expect(checking).not.toMatch(/Connect wallet|Connect your wallet/);
   });
+  it("with a wallet connected here, says it is opening the loan and never shows the connect step", () => {
+    site.snap = { ...site.snap, ready: true, account: "0x00000000000000000000000000000000000A0101" };
+    const opening = renderToStaticMarkup(<LoanEntry />);
+    site.snap = { ...site.snap, account: null };
+    expect(opening).toContain("Opening your loan");
+    expect(opening).not.toMatch(/Connect wallet|Connect your wallet/);
+  });
 });

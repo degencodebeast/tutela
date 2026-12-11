@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "../hookHarness";
 
 vi.mock("react", async (importOriginal) => (await import("../hookHarness")).reactWithRuntime(await importOriginal<object>()));
@@ -44,5 +46,25 @@ describe("/loan with the site's connection", () => {
     p.render();
     await p.settle();
     expect(router.replace).toHaveBeenCalledWith(`/loan/${ACCOUNT}`);
+  });
+});
+
+describe("/loan when the jump is slow", () => {
+  afterEach(() => vi.useRealTimers());
+  const words = (p: ReturnType<typeof mount>) => renderToStaticMarkup(p.tree() as ReactElement);
+
+  it("shows only Opening your loan until the limit, then a plain link to the wallet's loan", async () => {
+    vi.useFakeTimers();
+    site.snap = { ...site.snap, account: ACCOUNT };
+    const p = mount(LoanEntry, {});
+    await p.settle();
+    vi.advanceTimersByTime(7_900);
+    await p.settle();
+    expect(words(p)).toContain("Opening your loan");
+    expect(words(p)).not.toContain(`href="/loan/${ACCOUNT}"`);
+    vi.advanceTimersByTime(200);
+    await p.settle();
+    expect(words(p)).toMatch(new RegExp(`<a href="/loan/${ACCOUNT}">Open your loan</a>`));
+    expect(words(p)).not.toMatch(/Connect wallet|Connect your wallet/);
   });
 });
