@@ -119,7 +119,7 @@
 /* At 359 px and below the Base mark leaves the top row so the name, the wallet chip and the switch stay on one line. */
 /* The four page links fit their row with the type at its design size: below 390 px the side space of each link shrinks instead. */
 @media (max-width: 389.98px) { .t-nav { margin-left: -10px; } .t-nav a { padding: 0 10px; } }
-@media (max-width: 359.98px) { .t-nav { margin-left: -6px; gap: 0; } .t-nav a { padding: 0 6px; } .t-base { display: none; } }
+@media (max-width: 359.98px) { .t-nav { margin-left: -4px; gap: 0; } .t-nav a { padding: 0 4px; } .t-base { display: none; } }
 .t-footer { margin-top: 64px; border-top: 2px solid var(--edge); font-size: 13px; color: var(--ink2); }
 .t-footer-in { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; width: 100%; max-width: 1328px; margin: 0 auto; padding: 18px var(--pad); }
 .t-footer-base { display: flex; align-items: center; gap: 8px; }
