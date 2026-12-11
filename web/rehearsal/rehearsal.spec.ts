@@ -283,7 +283,7 @@ test("6 repay and withdraw to zero debt, from the loan page", async ({ page }) =
   await openLoan(page, l1);
   await connectWallet(page, l1);
   await page.getByRole("tab", { name: "Repay" }).click();
-  await page.getByRole("button", { name: "Repay the rest" }).click();
+  await page.getByRole("button", { name: /^Use all [\d.]+ USDC$/ }).click();
   // Interest accrues between the read and the send, so a little above the debt is typed: Aave takes only what is owed.
   const exact = Number(await page.locator("#money-amount").inputValue());
   await page.locator("#money-amount").fill((exact + 0.01).toFixed(6));
@@ -300,7 +300,7 @@ test("6 repay and withdraw to zero debt, from the loan page", async ({ page }) =
 
   await page.getByRole("tab", { name: "Withdraw" }).click({ timeout: 30_000 });
   await page.getByRole("region", { name: "Repay, withdraw and deposit" }).getByRole("radio", { name: "NVDAc" }).click();
-  await page.getByRole("button", { name: /^All NVDAc deposited/ }).click();
+  await page.getByRole("button", { name: /^Use all [\d.]+ NVDAc$/ }).click();
   await expect(page.getByTestId("health-after-value")).not.toHaveText("–", { timeout: 30_000 });
   await page.getByRole("button", { name: "Withdraw stock" }).click();
   await expect.poll(() => chain<{ activeCollateralCount: string }>("account", "-borrower", l1).activeCollateralCount, { timeout: 60_000, message: "the stock is withdrawn" }).toBe("0");

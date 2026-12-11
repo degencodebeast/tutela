@@ -309,7 +309,7 @@
       "n": 8,
       "name": "repay-withdraw",
       "mode": "mainnet",
-      "label": "Repay the rest",
+      "label": "Repay",
       "startSeconds": 170,
       "recorded": [],
       "pending": "Fill after the builder repays and withdraws on mainnet. Until then this beat shows no number.",

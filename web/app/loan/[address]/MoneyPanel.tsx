@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatUnits } from "viem";
-import { describeFailure, sendRepay, sendSupply, sendWithdraw, SENT_FAILED_TEXT, usdcBalance, type Wallet } from "@/lib/flows";
+import { describeFailure, sendRepay, sendSupply, sendWithdraw, SENT_FAILED_TEXT, tokenBalance, usdcBalance, type Wallet } from "@/lib/flows";
+import { maxFill } from "@/lib/maxFill";
 import type { GuardView } from "@/lib/guardView";
 import { scheduleAfterRead } from "@/lib/afterSchedule";
 import { afterKey, confirmBeforeSend, gateAfter, type After, type AfterKey, type AfterRead } from "@/lib/afterGate";
@@ -102,6 +103,32 @@ export function MoneyPanel({
   const shown = read !== null && read.key === key ? read.result : null;
   const gate = tab === "supply" ? ({ ok: true, reason: null } as const) : gateAfter(read, key);
   const symbol = tab === "repay" ? "USDC" : (stock?.symbol ?? "");
+
+  // The wallet's balance for the Max button: USDC on Repay, the selected stock on Deposit. It is read for this wallet and token, and only that
+  // answer counts. Withdraw needs no wallet balance (it is the supplied stock).
+  const latestWallet = useRef(wallet);
+  latestWallet.current = wallet;
+  const balanceToken = tab === "repay" ? "usdc" : tab === "supply" ? (stock?.underlying ?? null) : null;
+  const balanceKey = wallet && balanceToken !== null ? `${wallet.account}:${view.chainId}:${balanceToken}` : null;
+  const [walletBalance, setWalletBalance] = useState<{ key: string; value: bigint | "error" } | null>(null);
+  useEffect(() => {
+    const w = latestWallet.current;
+    if (!w || balanceKey === null || balanceToken === null) return;
+    let live = true;
+    void (async () => {
+      let value: bigint | "error";
+      try {
+        value = balanceToken === "usdc" ? await usdcBalance(w) : await tokenBalance(w, balanceToken as `0x${string}`);
+      } catch {
+        value = "error";
+      }
+      if (live) setWalletBalance({ key: balanceKey, value });
+    })();
+    return () => {
+      live = false;
+    };
+  }, [balanceKey, balanceToken]);
+  const known = balanceKey !== null && walletBalance !== null && walletBalance.key === balanceKey ? walletBalance.value : null;
   const underLimit = tab === "withdraw" && shown !== null && shown !== "error" && !shown.allowed;
 
   const unknowns: Unknown[] = [withdrawLock, repayLock].flatMap((l) => (l.unknown ? [{ ...l.unknown, lock: l }] : []));
@@ -182,8 +209,17 @@ export function MoneyPanel({
   }
 
   const amountLabel = tab === "repay" ? "Amount to repay" : tab === "withdraw" ? "Amount to withdraw" : "Amount to deposit";
-  const maxText = tab === "repay" ? formatUnits(view.debtUnits, USDC_DECIMALS) : stock ? formatUnits(stock.supplied, stock.decimals) : "";
-  const maxName = tab === "repay" ? "Repay the rest" : stock ? `All ${stock.symbol} deposited` : "Max";
+  // Max: Repay is the lower of the debt and the wallet's USDC; Withdraw is all the stock supplied, and only with no debt (with a debt the most allowed
+  // is not a figure the server gives, so there is no Max); Deposit is the wallet's whole balance of the selected stock. Exact units, never rounded up.
+  const maxUnits: bigint | null | "error" =
+    tab === "repay"
+      ? known === null || known === "error" ? known : known < view.debtUnits ? known : view.debtUnits
+      : tab === "withdraw"
+        ? stock ? stock.supplied : null
+        : known;
+  const maxDecimals = tab === "repay" ? USDC_DECIMALS : (stock?.decimals ?? 8);
+  const max = maxFill(maxUnits, maxDecimals, symbol);
+  const showMax = tab !== "withdraw" || view.debtUnits === 0n;
 
   return (
     <section className="t-section" aria-label="Repay, withdraw and deposit">
@@ -241,8 +277,17 @@ export function MoneyPanel({
             <div className="t-input">
               <input id="money-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
               <span>{symbol}</span>
-              {tab !== "supply" && maxText !== "" ? (
-                <button type="button" className="t-max" aria-label={maxName} onClick={() => setAmount(maxText)}>
+              {showMax ? (
+                <button
+                  type="button"
+                  className="t-max"
+                  data-testid="money-max"
+                  aria-label={max?.label ?? `Use all ${symbol}`}
+                  disabled={max === null}
+                  onClick={() => {
+                    if (max !== null) setAmount(max.text);
+                  }}
+                >
                   Max
                 </button>
               ) : null}
