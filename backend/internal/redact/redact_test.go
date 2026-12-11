@@ -111,3 +111,27 @@ func TestEnvWriter_hidesEachItemOfTheLogRPCList(t *testing.T) {
 		}
 	}
 }
+
+// TUTELA_SERVER_RPC_URL is an ordered list: a log line holds one address, so each address alone must be hidden, with a fake key in each.
+func TestEnvWriter_hidesEachAddressOfTheServerList(t *testing.T) {
+	for _, n := range []string{"TUTELA_SERVER_RPC_URL", "TUTELA_KEEPER_RPC_URL", "TUTELA_RPC_URL"} {
+		t.Setenv(n, "")
+	}
+	t.Setenv("TUTELA_SERVER_RPC_URL", "https://node-a.example/v2/FAKEKEYAAA, https://node-b.example/rpc?apikey=FAKEKEYBBB")
+	var out bytes.Buffer
+	lines := []string{
+		(&url.Error{Op: "Post", URL: "https://node-b.example/rpc?apikey=FAKEKEYBBB", Err: errors.New("dial tcp: lookup node-b.example: no such host")}).Error(),
+		(&url.Error{Op: "Post", URL: "https://node-a.example/v2/FAKEKEYAAA", Err: errors.New("EOF")}).Error(),
+	}
+	for _, l := range lines {
+		if _, err := redact.EnvWriter(&out).Write([]byte(l + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := strings.ToLower(out.String())
+	for _, s := range []string{"node-a.example", "node-b.example", "fakekeyaaa", "fakekeybbb"} {
+		if strings.Contains(got, s) {
+			t.Errorf("output keeps %q: %s", s, out.String())
+		}
+	}
+}

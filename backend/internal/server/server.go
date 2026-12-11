@@ -13,6 +13,7 @@ import (
 
 	"tutela/backend/internal/config"
 	"tutela/backend/internal/loan"
+	"tutela/backend/internal/nodeguard"
 )
 
 // LoanReader reads one loan's view.
@@ -222,7 +223,7 @@ type startedKey struct{}
 // The mux sets r.Pattern on the copy the handlers see; it is copied back so the access log still names the route.
 func withReadDeadline(d time.Duration, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), startedKey{}, time.Now()), d)
+		ctx, cancel := context.WithTimeout(nodeguard.WithSession(context.WithValue(r.Context(), startedKey{}, time.Now())), d)
 		defer cancel()
 		inner := r.WithContext(ctx)
 		next.ServeHTTP(w, inner)

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,9 @@ type Options struct {
 	Rand        func() float64
 	BackoffBase time.Duration
 	BackoffMax  time.Duration
+	// Nodes is the ordered list of nodes (the first is the one the client dials). Empty or one: the request is left as it is. A read picks the first node
+	// that is not backing off after a 429 and keeps it for the whole read (see WithSession).
+	Nodes []*url.URL
 	// RetryDelay is the pause before the one quick retry; MinRetryRoom is the time that must be left before the caller's deadline after it.
 	RetryDelay   time.Duration
 	MinRetryRoom time.Duration
@@ -49,7 +53,21 @@ type ctxKey int
 const (
 	freshKey ctxKey = iota
 	previewKey
+	sessionKey
 )
+
+// session is one read of the page (one HTTP request to the server): all its node calls go to the same node, so the answers of two nodes are never
+// mixed inside one read (they may be at different blocks).
+type session struct {
+	mu   sync.Mutex
+	node int
+	set  bool
+}
+
+// WithSession starts a read: the first node call picks a node and the rest of the read keeps it.
+func WithSession(ctx context.Context) context.Context {
+	return context.WithValue(ctx, sessionKey, &session{})
+}
 
 // WithFresh marks the reads made with ctx as feeding a decision to send: they always reach the node.
 func WithFresh(ctx context.Context) context.Context { return context.WithValue(ctx, freshKey, true) }
@@ -66,9 +84,14 @@ type guard struct {
 	mu       sync.Mutex
 	flights  map[string]*flight
 	cache    map[string]cached
-	until    time.Time // no node call before this time (after a 429)
-	hits     int       // consecutive 429s
+	state    []nodeState
 	randSeed uint64
+}
+
+// nodeState is the 429 backoff of one node.
+type nodeState struct {
+	until time.Time // no call to this node before this time
+	hits  int       // consecutive 429s
 }
 
 type flight struct {
@@ -103,7 +126,11 @@ func New(next http.RoundTripper, o Options) http.RoundTripper {
 			}
 		}
 	}
-	g := &guard{next: next, o: o, flights: map[string]*flight{}, cache: map[string]cached{}, randSeed: uint64(time.Now().UnixNano())}
+	n := len(o.Nodes)
+	if n < 1 {
+		n = 1
+	}
+	g := &guard{next: next, o: o, flights: map[string]*flight{}, cache: map[string]cached{}, state: make([]nodeState, n), randSeed: uint64(time.Now().UnixNano())}
 	if g.o.Rand == nil {
 		g.o.Rand = g.rand
 	}
@@ -309,17 +336,18 @@ func (g *guard) prune() {
 
 // send makes the node call: not at all inside a 429 window, and with one quick retry after a failure that is not a 429.
 func (g *guard) send(ctx context.Context, req *http.Request, body []byte) (int, []byte, error) {
-	if wait := g.waiting(); wait {
+	node := g.pick(ctx)
+	if g.waiting(node) {
 		return http.StatusTooManyRequests, []byte("the node asked us to slow down; waiting before the next call"), nil
 	}
-	status, out, err := g.once(req, body)
+	status, out, err := g.once(req, body, node)
 	switch {
 	case err == nil && status == http.StatusTooManyRequests:
-		g.rateLimited()
+		g.rateLimited(node)
 		return status, out, nil
 	case err == nil && status < 500:
 		if status == http.StatusOK {
-			g.good()
+			g.good(node)
 		}
 		return status, out, nil
 	}
@@ -330,17 +358,57 @@ func (g *guard) send(ctx context.Context, req *http.Request, body []byte) (int, 
 	if sleepErr := g.o.Sleep(ctx, jittered(g.o.RetryDelay, g.o.Rand())); sleepErr != nil {
 		return status, out, err
 	}
-	status2, out2, err2 := g.once(req, body)
+	status2, out2, err2 := g.once(req, body, node)
 	if err2 == nil && status2 == http.StatusTooManyRequests {
-		g.rateLimited()
+		g.rateLimited(node)
 	} else if err2 == nil && status2 == http.StatusOK {
-		g.good()
+		g.good(node)
 	}
 	return status2, out2, err2
 }
 
-func (g *guard) once(req *http.Request, body []byte) (int, []byte, error) {
-	resp, err := g.next.RoundTrip(withBody(req, body))
+// pick is the node of this read: the one it already has, else the first that is not backing off (else the one that is free soonest).
+func (g *guard) pick(ctx context.Context) int {
+	if len(g.state) == 1 {
+		return 0
+	}
+	s, _ := ctx.Value(sessionKey).(*session)
+	if s != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.set {
+			return s.node
+		}
+	}
+	g.mu.Lock()
+	chosen, soonest := -1, 0
+	now := g.o.Now()
+	for i, st := range g.state {
+		if !now.Before(st.until) {
+			chosen = i
+			break
+		}
+		if st.until.Before(g.state[soonest].until) {
+			soonest = i
+		}
+	}
+	g.mu.Unlock()
+	if chosen < 0 {
+		chosen = soonest
+	}
+	if s != nil {
+		s.node, s.set = chosen, true
+	}
+	return chosen
+}
+
+func (g *guard) once(req *http.Request, body []byte, node int) (int, []byte, error) {
+	sent := withBody(req, body)
+	if node < len(g.o.Nodes) {
+		sent.URL = g.o.Nodes[node]
+		sent.Host = g.o.Nodes[node].Host
+	}
+	resp, err := g.next.RoundTrip(sent)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -352,29 +420,29 @@ func (g *guard) once(req *http.Request, body []byte) (int, []byte, error) {
 	return resp.StatusCode, out, nil
 }
 
-func (g *guard) waiting() bool {
+func (g *guard) waiting(node int) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.o.Now().Before(g.until)
+	return g.o.Now().Before(g.state[node].until)
 }
 
-func (g *guard) rateLimited() {
+func (g *guard) rateLimited(node int) {
 	g.mu.Lock()
-	g.hits++
-	window := g.o.BackoffBase << min(g.hits-1, 20)
+	g.state[node].hits++
+	window := g.o.BackoffBase << min(g.state[node].hits-1, 20)
 	if window > g.o.BackoffMax || window <= 0 {
 		window = g.o.BackoffMax
 	}
 	g.mu.Unlock()
 	j := jittered(window, g.o.Rand())
 	g.mu.Lock()
-	g.until = g.o.Now().Add(j)
+	g.state[node].until = g.o.Now().Add(j)
 	g.mu.Unlock()
 }
 
-func (g *guard) good() {
+func (g *guard) good(node int) {
 	g.mu.Lock()
-	g.hits = 0
+	g.state[node].hits = 0
 	g.mu.Unlock()
 }
 
@@ -484,4 +552,10 @@ func retarget(body []byte, from, to []string) []byte {
 		return body
 	}
 	return out
+}
+
+// HasSession says whether ctx is inside a read started with WithSession.
+func HasSession(ctx context.Context) bool {
+	_, ok := ctx.Value(sessionKey).(*session)
+	return ok
 }

@@ -2,7 +2,11 @@ package config
 
 import (
 	"errors"
+	"net/url"
 	"os"
+	"strconv"
+	"strings"
+	"unicode"
 )
 
 func requiredEnv(name string) (string, error) {
@@ -18,7 +22,33 @@ func requiredEnv(name string) (string, error) {
 func RPCURL() (string, error) { return requiredEnv("TUTELA_RPC_URL") }
 
 // ServerRPCURL returns the API server's RPC address from TUTELA_SERVER_RPC_URL. It never falls back to the keeper's.
-func ServerRPCURL() (string, error) { return requiredEnv("TUTELA_SERVER_RPC_URL") }
+func ServerRPCURL() (string, error) {
+	all, err := ServerRPCURLs()
+	if err != nil {
+		return "", err
+	}
+	return all[0], nil
+}
+
+// ServerRPCURLs returns the API server's nodes from TUTELA_SERVER_RPC_URL: one address, or an ordered list separated by commas or white space. With one
+// address it is what it always was. An error never prints an address: it can carry a provider key.
+func ServerRPCURLs() ([]string, error) {
+	raw, err := requiredEnv("TUTELA_SERVER_RPC_URL")
+	if err != nil {
+		return nil, err
+	}
+	items := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+	if len(items) == 0 {
+		return nil, errors.New("TUTELA_SERVER_RPC_URL has no address")
+	}
+	for i, item := range items {
+		u, err := url.Parse(item)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, errors.New("TUTELA_SERVER_RPC_URL item " + strconv.Itoa(i+1) + " is not an http or https address")
+		}
+	}
+	return items, nil
+}
 
 // KeeperRPCURL returns the keeper's RPC address from TUTELA_KEEPER_RPC_URL. It never falls back to the server's.
 func KeeperRPCURL() (string, error) { return requiredEnv("TUTELA_KEEPER_RPC_URL") }

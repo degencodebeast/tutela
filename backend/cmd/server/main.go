@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 
@@ -56,9 +57,15 @@ func main() {
 		return
 	}
 
-	rpcURL, err := config.ServerRPCURL()
+	rpcURLs, err := config.ServerRPCURLs()
 	if err != nil {
 		log.Fatalf("start failed: %v", err)
+	}
+	rpcURL := rpcURLs[0]
+	var nodes []*url.URL
+	for _, raw := range rpcURLs {
+		u, _ := url.Parse(raw) // checked by ServerRPCURLs
+		nodes = append(nodes, u)
 	}
 	// Second layer after rpcerr.Safe: nothing this process writes can carry the RPC address.
 	log.SetOutput(redact.EnvWriter(os.Stderr))
@@ -70,7 +77,7 @@ func main() {
 	// Every RPC call has a limit: a provider that never answers cannot hang a request or the start.
 	// The node answers 429 when asked too often. The guard shares identical reads in flight, keeps market reads for 2 s (never a check's), and backs off with
 	// jitter after a 429 (package nodeguard).
-	guarded := nodeguard.New(http.DefaultTransport, nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall})
+	guarded := nodeguard.New(http.DefaultTransport, nodeguard.Options{CacheTTL: 2 * time.Second, IsMarketRead: loan.IsMarketCall, Nodes: nodes})
 	client, err := rpc.DialOptions(ctx, rpcURL, rpc.WithHTTPClient(&http.Client{Timeout: rpcCallTimeout, Transport: guarded}))
 	if err != nil {
 		log.Fatal("start failed: rpc dial failed")

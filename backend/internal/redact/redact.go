@@ -18,12 +18,10 @@ func EnvWriter(w io.Writer) io.Writer {
 	for _, name := range []string{"TUTELA_SERVER_RPC_URL", "TUTELA_KEEPER_RPC_URL", "TUTELA_RPC_URL", "TUTELA_KEEPER_BACKUP_RPC_URL", "TUTELA_KEEPER_HEARTBEAT_URL", "TUTELA_KEEPER_ALERT_URL", "TUTELA_LOG_RPC_URL"} {
 		if v := os.Getenv(name); v != "" {
 			urls = append(urls, v)
-			if name == "TUTELA_LOG_RPC_URL" {
-				// A comma-separated list: each item alone must be hidden, since a log line holds one address.
-				for _, item := range strings.Split(v, ",") {
-					if item = strings.TrimSpace(item); item != "" {
-						urls = append(urls, item)
-					}
+			if name == "TUTELA_LOG_RPC_URL" || name == "TUTELA_SERVER_RPC_URL" {
+				// A list: each item alone must be hidden, since a log line holds one address.
+				for _, item := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' || r == '\r' }) {
+					urls = append(urls, item)
 				}
 			}
 		}

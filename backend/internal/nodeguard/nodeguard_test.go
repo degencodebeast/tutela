@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -366,4 +367,69 @@ func TestPreviewContext_keepsEveryReadForTwoSeconds_butOnlyForPreviews(t *testin
 	if node.count() != 4 {
 		t.Errorf("fresh wins: %d calls", node.count())
 	}
+}
+
+// More than one node: a read picks a node once and keeps it (no mixing of two nodes' answers in one read); a node that said 429 is skipped by the
+// reads that start after it.
+func TestNodes_aReadKeepsOneNode_andTheNextReadSkipsANodeInItsWindow(t *testing.T) {
+	a, _ := url.Parse("https://node-a.invalid")
+	b, _ := url.Parse("https://node-b.invalid")
+	var mu sync.Mutex
+	hosts := []string{}
+	node := &hostNode{host: func(h string) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		hosts = append(hosts, h)
+		if h == "node-a.invalid" && len(hosts) == 1 {
+			return 429, "slow down"
+		}
+		return 200, `{"jsonrpc":"2.0","id":1,"result":"0x01"}`
+	}}
+	c := &clock{t: time.Unix(1_800_000_000, 0)}
+	rt := nodeguard.New(node, nodeguard.Options{Nodes: []*url.URL{a, b}, Now: c.now, Rand: func() float64 { return 1 }, BackoffBase: time.Second, BackoffMax: 8 * time.Second,
+		Sleep: func(ctx context.Context, d time.Duration) error { return nil }})
+	one := nodeguard.WithSession(context.Background())
+	status, _ := doCtx(t, rt, one, call(1, userSel, "0xaa")) // node A answers 429
+	if status != 429 {
+		t.Fatalf("status %d", status)
+	}
+	// The same read goes on with the same node: it is inside A's window, so it is not asked, and B is not used for this read.
+	status, _ = doCtx(t, rt, one, call(2, userSel, "0xbb"))
+	if status != 429 || len(hosts) != 1 {
+		t.Fatalf("the same read must not move to another node: status %d, hosts %v", status, hosts)
+	}
+	// The next read starts on B.
+	two := nodeguard.WithSession(context.Background())
+	status, _ = doCtx(t, rt, two, call(3, userSel, "0xcc"))
+	status2, _ := doCtx(t, rt, two, call(4, userSel, "0xdd"))
+	if status != 200 || status2 != 200 || hosts[1] != "node-b.invalid" || hosts[2] != "node-b.invalid" {
+		t.Fatalf("the next read uses node B for all its calls: %d %d %v", status, status2, hosts)
+	}
+	// After A's window, new reads go back to the first node of the list.
+	c.add(1100 * time.Millisecond)
+	three := nodeguard.WithSession(context.Background())
+	doCtx(t, rt, three, call(5, userSel, "0xee"))
+	if hosts[3] != "node-a.invalid" {
+		t.Errorf("after the window the first node is used again: %v", hosts)
+	}
+}
+
+func TestNodes_withOneAddress_theRequestIsNotChanged(t *testing.T) {
+	var seen string
+	node := &hostNode{host: func(h string) (int, string) { seen = h; return 200, `{"jsonrpc":"2.0","id":1,"result":"0x01"}` }}
+	rt := nodeguard.New(node, nodeguard.Options{})
+	doCtx(t, rt, nodeguard.WithSession(context.Background()), call(1, userSel, "0xaa"))
+	if seen != "node.invalid" {
+		t.Errorf("host %q", seen)
+	}
+}
+
+type hostNode struct {
+	host func(host string) (int, string)
+}
+
+func (h *hostNode) RoundTrip(req *http.Request) (*http.Response, error) {
+	_, _ = io.ReadAll(req.Body)
+	status, resp := h.host(req.URL.Hostname())
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(resp)), Header: http.Header{}, Request: req}, nil
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"tutela/backend/internal/loan"
+	"tutela/backend/internal/nodeguard"
 	"tutela/backend/internal/server"
 )
 
@@ -208,5 +209,26 @@ func TestAfterRoute_borrow_noSafeMaxWhenTheReadHasNone(t *testing.T) {
 	_, _, body := borrowGet(t, r, "action=borrow&reserve=7&amount=1")
 	if strings.Contains(body, "maxBorrow") {
 		t.Errorf("body %s", body)
+	}
+}
+
+// Every request is one read: its node calls all go to one node (package nodeguard), so the request's context carries a session.
+type sessionReader struct {
+	borrowReader
+	got *bool
+}
+
+func (s sessionReader) ReadBorrowAfter(ctx context.Context, a common.Address, amount *big.Int, d *loan.Deposit) (loan.AfterView, error) {
+	*s.got = nodeguard.HasSession(ctx)
+	return s.borrowReader.ReadBorrowAfter(ctx, a, amount, d)
+}
+
+func TestEveryRequestIsOneRead_withItsOwnNodeSession(t *testing.T) {
+	var got bool
+	r := sessionReader{borrowReader: borrowReader{view: loan.AfterView{After: wad("1500000000000000001")}}, got: &got}
+	borrowGet(t, borrowReader(r.borrowReader), "action=borrow&reserve=7&amount=1") // sanity: the plain reader works
+	_, _ = get(t, server.New(deployedCfg(), r), "/api/after/"+borrowerPath+"?action=borrow&reserve=7&amount=1")
+	if !got {
+		t.Error("the request's context has no node session")
 	}
 }
