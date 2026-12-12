@@ -6,9 +6,9 @@ When your loan falls below a trigger you set, Tutela's guard contract repays par
 
 Between 2026-09-25 and 2026-11-20, stock loans on Aave V4 on Base were liquidated 47 times. Liquidators took a median of about 5% of the debt as a bonus. On 2026-11-20, one AAPLc loan lost about $66.54 in stock above $1,344.44 of repaid debt after sitting below a 1.15 trigger at least one day earlier. In our replay of all 47 liquidations, an estimate and not a forecast, Tutela could have stepped in on 31 at a median cost of about 1% of debt instead of about 5%. In 16 it could not help.
 
-[Live site](https://usetutela.xyz) · [Verify page](https://usetutela.xyz/judge) · [Check any loan](https://usetutela.xyz/health) · [Docs](https://tutela-docs.gitbook.io/tutela)
+[Demo video (3:18)](https://vimeo.com/1254860861) · [Live site](https://usetutela.xyz) · [Verify page](https://usetutela.xyz/judge) · [Check any loan](https://usetutela.xyz/health) · [Docs](https://tutela-docs.gitbook.io/tutela)
 
-![A live rescue on Base: health factor 1.30 below the 1.35 trigger, then No debt 5 seconds later](docs/img/rescue-before-after.png)
+[![A live rescue on Base: health factor 1.30 below the 1.35 trigger, then No debt 5 seconds later. Click to watch the demo video.](docs/img/rescue-before-after.png)](https://vimeo.com/1254860861)
 
 Verified mainnet guard: [`0x4542E059B49391e515977D17F1E1E17bEcF8E493`](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code)
 
