@@ -10,6 +10,7 @@ import { AFTER_ERROR_TEXT, afterKey, confirmBeforeSend, gateAfter, WITHDRAW_LIMI
 import { parseAllowance } from "@/lib/ruleInput";
 import { UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT } from "@/lib/sentTx";
 import { UnknownResult } from "../../UnknownResult";
+import { TxLine } from "../../TxLine";
 import { type MoneySent, moneyReadAgain, suppliedIn, useRepayLock, useWithdrawLock, type Withdrawn } from "../../moneyLock";
 import { healthFactorText } from "@/lib/healthFactorText";
 
@@ -86,7 +87,8 @@ export function MoneyPanel({
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const stopSend = useRef<() => void>(() => {});
-  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  // `tx`: the hash of the transaction a done message is about.
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string; tx?: string } | null>(null);
 
   // Each holds a sent transaction whose result is not known yet. An unknown withdrawal never stops a repay or a supply, which lower the risk.
   const withdrawLock = useWithdrawLock(view);
@@ -157,6 +159,7 @@ export function MoneyPanel({
     if (!wallet || units === null) return;
     const doneText = `You ${DONE_VERBS[tab]} ${amount} ${symbol}.`;
     let withdrawn: Withdrawn | null = null;
+    let tx: string | undefined;
     const send = lock.begin(wallet, () => ({ title: TITLES[tab], done: doneText, withdrawn }));
     stopSend.current = lock.stop;
     setBusy(true);
@@ -176,15 +179,15 @@ export function MoneyPanel({
           setMessage({ tone: "error", text: `You only have ${formatUnits(balance, USDC_DECIMALS)} USDC in your wallet.` });
           return;
         }
-        await sendRepay(send.wallet, units);
+        tx = await sendRepay(send.wallet, units);
       } else if (tab === "withdraw") {
         const before = suppliedIn(await readNow(), reserveId);
         if (before !== null) withdrawn = { reserveId, amount: units.toString(), before: before.toString() };
-        await sendWithdraw(send.wallet, reserveId, units);
+        tx = await sendWithdraw(send.wallet, reserveId, units);
       } else if (stock) {
-        await sendSupply(send.wallet, stock, units);
+        tx = await sendSupply(send.wallet, stock, units);
       }
-      setMessage({ tone: "ok", text: doneText });
+      setMessage({ tone: "ok", text: doneText, tx });
       setAmount("");
       changed();
     } catch (err) {
@@ -349,6 +352,7 @@ export function MoneyPanel({
               {message.text}
             </p>
           ) : null}
+          {message?.tx ? <TxLine hash={message.tx} mode={view.mode} /> : null}
         </div>
         {tab !== "supply" ? (
           <div className="t-after" data-testid="health-after">

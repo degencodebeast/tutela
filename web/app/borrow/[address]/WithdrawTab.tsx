@@ -8,6 +8,7 @@ import { describeFailure, sendWithdraw, SENT_FAILED_TEXT, type Wallet } from "@/
 import { UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT } from "@/lib/sentTx";
 import { moneyReadAgain, suppliedIn, type MoneySent, type useWithdrawLock, type Withdrawn } from "../../moneyLock";
 import { UnknownResult } from "../../UnknownResult";
+import { TxLine } from "../../TxLine";
 import type { GuardView } from "@/lib/guardView";
 import { parseAllowance } from "@/lib/ruleInput";
 import { healthFactorText } from "@/lib/healthFactorText";
@@ -59,7 +60,8 @@ export function WithdrawTab({
   const [reserveId, setReserveId] = useState<number>(stocks.find((s) => s.supplied > 0n)?.reserveId ?? stocks[0]?.reserveId ?? 0);
   const [amount, setAmount] = useState("");
   const [read, setRead] = useState<AfterRead | null>(null);
-  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  // `tx`: the hash of the transaction a done message is about.
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string; tx?: string } | null>(null);
   const stopSend = useRef<() => void>(() => {});
 
   const stock = stocks.find((s) => s.reserveId === reserveId);
@@ -107,8 +109,8 @@ export function WithdrawTab({
       }
       const before = suppliedIn(await readNow(), reserveId);
       if (before !== null) withdrawn = { reserveId, amount: units.toString(), before: before.toString() };
-      await sendWithdraw(send.wallet, reserveId, units);
-      setMessage({ tone: "ok", text: doneText });
+      const tx = await sendWithdraw(send.wallet, reserveId, units);
+      setMessage({ tone: "ok", text: doneText, tx });
       setAmount("");
       onChanged();
     } catch (err) {
@@ -209,6 +211,7 @@ export function WithdrawTab({
             {message.text}
           </p>
         ) : null}
+        {message?.tx ? <TxLine hash={message.tx} mode={view.mode} /> : null}
       </div>
       <div className="t-after" data-testid="withdraw-after">
         <span className="label">New health factor</span>

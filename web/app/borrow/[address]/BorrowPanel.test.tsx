@@ -179,6 +179,18 @@ describe("BorrowPanel and the health factor after read", () => {
     takeLoanOpened(view.address);
     push.mockRestore();
   });
+  it("the Borrowed message names the transaction: the short hash and the Basescan link", async () => {
+    const hash = `0x${"ab".repeat(30)}cdef`;
+    sendBorrow.mockResolvedValue(hash);
+    const panel = mount(BorrowPanel, { view: { ...view, mode: "mainnet" } as unknown as GuardView, suffix: "0x", stocks, costRows: [] });
+    await borrowOne(panel);
+    takeLoanOpened(view.address);
+    expect(find(panel.tree(), (p) => p["data-testid"] === "borrow-message").props.children).toBe("Borrowed 1 USDC.");
+    const { TxLine } = await import("../../TxLine");
+    const line = find(TxLine(find(panel.tree(), (_, t) => t === TxLine).props as never), (p) => p["data-testid"] === "tx-line");
+    expect(find(line.props.children, (p) => p.className === "mono").props.children).toBe("0xabab...cdef");
+    expect(find(line.props.children, (p) => p["data-testid"] === "tx-basescan").props).toMatchObject({ href: `https://basescan.org/tx/${hash}`, children: "View on Basescan" });
+  });
   it("a borrow on a loan that already had debt goes on to the loan page but marks nothing: no loan opened", async () => {
     const push = vi.spyOn(router, "push");
     takeLoanOpened(view.address);

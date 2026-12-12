@@ -60,6 +60,22 @@ describe("the Withdraw tab uses the loan's shared withdraw lock", () => {
     expect(sendWithdraw).toHaveBeenCalledWith(send.wallet, 5, 50_000_000n);
     expect(props.setBusy).toHaveBeenCalledWith(true);
   });
+  it("the done message names the transaction: the short hash and the Basescan link", async () => {
+    const hash = `0x${"ab".repeat(30)}cdef`;
+    sendWithdraw.mockResolvedValue(hash);
+    const { panel } = setup();
+    (find(panel.tree(), (p) => p.id === "withdraw-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "0.5" } });
+    await panel.settle();
+    await new Promise((r) => setTimeout(r, 350));
+    await panel.settle();
+    await button(panel, "Withdraw stock").onClick();
+    await panel.settle();
+    expect(find(panel.tree(), (p) => p["data-testid"] === "withdraw-message").props.children).toBe("You withdrew 0.5 NVDAc.");
+    const { TxLine } = await import("../../TxLine");
+    const line = find(TxLine(find(panel.tree(), (_, t) => t === TxLine).props as never), (p) => p["data-testid"] === "tx-line");
+    expect(find(line.props.children, (p) => p.className === "mono").props.children).toBe("0xabab...cdef");
+    expect(find(line.props.children, (p) => p["data-testid"] === "tx-basescan").props).toMatchObject({ href: `https://basescan.org/tx/${hash}`, children: "View on Basescan" });
+  });
   it("says why while a borrow is open", () => {
     const { panel } = setup({ blocked: true });
     expect(find(panel.tree(), (p) => p["data-testid"] === "withdraw-other-open").props).toBeTruthy();

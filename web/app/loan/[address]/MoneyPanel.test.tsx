@@ -373,3 +373,58 @@ describe("MoneyPanel: a repay of the whole loan", () => {
     expect(find(panel.tree(), (p) => p.className === "now").props.children).toBe("No debt");
   });
 });
+
+const HASH = `0x${"ab".repeat(30)}cdef`;
+const { TxLine } = await import("../../TxLine");
+/** The transaction line under the message, drawn (the harness does not draw child components). */
+const txLine = (tree: unknown) => {
+  const el = find(tree as never, (_, t) => t === TxLine);
+  return find(TxLine(el.props as never), (x) => x["data-testid"] === "tx-line");
+};
+/** The text of a tree, with each element's text joined. */
+const textIn = (n: unknown): string =>
+  Array.isArray(n) ? n.map(textIn).join("") : typeof n === "string" || typeof n === "number" ? String(n) : typeof n === "object" && n !== null && "props" in n ? textIn((n as { props: { children?: unknown } }).props.children) : "";
+
+describe("the done message names the transaction", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ now: "1.30", after: "1.50", allowed: true }))));
+    for (const s of [sendRepay, sendWithdraw, sendSupply]) s.mockReset().mockResolvedValue(HASH);
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const nvda = { reserveId: 5, symbol: "NVDAc", decimals: 8, supplied: 10n ** 9n, underlying: "0x0000000000000000000000000000000000000005" };
+  const done = async (tab: "repay" | "withdraw" | "supply", mode: string) => {
+    const v = { ...view, mode, holdings: [nvda] } as unknown as GuardView;
+    const p = mount(MoneyPanel, { view: v, wallet: {} as never, walletReady: true, tab, onTab: vi.fn(), onChanged: vi.fn(), readNow: async () => v });
+    (find(p.tree(), (x) => x.id === "money-amount").props as { onChange: (e: unknown) => void }).onChange({ target: { value: "1" } });
+    await p.settle();
+    vi.advanceTimersByTime(300);
+    await p.settle();
+    await (find(p.tree(), (x) => x.className === "t-cta-btn").props as { onClick: () => Promise<void> }).onClick();
+    await p.settle();
+    return p;
+  };
+  it.each([
+    ["repay", "You repaid 1 USDC."],
+    ["withdraw", "You withdrew 1 NVDAc."],
+    ["supply", "You deposited 1 NVDAc."],
+  ] as const)("%s on Base: the short hash and the Basescan link", async (tab, text) => {
+    const p = await done(tab, "mainnet");
+    expect(textIn(find(p.tree(), (x) => x["data-testid"] === "money-message").props.children)).toBe(text);
+    const line = txLine(p.tree());
+    expect(textIn(line.props.children)).toContain("0xabab...cdef");
+    expect(find(line.props.children, (x) => x["data-testid"] === "tx-basescan").props).toMatchObject({ href: `https://basescan.org/tx/${HASH}`, children: "View on Basescan" });
+  });
+  it("on a copy of Base: the short hash and no Basescan link, as on a rescue receipt", async () => {
+    const p = await done("repay", "fork");
+    const line = txLine(p.tree());
+    expect(textIn(line.props.children)).toContain("0xabab...cdef");
+    expect(textIn(line.props.children)).toContain("Basescan doesn't have it");
+    expect(() => find(line.props.children, (x) => x["data-testid"] === "tx-basescan")).toThrow();
+  });
+});

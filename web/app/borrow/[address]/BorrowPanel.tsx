@@ -15,6 +15,7 @@ import Link from "next/link";
 import { loadGuard } from "../../loan/[address]/useLiveGuard";
 import { didNotMove, UNLOCKED_ANYWAY_TEXT, UNLOCKED_TEXT, type ReadAgain } from "@/lib/sentTx";
 import { UnknownResult } from "../../UnknownResult";
+import { TxLine } from "../../TxLine";
 import { type SendNote, useSendLock } from "../../useSendLock";
 import { useWithdrawLock } from "../../moneyLock";
 import { BuyStock } from "./BuyStock";
@@ -102,7 +103,8 @@ export function BorrowPanel({
   // nothing again (the wallet object is new on each draw).
   const [walletStock, setWalletStock] = useState<bigint | "error" | null>(null);
   const [walletStockKey, setWalletStockKey] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  // `tx`: the hash of the transaction a done message is about.
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string; tx?: string } | null>(null);
   const [tab, setTab] = useState<"borrow" | "withdraw">("borrow");
 
   // A sent transaction whose result is not known yet. Nothing more can be sent here until it is: a second send could run twice. It outlives this page.
@@ -195,10 +197,10 @@ export function BorrowPanel({
   const ready = walletReady && wallet !== null && consentOk && gate.ok && !busy && unknown === null && !borrowed && !withdrawBusy && withdrawLock.unknown === null;
 
   /** Only after a confirmed receipt of the borrow. */
-  function borrowDone(amount: string) {
+  function borrowDone(amount: string, tx?: string) {
     setBorrowed(true);
     depositAttempt.current = null;
-    setMessage({ tone: "ok", text: `Borrowed ${amount} USDC.` });
+    setMessage({ tone: "ok", text: `Borrowed ${amount} USDC.`, tx });
     // The loan page says "Your loan is open" once, from this tab's own mark (never from the URL), only when this borrow opened the
     // loan: a borrow on a loan that already had debt opens nothing. A push, so Back returns here.
     if (!(view.debtUnits > 0n)) markLoanOpened(view.address);
@@ -278,8 +280,7 @@ export function BorrowPanel({
       }
       stage = "borrow";
       // It waits for a successful receipt.
-      await sendBorrow(send.wallet, borrowUnits);
-      borrowDone(borrowText);
+      borrowDone(borrowText, await sendBorrow(send.wallet, borrowUnits));
     } catch (err) {
       const f = describeFailure(err);
       if (f.kind === "unknown") return send.keep(f.sent);
@@ -492,6 +493,7 @@ export function BorrowPanel({
                 {message.text}
               </p>
             ) : null}
+            {message?.tx ? <TxLine hash={message.tx} mode={view.mode} /> : null}
           </div>
           <div className="t-fields">
             <div className="t-after" data-testid="health-after">
