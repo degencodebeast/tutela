@@ -2,7 +2,7 @@
 
 The guard cannot save every loan. This page states what it cannot do. Every limit is also on the Tutela site.
 
-Source for the whole page: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Stated limits" and "Replay of past liquidations".
+Source for the whole page: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Limits and risks" and "Replay of past liquidations".
 
 ## The guard cannot save every loan
 

@@ -20,8 +20,8 @@ These are other parties' contracts on Base. They are named in the repository fil
 
 | Contract | Address | Source file |
 | --- | --- | --- |
-| Aave TakerPositionManager | `0x8481204E528735aF2F3391AD98f36E757A56D695` | [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Stated limits" |
-| Aave spoke for the stock market | `0x17905Db0e4A3514467539956c084180616AE7B8D` | [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Stated limits" |
+| Aave TakerPositionManager | `0x8481204E528735aF2F3391AD98f36E757A56D695` | [contracts/script/DeployMainnet.s.sol](https://github.com/degencodebeast/tutela/blob/main/contracts/script/DeployMainnet.s.sol), `TAKER` |
+| Aave spoke for the stock market | `0x17905Db0e4A3514467539956c084180616AE7B8D` | [contracts/script/DeployMainnet.s.sol](https://github.com/degencodebeast/tutela/blob/main/contracts/script/DeployMainnet.s.sol), `SPOKE` |
 | Aave Giver position manager | `0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08` | [ADR 5](https://github.com/degencodebeast/tutela/blob/main/docs/adr/0005-unsold-stock-goes-back-through-the-giver.md) |
 | Morpho Blue (flash loan) | `0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb` | [ADR 1](https://github.com/degencodebeast/tutela/blob/main/docs/adr/0001-morpho-flash-loan-funds-the-repay.md) |
 | Aerodrome pool factory (newer concentrated-liquidity factory) | `0x9CB220581b91b0C83223012FE69688b92aD07a76` | [ADR 2](https://github.com/degencodebeast/tutela/blob/main/docs/adr/0002-exact-output-sale-on-one-fixed-pool.md) |

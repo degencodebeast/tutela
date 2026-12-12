@@ -17,13 +17,13 @@ The default guard limit is all the guarded stock. The loan page offers a raise, 
 
 The page limit of 1.4 on borrow and withdraw is a page rule, not a contract rule.
 
-Source: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "What the guard enforces" and "Stated limits"; [GLOSSARY.md](https://github.com/degencodebeast/tutela/blob/main/GLOSSARY.md), "Rule", "Allowance cap" and "Top-up".
+Source: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Contract roles and parameters" and "Limits and risks"; [GLOSSARY.md](https://github.com/degencodebeast/tutela/blob/main/GLOSSARY.md), "Rule", "Allowance cap" and "Top-up".
 
 ## What the borrower signs
 
 The borrower signs once, through Aave. The guard never holds borrow rights and holds no tokens after any call. Aave enforces the withdraw allowance and its own health rules. The guard enforces the trigger, target, caps, cooldown, floor, band and fee.
 
-Source: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "What the guard enforces, and what Aave enforces".
+Source: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Contract roles and parameters".
 
 ## Revoke
 
@@ -47,4 +47,4 @@ The borrower can switch the guard off from the wallet that holds the loan, for e
 
 The allowance becomes 0 and every protect refuses. The rule stays on in the guard, so a status view must read the allowance too. Do not use `setUserPositionManager(Taker, false)` for this: other apps that use the Taker for the loan stop working too.
 
-The spoke address, the TakerPositionManager address and the reserve id of each stock are in [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Stated limits", under "Guard off, and access". The call is fork-tested on a stand-in token: [contracts/test/TutelaGuardRefusals.t.sol](https://github.com/degencodebeast/tutela/blob/main/contracts/test/TutelaGuardRefusals.t.sol), `test_guardOffWithNoSite_takerApproveWithdrawZero_protectIsRefused`.
+The spoke address and the TakerPositionManager address are in [contracts/script/DeployMainnet.s.sol](https://github.com/degencodebeast/tutela/blob/main/contracts/script/DeployMainnet.s.sol) (`SPOKE`, `TAKER`). The reserve id of each stock is in [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "Contract roles and parameters", and the call itself is in "Owner powers", under "Emergency guard off without the site". The call is fork-tested on a stand-in token: [contracts/test/TutelaGuardRefusals.t.sol](https://github.com/degencodebeast/tutela/blob/main/contracts/test/TutelaGuardRefusals.t.sol), `test_guardOffWithNoSite_takerApproveWithdrawZero_protectIsRefused`.

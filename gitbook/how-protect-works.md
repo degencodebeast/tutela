@@ -33,7 +33,7 @@ The floor is the higher of the oracle price and the 60-second pool average, less
 | Full cooldown | 15 minutes after a protect reaches the target |
 
 Sources:
-- Steps and values: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "What the guard enforces"; [GLOSSARY.md](https://github.com/degencodebeast/tutela/blob/main/GLOSSARY.md), "Protect" and "Floor".
+- Steps and values: [README.md](https://github.com/degencodebeast/tutela/blob/main/README.md), "How it works" and "Contract roles and parameters"; [GLOSSARY.md](https://github.com/degencodebeast/tutela/blob/main/GLOSSARY.md), "Protect" and "Floor".
 - Flash loan: [ADR 1](https://github.com/degencodebeast/tutela/blob/main/docs/adr/0001-morpho-flash-loan-funds-the-repay.md).
 - Sale on one fixed pool: [ADR 2](https://github.com/degencodebeast/tutela/blob/main/docs/adr/0002-exact-output-sale-on-one-fixed-pool.md).
 - Floor: [ADR 3](https://github.com/degencodebeast/tutela/blob/main/docs/adr/0003-floor-from-oracle-and-twap-never-spot.md).
