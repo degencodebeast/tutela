@@ -6,15 +6,17 @@ When your loan falls below a trigger you set, Tutela's guard contract repays par
 
 Between 2026-09-25 and 2026-11-20, stock loans on Aave V4 on Base were liquidated 47 times. Liquidators took a median of about 5% of the debt as a bonus. On 2026-11-20, one AAPLc loan lost about $66.54 in stock above $1,344.44 of repaid debt after sitting below a 1.15 trigger at least one day earlier. In our replay of all 47 liquidations, an estimate and not a forecast, Tutela could have stepped in on 31 at a median cost of about 1% of debt instead of about 5%. In 16 it could not help.
 
-- Live site: [usetutela.xyz](https://usetutela.xyz)
-- Verify page, no wallet needed: [usetutela.xyz/judge](https://usetutela.xyz/judge)
-- Check any Base stock loan, no wallet needed: [usetutela.xyz/health](https://usetutela.xyz/health)
-- Public docs: [tutela-docs.gitbook.io/tutela](https://tutela-docs.gitbook.io/tutela)
-- Verified mainnet guard: [`0x4542E059B49391e515977D17F1E1E17bEcF8E493`](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code)
+[Live site](https://usetutela.xyz) · [Verify page](https://usetutela.xyz/judge) · [Check any loan](https://usetutela.xyz/health) · [Docs](https://tutela-docs.gitbook.io/tutela)
+
+![A live rescue on Base: health factor 1.30 below the 1.35 trigger, then No debt 5 seconds later](docs/img/rescue-before-after.png)
+
+Verified mainnet guard: [`0x4542E059B49391e515977D17F1E1E17bEcF8E493`](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code)
 
 Tutela is live on Base mainnet since 2026-12-10, with four rescues on mainnet so far. It is not audited. The site is not available in the United States.
 
-## Check it yourself, no wallet needed
+**Real and estimated.** Real on Base mainnet: the guard contract and four rescues on our own test loan (Dec 11, 2026). Estimated: the replay of the 47 past liquidations, a replay of past prices and not a forecast. Recorded on a copy of Base: the comparison with and without the guard.
+
+## For judges (2 minutes)
 
 1. **Check any loan on Base.** Open [usetutela.xyz/health](https://usetutela.xyz/health) and paste any Base wallet address to read its health factor and margin line.
 2. **Replay the recorded fork test.** Open [usetutela.xyz/judge](https://usetutela.xyz/judge), click "Replay the test run", and step through the 15% stock drop recorded on a copy of Base at block 62,300,000, not real money, alongside the two-drop comparison of `0.93` without Tutela against `1.06` with Tutela.
@@ -128,6 +130,8 @@ The owner cannot raise a cap or the fee, change a pool or the fee recipient, mov
 <details>
 <summary>Show the limits and risks</summary>
 
+The four mainnet rescues so far ran on our own test loan. No outside users yet.
+
 Tutela is not audited, is not insurance, and cannot prevent all liquidations. Every limit below is also stated on the site and in [gitbook/limits-and-risks.md](gitbook/limits-and-risks.md).
 
 - **Not audited.** No third-party security audit has run on `TutelaGuard`. Start small.
@@ -179,6 +183,18 @@ export FORK_PORT=8601
 - `./scripts/deploy-fork.sh` targets `127.0.0.1:$FORK_PORT` only and reads no mainnet RPC variable, so it cannot reach Base mainnet.
 - `./scripts/test.sh` runs Foundry fork tests with `-j 1`, Go `vet` and fork tests across `backend/` including keeper scenarios, and `web` typecheck and unit tests.
 - `./scripts/with-fork.sh <command>` starts the fork, runs the command, and always stops the fork.
+
+## Built during this hackathon
+
+- **2026-12-01:** build start, first commit.
+- **2026-12-10:** guard deployed and verified on Base mainnet; site and keeper live.
+- **2026-12-11:** first mainnet rescue; four rescues on our own test loan by the end of the day.
+- **2026-12-12:** fixes for Safe max after a withdraw, the no-debt state and the guard's own trigger and target on Check a loan, and transaction links in the done messages.
+
+## AI use
+
+- **Build:** Claude Code wrote the application code, contracts and tests to the builder's specification, with an independent AI review of each change. Gemini reviewed the copy and the demo script.
+- **Runtime:** none. The guard, the keeper and the site have no AI model in the loop.
 
 ## Repo layout
 
