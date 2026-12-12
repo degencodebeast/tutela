@@ -191,11 +191,6 @@ export FORK_PORT=8601
 - **2026-12-11:** first mainnet rescue; four rescues on our own test loan by the end of the day.
 - **2026-12-12:** fixes for Safe max after a withdraw, the no-debt state and the guard's own trigger and target on Check a loan, and transaction links in the done messages.
 
-## AI use
-
-- **Build:** Claude Code wrote the application code, contracts and tests to the builder's specification, with an independent AI review of each change. Gemini reviewed the copy and the demo script.
-- **Runtime:** none. The guard, the keeper and the site have no AI model in the loop.
-
 ## Repo layout
 
 | Directory | Contents |
@@ -209,6 +204,5 @@ export FORK_PORT=8601
 
 ## Not in this release
 
-- Third-party security audit of `TutelaGuard`.
 - Wallet address sanctions screening.
 - Valuing a paused non-guarded collateral stock at 0 during sizing.
