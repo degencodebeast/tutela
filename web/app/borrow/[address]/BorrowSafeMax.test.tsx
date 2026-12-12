@@ -121,6 +121,27 @@ describe("Safe max on the USDC Borrow box", () => {
     expect(urls.filter((u) => u.includes("depositAmount=1000000"))).toHaveLength(1);
     expect(urls.every((u) => u.includes("/api/after/") && u.includes("action=borrow"))).toBe(true);
   });
+  it("with a deposit typed, a change of the deposit on the chain waits for the new answer and never fills the old amount", async () => {
+    const props: Parameters<typeof BorrowPanel>[0] = { view: viewWith(250_000_000n), suffix: "0x", stocks, costRows: [] };
+    const p = mount(BorrowPanel, props);
+    type(p, "deposit-amount", "0.01");
+    await settle(p);
+    expect(figure(p)).toBe("You can borrow: 2.39 USDC");
+    let release: (r: Response) => void = () => {};
+    answer = () => new Promise<Response>((res) => (release = res));
+    // A withdraw elsewhere: the page's refresh brings less stock on the chain.
+    props.view = viewWith(200_000_000n);
+    p.render();
+    await settle(p);
+    expect(figure(p)).toBe("You can borrow: …");
+    expect(safeBtn(p).disabled).toBe(true);
+    safeBtn(p).onClick();
+    await p.settle();
+    expect(inputValue(p, "borrow-amount")).toBe("");
+    release(new Response(JSON.stringify({ now: "", after: "1.50", allowed: true, maxBorrow: "1900000" })));
+    await p.settle();
+    expect(figure(p)).toBe("You can borrow: 1.9 USDC");
+  });
   it("shows nothing for a failed read, and no old number", async () => {
     const p = mountPanel(viewWith(0n));
     type(p, "deposit-amount", "0.01");

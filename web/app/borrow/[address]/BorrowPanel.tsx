@@ -128,7 +128,7 @@ export function BorrowPanel({
   const key = borrowed || borrowUnits === null || depositUnits === null ? null : `${borrowKey(borrowUnits, depositLeg)}@${onChain}`;
   const hasExistingDeposit = view.holdings.some((h) => h.supplied > 0n);
   const depositOnChain = depositDone !== null || (depositText === "" && hasExistingDeposit);
-  const depositNow: string | null = borrowed ? null : depositLeg !== null ? `${depositLeg.reserveId}:${depositLeg.units}` : depositOnChain ? `chain@${onChain}` : null;
+  const depositNow: string | null = borrowed ? null : depositLeg !== null ? `${depositLeg.reserveId}:${depositLeg.units}@${onChain}` : depositOnChain ? `chain@${onChain}` : null;
   const readKey = key ?? (depositNow !== null ? `${borrowKey(1n, depositLeg)}@${onChain}` : null);
   const read = useBorrowAfter(view.address, readKey, borrowUnits ?? 1n, depositLeg, busy);
   const gate = gateAfter(read, key, BORROW_LIMIT);
