@@ -93,6 +93,7 @@ func (r *Reader) EnableHistory(o HistoryOptions) *logindex.Index {
 		cfg.Confirm = r.verdictOf
 	}
 	cfg.StaleAfter = HistoryStaleAfter(r.cfg.Mode, cfg.Poll)
+	r.historySlack = cfg.Margin + cfg.MaxLag
 	r.history = logindex.New(cfg)
 	return r.history
 }
@@ -121,7 +122,11 @@ func historyKey(receiptID common.Hash, guard, spoke common.Address) func(types.L
 // historyOf reads the borrower's receipts and liquidations from the index and makes no call to any node. complete is false while the
 // index is behind or has a log of THIS borrower that the main node has not confirmed yet. A log that does not decode makes it incomplete;
 // it never fails the read.
-func (r *Reader) historyOf(borrower common.Address) (receipts []Receipt, liquidations []Liquidation, complete bool, err error) {
+//
+// head is the block of this read (0: unknown). The index's own Complete says its last pass reached the head IT saw; a block mined since then
+// (a liquidation a second ago) is not in it yet, so the history is complete only when the index also covers this read's head, with the
+// index's own margin rule.
+func (r *Reader) historyOf(borrower common.Address, head uint64) (receipts []Receipt, liquidations []Liquidation, complete bool, err error) {
 	if r.history == nil {
 		return nil, nil, false, nil
 	}
@@ -131,7 +136,8 @@ func (r *Reader) historyOf(borrower common.Address) (receipts []Receipt, liquida
 	}
 	receiptID := receiptEventID(r.cfg.GuardABI)
 	key := common.BytesToHash(borrower.Bytes())
-	complete = r.history.Status().Complete && r.history.Pending(key) == 0
+	st := r.history.Status()
+	complete = st.Complete && head != 0 && head+1 <= st.Next+r.historySlack && r.history.Pending(key) == 0
 	for _, l := range r.history.For(key) {
 		switch l.Topics[0] {
 		case receiptID:

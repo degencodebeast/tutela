@@ -13,6 +13,7 @@ import { GuardUnreadable } from "./GuardUnreadable";
 import { LoanHeading } from "./LoanHeading";
 import { LiquidatedPanel } from "./LiquidatedPanel";
 import { ArrivalWait, LoanOpenedCard } from "./LoanOpened";
+import { HistoryWait } from "./HistoryWait";
 import { HistoryReading, Receipts } from "./Receipts";
 import { builderCodeSuffix } from "@/lib/builderCode";
 import { percent } from "@/lib/guardLimits";
@@ -96,6 +97,8 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
         )}
       </KeepLast>
       <Receipts receipts={result.view.receipts} history={result.view.history} mode={result.view.mode} address={address} />
+      {/* No debt and a history still loading (a liquidation a moment ago): read again until it is complete, for 60 s at most. */}
+      <HistoryWait reading={result.view.kind === "noDebt" && result.view.history === "reading"} />
     </>
   );
   // No debt right after a borrow in this tab: the read may be behind it (see ArrivalWait). The card shows only with debt. The wrapper is there

@@ -274,6 +274,34 @@ func TestRead_showsOnlyTheBorrowersOwnLogs(t *testing.T) {
 	}
 }
 
+// A liquidation mined after the index's last pass: the index still calls itself complete (its pass reached the head it saw), but not the
+// head of this read. The view must say the history is not complete, never "no liquidation"; after the next pass it shows the liquidation.
+func TestRead_aBlockPastTheIndex_isNotACompleteHistory(t *testing.T) {
+	chain, cfg := newHistoryChain(t, 100)
+	reader := loan.NewReader(chain.client(), cfg)
+	idx := reader.EnableHistory(loan.HistoryOptions{})
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	chain.mu.Lock()
+	chain.head++
+	chain.mu.Unlock()
+	chain.addLiquidation(chain.head, 2)
+	v, err := reader.Read(context.Background(), histBorrower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.HistoryComplete || v.Liquidation != nil {
+		t.Fatalf("complete=%v liquidation=%v: a block past the index is not a complete history", v.HistoryComplete, v.Liquidation)
+	}
+	if err := idx.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if v, err = reader.Read(context.Background(), histBorrower); err != nil || !v.HistoryComplete || v.Liquidation == nil {
+		t.Fatalf("after the next pass: err %v complete %v liquidation %v, want both", err, v.HistoryComplete, v.Liquidation)
+	}
+}
+
 // A log failure never takes down the health factor or the protect check. The view says the history is not complete.
 func TestRead_aLogFailureKeepsTheAccountRead_andSaysTheHistoryIsNotComplete(t *testing.T) {
 	chain, cfg := newHistoryChain(t, 100)
@@ -449,8 +477,8 @@ func TestRead_aLogFromTheWrongEmitterIsNeverStored(t *testing.T) {
 }
 
 // RPC calls, counted. The index needs: per idle pass one block number on the main node, plus one on the log node when there is one;
-// a pass where the head moved adds one log query on the node that answers. A page read makes no log query and no block number: one account read, one protect simulation and
-// one reserve read per stock held in a receipt or liquidation (all on the main node).
+// a pass where the head moved adds one log query on the node that answers. A page read makes no log query: one block number (the head the history must
+// cover to count as complete), one account read, one protect simulation and one reserve read per stock held in a receipt or liquidation (all on the main node).
 func TestCallCounts_ofAnIdlePassAndOfOnePageRead(t *testing.T) {
 	chain, cfg := newHistoryChain(t, 100)
 	chain.addReceipt(cfg.DeployBlock+3, 1, 1.2e18)
@@ -471,8 +499,8 @@ func TestCallCounts_ofAnIdlePassAndOfOnePageRead(t *testing.T) {
 	if _, err := reader.Read(context.Background(), histBorrower); err != nil {
 		t.Fatal(err)
 	}
-	if chain.methods["eth_getLogs"] != 0 || chain.methods["eth_blockNumber"] != 0 || chain.methods["eth_call"] != 3 {
-		t.Fatalf("page read: %v, want 3 eth_calls (account, one reserve, protect check) and nothing else", chain.methods)
+	if chain.methods["eth_getLogs"] != 0 || chain.methods["eth_blockNumber"] != 1 || chain.methods["eth_call"] != 3 {
+		t.Fatalf("page read: %v, want 1 block number and 3 eth_calls (account, one reserve, protect check) and nothing else", chain.methods)
 	}
 }
 

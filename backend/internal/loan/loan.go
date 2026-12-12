@@ -100,6 +100,8 @@ type Reader struct {
 	eth     chain
 	cfg     config.Config
 	history *logindex.Index // set once by EnableHistory before the reader serves; nil: no history
+	// historySlack is the index's own Margin plus MaxLag: how far behind a read's head the index may be and the history still count as complete.
+	historySlack uint64
 }
 
 func NewReader(client *rpc.Client, cfg config.Config) *Reader {
@@ -132,6 +134,11 @@ func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error
 	if !r.cfg.GuardDeployed() {
 		return View{}, ErrGuardNotDeployed
 	}
+	// The head first: the history counts as complete only when the index covers it. A failed head read only leaves the history incomplete.
+	var head uint64
+	if r.history != nil {
+		head, _ = r.eth.BlockNumber(ctx)
+	}
 	data, err := ReadAccountData(ctx, r.eth, r.cfg.Spoke, borrower)
 	if err != nil {
 		return View{}, fmt.Errorf("spoke read: %w", rpcerr.Safe(err))
@@ -142,7 +149,7 @@ func (r *Reader) Read(ctx context.Context, borrower common.Address) (View, error
 		v.HealthFactor = data.HealthFactor
 	}
 	// Receipts and liquidations come from the log index: no log query runs here, and a log problem never fails the read.
-	receipts, liquidations, complete, histErr := r.historyOf(borrower)
+	receipts, liquidations, complete, histErr := r.historyOf(borrower, head)
 	if histErr != nil {
 		log.Printf("history decode failed: %v", histErr)
 	}
