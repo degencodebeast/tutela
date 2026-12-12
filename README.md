@@ -22,6 +22,7 @@ Tutela is live on Base mainnet since 2026-12-10, with four rescues on mainnet so
 2. **Replay the recorded fork test.** Open [usetutela.xyz/judge](https://usetutela.xyz/judge), click "Replay the test run", and step through the 15% stock drop recorded on a copy of Base at block 62,300,000, not real money, alongside the two-drop comparison of `0.93` without Tutela against `1.06` with Tutela.
 3. **Inspect the verified contract and real Base rescue.** Open [TutelaGuard on Basescan](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) to read the deployed code, and inspect the six mainnet transactions in [A real rescue on Base](#a-real-rescue-on-base) below.
 4. **Read all verification commands and measured numbers.** See [docs/technical-checks.md](docs/technical-checks.md), [FORK_FACTS.md](FORK_FACTS.md), [GLOSSARY.md](GLOSSARY.md), and [docs/adr/](docs/adr/).
+5. **Run `./scripts/check-claims.sh`.** It checks each headline number against its source and prints PASS or FAIL per claim. See [Claims and sources](#claims-and-sources).
 
 ## Proof on Base mainnet
 
@@ -191,6 +192,19 @@ export FORK_PORT=8601
 - **2026-12-11:** first mainnet rescue; four rescues on our own test loan by the end of the day.
 - **2026-12-12:** fixes for Safe max after a withdraw, the no-debt state and the guard's own trigger and target on Check a loan, and transaction links in the done messages.
 
+## Claims and sources
+
+`./scripts/check-claims.sh` runs the checks in the last column. It needs `jq`, `curl` and the web dependencies; `NO_NETWORK=1` skips the two checks that read Base mainnet.
+
+| Claim | Source | How to check |
+| --- | --- | --- |
+| 47 liquidations on Aave V4's stock market on Base, 2026-09-25 to 2026-11-20 | The spoke's `LiquidationCall` logs on Base mainnet, blocks 51,478,830 to 61,764,831; the method is in the header of [scripts/count-liquidations.sh](scripts/count-liquidations.sh). The dates are also in [docs/technical-checks.md](docs/technical-checks.md):51 | `./scripts/count-liquidations.sh` prints one line with the count, the borrowers and the dates, and no address |
+| Median liquidation bonus about 5% | Replay estimate. No file in this repo holds the per-liquidation figures; the method is in [Replay of past liquidations](#replay-of-past-liquidations) | Not checked by a script |
+| The 2026-11-20 case: about $66.54 above $1,344.44 of repaid debt, 4.95% | The liquidation transaction, linked from the Verify page; the figures are in [web/lib/realCase.ts](web/lib/realCase.ts):8-17. The guard cost of about $4.29 is a replay estimate | `web/lib/realCase.test.ts` checks the README figures against that file |
+| Tutela could have acted on 31 of 47, not on 16; median cost about 1% against about 5% | Replay estimate; the method is in [Replay of past liquidations](#replay-of-past-liquidations). The counts are also in [gitbook/limits-and-risks.md](gitbook/limits-and-risks.md):10 | `./scripts/check-claims.sh` compares the counts in the README and the docs page; the medians are not checked by a script |
+| Four mainnet rescues on our own test loan, 2026-12-11 | The loan page [usetutela.xyz/loan/0x37fFaD71083Da186181ad170E589e9489D9939fa](https://usetutela.xyz/loan/0x37fFaD71083Da186181ad170E589e9489D9939fa) and the [guard on Basescan](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493); rescue 1 step by step in [docs/loan-test-proof.json](docs/loan-test-proof.json) | `web/lib/loanTestProof.test.ts` checks the rescue table against that file; open the loan page for all four |
+| On a copy of Base: 0.93 without Tutela against 1.06 with Tutela | [docs/demo/runs.json](docs/demo/runs.json):24 and :32 (the health factors as recorded) and [docs/technical-checks.md](docs/technical-checks.md):42-43 | `./scripts/check-claims.sh` cuts the recorded values to two decimals and compares them with the README |
+
 ## Repo layout
 
 | Directory | Contents |
@@ -206,3 +220,5 @@ export FORK_PORT=8601
 
 - Wallet address sanctions screening.
 - Valuing a paused non-guarded collateral stock at 0 during sizing.
+
+License: MIT
