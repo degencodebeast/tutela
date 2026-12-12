@@ -38,10 +38,11 @@ export function LoanOpenedCard({ address }: { address: string }) {
  * Right after a borrow in this tab, a read of the loan can come from a block before the borrow. Then the page says "Opening your loan"
  * and reads again until the debt shows, with a plain link after the limit; never "no stock loan yet". Without the mark: `children`.
  */
-export function ArrivalWait({ address, children }: { address: string; children: ReactNode }) {
+export function ArrivalWait({ address, active = true, children }: { address: string; active?: boolean; children: ReactNode }) {
   const router = useRouter();
   const subscribe = useCallback((changed: () => void) => listenLoanOpened(address, changed), [address]);
-  const waiting = useSyncExternalStore(subscribe, () => peekLoanOpened(address), () => false);
+  // Not active (the read shows debt): only `children`. The page keeps this wrapper either way, so a read that changes the kind keeps the panels mounted.
+  const waiting = useSyncExternalStore(subscribe, () => peekLoanOpened(address), () => false) && active;
   const [late, setLate] = useState(false);
   useEffect(() => {
     if (!waiting) return;

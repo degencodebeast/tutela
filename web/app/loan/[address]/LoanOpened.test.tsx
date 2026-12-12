@@ -92,6 +92,27 @@ describe("the loan page right after a borrow, on a read that is behind it", () =
   });
 });
 
+describe("the arrival wait when it is not active (a loan with debt)", () => {
+  // The page keeps ArrivalWait around both a loan with debt and one without, so a refresh that turns one into the other keeps the panels below
+  // (and their messages) mounted: only `active` changes.
+  it("shows the read and reads nothing again, even with the mark", async () => {
+    vi.useFakeTimers();
+    markLoanOpened(A);
+    const p = mount(ArrivalWait, { address: A, active: false, children: <p>READ</p> });
+    await p.settle();
+    // An earlier test's wait is never unmounted, and the mark wakes it: only this one's timers count.
+    vi.clearAllTimers();
+    router.refresh.mockClear();
+    expect(html(p)).toContain("READ");
+    expect(html(p)).not.toContain("Opening your loan");
+    vi.advanceTimersByTime(3_000);
+    await p.settle();
+    expect(router.refresh).not.toHaveBeenCalled();
+    takeLoanOpened(A);
+    vi.useRealTimers();
+  });
+});
+
 describe("the arrival wait and the mark", () => {
   it("shows what the read says as soon as the mark is cleared, for example by a wallet change", async () => {
     markLoanOpened(A);

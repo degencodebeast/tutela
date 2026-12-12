@@ -98,8 +98,13 @@ async function Body({ address }: { address: `0x${string}` & { readonly __brand: 
       <Receipts receipts={result.view.receipts} history={result.view.history} mode={result.view.mode} address={address} />
     </>
   );
-  // No debt right after a borrow in this tab: the read may be behind it (see ArrivalWait). The card shows only with debt.
-  return result.view.kind === "noDebt" ? <ArrivalWait address={address}>{page}</ArrivalWait> : page;
+  // No debt right after a borrow in this tab: the read may be behind it (see ArrivalWait). The card shows only with debt. The wrapper is there
+  // for every kind, so a refresh that turns a loan with debt into one without keeps the panels below mounted, with their messages.
+  return (
+    <ArrivalWait address={address} active={result.view.kind === "noDebt"}>
+      {page}
+    </ArrivalWait>
+  );
 }
 
 export default async function LoanPage({ params }: { params: Promise<{ address: string }> }) {
