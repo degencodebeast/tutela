@@ -177,6 +177,55 @@ flowchart LR
 
 **What is off-chain.** The API server only reads the chain. The site builds each transaction in the browser, and the user's wallet signs it; neither the site nor the server holds a key that can move a user's funds. The keeper only calls `protect`, which anyone can call for a loan under its trigger. If the keeper stops, any caller can protect a loan and earn the tip.
 
+### Code map
+
+```text
+web/                                 Next.js site
+  app/health/                        Check a loan: health factor and limits for any address
+  app/borrow/                        Deposit and borrow, with the site's 1.40 check
+  app/loan/                          Loan page: guard state, rescues (Receipts.tsx), money panel
+  app/judge/                         Verify page: the recorded fork test and the mainnet proof
+  app/region/, app/terms/            The region block page and the terms
+  proxy.ts                           Region block for the site
+  lib/flows.ts                       Every wallet write; each one carries the Builder Code suffix
+  lib/builderCode.ts                 The Builder Code suffix from the shared config
+  lib/apiClient.ts                   Calls to the Go API server
+backend/                             Go
+  cmd/server/                        The API server binary
+  internal/server/                   Its GET routes: /api/health, /api/loan, /api/guard, /api/borrow, /api/weekend, ...
+  internal/loan/                     Reads of Aave and the guard, and the loan history (Receipt and LiquidationCall logs)
+  internal/logindex/                 The in-memory index of those logs
+  internal/nodeguard/                Shares, batches and paces the server's reads to the node
+  cmd/keeper/                        The keeper binary
+  internal/keeper/                   Watches loans with a rule on, sizes, simulates and sends protect
+contracts/src/
+  TutelaGuard.sol                    The guard: setup, setRule, topUp, revoke, protect, previewProtect, owner powers
+  CollateralChecks.sol               Paused reserve, feed age and frozen reserve checks before a protect
+  ISpoke.sol, AavePermits.sol,       The Aave, Morpho and Aerodrome interfaces the guard calls
+  AaveV4Money.sol, AerodromeCL.sol
+contracts/script/DeployMainnet.s.sol The mainnet deploy, with the pools and slice caps fixed
+config/tutela.mainnet.json           Mainnet config: guard deployment, guard ABI, Builder Code, keeper wallet
+```
+
+### How a rescue runs in code
+
+The order below is the order in the code. The unsold stock goes back before the flash loan, the fee and the tip are paid.
+
+| Step | File | Function |
+| --- | --- | --- |
+| The keeper reads the guard's rules and finds a loan under its trigger | `backend/internal/keeper/keeper.go` | `Keeper.Tick`, `syncRules` (`RuleSet` and `Revoked` logs), `protectLoans`, `handle` |
+| The keeper sizes the call and simulates it | `backend/internal/keeper/keeper.go`, `realchain.go` | `Keeper.size`, `RealChain.Preview` (`previewProtect`), `RealChain.Simulate` |
+| The keeper sends protect | `backend/internal/keeper/inflight.go`, `realchain.go` | `Keeper.sendFirst`, `RealChain.Send` |
+| Plan: repay, slice, floor, fee and tip; paused reserve, feed age and frozen reserve checks | `contracts/src/TutelaGuard.sol`, `CollateralChecks.sol` | `protect`, `_plan`, `_readFloor`, `CollateralChecks.check` |
+| Morpho flash loan | `contracts/src/TutelaGuard.sol` | `morpho.flashLoan`, then Morpho calls `onMorphoFlashLoan` |
+| Repay part of the Aave loan | `contracts/src/TutelaGuard.sol` | `onMorphoFlashLoan`: Giver `repayOnBehalfOf` |
+| Withdraw the slice | `contracts/src/TutelaGuard.sol` | `onMorphoFlashLoan`: Taker `withdrawOnBehalfOf` |
+| Exact-output sale on the Aerodrome pool, never more stock than the floor allows | `contracts/src/TutelaGuard.sol` | `_sell` (pool `swap`), `uniswapV3SwapCallback` (reverts `Oversell`) |
+| Put the unsold stock back, or send it to the wallet | `contracts/src/TutelaGuard.sol` | `_resupply`: Giver `supplyOnBehalfOf`, or a transfer to the borrower |
+| Morpho takes the flash loan back; the fee and the tip are paid | `contracts/src/TutelaGuard.sol` | `onMorphoFlashLoan` approves Morpho; `protect` sends the fee and the tip |
+| Health check, budget and cooldown, `Receipt` event | `contracts/src/TutelaGuard.sol` | `protect` (reverts `HealthNotRaised`), `_countRepay`, `_emitReceipt` |
+| The site reads the receipt | `backend/internal/loan/history.go`, `web/app/loan/[address]/Receipts.tsx` | `Reader.Read` and `historyOf` behind `GET /api/loan/{address}`; the `Receipts` component |
+
 ## Owner powers
 
 Every `onlyOwner` function in [contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol):
