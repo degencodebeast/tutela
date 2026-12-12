@@ -83,13 +83,20 @@ type HealthView struct {
 	HasCollateral bool
 	HealthFactor  *big.Int // WAD
 	Result        health.Result
+	// Rule is the guard's rule for this loan when it is on; nil without a guard or with the rule off.
+	Rule *Rule
 }
 
 // ReadHealth reads the loan's collateral, debt, prices and collateral factors live from the spoke and its
-// oracle. Nothing is cached. Errors never contain the RPC address.
+// oracle, and the guard's rule with the account data (one batch). Nothing is cached. Errors never contain the RPC address.
 func (r *Reader) ReadHealth(ctx context.Context, borrower common.Address) (HealthView, error) {
-	data, err := ReadAccountData(ctx, r.eth, r.cfg.Spoke, borrower)
-	if err != nil {
+	var data AccountData
+	var rule Rule
+	reads := []func() error{func() (err error) { data, err = ReadAccountData(ctx, r.eth, r.cfg.Spoke, borrower); return }}
+	if r.cfg.GuardDeployed() {
+		reads = append(reads, func() (err error) { rule, err = readRule(ctx, r.eth, r.cfg.GuardABI, r.cfg.Guard, borrower); return })
+	}
+	if err := parallel(reads...); err != nil {
 		return HealthView{}, fmt.Errorf("spoke read: %w", rpcerr.Safe(err))
 	}
 	if hasLoan, hasCollateral := AccountFlags(data); !hasLoan {
@@ -99,7 +106,11 @@ func (r *Reader) ReadHealth(ctx context.Context, borrower common.Address) (Healt
 	if err != nil {
 		return HealthView{}, fmt.Errorf("positions: %w", rpcerr.Safe(err))
 	}
-	return HealthView{HasLoan: true, HealthFactor: data.HealthFactor, Result: health.Compute(collateral, debt)}, nil
+	v := HealthView{HasLoan: true, HealthFactor: data.HealthFactor, Result: health.Compute(collateral, debt)}
+	if rule.Active {
+		v.Rule = &rule
+	}
+	return v, nil
 }
 
 func call(ctx context.Context, eth ethereum.ContractCaller, to common.Address, method string, args ...any) ([]any, error) {

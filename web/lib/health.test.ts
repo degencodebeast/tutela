@@ -53,6 +53,14 @@ describe("parseHealthView", () => {
     expect(view.stocks.map((s) => s.liquidation.kind)).toEqual(["price", "none", "reached"]);
     expect(view.stocks[0]?.liquidation).toEqual({ kind: "price", priceUsd: "150.00", dropPercent: "16.6" });
   });
+  it("parses the guard's own trigger and target, and none without a guard", () => {
+    const on = parseHealthView({ ...loanBody, guardTriggerWad: "1350000000000000000", guardTargetWad: "1400000000000000000" });
+    if (on.kind !== "loan") throw new Error("want a loan");
+    expect(on.guard).toEqual({ triggerWad: 1_350_000_000_000_000_000n, targetWad: 1_400_000_000_000_000_000n });
+    const off = parseHealthView({ ...loanBody, guardTriggerWad: null, guardTargetWad: null });
+    if (off.kind !== "loan") throw new Error("want a loan");
+    expect(off.guard).toBeNull();
+  });
   it("parses an address with no loan", () => {
     const view = parseHealthView({ address: loanBody.address, mode: "fork", hasLoan: false, healthFactor: null, stocks: [] });
     expect(view.kind).toBe("noLoan");

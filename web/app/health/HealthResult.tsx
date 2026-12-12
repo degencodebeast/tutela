@@ -2,12 +2,10 @@ import Link from "next/link";
 import { ShareRow } from "./ShareRow";
 import { shortAddress } from "@/lib/shortAddress";
 import type { ReactNode } from "react";
-import { healthFactorText, NO_DEBT_WAD_FROM } from "@/lib/healthFactorText";
+import { healthFactorFromWad, healthFactorText, NO_DEBT_WAD_FROM } from "@/lib/healthFactorText";
 import {
   groupThousands,
   railPercent,
-  RAIL_TARGET_PERCENT,
-  RAIL_TRIGGER_PERCENT,
   statusOf,
   type Liquidation,
   type Status,
@@ -16,31 +14,39 @@ import {
 
 const STATUS_WORD: Record<Status, string> = { under: "Below trigger", near: "Near trigger", healthy: "Healthy" };
 
-function Rail({ wad, healthFactor }: { wad: bigint; healthFactor: string }) {
+/** The rail: the guard's own trigger and target when it is on; without a guard, no trigger and no target marks (never the defaults as if they were this loan's). */
+function Rail({ wad, healthFactor, guard }: { wad: bigint; healthFactor: string; guard: GuardMarks | null }) {
   const hf = `${railPercent(wad)}%`;
-  const trig = `${RAIL_TRIGGER_PERCENT}%`;
-  const targ = `${RAIL_TARGET_PERCENT}%`;
+  const marks = guard === null ? null : { trig: `${railPercent(guard.triggerWad)}%`, targ: `${railPercent(guard.targetWad)}%`, trigger: healthFactorFromWad(guard.triggerWad, 2), target: healthFactorFromWad(guard.targetWad, 2) };
   return (
     <div
       className="t-rail"
       role="img"
-      aria-label={`Rail from 1.00 to 1.60. Liquidation at 1.00. Trigger at 1.15, target at 1.25, health factor now ${healthFactorText(healthFactor)}.`}
+      aria-label={
+        marks === null
+          ? `Rail from 1.00 to 1.60. Liquidation at 1.00. Health factor now ${healthFactorText(healthFactor)}.`
+          : `Rail from 1.00 to 1.60. Liquidation at 1.00. Trigger at ${marks.trigger}, target at ${marks.target}, health factor now ${healthFactorText(healthFactor)}.`
+      }
     >
-      <span className="lbl" style={{ left: targ, top: 0 }}>
-        target 1.25
-      </span>
-      <span className="tmark" style={{ left: targ }} aria-hidden="true" />
-      <div className="slot">
-        <span className="hatch" style={{ width: trig }} />
-      </div>
-      <span className="trip" style={{ left: trig }} aria-hidden="true" />
+      {marks === null ? null : (
+        <>
+          <span className="lbl" style={{ left: marks.targ, top: 0 }}>
+            target {marks.target}
+          </span>
+          <span className="tmark" style={{ left: marks.targ }} aria-hidden="true" />
+        </>
+      )}
+      <div className="slot">{marks === null ? null : <span className="hatch" style={{ width: marks.trig }} />}</div>
+      {marks === null ? null : <span className="trip" style={{ left: marks.trig }} aria-hidden="true" />}
       <span className="knob" style={{ left: hf }} aria-hidden="true" />
       <span className="end" style={{ left: 0 }}>
         1.00
       </span>
-      <span className="lbl" style={{ left: trig, top: 58 }}>
-        trigger 1.15
-      </span>
+      {marks === null ? null : (
+        <span className="lbl" style={{ left: marks.trig, top: 58 }}>
+          trigger {marks.trigger}
+        </span>
+      )}
       <span className="end" style={{ right: 0 }}>
         1.60
       </span>
@@ -87,7 +93,11 @@ export type LoanHealth = {
   debtUsdc: string;
   marginPercent: string;
   stocks: StockLine[];
+  /** The guard's own trigger and target when its rule is on; null or absent without one. */
+  guard?: GuardMarks | null;
 };
+
+type GuardMarks = { triggerWad: bigint; targetWad: bigint };
 
 /**
  * `dataLabel` is the visible label for fork data; it is null on mainnet. `weekend` is the weekend line panel, placed under the health panel. `guardDeployed` is false until a
@@ -138,7 +148,7 @@ export function HealthResult({
             . Liquidation at 1.00.
           </span>
         </div>
-        {noDebt ? null : <Rail wad={loan.healthFactorWad} healthFactor={loan.healthFactor} />}
+        {noDebt ? null : <Rail wad={loan.healthFactorWad} healthFactor={loan.healthFactor} guard={loan.guard ?? null} />}
         {guardDeployed ? (
           <Link className="t-cta" href={`/loan/${loan.address}`}>
             Your loan? Set up a guard

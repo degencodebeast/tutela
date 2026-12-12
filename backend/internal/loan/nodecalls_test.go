@@ -162,7 +162,7 @@ func TestNodeCalls_perRead(t *testing.T) {
 		"keeper's guard read":                   53,
 		"estimate (one slider position)":        12, // its loan inputs are the weekend read's batches
 		"weekend read (node part)":              2,  // Multicall3 batches; a third when the loan uses collateral
-		"health page (one address)":             15,
+		"health page (one address)":             16, // the guard's rule goes in the account data's batch
 		"after: withdraw check":                 15,
 		"after: borrow check, no deposit":       15,
 		"after: borrow check with a deposit":    19,

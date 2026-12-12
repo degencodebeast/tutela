@@ -22,6 +22,9 @@ type healthResponse struct {
 	DebtUsdc        *string     `json:"debtUsdc"`
 	MarginPercent   *string     `json:"marginPercent"`
 	Stocks          []stockJSON `json:"stocks"`
+	// The guard's own trigger and target (WAD) when its rule is on; null without one.
+	GuardTriggerWad *string `json:"guardTriggerWad"`
+	GuardTargetWad  *string `json:"guardTargetWad"`
 }
 
 type stockJSON struct {
@@ -52,6 +55,10 @@ func toHealthResponse(cfg config.Config, borrower common.Address, v loan.HealthV
 	resp.CollateralUsd, resp.DebtUsdc, resp.MarginPercent = &collateral, &debt, &margin
 	for _, s := range v.Result.Stocks {
 		resp.Stocks = append(resp.Stocks, toStockJSON(s))
+	}
+	if v.Rule != nil {
+		trigger, target := v.Rule.Trigger.String(), v.Rule.Target.String()
+		resp.GuardTriggerWad, resp.GuardTargetWad = &trigger, &target
 	}
 	return resp
 }

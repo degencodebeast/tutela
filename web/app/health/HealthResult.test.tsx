@@ -39,6 +39,27 @@ describe("the health result", () => {
   });
 });
 
+describe("the rail's trigger and target", () => {
+  const at154 = { ...loan, healthFactor: "1.54", healthFactorWad: 1_540_000_000_000_000_000n };
+  it("with a guard on: the guard's own trigger and target, in the labels and the image text", () => {
+    const out = renderToStaticMarkup(<HealthResult loan={{ ...at154, guard: { triggerWad: 1_350_000_000_000_000_000n, targetWad: 1_400_000_000_000_000_000n } }} dataLabel={null} guardDeployed />);
+    expect(out).toContain("trigger 1.35");
+    expect(out).toContain("target 1.40");
+    expect(out).toContain("Trigger at 1.35, target at 1.40, health factor now 1.54.");
+    expect(out).not.toContain("1.15");
+    expect(out).not.toContain("1.25");
+  });
+  it("without a guard: no trigger and no target marks, and the image text names neither", () => {
+    const out = renderToStaticMarkup(<HealthResult loan={{ ...at154, guard: null }} dataLabel={null} guardDeployed />);
+    expect(out).toContain('class="t-rail"');
+    expect(out).not.toContain("trigger 1.15");
+    expect(out).not.toContain("target 1.25");
+    expect(out).not.toContain('class="trip"');
+    expect(out).not.toContain('class="tmark"');
+    expect(out).toContain("Rail from 1.00 to 1.60. Liquidation at 1.00. Health factor now 1.54.");
+  });
+});
+
 describe("the no-loan card", () => {
   it("says there is no loan and offers one real next step when the guard is deployed", () => {
     const html = renderToStaticMarkup(<NoLoanCard guardDeployed />);

@@ -51,6 +51,8 @@ export type HealthView =
       debtUsdc: string;
       marginPercent: string;
       stocks: StockLine[];
+      /** The guard's own trigger and target (WAD) when its rule is on; null without one. */
+      guard: { triggerWad: bigint; targetWad: bigint } | null;
     };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -82,6 +84,13 @@ function parseStock(v: unknown): StockLine {
 }
 
 /** Parses the server's /api/health response at the boundary. */
+/** Both values as whole WAD numbers, or no guard: absent, null or one of them alone is no guard. */
+function parseGuardRule(trigger: unknown, target: unknown): { triggerWad: bigint; targetWad: bigint } | null {
+  if (trigger === undefined || trigger === null || target === undefined || target === null) return null;
+  if (typeof trigger !== "string" || typeof target !== "string" || !/^\d+$/.test(trigger) || !/^\d+$/.test(target)) throw new Error("bad server response");
+  return { triggerWad: BigInt(trigger), targetWad: BigInt(target) };
+}
+
 export function parseHealthView(raw: unknown): HealthView {
   if (!isRecord(raw) || typeof raw.hasLoan !== "boolean") throw new Error("bad server response");
   const address = str(raw, "address");
@@ -97,6 +106,7 @@ export function parseHealthView(raw: unknown): HealthView {
     debtUsdc: str(raw, "debtUsdc"),
     marginPercent: str(raw, "marginPercent"),
     stocks: raw.stocks.map(parseStock),
+    guard: parseGuardRule(raw.guardTriggerWad, raw.guardTargetWad),
   };
 }
 

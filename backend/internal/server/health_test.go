@@ -140,6 +140,21 @@ func TestHealthRoute_noLoan(t *testing.T) {
 	}
 }
 
+// A loan with a guard on: the answer carries the guard's own trigger and target; with none, both are null.
+func TestHealthRoute_guardOn_carriesItsTriggerAndTarget(t *testing.T) {
+	view := healthView("1540000000000000000", []health.Collateral{stockIn("NVDAc", 10e8, 180, 7000)}, 1_050_000_000)
+	view.Rule = &loan.Rule{Trigger: big.NewInt(1_350_000_000_000_000_000), Target: big.NewInt(1_400_000_000_000_000_000), GuardedStock: 5, Active: true}
+	_, body := get(t, server.New(testCfg(), fakeReader{view: view}), "/api/health/0x000000000000000000000000000000000000dEaD")
+	if !strings.Contains(body, `"guardTriggerWad":"1350000000000000000"`) || !strings.Contains(body, `"guardTargetWad":"1400000000000000000"`) {
+		t.Errorf("guard on: %s", body)
+	}
+	view.Rule = nil
+	_, body = get(t, server.New(testCfg(), fakeReader{view: view}), "/api/health/0x000000000000000000000000000000000000dEaD")
+	if !strings.Contains(body, `"guardTriggerWad":null`) || !strings.Contains(body, `"guardTargetWad":null`) {
+		t.Errorf("no guard: %s", body)
+	}
+}
+
 // Stock on Aave and no debt is not "no loan" for the page: the answer says the stock is there.
 func TestHealthRoute_stockAndNoDebt_saysHasCollateral(t *testing.T) {
 	_, body := get(t, server.New(testCfg(), fakeReader{view: loan.HealthView{HasCollateral: true}}), "/api/health/0x000000000000000000000000000000000000dEaD")
