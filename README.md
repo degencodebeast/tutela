@@ -12,7 +12,7 @@ Between 2026-09-25 and 2026-11-20, stock loans on Aave V4 on Base were liquidate
 - Public docs: [tutela-docs.gitbook.io/tutela](https://tutela-docs.gitbook.io/tutela)
 - Verified mainnet guard: [`0x4542E059B49391e515977D17F1E1E17bEcF8E493`](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code)
 
-Tutela is live on Base mainnet since 2026-12-10. It is not audited. It has no outside users yet: every mainnet rescue so far is on the builder's own test wallet. The site is not available in the United States.
+Tutela is live on Base mainnet since 2026-12-10, with four rescues on mainnet so far. It is not audited. The site is not available in the United States.
 
 ## Check it yourself, no wallet needed
 
