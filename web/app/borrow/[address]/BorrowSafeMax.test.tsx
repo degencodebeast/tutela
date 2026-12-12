@@ -139,6 +139,43 @@ describe("Safe max on the USDC Borrow box", () => {
   });
 });
 
+describe("Safe max after a withdraw changes the deposit on the chain", () => {
+  // The chain: what the wallet has deposited. The server reads it there, so the request does not name it.
+  let onChain = 87_726n;
+  const maxFor = (supplied: bigint) => (supplied * 55_740n) / 87_726n; // the safe USDC units: health factor 1.40 at this borrow
+  const afterFor = (supplied: bigint, units: bigint) => (units === 0n ? 99 : (1.4 * Number(maxFor(supplied))) / Number(units));
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const units = BigInt(/amount=(\d+)/.exec(String(url))?.[1] ?? "1");
+      const after = afterFor(onChain, units);
+      return new Response(JSON.stringify({ now: "", after: after.toFixed(2), allowed: after >= 1.4, maxBorrow: maxFor(onChain).toString() }));
+    }));
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it("fills an amount from the deposit left, at or below 'You can borrow', whose health factor after is at least 1.40", async () => {
+    onChain = 87_726n;
+    const props: Parameters<typeof BorrowPanel>[0] = { view: viewWith(onChain), suffix: "0x", stocks, costRows: [] };
+    const p = mount(BorrowPanel, props);
+    for (let i = 0; i < 2; i++) { await p.settle(); vi.advanceTimersByTime(400); await p.settle(); }
+    expect(figure(p)).toBe("You can borrow: 0.05 USDC");
+    // The withdraw went through: the chain has less, and the page's refresh brings the new deposit.
+    onChain = 82_726n;
+    props.view = viewWith(onChain);
+    p.render();
+    for (let i = 0; i < 2; i++) { await p.settle(); vi.advanceTimersByTime(400); await p.settle(); }
+    safeBtn(p).onClick();
+    for (let i = 0; i < 2; i++) { await p.settle(); vi.advanceTimersByTime(400); await p.settle(); }
+    const filled = BigInt(Math.round(Number(inputValue(p, "borrow-amount")) * 1e6));
+    expect(filled).toBe(maxFor(82_726n));
+    expect(afterFor(onChain, filled)).toBeGreaterThanOrEqual(1.4);
+    expect(figure(p)).toBe("You can borrow: 0.05 USDC");
+    expect(textOf(p.tree())).not.toContain("too risky");
+  });
+});
+
 describe("one request per deposit change", () => {
   const fetchMock = vi.fn();
   beforeEach(() => {

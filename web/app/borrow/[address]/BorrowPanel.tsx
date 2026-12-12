@@ -120,12 +120,14 @@ export function BorrowPanel({
   const depositUnits = depositText === "" ? 0n : parseAllowance(depositText, stockDecimals);
   const borrowUnits = parseAllowance(borrowText, USDC_DECIMALS);
   const depositLeg: DepositLeg | null = depositUnits !== null && depositUnits > 0n && !depositDone ? { reserveId, units: depositUnits } : null;
+  // The loan on the chain as this page last read it: a deposit or a withdraw changes it, and the server's answer (Safe max too) with it, so it is part of each read's key.
+  const onChain = `${view.holdings.map((h) => `${h.reserveId}:${h.supplied}`).join(",")}:${view.debtUnits}`;
   // Once the borrow is confirmed the question is closed: a new read would add the same borrow to the loan it created.
-  const key = borrowed || borrowUnits === null || depositUnits === null ? null : borrowKey(borrowUnits, depositLeg);
+  const key = borrowed || borrowUnits === null || depositUnits === null ? null : `${borrowKey(borrowUnits, depositLeg)}@${onChain}`;
   const hasExistingDeposit = view.holdings.some((h) => h.supplied > 0n);
   const depositOnChain = depositDone !== null || (depositText === "" && hasExistingDeposit);
-  const depositNow: string | null = borrowed ? null : depositLeg !== null ? `${depositLeg.reserveId}:${depositLeg.units}` : depositOnChain ? "chain" : null;
-  const readKey = key ?? (depositNow !== null ? borrowKey(1n, depositLeg) : null);
+  const depositNow: string | null = borrowed ? null : depositLeg !== null ? `${depositLeg.reserveId}:${depositLeg.units}` : depositOnChain ? `chain@${onChain}` : null;
+  const readKey = key ?? (depositNow !== null ? `${borrowKey(1n, depositLeg)}@${onChain}` : null);
   const read = useBorrowAfter(view.address, readKey, borrowUnits ?? 1n, depositLeg, busy);
   const gate = gateAfter(read, key, BORROW_LIMIT);
   const shown = read !== null && read.key === key ? read.result : null;
