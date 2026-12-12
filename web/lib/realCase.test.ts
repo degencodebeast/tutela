@@ -68,9 +68,14 @@ describe("the real case names its own replay", () => {
 });
 
 describe("the README", () => {
-  it("names the real case inside the first 20 lines, with the module's figures", () => {
-    const top = read("README.md").split("\n").slice(0, 20).join("\n");
-    expect(top).toContain(
+  const readme = read("README.md");
+  const problem = readme.slice(readme.indexOf("\n## The problem\n"), readme.indexOf("\n## How Tutela solves it\n"));
+  it("has a problem section before the solution", () => {
+    expect(readme.indexOf("\n## The problem\n")).toBeGreaterThan(0);
+    expect(readme.indexOf("\n## How Tutela solves it\n")).toBeGreaterThan(readme.indexOf("\n## The problem\n"));
+  });
+  it("names the real case in the problem section, with the module's figures", () => {
+    expect(problem).toContain(
       `On ${REAL_CASE.date}, one ${REAL_CASE.stock} loan lost about $${REAL_CASE.bonus} in stock above $${REAL_CASE.debtRepaid} of repaid debt after sitting below a ${REAL_CASE.trigger} trigger at least one day earlier.`,
     );
   });
@@ -81,7 +86,7 @@ describe("the README", () => {
     expect(line).toContain(`a guard cost of about $${REAL_CASE.guardCost}, or $${REAL_CASE.guardCostWorst} at worst. This is an estimate, not a promise.`);
   });
   it("names no account next to it", () => {
-    expect(read("README.md").split("\n").slice(0, 20).join("\n")).not.toMatch(/0x[0-9a-fA-F]{40}\)?\s+(?:borrower|liquidator)/i);
+    expect(problem).not.toMatch(/0x[0-9a-fA-F]{40}/);
   });
 });
 

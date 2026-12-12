@@ -25,3 +25,11 @@ Replay estimates:
 An empty cell means the replay has no value for that row. Money values are rounded to the cent, so sums over the rows can differ by a few cents from sums of unrounded values.
 
 `scripts/check-claims.sh` reads this file and checks the README's replay numbers against it.
+
+## Summary figures
+
+These are summary figures from read-only reads of Base mainnet over the same 47 liquidations (blocks 51,478,830 to 61,764,831). The per-liquidation values are not in this folder, so no script here recomputes them.
+
+- Borrowers: the 47 liquidations hit 40 borrowers; 5 were liquidated more than once. Read 2026-11-24 from the spoke's `LiquidationCall` logs; `scripts/count-liquidations.sh` recounts it.
+- Wallet USDC: in 27 of the 47, the borrower's wallet held under $1 of USDC at the block before the liquidation, and the median was $0.39. Read 2026-11-25 with USDC `balanceOf` at the block before each liquidation; only USDC in the wallet counts, not other stablecoins or USDC supplied elsewhere.
+- Time under health factor 1.10: in 44 of the 47, the loan's last drop under 1.10 came within the 7 days before the liquidation, and for those 44 the median time under 1.10 before the liquidation was about 37 hours. The other 3 were under 1.10 for the whole 7 days. Read 2026-11-24 with Aave's `getUserAccountData` once an hour over the 7 days before each liquidation, then a block-level search for the start of the last stretch under 1.10.

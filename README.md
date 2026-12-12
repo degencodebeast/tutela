@@ -2,10 +2,6 @@
 
 Tutela is a circuit breaker for USDC loans against tokenized US stocks on Aave V4 on Base.
 
-When your loan falls below a trigger you set, Tutela's guard contract repays part of the loan with a flash loan, sells a capped slice of one chosen stock above a price floor, and puts the unsold stock back. You need no spare cash and do not need to be online. Liquidation protects the lender. Tutela works for the borrower.
-
-Between 2026-09-25 and 2026-11-20, stock loans on Aave V4 on Base were liquidated 47 times. Liquidators took a median of about 5% of the debt as a bonus. On 2026-11-20, one AAPLc loan lost about $66.54 in stock above $1,344.44 of repaid debt after sitting below a 1.15 trigger at least one day earlier. In our replay of all 47 liquidations, an estimate and not a forecast, Tutela could have stepped in on 31 at a median cost of about 1% of debt instead of about 5%. In 16 it could not help.
-
 [Demo video (3:18)](https://vimeo.com/1254860861) · [Live site](https://usetutela.xyz) · [Verify page](https://usetutela.xyz/judge) · [Check any loan](https://usetutela.xyz/health) · [Docs](https://tutela-docs.gitbook.io/tutela)
 
 [![A live rescue on Base: health factor 1.30 below the 1.35 trigger, then No debt 5 seconds later. Click to watch the demo video.](docs/img/rescue-before-after.png)](https://vimeo.com/1254860861)
@@ -23,6 +19,29 @@ Tutela is live on Base mainnet since 2026-12-10, with four rescues on mainnet so
 3. **Inspect the verified contract and real Base rescue.** Open [TutelaGuard on Basescan](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) to read the deployed code, and inspect the six mainnet transactions in [A real rescue on Base](#a-real-rescue-on-base) below.
 4. **Read all verification commands and measured numbers.** See [docs/technical-checks.md](docs/technical-checks.md), [FORK_FACTS.md](FORK_FACTS.md), [GLOSSARY.md](GLOSSARY.md), and [docs/adr/](docs/adr/).
 5. **Run `./scripts/check-claims.sh`.** It checks each headline number against its source and prints PASS or FAIL per claim. See [Claims and sources](#claims-and-sources).
+
+## The problem
+
+People outside the US borrow USDC against Coinbase stock tokens on Aave V4 on Base. Some of them loop: they borrow, buy more stock, deposit it, and borrow again.
+
+When the stock falls, a liquidator repays the loan and takes extra stock as a bonus. Liquidation protects the lender, not the borrower. The borrower usually cannot stop it in time, because they have no spare USDC or are not watching, even when the loan was in danger for hours.
+
+- Between 2026-09-25 and 2026-11-20, stock loans on Aave V4 on Base were liquidated 47 times, across 40 borrowers. Liquidators took a median of about 5% of the debt as a bonus.
+- In 27 of the 47, the borrower's wallet held under $1 of USDC at the block before the liquidation. The median was $0.39.
+- In 44 of the 47, the loan's last drop under health factor 1.10 came within the 7 days before the liquidation. For those 44, the median time under 1.10 before the liquidation was about 37 hours. The other 3 were under 1.10 for the whole 7 days.
+- On 2026-11-20, one AAPLc loan lost about $66.54 in stock above $1,344.44 of repaid debt after sitting below a 1.15 trigger at least one day earlier.
+
+The data: [docs/data/liquidation-replay.csv](docs/data/liquidation-replay.csv), one row per liquidation, and the summary figures in [docs/data/README.md](docs/data/README.md).
+
+## How Tutela solves it
+
+- **Set once.** The borrower sets a trigger, a target and a guard limit, the most stock Tutela may withdraw, in one transaction.
+- **No spare USDC.** When the loan falls below the trigger, one transaction repays part of the loan with a flash loan, sells a capped slice of one chosen stock above a price floor, and puts the unsold stock back. The borrower does not need to be online: anyone can send the rescue, and Tutela runs a keeper that does.
+- **Limits in the contract.** `TutelaGuard` enforces the floor, the 2.5% band ceiling, the slice cap, the 2-minute volume budget and the 15-minute cooldown. See [Contract roles and parameters](#contract-roles-and-parameters).
+- **No owner access to funds.** The owner cannot move funds, raise the fee or a cap, or upgrade the contract. See [Owner powers](#owner-powers).
+- **Replay.** In our replay of all 47 liquidations, an estimate and not a forecast, Tutela could have stepped in on 31 at a median cost of about 1% of debt instead of about 5%. In 16 it could not help. See [Replay of past liquidations](#replay-of-past-liquidations).
+
+Tutela works for the borrower.
 
 ## Proof on Base mainnet
 
@@ -246,6 +265,9 @@ export FORK_PORT=8601
 | Claim | Source | How to check |
 | --- | --- | --- |
 | 47 liquidations on Aave V4's stock market on Base, 2026-09-25 to 2026-11-20 | The spoke's `LiquidationCall` logs on Base mainnet, blocks 51,478,830 to 61,764,831; the method is in the header of [scripts/count-liquidations.sh](scripts/count-liquidations.sh). The dates are also in [docs/technical-checks.md](docs/technical-checks.md):51 | `./scripts/count-liquidations.sh` prints one line with the count, the borrowers and the dates, and no address |
+| 40 borrowers in those 47 liquidations | The same logs, by the borrower each event names; summary figure in [docs/data/README.md](docs/data/README.md) | `./scripts/count-liquidations.sh` counts the distinct borrowers and prints no address |
+| In 27 of 47, the wallet held under $1 of USDC; median $0.39 | Summary figure, read 2026-11-25 with USDC `balanceOf` at the block before each liquidation; method in [docs/data/README.md](docs/data/README.md) | `./scripts/check-claims.sh` checks that the README and that file state the same figures; the per-liquidation values are not published, so no script recomputes them |
+| For 44 of 47, a median of about 37 hours under health factor 1.10 before liquidation | Summary figure, read 2026-11-24 with Aave's `getUserAccountData` over the 7 days before each liquidation; method in [docs/data/README.md](docs/data/README.md) | `./scripts/check-claims.sh` checks that the README and that file state the same figures; no script recomputes them |
 | Median liquidation bonus about 5% | Replay estimate, one row per liquidation in [docs/data/liquidation-replay.csv](docs/data/liquidation-replay.csv) (column `bonus_pct`); the method is in [Replay of past liquidations](#replay-of-past-liquidations) | `./scripts/check-claims.sh` computes the median from that file and compares it with the README |
 | The 2026-11-20 case: about $66.54 above $1,344.44 of repaid debt, 4.95% | The liquidation transaction, linked from the Verify page; the figures are in [web/lib/realCase.ts](web/lib/realCase.ts):8-17. The guard cost of about $4.29 is a replay estimate | `web/lib/realCase.test.ts` checks the README figures against that file |
 | Tutela could have acted on 31 of 47, not on 16; median cost about 1% against about 5% | Replay estimate, one row per liquidation in [docs/data/liquidation-replay.csv](docs/data/liquidation-replay.csv) (columns `class`, `guard_cost_usd`, `debt_repaid_usd`); the method is in [Replay of past liquidations](#replay-of-past-liquidations). The counts are also in [gitbook/limits-and-risks.md](gitbook/limits-and-risks.md):10 | `./scripts/check-claims.sh` computes the counts and the medians from that file and compares them with the README and the docs page |

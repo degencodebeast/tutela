@@ -109,6 +109,21 @@ replay_median_cost() {
 }
 check "The median guard cost against the median bonus on the could-act rows in the README are the ones computed from $replay_csv (replay estimate)" replay_median_cost
 
+# The summary figures have no per-liquidation data here: the README must state the ones docs/data/README.md gives.
+summary_figures() {
+  local data="docs/data/README.md" usdc_n usdc_median hours_n hours borrowers
+  usdc_n="$(readme_number 'In ([0-9]+) of the [0-9]+, the borrower.s wallet held under \$1 of USDC')"
+  usdc_median="$(readme_number 'held under \$1 of USDC at the block before the liquidation\. The median was \$([0-9.]+)\.')"
+  hours_n="$(readme_number 'For those ([0-9]+), the median time under 1\.10')"
+  hours="$(readme_number 'the median time under 1\.10 before the liquidation was about ([0-9]+) hours')"
+  borrowers="$(readme_number 'liquidated [0-9]+ times, across ([0-9]+) borrowers')"
+  [ -n "$usdc_n" ] && [ -n "$usdc_median" ] && [ -n "$hours_n" ] && [ -n "$hours" ] && [ -n "$borrowers" ] &&
+    grep -Fq "in $usdc_n of the 47, the borrower's wallet held under \$1 of USDC at the block before the liquidation, and the median was \$$usdc_median." "$data" &&
+    grep -Fq "for those $hours_n the median time under 1.10 before the liquidation was about $hours hours" "$data" &&
+    grep -Fq "the 47 liquidations hit $borrowers borrowers" "$data"
+}
+check "The borrower, wallet USDC and time-under-1.10 figures in the README equal docs/data/README.md (summary figures)" summary_figures
+
 check "The docs pages pass their checks (scripts/gitbook-docs.test.sh)" scripts/gitbook-docs.test.sh
 
 # Network.
