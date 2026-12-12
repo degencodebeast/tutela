@@ -4,7 +4,7 @@ import { percent } from "./guardLimits";
 /**
  * The words of the "How it works" and "Known limits" blocks and of the owner powers sentence: one place for the health
  * page, the loan page and the judge page. Each line follows a source (contracts/src/TutelaGuard.sol,
- * contracts/src/CollateralChecks.sol, the README "Stated limits" and "Owner powers" sections, docs/guard-limits.json),
+ * contracts/src/CollateralChecks.sol, the README "Limits and risks" and "Owner powers" sections, docs/guard-limits.json),
  * and lib/limits.test.ts reads those sources and checks it.
  */
 

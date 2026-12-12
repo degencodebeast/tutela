@@ -67,9 +67,3 @@ export function realCaseFields(): [string, string][] {
 export function realCaseLink(): { label: string; href: string } {
   return { label: "See the liquidation on Basescan", href: c.txUrl };
 }
-
-/** The README paragraph. The README holds this exact text; web/lib/realCase.test.ts checks it. */
-export function realCaseParagraph(): string {
-  const { label, href } = realCaseLink();
-  return `**A real case.** ${realCaseSentences().join(" ")} [${label}](${href}).`;
-}

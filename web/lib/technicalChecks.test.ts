@@ -108,6 +108,6 @@ describe("README after the move", () => {
     expect(readme).not.toMatch(/filled (at|after)/);
   });
   it("keeps the sections other checks read", () => {
-    for (const heading of ["## Owner powers", "## Stated limits", "## Replay of past liquidations", "### Source verification"]) expect(readme).toContain(heading);
+    for (const heading of ["## Owner powers", "## Limits and risks", "## Replay of past liquidations", "### Source verification"]) expect(readme).toContain(heading);
   });
 });

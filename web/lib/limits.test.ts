@@ -42,8 +42,9 @@ describe("Known limits", () => {
   it("weekend line: 25 hours from the contract, the Sunday 20:00 ET reopen from the feed calendar, the README statement", () => {
     expect(checks).toContain("MAX_FEED_AGE = 25 hours");
     expect(clock).toContain("pause from Friday 20:00 to Sunday 20:00");
-    expect(readme).toContain("until the oldest feed passes 25 hours");
-    expect(readme).toContain("After that, protect is refused until the reopen.");
+    expect(checks).toContain("error FeedTooOld(");
+    expect(readme).toContain("Once the oldest collateral feed passes 25 hours, `CollateralChecks.sol` refuses protect with `FeedTooOld`");
+    expect(readme).toContain("until trading reopens on Sunday at 20:00 ET or after a Monday holiday.");
     // A full-day closure joins the weekend window with no gap, so after a Monday holiday the reopen is Monday 20:00 ET.
     expect(clock).toContain("A full-day closure D pauses the feed from 20:00 the evening before to 20:00 on D");
     expect(clock).toContain("so it joins a weekend window with no gap");
@@ -54,7 +55,7 @@ describe("Known limits", () => {
   });
   it("sudden drop line: the minute is the contract's 60 second price window", () => {
     expect(guard).toContain("uint32 public constant TWAP_WINDOW = 60;");
-    expect(readme).toContain("After a sudden drop, protect waits until the price average catches up, about one window after a single jump.");
+    expect(readme).toContain("After a sudden drop, protect waits until the 60-second price average catches up, about one window after a single jump.");
     expect(lines[1]).toBe("After a sudden price fall, the guard waits about a minute for prices to settle.");
   });
   it("band line: the ceiling is the number in docs/guard-limits.json and in the contract", () => {
@@ -87,7 +88,8 @@ describe("Owner powers", () => {
   it("the minimum tip bounds are the contract's and the README's", () => {
     expect(guard).toContain("MIN_TIP_LOW = 0.05e6");
     expect(guard).toContain("MIN_TIP_HIGH = 1e6");
-    expect(readme).toContain("between 0.05 and 1.00 USDC");
+    expect(readme).toContain("| `setMinTip`, line 354 | Between 0.05 and 1.00 USDC |");
+    expect(guard.split("\n")[353]).toContain("function setMinTip(");
     expect(OWNER_POWERS).toContain("between 0.05 and 1.00 USDC");
   });
   it("ownership is a two step transfer that the owner can give up", () => {
@@ -96,8 +98,7 @@ describe("Owner powers", () => {
     expect(OWNER_POWERS).toContain("hand over or give up ownership");
   });
   it("the cannot list is the README's", () => {
-    expect(readme).toContain("The owner cannot raise a cap or the fee, change a pool or the fee recipient");
-    expect(readme).toContain("move funds or upgrade the contract.");
+    expect(readme).toContain("The owner cannot raise a cap or the fee, change a pool or the fee recipient, move funds, or upgrade the contract.");
     expect(OWNER_POWERS).toContain("cannot raise a sale limit or the fee, change a pool or the fee recipient, move funds or upgrade the contract");
   });
   it("uses no banned word", () => {

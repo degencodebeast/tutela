@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { REAL_CASE, realCaseFields, realCaseLink, realCaseParagraph, realCaseSentences } from "./realCase";
+import { REAL_CASE, realCaseFields, realCaseLink, realCaseSentences } from "./realCase";
 
 // The one real liquidation the start page, the Verify page, the README and the demo narration share. Every one of them
-// reads web/lib/realCase.ts; these tests keep the README and the narration file equal to it.
+// reads web/lib/realCase.ts; these tests keep the README figures and the narration file equal to it.
 
 const repo = path.join(import.meta.dirname, "..", "..");
 const read = (...parts: string[]) => readFileSync(path.join(repo, ...parts), "utf8");
@@ -28,7 +28,7 @@ describe("the real case facts", () => {
 
   it("links the transaction only, and names no account", () => {
     expect(realCaseLink()).toEqual({ label: "See the liquidation on Basescan", href: REAL_CASE.txUrl });
-    const all = [...realCaseSentences(), realCaseParagraph(), JSON.stringify(realCaseFields()), JSON.stringify(REAL_CASE), read("web", "lib", "realCase.ts")].join("\n");
+    const all = [...realCaseSentences(), JSON.stringify(realCaseFields()), JSON.stringify(REAL_CASE), read("web", "lib", "realCase.ts")].join("\n");
     expect(all).not.toMatch(ADDRESS);
     const links = (all.match(/https?:\/\/[^\s"')]+/g) ?? []).filter((u) => u !== REAL_CASE.txUrl);
     expect(links, "no link but the transaction").toEqual([]);
@@ -55,7 +55,7 @@ describe("the real case facts", () => {
   });
 
   it("holds no private name, question id or em dash", () => {
-    const all = [...realCaseSentences(), realCaseParagraph(), JSON.stringify(realCaseFields())].join("\n");
+    const all = [...realCaseSentences(), JSON.stringify(realCaseFields())].join("\n");
     expect(all).not.toMatch(/—|\bQ\d{2}\b|\/Users\/|loss-avoided|research|workspace/i);
   });
 });
@@ -68,11 +68,17 @@ describe("the real case names its own replay", () => {
 });
 
 describe("the README", () => {
-  it("opens with the real case paragraph the module gives, inside the first 20 lines", () => {
-    const readme = read("README.md").split("\n");
-    const top = readme.slice(0, 20).join("\n");
-    expect(top).toContain(realCaseParagraph());
-    expect(top).toContain(`(${REAL_CASE.txUrl})`);
+  it("names the real case inside the first 20 lines, with the module's figures", () => {
+    const top = read("README.md").split("\n").slice(0, 20).join("\n");
+    expect(top).toContain(
+      `On ${REAL_CASE.date}, one ${REAL_CASE.stock} loan lost about $${REAL_CASE.bonus} in stock above $${REAL_CASE.debtRepaid} of repaid debt after sitting below a ${REAL_CASE.trigger} trigger at least one day earlier.`,
+    );
+  });
+  it("gives the replay estimate of the real case with the module's figures, as an estimate", () => {
+    const line = read("README.md").split("\n").find((l) => l.startsWith(`- **Single-loan example, ${REAL_CASE.date}.**`)) ?? "";
+    expect(line).toContain(`An ${REAL_CASE.stock} loan lost about $${REAL_CASE.bonus} above $${REAL_CASE.debtRepaid} of repaid debt, ${REAL_CASE.bonusPercent}%`);
+    expect(line).toContain(`below ${REAL_CASE.trigger} at least one day earlier`);
+    expect(line).toContain(`a guard cost of about $${REAL_CASE.guardCost}, or $${REAL_CASE.guardCostWorst} at worst. This is an estimate, not a promise.`);
   });
   it("names no account next to it", () => {
     expect(read("README.md").split("\n").slice(0, 20).join("\n")).not.toMatch(/0x[0-9a-fA-F]{40}\)?\s+(?:borrower|liquidator)/i);
