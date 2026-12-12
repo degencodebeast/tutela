@@ -111,6 +111,53 @@ Fixed values in [contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol), 
 
 The borrow and withdraw floor of 1.4 on the site is a page rule, not a contract rule.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph browser["Browser"]
+    pages["usetutela.xyz Next.js pages: Check a loan, Borrow, Loan page, Verify"]
+    wallet["User's wallet, connected through Privy. Every write carries Builder Code bc_kly0e8ts"]
+  end
+  subgraph offchain["Server, off-chain"]
+    api["Go HTTP API server, reads only"]
+    keeper["Go keeper, its own gas wallet. Builder Code on each call"]
+  end
+  subgraph onchain["Base mainnet, on-chain"]
+    guard["TutelaGuard"]
+    spoke["Aave V4 Coinbase Stocks spoke"]
+    giver["Aave Giver position manager"]
+    taker["Aave Taker position manager"]
+    oracle["Aave oracle on Chainlink feeds"]
+    morpho["Morpho Blue"]
+    pool["Aerodrome CL stock/USDC pool"]
+    usdc["USDC"]
+  end
+  pages -- "reads" --> api
+  pages -- "builds each transaction" --> wallet
+  wallet -- "setup with signed Aave permits, setRule, topUp, revoke" --> guard
+  wallet -- "supply, borrow, repay, withdraw, setUsingAsCollateral" --> spoke
+  keeper -- "loan health" --> spoke
+  keeper -- "RuleSet logs, previewProtect, then protect" --> guard
+  guard -- "step 1: flashLoan of USDC" --> morpho
+  morpho -- "onMorphoFlashLoan" --> guard
+  guard -- "step 2: repayOnBehalfOf" --> giver
+  guard -- "step 3: withdrawOnBehalfOf the slice" --> taker
+  guard -- "step 4: exact-output swap" --> pool
+  guard -- "step 5: supplyOnBehalfOf the unsold stock" --> giver
+  guard -- "step 6: fee, tip, and the flash loan back to Morpho" --> usdc
+  giver --> spoke
+  taker --> spoke
+  guard -- "prices and feed age" --> oracle
+  spoke -- "prices" --> oracle
+  api -- "loans, prices, LiquidationCall logs" --> spoke
+  api -- "rules, Receipt logs" --> guard
+```
+
+**What is on-chain.** Everything that holds or moves money is on Base: `TutelaGuard` and its calls to Aave, Morpho and Aerodrome, all inside one `protect` transaction. The guard holds no tokens after any call, has no borrow rights, and is not upgradable, as stated in [contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol), lines 15 to 29.
+
+**What is off-chain.** The API server only reads the chain. The site builds each transaction in the browser, and the user's wallet signs it; neither the site nor the server holds a key that can move a user's funds. The keeper only calls `protect`, which anyone can call for a loan under its trigger. If the keeper stops, any caller can protect a loan and earn the tip.
+
 ## Owner powers
 
 Every `onlyOwner` function in [contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol):
