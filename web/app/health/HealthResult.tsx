@@ -114,7 +114,8 @@ export function HealthResult({
   guardDeployed: boolean;
   weekend?: ReactNode;
 }) {
-  const status = statusOf(loan.healthFactorWad);
+  // The plate compares with the guard's own trigger and target; without a guard there is no trigger, so no plate.
+  const status = loan.guard ? statusOf(loan.healthFactorWad, loan.guard) : null;
   // No debt: "No debt" says it all, so no status plate and no trigger rail.
   const noDebt = loan.healthFactorWad >= NO_DEBT_WAD_FROM;
   return (
@@ -133,7 +134,7 @@ export function HealthResult({
             <span className="t-hf" data-testid="health-factor">
               {healthFactorText(loan.healthFactor)}
             </span>
-            {noDebt ? null : (
+            {noDebt || status === null ? null : (
               <span className={`t-status ${status}`} data-testid="status">
                 <i aria-hidden="true" />
                 {STATUS_WORD[status]}

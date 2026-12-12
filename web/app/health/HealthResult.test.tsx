@@ -13,11 +13,13 @@ const loan = {
   marginPercent: "12.5",
   stocks: [],
 };
+/** A guard on with the site's default rule, 1.15 to 1.25. */
+const defaultRule = { triggerWad: 1_150_000_000_000_000_000n, targetWad: 1_250_000_000_000_000_000n };
 
 describe("the health result", () => {
   const html = renderToStaticMarkup(<HealthResult loan={loan} dataLabel={null} guardDeployed />);
   it("calls a loan under its trigger Below trigger", () => {
-    const low = renderToStaticMarkup(<HealthResult loan={{ ...loan, healthFactor: "1.10", healthFactorWad: 1_100_000_000_000_000_000n }} dataLabel={null} guardDeployed />);
+    const low = renderToStaticMarkup(<HealthResult loan={{ ...loan, healthFactor: "1.10", healthFactorWad: 1_100_000_000_000_000_000n, guard: defaultRule }} dataLabel={null} guardDeployed />);
     expect(low).toMatch(/data-testid="status"[^>]*>[\s\S]*?Below trigger/);
     expect(low).not.toContain("Under trigger");
   });
@@ -36,6 +38,25 @@ describe("the health result", () => {
   it("keeps the line about sharing only your own loan and shows no Share button before the browser is known to share", () => {
     expect(html).not.toContain("Only share a loan");
     expect(html).not.toMatch(/<button[^>]*>Share</);
+  });
+});
+
+describe("the status plate follows the guard's rule", () => {
+  const own = { triggerWad: 1_350_000_000_000_000_000n, targetWad: 1_400_000_000_000_000_000n };
+  const at130 = { ...loan, healthFactor: "1.30", healthFactorWad: 1_300_000_000_000_000_000n };
+  it("with a guard on at 1.35 to 1.40: 1.30 is Below trigger (Healthy under the defaults)", () => {
+    const out = renderToStaticMarkup(<HealthResult loan={{ ...at130, guard: own }} dataLabel={null} guardDeployed />);
+    expect(out).toMatch(/data-testid="status"[^>]*>[\s\S]*?Below trigger/);
+  });
+  it("with a guard on at 1.35 to 1.40: 1.38 is Near trigger", () => {
+    const out = renderToStaticMarkup(<HealthResult loan={{ ...loan, healthFactor: "1.38", healthFactorWad: 1_380_000_000_000_000_000n, guard: own }} dataLabel={null} guardDeployed />);
+    expect(out).toMatch(/data-testid="status"[^>]*>[\s\S]*?Near trigger/);
+  });
+  it("without a guard: no plate, even below the default trigger", () => {
+    const out = renderToStaticMarkup(<HealthResult loan={{ ...loan, healthFactor: "1.10", healthFactorWad: 1_100_000_000_000_000_000n, guard: null }} dataLabel={null} guardDeployed />);
+    expect(out).not.toContain('data-testid="status"');
+    expect(out).not.toContain("Below trigger");
+    expect(out).toContain('data-testid="health-factor"');
   });
 });
 
@@ -96,7 +117,7 @@ describe("the health result for Aave's no-debt value", () => {
     );
     expect(out).not.toContain('data-testid="status"');
     expect(out).not.toContain('class="t-rail"');
-    const debt = renderToStaticMarkup(<HealthResult loan={loan} dataLabel={null} guardDeployed />);
+    const debt = renderToStaticMarkup(<HealthResult loan={{ ...loan, guard: defaultRule }} dataLabel={null} guardDeployed />);
     expect(debt).toContain('data-testid="status"');
     expect(debt).toContain('class="t-rail"');
   });

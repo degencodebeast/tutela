@@ -3,15 +3,22 @@ import { groupThousands, NOT_AN_ADDRESS_TEXT, parseHealthView, railPercent, stat
 
 const WAD = 10n ** 18n;
 
-describe("statusOf (trigger 1.15, target 1.25 for a loan with no guard)", () => {
+describe("statusOf (the guard's own trigger and target)", () => {
+  const rule = { triggerWad: 115n * WAD / 100n, targetWad: 125n * WAD / 100n };
   it("is under trigger below 1.15, near trigger from 1.15 up to 1.25, healthy from 1.25", () => {
-    expect(statusOf(1_149_999_999_999_999_999n)).toBe("under");
-    expect(statusOf(115n * WAD / 100n)).toBe("near");
-    expect(statusOf(1_249_999_999_999_999_999n)).toBe("near");
-    expect(statusOf(125n * WAD / 100n)).toBe("healthy");
+    expect(statusOf(1_149_999_999_999_999_999n, rule)).toBe("under");
+    expect(statusOf(115n * WAD / 100n, rule)).toBe("near");
+    expect(statusOf(1_249_999_999_999_999_999n, rule)).toBe("near");
+    expect(statusOf(125n * WAD / 100n, rule)).toBe("healthy");
   });
   it("uses the unrounded value: 1.2496 shows as 1.25 but is still near trigger", () => {
-    expect(statusOf(1_249_600_000_000_000_000n)).toBe("near");
+    expect(statusOf(1_249_600_000_000_000_000n, rule)).toBe("near");
+  });
+  it("follows a rule of 1.35 to 1.40: 1.30 is under, 1.38 near, 1.40 healthy", () => {
+    const own = { triggerWad: 135n * WAD / 100n, targetWad: 140n * WAD / 100n };
+    expect(statusOf(130n * WAD / 100n, own)).toBe("under");
+    expect(statusOf(138n * WAD / 100n, own)).toBe("near");
+    expect(statusOf(140n * WAD / 100n, own)).toBe("healthy");
   });
 });
 

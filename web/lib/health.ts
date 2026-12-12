@@ -1,18 +1,15 @@
 // Pure pieces of the health page: parsing the server's answer and the status words. No secrets, no fetch.
 
 const WAD = 10n ** 18n;
-/** Loan with no guard uses the default trigger and target (status words). */
-const TRIGGER_WAD = (115n * WAD) / 100n;
-const TARGET_WAD = (125n * WAD) / 100n;
 const RAIL_MIN_WAD = WAD;
 const RAIL_MAX_WAD = (160n * WAD) / 100n;
 
 export type Status = "under" | "near" | "healthy";
 
-/** Status from the unrounded health factor, so 1.2496 (shown as 1.25) is still near trigger. */
-export function statusOf(healthFactorWad: bigint): Status {
-  if (healthFactorWad < TRIGGER_WAD) return "under";
-  if (healthFactorWad < TARGET_WAD) return "near";
+/** Status against the guard's own trigger and target, from the unrounded health factor, so 1.2496 (shown as 1.25) is still near a 1.25 target. */
+export function statusOf(healthFactorWad: bigint, rule: { triggerWad: bigint; targetWad: bigint }): Status {
+  if (healthFactorWad < rule.triggerWad) return "under";
+  if (healthFactorWad < rule.targetWad) return "near";
   return "healthy";
 }
 
@@ -22,8 +19,6 @@ export function railPercent(wad: bigint): number {
   return (Number(clamped - RAIL_MIN_WAD) / Number(RAIL_MAX_WAD - RAIL_MIN_WAD)) * 100;
 }
 
-export const RAIL_TRIGGER_PERCENT = railPercent(TRIGGER_WAD);
-export const RAIL_TARGET_PERCENT = railPercent(TARGET_WAD);
 
 export function groupThousands(decimal: string): string {
   const [whole = "", frac] = decimal.split(".");

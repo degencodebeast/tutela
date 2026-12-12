@@ -25,7 +25,8 @@ test("an address typed on the health page shows health factor, liquidation price
   }).toPass({ timeout: 30_000 });
   await expect(page.getByText("Replay on a copy of Base")).toBeVisible();
   await expectStagedHealthFactor(page.getByTestId("health-factor"));
-  await expect(page.getByTestId("status")).toHaveText("Below trigger");
+  // This loan has no guard, so there is no trigger to compare with: no status plate.
+  await expect(page.getByTestId("status")).toHaveCount(0);
   const row = page.getByTestId("stock-row");
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("NVDAc");
@@ -83,17 +84,16 @@ test("the response page never carries the RPC address or the API token", async (
   expect(html).not.toContain("127.0.0.1:8545");
 });
 
-// Fold rule (design check): at 390 x 844 the health factor, the status and the Your loan? Set up a guard link end at or above 844.
+// Fold rule (design check): at 390 x 844 the health factor and the Your loan? Set up a guard link end at or above 844 (this loan has no guard, so no status plate).
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(`fold rule at 390 px, ${colorScheme}`, () => {
     // The fixture's own page, so the failure capture records this test's requests.
     test.use({ viewport: { width: 390, height: FOLD }, colorScheme });
-    test(`health factor, status and Your loan? Set up a guard sit above ${FOLD}`, async ({ page }) => {
+    test(`health factor and Your loan? Set up a guard sit above ${FOLD}`, async ({ page }) => {
       await page.goto(`/health/${stagedBorrower}`);
       await expect(page.getByTestId("health-factor")).toBeVisible();
       for (const locator of [
         page.getByTestId("health-factor"),
-        page.getByTestId("status"),
         page.getByRole("link", { name: "Your loan? Set up a guard" }),
       ]) {
         const box = await locator.boundingBox();
