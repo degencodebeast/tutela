@@ -15,6 +15,7 @@ type healthResponse struct {
 	Mode            config.Mode `json:"mode"`
 	Label           string      `json:"label,omitempty"`
 	HasLoan         bool        `json:"hasLoan"`
+	HasCollateral   bool        `json:"hasCollateral"`
 	HealthFactor    *string     `json:"healthFactor"`
 	HealthFactorWad *string     `json:"healthFactorWad"`
 	CollateralUsd   *string     `json:"collateralUsd"`
@@ -37,7 +38,7 @@ type stockJSON struct {
 }
 
 func toHealthResponse(cfg config.Config, borrower common.Address, v loan.HealthView) healthResponse {
-	resp := healthResponse{Address: borrower.Hex(), Mode: cfg.Mode, HasLoan: v.HasLoan, Stocks: []stockJSON{}}
+	resp := healthResponse{Address: borrower.Hex(), Mode: cfg.Mode, HasLoan: v.HasLoan, HasCollateral: v.HasCollateral, Stocks: []stockJSON{}}
 	if cfg.Mode == config.ModeFork {
 		resp.Label = cfg.ForkLabel
 	}

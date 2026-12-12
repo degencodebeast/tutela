@@ -57,6 +57,10 @@ describe("parseHealthView", () => {
     const view = parseHealthView({ address: loanBody.address, mode: "fork", hasLoan: false, healthFactor: null, stocks: [] });
     expect(view.kind).toBe("noLoan");
   });
+  it("parses stock on Aave with no debt as no debt, not as no loan", () => {
+    const view = parseHealthView({ address: loanBody.address, mode: "fork", hasLoan: false, hasCollateral: true, healthFactor: null, stocks: [] });
+    expect(view).toEqual({ kind: "noDebt", address: loanBody.address });
+  });
   it("throws on a malformed body instead of guessing", () => {
     expect(() => parseHealthView({ hasLoan: true })).toThrow();
     expect(() => parseHealthView({ ...loanBody, healthFactorWad: "1.2" })).toThrow();

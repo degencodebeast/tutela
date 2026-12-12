@@ -45,6 +45,17 @@ describe("the no-loan card", () => {
     expect(html).toContain("This wallet has no stock loan on Aave yet.");
     expect(html).toMatch(/<a [^>]*href="\/borrow"[^>]*>Borrow against your stock<\/a>/);
   });
+  it("for stock on Aave and no debt: says so, with the health factor No debt, never no stock loan", () => {
+    const html = renderToStaticMarkup(<NoLoanCard guardDeployed noDebt />);
+    expect(html).toContain("This wallet has stock on Aave and no debt.");
+    expect(html).toMatch(/data-testid="health-factor"[^>]*>No debt</);
+    expect(html).not.toContain("no stock loan");
+  });
+  it("without stock keeps the no-loan sentence and shows no health factor", () => {
+    const html = renderToStaticMarkup(<NoLoanCard guardDeployed noDebt={false} />);
+    expect(html).toContain("This wallet has no stock loan on Aave yet.");
+    expect(html).not.toContain("health-factor");
+  });
   it("offers no next step when no guard is deployed, because the borrow screen is not there", () => {
     expect(renderToStaticMarkup(<NoLoanCard guardDeployed={false} />)).not.toContain("/borrow");
   });

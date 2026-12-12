@@ -40,6 +40,8 @@ export type StockLine = { symbol: string; amount: string; priceUsd: string; valu
 
 export type HealthView =
   | { kind: "noLoan"; address: string }
+  /** Stock on Aave and no debt (a loan repaid in full, or stock not borrowed against yet). */
+  | { kind: "noDebt"; address: string }
   | {
       kind: "loan";
       address: string;
@@ -83,7 +85,7 @@ function parseStock(v: unknown): StockLine {
 export function parseHealthView(raw: unknown): HealthView {
   if (!isRecord(raw) || typeof raw.hasLoan !== "boolean") throw new Error("bad server response");
   const address = str(raw, "address");
-  if (!raw.hasLoan) return { kind: "noLoan", address };
+  if (!raw.hasLoan) return { kind: raw.hasCollateral === true ? "noDebt" : "noLoan", address };
   const wad = str(raw, "healthFactorWad");
   if (!/^\d+$/.test(wad) || !Array.isArray(raw.stocks)) throw new Error("bad server response");
   return {

@@ -45,10 +45,10 @@ async function Body({ address }: { address: string }) {
   const result = await fetchHealth(address);
   if (result.kind === "error") return <Message text={result.message} retryHref={`/health/${address}`} />;
   const config = await readSharedConfig();
-  if (result.view.kind === "noLoan") {
+  if (result.view.kind === "noLoan" || result.view.kind === "noDebt") {
     return (
       <>
-        <NoLoanCard guardDeployed={config.guardDeployed} />
+        <NoLoanCard guardDeployed={config.guardDeployed} noDebt={result.view.kind === "noDebt"} />
         <Gaps held={[]} />
       </>
     );

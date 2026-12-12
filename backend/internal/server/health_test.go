@@ -135,6 +135,18 @@ func TestHealthRoute_noLoan(t *testing.T) {
 	if r.HasLoan || r.HealthFactor != nil || len(r.Stocks) != 0 {
 		t.Errorf("no-loan response wrong: %s", body)
 	}
+	if strings.Contains(body, `"hasCollateral":true`) {
+		t.Errorf("an address with nothing on Aave has no collateral: %s", body)
+	}
+}
+
+// Stock on Aave and no debt is not "no loan" for the page: the answer says the stock is there.
+func TestHealthRoute_stockAndNoDebt_saysHasCollateral(t *testing.T) {
+	_, body := get(t, server.New(testCfg(), fakeReader{view: loan.HealthView{HasCollateral: true}}), "/api/health/0x000000000000000000000000000000000000dEaD")
+	r := decodeHealth(t, body)
+	if r.HasLoan || r.HealthFactor != nil || !strings.Contains(body, `"hasCollateral":true`) {
+		t.Errorf("stock-and-no-debt response wrong: %s", body)
+	}
 }
 
 func TestHealthRoute_badAddress_is400(t *testing.T) {

@@ -78,9 +78,11 @@ type userPosition struct {
 // HealthView is what the health page shows for one address. Aave's own health factor is shown; the liquidation
 // prices and the margin line come from the reads in Result.
 type HealthView struct {
-	HasLoan      bool
-	HealthFactor *big.Int // WAD
-	Result       health.Result
+	HasLoan bool
+	// HasCollateral: no debt, but stock still supplied (see View.HasCollateral). The other fields stay empty.
+	HasCollateral bool
+	HealthFactor  *big.Int // WAD
+	Result        health.Result
 }
 
 // ReadHealth reads the loan's collateral, debt, prices and collateral factors live from the spoke and its
@@ -90,8 +92,8 @@ func (r *Reader) ReadHealth(ctx context.Context, borrower common.Address) (Healt
 	if err != nil {
 		return HealthView{}, fmt.Errorf("spoke read: %w", rpcerr.Safe(err))
 	}
-	if data.BorrowCount.Sign() == 0 {
-		return HealthView{}, nil
+	if hasLoan, hasCollateral := AccountFlags(data); !hasLoan {
+		return HealthView{HasCollateral: hasCollateral}, nil
 	}
 	collateral, debt, err := readPositions(ctx, r.eth, r.cfg.Spoke, borrower)
 	if err != nil {
