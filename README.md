@@ -21,18 +21,6 @@ Tutela is live on Base mainnet since 2026-12-10, with four rescues on mainnet so
 3. **Inspect the verified contract and real Base rescue.** Open [TutelaGuard on Basescan](https://basescan.org/address/0x4542E059B49391e515977D17F1E1E17bEcF8E493#code) to read the deployed code, and inspect the six mainnet transactions in [A real rescue on Base](#a-real-rescue-on-base) below.
 4. **Read all verification commands and measured numbers.** See [docs/technical-checks.md](docs/technical-checks.md), [FORK_FACTS.md](FORK_FACTS.md), [GLOSSARY.md](GLOSSARY.md), and [docs/adr/](docs/adr/).
 
-## Limits and risks
-
-Tutela is not audited, is not insurance, and cannot prevent all liquidations. Every limit below is also stated on the site and in [gitbook/limits-and-risks.md](gitbook/limits-and-risks.md).
-
-- **Not audited.** No third-party security audit has run on `TutelaGuard`. Start small.
-- **Sudden price falls.** After a sudden drop, protect waits until the 60-second price average catches up, about one window after a single jump. Protect also refuses with `FeeAtCeiling` when the Aerodrome pool fee reaches 2.5% or more, which can happen during sharp moves because pool fees scale up to 5%. In past replays the worst 5-minute Aave oracle fall was 8.09% on GOOGLc and the longest single wait was 105 seconds on AMZNc. A fast crash can jump past the floor. Protect then does not sell, and the loan can be liquidated while it waits.
-- **Weekends and stale feeds.** Aave's stock feeds stop updating on Friday at 20:00 ET. Once the oldest collateral feed passes 25 hours, `CollateralChecks.sol` refuses protect with `FeedTooOld` until trading reopens on Sunday at 20:00 ET or after a Monday holiday. Between the Friday stop and the 25-hour cutoff, protect can still run, with the floor as the only guard.
-- **Large loans and thin pools.** Each stock has a per-protect slice cap, 84,000 to 449,000 USDC at mainnet deploy, and a 2-minute per-borrower volume budget equal to that cap. A large loan needs multiple protects and can lose up to the 2.5% band ceiling on each slice if another trader gets in ahead of the swap. On a 2026-12-09 fork with pools pushed 1% under oracle price, measured keeper slices ranged from about 6,700 USDC on MSFTc to 124,000 USDC on NVDAc.
-- **Not available in the US.** The site blocks visitors in the United States and its territories, in OFAC-sanctioned countries and regions, and when location is unknown. Only `/region`, `/terms`, and `/og.png` stay open. The block covers the site, not the chain: the contracts stay open to anyone. The IP block is best effort, a VPN bypasses it, and the site does not screen wallet addresses.
-- **Loans below health factor 1.0.** Protect below 1.0 is a race with liquidators and works only if repaying and withdrawing leaves the health factor at or above 1.0. Otherwise both `previewProtect` and `protect` revert with `HealthStaysUnderOne` and move nothing. When the guard says "cannot act" for a loan under 1.0, the banner names the limit that binds and what you can do: the guard limit, so raise it; the guarded stock deposited, so deposit more; or the slice cap, which you cannot change (only the guard's owner can, with `lowerSliceCap`), so repay part of the loan.
-- **Issuer and token controls.** The Coinbase B20 stock tokens have issuer pause and blocklist powers with no timelock, and Circle can pause USDC and block addresses. If a stock or USDC is paused or blocks the guard or pool, protect reverts and the loan does not change. Stock splits and dividends change the share multiplier rather than balance, and Tutela cannot verify that the oracle and multiplier moved together.
-
 ## Proof on Base mainnet
 
 ### Source verification
@@ -98,6 +86,9 @@ The guard holds no borrow rights, holds zero tokens after any call, and is not u
 
 ### Contract roles and parameters
 
+<details>
+<summary>Show the roles, addresses, stocks and fixed values</summary>
+
 - **Aave V4 enforces** the Taker withdraw allowance, lack of borrow rights, revoke, and Aave's own health checks.
 - **TutelaGuard enforces** trigger, target, slice cap, 2-minute volume budget, 15-minute full cooldown, 60-second TWAP and oracle floor, 2.5% band ceiling, 25-hour feed age limit, and fee and tip bounds.
 - **Fixed protocol integrations on Base** are set at deploy in [contracts/script/DeployMainnet.s.sol](contracts/script/DeployMainnet.s.sol): Aave Coinbase Stocks spoke `0x17905Db0e4A3514467539956c084180616AE7B8D`, Aave Giver `0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08`, Aave Taker `0x8481204E528735aF2F3391AD98f36E757A56D695`, Morpho Blue `0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb`, USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, and Aerodrome CL factory `0x9CB220581b91b0C83223012FE69688b92aD07a76`.
@@ -120,6 +111,8 @@ Fixed values in [contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol), 
 
 The borrow and withdraw floor of 1.4 on the site is a page rule, not a contract rule.
 
+</details>
+
 ## Owner powers
 
 Every `onlyOwner` function in [contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol):
@@ -135,7 +128,22 @@ The owner cannot raise a cap or the fee, change a pool or the fee recipient, mov
 
 **Emergency guard off without the site.** From the borrower's wallet, call `approveWithdraw(spoke, reserveId, 0x4542E059B49391e515977D17F1E1E17bEcF8E493, 0)` on Aave's Taker `0x8481204E528735aF2F3391AD98f36E757A56D695` using spoke `0x17905Db0e4A3514467539956c084180616AE7B8D` and the guarded stock's reserve ID. Setting the allowance to 0 makes every protect revert. Do not call `setUserPositionManager(Taker, false)`, because other apps using the Taker stop working too.
 
+## Limits and risks
+
+Tutela is not audited, is not insurance, and cannot prevent all liquidations. Every limit below is also stated on the site and in [gitbook/limits-and-risks.md](gitbook/limits-and-risks.md).
+
+- **Not audited.** No third-party security audit has run on `TutelaGuard`. Start small.
+- **Sudden price falls.** After a sudden drop, protect waits until the 60-second price average catches up, about one window after a single jump. Protect also refuses with `FeeAtCeiling` when the Aerodrome pool fee reaches 2.5% or more, which can happen during sharp moves because pool fees scale up to 5%. In past replays the worst 5-minute Aave oracle fall was 8.09% on GOOGLc and the longest single wait was 105 seconds on AMZNc. A fast crash can jump past the floor. Protect then does not sell, and the loan can be liquidated while it waits.
+- **Weekends and stale feeds.** Aave's stock feeds stop updating on Friday at 20:00 ET. Once the oldest collateral feed passes 25 hours, `CollateralChecks.sol` refuses protect with `FeedTooOld` until trading reopens on Sunday at 20:00 ET or after a Monday holiday. Between the Friday stop and the 25-hour cutoff, protect can still run, with the floor as the only guard.
+- **Large loans and thin pools.** Each stock has a per-protect slice cap, 84,000 to 449,000 USDC at mainnet deploy, and a 2-minute per-borrower volume budget equal to that cap. A large loan needs multiple protects and can lose up to the 2.5% band ceiling on each slice if another trader gets in ahead of the swap. On a 2026-12-09 fork with pools pushed 1% under oracle price, measured keeper slices ranged from about 6,700 USDC on MSFTc to 124,000 USDC on NVDAc.
+- **Not available in the US.** The site blocks visitors in the United States and its territories, in OFAC-sanctioned countries and regions, and when location is unknown. Only `/region`, `/terms`, and `/og.png` stay open. The block covers the site, not the chain: the contracts stay open to anyone. The IP block is best effort, a VPN bypasses it, and the site does not screen wallet addresses.
+- **Loans below health factor 1.0.** Protect below 1.0 is a race with liquidators and works only if repaying and withdrawing leaves the health factor at or above 1.0. Otherwise both `previewProtect` and `protect` revert with `HealthStaysUnderOne` and move nothing. When the guard says "cannot act" for a loan under 1.0, the banner names the limit that binds and what you can do: the guard limit, so raise it; the guarded stock deposited, so deposit more; or the slice cap, which you cannot change (only the guard's owner can, with `lowerSliceCap`), so repay part of the loan.
+- **Issuer and token controls.** The Coinbase B20 stock tokens have issuer pause and blocklist powers with no timelock, and Circle can pause USDC and block addresses. If a stock or USDC is paused or blocks the guard or pool, protect reverts and the loan does not change. Stock splits and dividends change the share multiplier rather than balance, and Tutela cannot verify that the oracle and multiplier moved together.
+
 ## Run and test from a fresh clone
+
+<details>
+<summary>Show the tools and commands</summary>
 
 Tools required: Foundry with `solc 0.8.30`, Go 1.26, Node 24, `jq`, `curl`, and `lsof`.
 
@@ -174,6 +182,8 @@ export FORK_PORT=8601
 - `./scripts/deploy-fork.sh` targets `127.0.0.1:$FORK_PORT` only and reads no mainnet RPC variable, so it cannot reach Base mainnet.
 - `./scripts/test.sh` runs Foundry fork tests with `-j 1`, Go `vet` and fork tests across `backend/` including keeper scenarios, and `web` typecheck and unit tests.
 - `./scripts/with-fork.sh <command>` starts the fork, runs the command, and always stops the fork.
+
+</details>
 
 ## Repo layout
 
