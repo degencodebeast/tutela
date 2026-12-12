@@ -86,9 +86,6 @@ The guard holds no borrow rights, holds zero tokens after any call, and is not u
 
 ### Contract roles and parameters
 
-<details>
-<summary>Show the roles, addresses, stocks and fixed values</summary>
-
 - **Aave V4 enforces** the Taker withdraw allowance, lack of borrow rights, revoke, and Aave's own health checks.
 - **TutelaGuard enforces** trigger, target, slice cap, 2-minute volume budget, 15-minute full cooldown, 60-second TWAP and oracle floor, 2.5% band ceiling, 25-hour feed age limit, and fee and tip bounds.
 - **Fixed protocol integrations on Base** are set at deploy in [contracts/script/DeployMainnet.s.sol](contracts/script/DeployMainnet.s.sol): Aave Coinbase Stocks spoke `0x17905Db0e4A3514467539956c084180616AE7B8D`, Aave Giver `0x9E81c2fDE4E34CAB3AB1667ca3c932dBAED95F08`, Aave Taker `0x8481204E528735aF2F3391AD98f36E757A56D695`, Morpho Blue `0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb`, USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, and Aerodrome CL factory `0x9CB220581b91b0C83223012FE69688b92aD07a76`.
@@ -111,8 +108,6 @@ Fixed values in [contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol), 
 
 The borrow and withdraw floor of 1.4 on the site is a page rule, not a contract rule.
 
-</details>
-
 ## Owner powers
 
 Every `onlyOwner` function in [contracts/src/TutelaGuard.sol](contracts/src/TutelaGuard.sol):
@@ -130,6 +125,9 @@ The owner cannot raise a cap or the fee, change a pool or the fee recipient, mov
 
 ## Limits and risks
 
+<details>
+<summary>Show the limits and risks</summary>
+
 Tutela is not audited, is not insurance, and cannot prevent all liquidations. Every limit below is also stated on the site and in [gitbook/limits-and-risks.md](gitbook/limits-and-risks.md).
 
 - **Not audited.** No third-party security audit has run on `TutelaGuard`. Start small.
@@ -140,10 +138,9 @@ Tutela is not audited, is not insurance, and cannot prevent all liquidations. Ev
 - **Loans below health factor 1.0.** Protect below 1.0 is a race with liquidators and works only if repaying and withdrawing leaves the health factor at or above 1.0. Otherwise both `previewProtect` and `protect` revert with `HealthStaysUnderOne` and move nothing. When the guard says "cannot act" for a loan under 1.0, the banner names the limit that binds and what you can do: the guard limit, so raise it; the guarded stock deposited, so deposit more; or the slice cap, which you cannot change (only the guard's owner can, with `lowerSliceCap`), so repay part of the loan.
 - **Issuer and token controls.** The Coinbase B20 stock tokens have issuer pause and blocklist powers with no timelock, and Circle can pause USDC and block addresses. If a stock or USDC is paused or blocks the guard or pool, protect reverts and the loan does not change. Stock splits and dividends change the share multiplier rather than balance, and Tutela cannot verify that the oracle and multiplier moved together.
 
-## Run and test from a fresh clone
+</details>
 
-<details>
-<summary>Show the tools and commands</summary>
+## Run and test from a fresh clone
 
 Tools required: Foundry with `solc 0.8.30`, Go 1.26, Node 24, `jq`, `curl`, and `lsof`.
 
@@ -182,8 +179,6 @@ export FORK_PORT=8601
 - `./scripts/deploy-fork.sh` targets `127.0.0.1:$FORK_PORT` only and reads no mainnet RPC variable, so it cannot reach Base mainnet.
 - `./scripts/test.sh` runs Foundry fork tests with `-j 1`, Go `vet` and fork tests across `backend/` including keeper scenarios, and `web` typecheck and unit tests.
 - `./scripts/with-fork.sh <command>` starts the fork, runs the command, and always stops the fork.
-
-</details>
 
 ## Repo layout
 
