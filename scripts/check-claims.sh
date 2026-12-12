@@ -64,6 +64,51 @@ replay_counts() {
 }
 check "The replay counts 31 and 16 of 47 equal gitbook/limits-and-risks.md (replay estimate)" replay_counts
 
+# The replay figures, computed from the per-liquidation data and compared with the numbers the README states.
+replay_csv="docs/data/liquidation-replay.csv"
+# The rows of a class filter ("all", "could act" or "could not"), one line each, header left out.
+replay_rows() { awk -F, -v f="$1" 'NR > 1 && (f == "all" || (f == "could act") == ($10 == "could act"))' "$replay_csv"; }
+median() { sort -g | awk '{ v[NR] = $1 } END { if (NR == 0) exit 1; print (NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2) }'; }
+round() { awk -v x="$1" 'BEGIN { printf "%d", x + 0.5 }'; }
+# The first number a README pattern captures (sed -E with one group).
+readme_number() { sed -nE "s/.*$1.*/\\1/p" "$readme" | head -1; }
+
+replay_row_count() {
+  local stated
+  stated="$(readme_number 'were liquidated ([0-9]+) times')"
+  [ -n "$stated" ] && [ "$(replay_rows all | wc -l | tr -d ' ')" = "$stated" ] && ! grep -q "0x" "$replay_csv"
+}
+check "The replay data has one row per liquidation the README counts, and no address or hash ($replay_csv)" replay_row_count
+
+replay_median_bonus() {
+  local stated computed
+  stated="$(readme_number 'a median of about ([0-9]+)% of the debt as a bonus')"
+  computed="$(replay_rows all | awk -F, '{ print $5 / $4 * 100 }' | median)" || return 1
+  [ -n "$stated" ] && [ "$(round "$computed")" = "$stated" ]
+}
+check "The median liquidation bonus in the README is the one computed from $replay_csv (replay estimate)" replay_median_bonus
+
+replay_class_counts() {
+  local acted not_helped
+  acted="$(readme_number '\*\*Could have acted, ([0-9]+) of [0-9]+\.\*\*')"
+  not_helped="$(readme_number '\*\*Could not help, ([0-9]+) of [0-9]+\.\*\*')"
+  [ -n "$acted" ] && [ -n "$not_helped" ] &&
+    [ "$(replay_rows 'could act' | wc -l | tr -d ' ')" = "$acted" ] &&
+    [ "$(replay_rows 'could not' | wc -l | tr -d ' ')" = "$not_helped" ]
+}
+check "The could-act and could-not counts in the README are the ones in $replay_csv (replay estimate)" replay_class_counts
+
+replay_median_cost() {
+  local stated_cost stated_bonus cost bonus
+  stated_cost="$(readme_number 'cost was a median of about ([0-9]+)% of debt')"
+  stated_bonus="$(readme_number 'against a median of about ([0-9]+)% of debt lost')"
+  cost="$(replay_rows 'could act' | awk -F, '{ print $7 / $4 * 100 }' | median)" || return 1
+  bonus="$(replay_rows 'could act' | awk -F, '{ print $5 / $4 * 100 }' | median)" || return 1
+  [ -n "$stated_cost" ] && [ -n "$stated_bonus" ] &&
+    [ "$(round "$cost")" = "$stated_cost" ] && [ "$(round "$bonus")" = "$stated_bonus" ]
+}
+check "The median guard cost against the median bonus on the could-act rows in the README are the ones computed from $replay_csv (replay estimate)" replay_median_cost
+
 check "The docs pages pass their checks (scripts/gitbook-docs.test.sh)" scripts/gitbook-docs.test.sh
 
 # Network.
