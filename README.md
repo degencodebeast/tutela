@@ -1,6 +1,6 @@
 # Tutela
 
-**Tutela is a circuit breaker for USDC loans against tokenized US stocks on Aave V4 on Base. Below your trigger, it repays part of the loan from your own stock, before a liquidator takes about 5%.**
+**Tutela is a circuit breaker that lowers liquidation risk on USDC loans against tokenized US stocks on Aave V4 on Base. Below your trigger, it repays part of the loan from your own stock, before a liquidator takes about 5%.**
 
 - **47** stock-loan liquidations on Aave V4 on Base, 2026-09-25 to 2026-11-20. In **27** of them, the wallet held under $1 of USDC.
 - **31 of 47:** in our replay, Tutela could have stepped in at a median cost of about 1% of debt instead of about 5%. In 16 it could not.
