@@ -1,6 +1,10 @@
 # Tutela
 
-Tutela is a circuit breaker for USDC loans against tokenized US stocks on Aave V4 on Base.
+**Tutela is a circuit breaker for USDC loans against tokenized US stocks on Aave V4 on Base. Below your trigger, it repays part of the loan from your own stock, before a liquidator takes about 5%.**
+
+- **47** stock-loan liquidations on Aave V4 on Base, 2026-09-25 to 2026-11-20. In **27** of them, the wallet held under $1 of USDC.
+- **31 of 47:** in our replay, Tutela could have stepped in at a median cost of about 1% of debt instead of about 5%. In 16 it could not.
+- **4** rescues on Base mainnet on our own test loan, from a verified contract, live since 2026-12-10.
 
 [Demo video (3:18)](https://vimeo.com/1254860861) · [Live site](https://usetutela.xyz) · [Verify page](https://usetutela.xyz/judge) · [Check any loan](https://usetutela.xyz/health) · [Docs](https://tutela-docs.gitbook.io/tutela)
 
@@ -12,7 +16,7 @@ Tutela is live on Base mainnet since 2026-12-10, with four rescues on mainnet so
 
 **Real and estimated.** Real on Base mainnet: the guard contract and four rescues on our own test loan (Dec 11, 2026). Estimated: the replay of the 47 past liquidations, a replay of past prices and not a forecast. Recorded on a copy of Base: the comparison with and without the guard.
 
-## For judges (2 minutes)
+## Judges: start here (2 minutes)
 
 1. **Check any loan on Base.** Open [usetutela.xyz/health](https://usetutela.xyz/health) and paste any Base wallet address to read its health factor and margin line.
 2. **Replay the recorded fork test.** Open [usetutela.xyz/judge](https://usetutela.xyz/judge), click "Replay the test run", and step through the 15% stock drop recorded on a copy of Base at block 62,300,000, not real money, alongside the two-drop comparison of `0.93` without Tutela against `1.06` with Tutela.
